@@ -1331,6 +1331,10 @@ public class SessionController implements Serializable, HttpSessionListener {
                     if (freshRow != null) {
                         u = freshRow;
                     }
+                    if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
+                        JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
+                        return false;
+                    }
                     if (u.isTwoFactorLocked()) {
                         // Locked by too many invalid authenticator codes; only an admin can unlock
                         twoFactorAuthController.showLockedNotice(u.getName());
