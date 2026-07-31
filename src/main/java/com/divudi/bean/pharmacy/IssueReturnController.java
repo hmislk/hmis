@@ -516,29 +516,26 @@ public class IssueReturnController implements Serializable {
             getReturnBill().setCreater(sessionController.getLoggedUser());
             getBillFacade().create(getReturnBill());
         } else {
-            // Reload from DB before merge so EclipseLink's managed entity carries the
-            // real billItems collection — setting null or an empty list here triggers
-            // orphan-removal deletes that violate the pharmaceuticalbillitem FK.
-            Bill fresh = billService.reloadBill(getReturnBill());
-            if (fresh != null) {
-                fresh.setReferenceBill(getReturnBill().getReferenceBill());
-                fresh.setComments(getReturnBill().getComments());
-                fresh.setEditedAt(new Date());
-                fresh.setEditor(sessionController.getLoggedUser());
-                getBillFacade().edit(fresh);
-                returnBill = fresh;
-            }
+            // Reload from DB so we don't trigger orphan-removal on billItems.
+            // Bill items are managed independently by saveBillComponents() / billItemFacade.
+            // Capture in-memory fields set directly by the UI (JSF binds returnBill.comments)
+            // before the reload replaces the entity, or they'd be silently lost.
+            Bill referenceBill = getReturnBill().getReferenceBill();
+            String comments = getReturnBill().getComments();
+            returnBill = billService.reloadBill(getReturnBill());
+            getReturnBill().setReferenceBill(referenceBill);
+            getReturnBill().setComments(comments);
+            getBillFacade().edit(getReturnBill());
         }
     }
 
     private void saveSettlingBill() {
-        // Reload from DB first so EclipseLink's managed entity carries the real
-        // billItems collection — nulling it before edit triggers orphan-removal deletes
-        // that violate the pharmaceuticalbillitem FK (same fix as saveBill).
-        Bill fresh = billService.reloadBill(getReturnBill());
-        if (fresh != null) {
-            returnBill = fresh;
-        }
+        // Reload from DB so we don't trigger orphan-removal on billItems.
+        // Bill items are managed independently by saveSettlingBillComponents() / billItemFacade.
+        // Capture comments (bound directly to returnBill by the UI) before the reload
+        // replaces the entity, or the user's typed comment would be silently lost.
+        String comments = getReturnBill().getComments();
+        returnBill = billService.reloadBill(getReturnBill());
 
         getReturnBill().setBillType(BillType.PharmacyDisposalIssue);
         getReturnBill().setBillTypeAtomic(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
@@ -561,7 +558,7 @@ public class IssueReturnController implements Serializable {
 
         // Copy reference information from original bill for traceability
         getReturnBill().setReferenceNumber(originalBill.getReferenceNumber());
-        getReturnBill().setComments(returnBill.getComments());
+        getReturnBill().setComments(comments);
 
         // Handle Department ID generation (independent)
         String deptId;
@@ -828,11 +825,15 @@ public class IssueReturnController implements Serializable {
 
         }
         if (fullyReturned) {
+            // Reload from DB so we don't trigger orphan-removal on billItems.
+            originalBill = billService.reloadBill(getOriginalBill());
             getOriginalBill().setFullReturned(true);
             getOriginalBill().setFullReturnedAt(new Date());
             getOriginalBill().setFullReturnedBy(sessionController.getLoggedUser());
             getBillFacade().edit(getOriginalBill());
         }
+        // Reload from DB so we don't trigger orphan-removal on billItems.
+        returnBill = billService.reloadBill(getReturnBill());
         getBillFacade().edit(getReturnBill());
 
     }
