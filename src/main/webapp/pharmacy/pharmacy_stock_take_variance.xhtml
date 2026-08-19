@@ -48,9 +48,11 @@
                                 <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print" ajax="false" style="margin-right: 8px;">
                                     <p:printer target="variancePanel" />
                                 </p:commandButton>
-                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print" ajax="false">
+                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print" ajax="false" style="margin-right: 8px;">
                                     <p:dataExporter type="xlsx" target="tblVariance" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
                                 </p:commandButton>
+                                <p:commandButton value="Variance Detailed Report" icon="fa fa-list-alt" styleClass="no-print" ajax="false"
+                                                  action="#{pharmacyStockTakeController.gotoViewVarianceDetailed(pharmacyStockTakeController.snapshotBill)}"/>
 
                             </div>
                             <div class="card-body">
