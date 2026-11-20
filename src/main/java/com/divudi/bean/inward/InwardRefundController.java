@@ -17,6 +17,7 @@ import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.core.data.*;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.*;
 import com.divudi.core.entity.inward.Admission;
@@ -72,6 +73,8 @@ public class InwardRefundController implements Serializable {
     private PaymentMethodData paymentMethodData;
     @EJB
     private BillNumberGenerator billNumberBean;
+    @EJB
+    private FinalBillLockBean finalBillLockBean;
     private boolean printPreview;
     @Inject
     private InwardBeanController inwardBean;
@@ -252,7 +255,7 @@ public class InwardRefundController implements Serializable {
         PatientEncounter encounter = getCurrent().getPatientEncounter();
         boolean linked = true;
         if (encounter != null && encounter.getId() != null) {
-            linked = getBillNumberBean().withFinalBillVersionLock(encounter, () -> {
+            linked = getFinalBillLockBean().withFinalBillVersionLock(encounter, () -> {
                 PatientEncounter fresh = patientEncounterFacade.findWithoutCache(getCurrent().getPatientEncounter().getId());
                 if (fresh == null) {
                     fresh = getCurrent().getPatientEncounter();
@@ -608,6 +611,14 @@ public class InwardRefundController implements Serializable {
 
     public void setBillBean(BillBeanController billBean) {
         this.billBean = billBean;
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillNumberGenerator getBillNumberBean() {

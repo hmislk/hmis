@@ -23,6 +23,7 @@ import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
@@ -65,6 +66,8 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     // <editor-fold defaultstate="collapsed" desc="EJBs">
     @EJB
     private BillNumberGenerator billNumberBean;
+    @EJB
+    private FinalBillLockBean finalBillLockBean;
     @EJB
     private BilledBillFacade billedBillFacade;
     @EJB
@@ -936,7 +939,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         PatientEncounter encounter = getCurrent().getPatientEncounter();
         boolean linked = true;
         if (encounter != null && encounter.getId() != null) {
-            linked = getBillNumberBean().withFinalBillVersionLock(encounter, () -> {
+            linked = getFinalBillLockBean().withFinalBillVersionLock(encounter, () -> {
                 PatientEncounter fresh = patientEncounterFacade.findWithoutCache(getCurrent().getPatientEncounter().getId());
                 if (fresh == null) {
                     fresh = getCurrent().getPatientEncounter();
@@ -1340,6 +1343,14 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         }
         inwardRawTextReceiptController.streamReceipt(getCurrent(), BillTypeAtomic.INWARD_PAYMENT,
                 false, sessionController.getDepartment(), "inward-payment-");
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillNumberGenerator getBillNumberBean() {
