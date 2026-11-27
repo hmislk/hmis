@@ -56,6 +56,7 @@ import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.BillService;
 import com.divudi.service.opd.OpdPreSettleException;
+import com.divudi.service.opd.OpdPreSettlePaymentRows;
 import com.divudi.service.opd.OpdPreSettleRequest;
 import com.divudi.service.opd.OpdPreSettleWriter;
 import java.util.logging.Level;
@@ -626,54 +627,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                     request.addDepositUse(bill.getPatient(), cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                 }
 
-                switch (cd.getPaymentMethod()) {
-                    case Card:
-                        p.setBank(cd.getPaymentMethodData().getCreditCard().getInstitution());
-                        p.setCreditCardRefNo(cd.getPaymentMethodData().getCreditCard().getNo());
-                        p.setPaidValue(cd.getPaymentMethodData().getCreditCard().getTotalValue());
-                        p.setComments(cd.getPaymentMethodData().getCreditCard().getComment());
-                        break;
-                    case Cheque:
-                        p.setChequeDate(cd.getPaymentMethodData().getCheque().getDate());
-                        p.setChequeRefNo(cd.getPaymentMethodData().getCheque().getNo());
-                        p.setPaidValue(cd.getPaymentMethodData().getCheque().getTotalValue());
-                        p.setComments(cd.getPaymentMethodData().getCheque().getComment());
-                        break;
-                    case Cash:
-                        p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
-                        break;
-                    case ewallet:
-
-                    case Agent:
-                    case Credit:
-                        p.setReferenceNo(cd.getPaymentMethodData().getCredit().getReferralNo());
-                        p.setComments(cd.getPaymentMethodData().getCredit().getComment());
-                    case PatientDeposit:
-                        final Patient depositPatient = getSaleBill().getPatient();
-                        final Double balanceBefore = depositPatient.getRunningBalance();
-                        request.addUndo(() -> depositPatient.setRunningBalance(balanceBefore));
-                        if (depositPatient.getRunningBalance() != null) {
-                            depositPatient.setRunningBalance(depositPatient.getRunningBalance() - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        } else {
-                            depositPatient.setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        }
-                        request.getPatientsToSave().add(depositPatient);
-                    case Slip:
-                        p.setPaidValue(cd.getPaymentMethodData().getSlip().getTotalValue());
-                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
-                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
-                        p.setComments(cd.getPaymentMethodData().getSlip().getComment());
-                    case OnCall:
-                    case OnlineSettlement:
-                    case Staff:
-                        p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
-                            final Staff creditStaff = cd.getPaymentMethodData().getStaffCredit().getToStaff();
-                            request.addStaffCredit(creditStaff, cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        }
-                    case YouOweMe:
-                    case MultiplePaymentMethods:
-                }
+                OpdPreSettlePaymentRows.fillMultipleRow(p, cd, getSaleBill().getPatient(), request);
 
                 ps.add(p);
             }
@@ -691,35 +645,26 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 case Card:
                     p.setBank(paymentMethodData.getCreditCard().getInstitution());
                     p.setCreditCardRefNo(paymentMethodData.getCreditCard().getNo());
-                    p.setPaidValue(paymentMethodData.getCreditCard().getTotalValue());
                     p.setComments(paymentMethodData.getCreditCard().getComment());
                     break;
                 case Cheque:
                     p.setChequeDate(paymentMethodData.getCheque().getDate());
                     p.setChequeRefNo(paymentMethodData.getCheque().getNo());
-                    p.setPaidValue(paymentMethodData.getCheque().getTotalValue());
                     p.setComments(paymentMethodData.getCheque().getComment());
                     break;
-                case Cash:
-                    p.setPaidValue(paymentMethodData.getCash().getTotalValue());
-                    break;
                 case ewallet:
-
                 case Agent:
                 case Credit:
                     p.setReferenceNo(paymentMethodData.getCredit().getReferralNo());
                     p.setComments(paymentMethodData.getCredit().getComment());
-                case PatientDeposit:
+                    break;
                 case Slip:
                     p.setBank(paymentMethodData.getSlip().getInstitution());
-                    p.setPaidValue(paymentMethodData.getSlip().getTotalValue());
                     p.setRealizedAt(paymentMethodData.getSlip().getDate());
                     p.setComments(paymentMethodData.getSlip().getComment());
-                case OnCall:
-                case OnlineSettlement:
-                case Staff:
-                case YouOweMe:
-                case MultiplePaymentMethods:
+                    break;
+                default:
+                    break;
             }
 
             p.setPaidValue(p.getBill().getNetTotal());
