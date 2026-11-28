@@ -121,17 +121,22 @@
                             </div>
                         </div>
 
+                        <p:defaultCommand target="btnProcess" />
                         <div class="d-flex gap-2 mt-2 mb-2">
-                            <p:commandButton value="Process" icon="fas fa-search" ajax="false"
+                            <p:commandButton id="btnProcess" value="Process" icon="fas fa-search" ajax="false"
+                                             title="Process the report for the selected filters"
                                              styleClass="ui-button-warning" style="min-width:120px"
                                              action="#{inwardTechnicianChargesReportController.processReport()}" />
                             <p:commandButton value="Excel" icon="fas fa-file-excel" ajax="false"
+                                             title="Download the report as Excel"
                                              styleClass="ui-button-success"
                                              action="#{inwardTechnicianChargesReportController.downloadExcel()}" />
                             <p:commandButton value="PDF" icon="fas fa-file-pdf" ajax="false"
+                                             title="Download the report as PDF"
                                              styleClass="ui-button-danger"
                                              action="#{inwardTechnicianChargesReportController.downloadPdf()}" />
                             <p:commandButton value="Print" icon="fa fa-print" ajax="false"
+                                             title="Print the report"
                                              styleClass="ui-button-info"
                                              disabled="#{not inwardTechnicianChargesReportController.processed}">
                                 <p:printer target="printArea" />
