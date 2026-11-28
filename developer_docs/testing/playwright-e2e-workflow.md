@@ -100,6 +100,16 @@ $env:JAVA_HOME="<path-to-jdk>"
 - **A route that never reaches the page under test is NOT REACHED, never PASS.**
   Say which page and why. A page with no menu path is a FAIL; NOT REACHED is for a
   route that exists but test data or setup is missing.
+- **One deployer at a time.** When several agents share one local Payara, only one may run `asadmin` (deploy, set, flush) at a time. All agents on the machine use the same lock file: `~/.hmis-locks/<payara-domain>.lock`. Before the first `asadmin` command, create it with an exclusive create that fails if the file exists (for example `mkdir -p ~/.hmis-locks && (set -o noclobber; echo "<task> <UTC time>" > ~/.hmis-locks/<payara-domain>.lock)`). Go on only if that create succeeds. If it fails, stop and report. Remove it when you finish.
+- **Stale lock.** A lock older than 2 hours is stale only if no `asadmin` or deploy process runs and its owner does not answer. Then record what you saw, remove it, and take your own lock with the same exclusive create. If that create fails, another agent took the lock first: stop.
+- **Leave no waits behind.** An agent that stops early must stop its own
+  background waits. A wait that stays alive can start a deploy later, at the same
+  time as another agent.
+- **Collided deploys break the class loader.** Symptoms: `Virtual server server
+  already has a web module rh loaded`, then HTTP 500 with `Can not set ...Facade
+  field ... to __EJB31_Generated__`. `undeploy` does not fix it. Stop the domain
+  and start it again (`stop-domain`, then `start-domain`; not `restart-domain`),
+  then check that every app on the domain answers.
 
 ---
 
