@@ -9,6 +9,7 @@ package com.divudi.core.facade;
 import com.divudi.core.data.HistoryType;
 import com.divudi.core.data.dto.StockHistoryDTO;
 import com.divudi.core.entity.pharmacy.StockHistory;
+import com.divudi.core.util.StockSnapshotRule;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.Stateless;
@@ -61,7 +62,7 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "FROM ( " +
                 "    SELECT  " +
                 "        sh.STOCKQTY, " +
-                "        COALESCE(ib.RETAILSALERATE, 0.0) AS retail_rate " +
+                "        " + StockSnapshotRule.nativeRate(StockSnapshotRule.RateKind.RETAIL, "sh", "ib") + " AS retail_rate " +
                 "    FROM STOCKHISTORY sh " +
                 "    INNER JOIN ( " +
                 "        SELECT  " +
@@ -76,7 +77,6 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "    ) AS latest ON sh.ID = latest.max_id " +
                 "    INNER JOIN ITEMBATCH ib ON sh.ITEMBATCH_ID = ib.ID " +
                 "    WHERE sh.RETIRED = 0 " +
-                "    AND sh.STOCKQTY > 0 " +
                 ") AS latest_stock";
 
             System.out.println("SQL Query: " + sql);
@@ -152,8 +152,7 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "FROM STOCKHISTORY sh " +
                 "INNER JOIN ITEMBATCH ib ON sh.ITEMBATCH_ID = ib.ID " +
                 "WHERE sh.ID IN (:ids) " +
-                "AND sh.RETIRED = 0 " +
-                "AND sh.STOCKQTY > 0";
+                "AND sh.RETIRED = 0";
 
             javax.persistence.Query valueQuery = getEntityManager().createNativeQuery(calculateValueSql);
             valueQuery.setParameter("ids", latestIds);
@@ -203,11 +202,7 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "FROM ( " +
                 "    SELECT  " +
                 "        sh.STOCKQTY, " +
-                "        CASE " +
-                "            WHEN ib.COSTRATE IS NOT NULL AND ib.COSTRATE != 0 THEN ib.COSTRATE " +
-                "            WHEN ib.PURCAHSERATE IS NOT NULL AND ib.PURCAHSERATE != 0 THEN ib.PURCAHSERATE " +
-                "            ELSE 0.0 " +
-                "        END AS cost_rate " +
+                "        " + StockSnapshotRule.nativeRate(StockSnapshotRule.RateKind.COST, "sh", "ib") + " AS cost_rate " +
                 "    FROM STOCKHISTORY sh " +
                 "    INNER JOIN ( " +
                 "        SELECT  " +
@@ -222,7 +217,6 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "    ) AS latest ON sh.ID = latest.max_id " +
                 "    INNER JOIN ITEMBATCH ib ON sh.ITEMBATCH_ID = ib.ID " +
                 "    WHERE sh.RETIRED = 0 " +
-                "    AND sh.STOCKQTY > 0 " +
                 ") AS latest_stock";
 
             System.out.println("SQL Query: " + sql);
@@ -279,7 +273,7 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "FROM ( " +
                 "    SELECT  " +
                 "        sh.STOCKQTY, " +
-                "        COALESCE(NULLIF(sh.PURCHASERATE, 0), ib.PURCAHSERATE, 0.0) AS purchase_rate " +
+                "        " + StockSnapshotRule.nativeRate(StockSnapshotRule.RateKind.PURCHASE, "sh", "ib") + " AS purchase_rate " +
                 "    FROM STOCKHISTORY sh " +
                 "    INNER JOIN ( " +
                 "        SELECT  " +
@@ -294,7 +288,6 @@ public class StockHistoryFacade extends AbstractFacade<StockHistory> {
                 "    ) AS latest ON sh.ID = latest.max_id " +
                 "    INNER JOIN ITEMBATCH ib ON sh.ITEMBATCH_ID = ib.ID " +
                 "    WHERE sh.RETIRED = 0 " +
-                "    AND sh.STOCKQTY > 0 " +
                 ") AS latest_stock";
 
             javax.persistence.Query query = getEntityManager().createNativeQuery(sql);
