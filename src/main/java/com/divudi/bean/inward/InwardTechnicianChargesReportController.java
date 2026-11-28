@@ -188,18 +188,14 @@ public class InwardTechnicianChargesReportController implements Serializable {
                 + "JOIN bf.staff st "
                 + "LEFT JOIN st.person per "
                 + "LEFT JOIN bf.fee fe "
-                + "LEFT JOIN bf.speciality fsp "
-                + "LEFT JOIN st.speciality ssp "
                 + "WHERE bf.retired = false "
                 + "AND b.retired = false "
                 + "AND b.billType IN :billTypes "
                 // Service bills (InwardBill) carry hospital fees too; only staff fees can be technician fees.
                 + "AND (b.billType <> :inwardBillType OR fe.feeType = :staffFeeType) "
                 + "AND bf.staff IS NOT NULL "
-                // Technician fee: saved category, else the fee's speciality default, else the staff's speciality default.
-                + "AND (bf.professionalFeeCategory = :technicianType "
-                + "OR (bf.professionalFeeCategory IS NULL AND fsp.defaultProfessionalFeeCategory = :technicianType) "
-                + "OR (bf.professionalFeeCategory IS NULL AND bf.speciality IS NULL AND ssp.defaultProfessionalFeeCategory = :technicianType)) "
+                // Technician fee: the saved fee category only (one rule everywhere).
+                + "AND bf.professionalFeeCategory = :technicianType "
                 + professionalFeeClassificationService.excludeCollectedByDoctor("bf");
 
         jpql = appendScopePredicate(jpql, params);
