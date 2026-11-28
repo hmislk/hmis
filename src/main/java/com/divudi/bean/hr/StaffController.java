@@ -960,7 +960,7 @@ public class StaffController implements Serializable {
             sql = "select p from Staff p where p.retired=false and "
                     + "((p.person.name) like :q or "
                     + " (p.code) like :q or "
-                    + " (p.staffCode) like :q ) and type(p) != Doctor"
+                    + " (p.staffCode) like :q ) and type(p) != Doctor and type(p) != Consultant"
                     + " order by p.person.name";
             HashMap hm = new HashMap();
             hm.put("q", "%" + query.toUpperCase() + "%");
