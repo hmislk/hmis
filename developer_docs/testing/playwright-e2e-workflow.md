@@ -102,7 +102,7 @@ $env:JAVA_HOME="<path-to-jdk>"
   route that exists but test data or setup is missing.
 - **One deployer at a time.** When several agents share one local Payara, only
   one may run `asadmin` (deploy, set, flush) at a time. Before the first `asadmin`
-  command, create a lock file (for example `~/hmis-work/RH-LOCK`) that holds your
+  command, create a lock file (for example `<work-dir>/RH-LOCK`) that holds your
   task name. If the file exists and is not yours, stop and report. Remove it when
   you finish.
 - **Leave no waits behind.** An agent that stops early must stop its own
