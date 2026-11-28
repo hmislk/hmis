@@ -2,7 +2,7 @@ package com.divudi.bean.inward;
 
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillType;
-import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.FeeType;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dto.InwardTechnicianChargeGroupDTO;
 import com.divudi.core.data.dto.InwardTechnicianChargeRowDTO;
@@ -158,12 +158,18 @@ public class InwardTechnicianChargesReportController implements Serializable {
     private List<InwardTechnicianChargeRowDTO> fetchRows() {
         boolean byFinalBill = DATE_BASIS_FINAL_BILL.equals(dateBasis);
         Map<String, Object> params = new HashMap<>();
-        params.put("billType", BillType.InwardProfessional);
-        List<BillTypeAtomic> excludedAtomics = new ArrayList<>();
-        excludedAtomics.add(BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL_CANCELLATION);
-        excludedAtomics.add(BillTypeAtomic.INWARD_THEATRE_PROFESSIONAL_FEE_BILL_CANCELLATION);
-        params.put("excludedAtomics", excludedAtomics);
+        List<BillType> billTypes = new ArrayList<>();
+        billTypes.add(BillType.InwardProfessional);
+        billTypes.add(BillType.InwardBill);
+        params.put("billTypes", billTypes);
+        params.put("inwardBillType", BillType.InwardBill);
+        params.put("staffFeeType", FeeType.Staff);
+        params.put("technicianType", InwardChargeType.TechnicianAndParamedicalCharge);
 
+        // Issue #26321: cancelled bills, their CancelledBill contra fees and Service Return (RefundBill)
+        // fees are all kept, so a cancellation shows as a negative line against the original positive one.
+        // This reverses the earlier rule (#25818, #26052) that hid cancelled fees, for this report only.
+        // Contra fees are found by retired flags only, never by billTypeAtomic (old data mixes atomics).
         String jpql = "SELECT new com.divudi.core.data.dto.InwardTechnicianChargeRowDTO("
                 + "COALESCE(pe.bhtNo, ''), "
                 + "st.id, "
@@ -171,24 +177,30 @@ public class InwardTechnicianChargesReportController implements Serializable {
                 + "per.title, "
                 + "bf.createdAt, "
                 + "bf.feeValue, "
-                + "bf.paidValue) "
+                + "bf.paidValue, "
+                + "COALESCE(b.deptId, b.insId, ''), "
+                + "CASE WHEN TYPE(b) = CancelledBill THEN 'Cancelled' "
+                + "WHEN TYPE(b) = RefundBill THEN 'Returned' ELSE 'Fee' END) "
                 + "FROM BillFee bf "
                 + "JOIN bf.bill b "
                 + "JOIN b.patientEncounter pe "
                 + (byFinalBill ? "JOIN pe.finalBill fb " : "")
                 + "JOIN bf.staff st "
                 + "LEFT JOIN st.person per "
+                + "LEFT JOIN bf.fee fe "
+                + "LEFT JOIN bf.speciality fsp "
+                + "LEFT JOIN st.speciality ssp "
                 + "WHERE bf.retired = false "
                 + "AND b.retired = false "
-                + "AND b.cancelled = false "
-                + "AND b.billType = :billType "
-                // Cancelling a fee bill also writes a negative contra bill (not flagged cancelled); leave it out
-                // so a cancelled fee disappears from the report.
-                + "AND (b.billTypeAtomic IS NULL OR b.billTypeAtomic NOT IN :excludedAtomics) "
-                // Older cancellation bills have no billTypeAtomic (#26052).
-                + "AND TYPE(b) <> CancelledBill "
-                // Fee Category = Technician Fee (never affected by the merged-fees toggle).
-                + professionalFeeClassificationService.staffCondition("bf", InwardChargeType.TechnicianAndParamedicalCharge, params);
+                + "AND b.billType IN :billTypes "
+                // Service bills (InwardBill) carry hospital fees too; only staff fees can be technician fees.
+                + "AND (b.billType <> :inwardBillType OR fe.feeType = :staffFeeType) "
+                + "AND bf.staff IS NOT NULL "
+                // Technician fee: saved category, else the fee's speciality default, else the staff's speciality default.
+                + "AND (bf.professionalFeeCategory = :technicianType "
+                + "OR (bf.professionalFeeCategory IS NULL AND fsp.defaultProfessionalFeeCategory = :technicianType) "
+                + "OR (bf.professionalFeeCategory IS NULL AND bf.speciality IS NULL AND ssp.defaultProfessionalFeeCategory = :technicianType)) "
+                + professionalFeeClassificationService.excludeCollectedByDoctor("bf");
 
         jpql = appendScopePredicate(jpql, params);
         jpql = appendAdmissionTypePredicate(jpql, params);
@@ -304,7 +316,7 @@ public class InwardTechnicianChargesReportController implements Serializable {
             sheet.createRow(r++).createCell(0).setCellValue(filterSummary);
             r++;
 
-            String[] headers = {"BHT No", "Technician Name", "Fee Added Date", "Added Fee Value", "Paid Fee Value"};
+            String[] headers = {"BHT No", "Bill No", "Type", "Technician Name", "Fee Added Date", "Added Fee Value", "Paid Fee Value"};
             Row headerRow = sheet.createRow(r++);
             for (int c = 0; c < headers.length; c++) {
                 org.apache.poi.ss.usermodel.Cell cell = headerRow.createCell(c);
@@ -316,12 +328,14 @@ public class InwardTechnicianChargesReportController implements Serializable {
                 for (InwardTechnicianChargeRowDTO row : g.getRows()) {
                     Row x = sheet.createRow(r++);
                     x.createCell(0).setCellValue(row.getBhtNo());
-                    x.createCell(1).setCellValue(row.getTechnicianName());
-                    x.createCell(2).setCellValue(row.getFeeAddedDate() != null ? dateFormat.format(row.getFeeAddedDate()) : "");
-                    org.apache.poi.ss.usermodel.Cell a = x.createCell(3);
+                    x.createCell(1).setCellValue(row.getBillNo());
+                    x.createCell(2).setCellValue(row.getType());
+                    x.createCell(3).setCellValue(row.getTechnicianName());
+                    x.createCell(4).setCellValue(row.getFeeAddedDate() != null ? dateFormat.format(row.getFeeAddedDate()) : "");
+                    org.apache.poi.ss.usermodel.Cell a = x.createCell(5);
                     a.setCellValue(row.getAddedFeeValue());
                     a.setCellStyle(moneyStyle);
-                    org.apache.poi.ss.usermodel.Cell p = x.createCell(4);
+                    org.apache.poi.ss.usermodel.Cell p = x.createCell(6);
                     p.setCellValue(row.getPaidFeeValue());
                     p.setCellStyle(moneyStyle);
                 }
@@ -357,10 +371,10 @@ public class InwardTechnicianChargesReportController implements Serializable {
         org.apache.poi.ss.usermodel.Cell lbl = row.createCell(0);
         lbl.setCellValue(label);
         lbl.setCellStyle(boldStyle);
-        org.apache.poi.ss.usermodel.Cell a = row.createCell(3);
+        org.apache.poi.ss.usermodel.Cell a = row.createCell(5);
         a.setCellValue(added);
         a.setCellStyle(boldMoneyStyle);
-        org.apache.poi.ss.usermodel.Cell p = row.createCell(4);
+        org.apache.poi.ss.usermodel.Cell p = row.createCell(6);
         p.setCellValue(paid);
         p.setCellStyle(boldMoneyStyle);
     }
@@ -395,13 +409,13 @@ public class InwardTechnicianChargesReportController implements Serializable {
             SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm");
             DecimalFormat df = new DecimalFormat("#,##0.00");
 
-            PdfPTable table = new PdfPTable(5);
+            PdfPTable table = new PdfPTable(7);
             table.setWidthPercentage(100);
-            table.setWidths(new float[]{3f, 5f, 3.5f, 3f, 3f});
-            String[] headers = {"BHT No", "Technician Name", "Fee Added Date", "Added Fee Value", "Paid Fee Value"};
+            table.setWidths(new float[]{2.6f, 3f, 2f, 4.4f, 3.2f, 2.8f, 2.8f});
+            String[] headers = {"BHT No", "Bill No", "Type", "Technician Name", "Fee Added Date", "Added Fee Value", "Paid Fee Value"};
             for (int c = 0; c < headers.length; c++) {
                 PdfPCell cell = new PdfPCell(new Phrase(headers[c], headerFont));
-                cell.setHorizontalAlignment(c >= 3 ? Element.ALIGN_RIGHT : Element.ALIGN_LEFT);
+                cell.setHorizontalAlignment(c >= 5 ? Element.ALIGN_RIGHT : Element.ALIGN_LEFT);
                 table.addCell(cell);
             }
             // Header row repeats on each page.
@@ -410,6 +424,8 @@ public class InwardTechnicianChargesReportController implements Serializable {
             for (InwardTechnicianChargeGroupDTO g : groups) {
                 for (InwardTechnicianChargeRowDTO row : g.getRows()) {
                     table.addCell(new PdfPCell(new Phrase(row.getBhtNo(), normalFont)));
+                    table.addCell(new PdfPCell(new Phrase(row.getBillNo(), normalFont)));
+                    table.addCell(new PdfPCell(new Phrase(row.getType(), normalFont)));
                     table.addCell(new PdfPCell(new Phrase(row.getTechnicianName(), normalFont)));
                     table.addCell(new PdfPCell(new Phrase(row.getFeeAddedDate() != null ? sdf.format(row.getFeeAddedDate()) : "", normalFont)));
                     table.addCell(rightCell(df.format(row.getAddedFeeValue()), normalFont));
@@ -448,7 +464,7 @@ public class InwardTechnicianChargesReportController implements Serializable {
     private void addTotalRow(PdfPTable table, String label, double added, double paid,
             com.lowagie.text.Font boldFont, DecimalFormat df) {
         PdfPCell lbl = new PdfPCell(new Phrase(label, boldFont));
-        lbl.setColspan(3);
+        lbl.setColspan(5);
         table.addCell(lbl);
         table.addCell(rightCell(df.format(added), boldFont));
         table.addCell(rightCell(df.format(paid), boldFont));

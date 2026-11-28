@@ -150,6 +150,8 @@
                                 <thead>
                                     <tr>
                                         <th>BHT No</th>
+                                        <th>Bill No</th>
+                                        <th>Type</th>
                                         <th>Technician Name</th>
                                         <th>Fee Added Date</th>
                                         <th style="text-align:right">Added Fee Value</th>
@@ -161,6 +163,8 @@
                                         <ui:repeat value="#{g.rows}" var="row">
                                             <tr>
                                                 <td><h:outputText value="#{row.bhtNo}" /></td>
+                                                <td><h:outputText value="#{row.billNo}" /></td>
+                                                <td><h:outputText value="#{row.type}" /></td>
                                                 <td><h:outputText value="#{row.technicianName}" /></td>
                                                 <td>
                                                     <h:outputText value="#{row.feeAddedDate}">
@@ -180,7 +184,7 @@
                                             </tr>
                                         </ui:repeat>
                                         <tr class="tc-subtotal">
-                                            <td colspan="3"><h:outputText value="Subtotal - #{g.technicianName}" /></td>
+                                            <td colspan="5"><h:outputText value="Subtotal - #{g.technicianName}" /></td>
                                             <td style="text-align:right">
                                                 <h:outputText value="#{g.addedFeeTotal}">
                                                     <f:convertNumber pattern="#,##0.00" />
@@ -195,7 +199,7 @@
                                     </ui:repeat>
                                     <ui:fragment rendered="#{inwardTechnicianChargesReportController.showGrandTotal and not empty inwardTechnicianChargesReportController.groups}">
                                         <tr class="tc-grand">
-                                            <td colspan="3"><h:outputText value="Grand Total" /></td>
+                                            <td colspan="5"><h:outputText value="Grand Total" /></td>
                                             <td style="text-align:right">
                                                 <h:outputText value="#{inwardTechnicianChargesReportController.grandAddedTotal}">
                                                     <f:convertNumber pattern="#,##0.00" />
