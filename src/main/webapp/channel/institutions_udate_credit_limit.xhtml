@@ -97,8 +97,9 @@
                                                 </h:inputTextarea>
                                             </h:panelGrid>
                                             <h:panelGrid id="gpDetailButtons" columns="2">
-                                                <h:commandButton id="btnSave" value="Update Credit" action="#{institutionController.updateAgentCreditLimit}" styleClass="buttons">
-                                                </h:commandButton>
+                                                <p:commandButton id="btnSave" value="Update Credit" ajax="false" icon="fa fa-save" action="#{institutionController.updateAgentCreditLimit}" styleClass="ui-button-success">
+                                                </p:commandButton>
+                                                <p:defaultCommand target="btnSave"/>
                                             </h:panelGrid>
                                         </h:panelGrid>
                                     </p:tab>
