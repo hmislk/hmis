@@ -92,16 +92,22 @@
                                     <p:inputText value="#{staffPaymentBillController.current.comments}" id="comment"/>
                                                                     </div>
                                 <div class="d-flex gap-2"> 
-                                    <h:panelGroup id="creditCard" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                        <pa:creditCard paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="creditCard">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Card'}">
+                                            <pa:creditCard paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
 
-                                    <h:panelGroup id="cheque" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                        <pa:cheque paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="cheque">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Cheque'}">
+                                            <pa:cheque paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
 
-                                    <h:panelGroup id="slip" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                        <pa:slip paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="slip">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Slip'}">
+                                            <pa:slip paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
                                 </div>
                             </p:panel>
