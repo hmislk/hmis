@@ -14,8 +14,9 @@
                 <h:form>
                     <p:panel header="Reprint" >
                         <f:facet name="header" >
+                            <div class="d-flex justify-content-between align-items-center w-100 gap-2">
                             <h:outputLabel value="Reprint" ></h:outputLabel>
-                            <hr/>
+                            <div class="d-flex align-items-center gap-2">
                             <h:panelGroup class="mx-1" rendered="#{configOptionApplicationController.getBooleanValueByKey('Need Approvel For Petty Cash Bill Cancelletion') eq false}">
                                 <p:commandButton  ajax="false" value="Cancel" action="#{pettyCashBillSearch.navigateToPettyCashCancel()}" /> 
                             </h:panelGroup>
@@ -35,8 +36,10 @@
                                 </p:commandButton>
                             </h:panelGroup>
 
-                            <p:commandButton  class="mx-1" value="Return" onclick="PF('confirmationDialog').show()">                           
+                            <p:commandButton value="Return" icon="fa fa-undo" class="ui-button-warning" onclick="PF('confirmationDialog').show()">
                             </p:commandButton>
+                            </div>
+                            </div>
                         </f:facet>
 
 

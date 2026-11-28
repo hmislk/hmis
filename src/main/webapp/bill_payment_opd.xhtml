@@ -16,14 +16,15 @@
                 <h:form>
                     <p:panel header="Reprint"  rendered="#{!billController.printPreview}">
                         <f:facet name="header">
-                            <h:outputText value="Payment For OPD Bill"/>
-                            <h:panelGrid columns="3" style="float: right" class="w-50">
-                                <p:inputText placeholder="Enter Comment" value="#{billController.comment}" style="float: right" class="p-2 w-100"/> 
-
-                                <p:commandButton value="Pay" action="#{billController.saveBillOPDCredit}" ajax="false" 
-                                                 icon="fa fa-money-bill-wave"
-                                                 class="w-50 ui-button-warning" style="float: right"/>
-                            </h:panelGrid>
+                            <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                                <h:outputText value="Payment For OPD Bill"/>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:inputText placeholder="Enter Comment" value="#{billController.comment}"/>
+                                    <p:commandButton value="Pay" action="#{billController.saveBillOPDCredit}" ajax="false"
+                                                     icon="fa fa-check"
+                                                     class="ui-button-success" style="min-width:120px"/>
+                                </div>
+                            </div>
                         </f:facet>
 
                         <p:panel>
@@ -105,7 +106,7 @@
                             </div>
 
                             <p:panel header="Bill Item Details">
-                                <p:dataTable rowIndexVar="rowIndex"
+                                <p:dataTable styleClass="p-datatable-sm" rowIndexVar="rowIndex"
                                              editable="true" value="#{billSearch.billFees2}" var="bip" >
                                     <p:ajax event="rowEdit" listener="#{billSearch.onEdit}" />  
                                     <p:ajax event="rowEditCancel" listener="#{billSearch.onEdit}" />  
@@ -159,7 +160,7 @@
                     <h:panelGroup  rendered="#{billController.printPreview}">
                         <p:panel>
                             <f:facet name="header">
-                                <p:commandButton value="Back" class="ui-button-warning mx-2" style="float: right" icon="fas fa-arrow-left" ajax="false" action="/opd_search_bill_to_pay" actionListener="#{billController.clear()}"  >
+                                <p:commandButton value="Back" class="ui-button-info ui-button-outlined" icon="fas fa-arrow-left" ajax="false" action="/opd_search_bill_to_pay" actionListener="#{billController.clear()}"  >
                                 </p:commandButton>
                                 <p:commandButton value="Print" class="ui-button-info" style="float: right" icon="fas fa-print" ajax="false" action="#"  >
                                     <p:printer target="gpBillPreview" ></p:printer>
