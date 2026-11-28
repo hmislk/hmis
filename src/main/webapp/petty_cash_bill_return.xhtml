@@ -84,16 +84,22 @@
                                     <div class="d-flex mt-1">
                                         <div class="col-3"></div>
                                         <div class="col-9">
-                                            <h:panelGroup id="creditCard" style="display: #{pettyCashBillController.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                                <pa:creditCard paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                            <h:panelGroup id="creditCard">
+                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Card'}">
+                                                    <pa:creditCard paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                                </h:panelGroup>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="cheque" style="display: #{pettyCashBillController.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                                <pa:cheque paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                            <h:panelGroup id="cheque">
+                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Cheque'}">
+                                                    <pa:cheque paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                                </h:panelGroup>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="slip" style="display: #{pettyCashBillController.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                                <pa:slip paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                            <h:panelGroup id="slip">
+                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Slip'}">
+                                                    <pa:slip paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
+                                                </h:panelGroup>
                                             </h:panelGroup>
                                         </div>
                                     </div>

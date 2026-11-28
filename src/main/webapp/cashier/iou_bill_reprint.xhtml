@@ -74,16 +74,22 @@
                                     </p:selectOneMenu>
 
                                     <div class="mx-1">
-                                        <h:panelGroup id="creditCard" style="display: #{iouBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                            <pa:creditCard paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="creditCard">
+                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Card'}">
+                                                <pa:creditCard paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="cheque" style="display: #{iouBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                            <pa:cheque paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="cheque">
+                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Cheque'}">
+                                                <pa:cheque paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="slip" style="display: #{iouBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                            <pa:slip paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="slip">
+                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Slip'}">
+                                                <pa:slip paymentMethodData="#{iouBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
                                     </div>
                                 </div>
