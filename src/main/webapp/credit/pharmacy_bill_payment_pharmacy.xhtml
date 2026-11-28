@@ -13,10 +13,11 @@
         <h:form>
             <p:panel header="Reprint"  rendered="#{!billController.printPreview}">
                 <f:facet name="header" >
-                    <h:outputLabel value="Paymetnt For Pharmacy Bill" ></h:outputLabel>
-                    <hr/>
-                    <p:commandButton value="Back To Search" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
-                    </p:commandButton>
+                    <div class="d-flex justify-content-between align-items-center w-100">
+                        <h:outputLabel value="Paymetnt For Pharmacy Bill" ></h:outputLabel>
+                        <p:commandButton value="Back To Search" ajax="false" icon="fa fa-arrow-left" class="ui-button-info ui-button-outlined" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
+                        </p:commandButton>
+                    </div>
                 </f:facet>
 
                 <p:panel>
@@ -97,7 +98,7 @@
                             </p:panelGrid>
                             <p:outputLabel value="Paying Ammount" />
                             <p:inputText value="#{billController.opdPaymentCredit}" />
-                            <p:commandButton value="Pay" action="#{billController.saveBillPharmacyCredit()}" ajax="false" />
+                            <p:commandButton value="Pay" action="#{billController.saveBillPharmacyCredit()}" ajax="false" icon="fa fa-check" class="ui-button-success" />
                         </p:panelGrid>
                     </p:panel>
                 </p:panel>
@@ -107,10 +108,10 @@
 
 
             <h:panelGroup  rendered="#{billController.printPreview}">
-                <p:commandButton value="Print" ajax="false" action="#"  >
+                <p:commandButton value="Print" icon="fa fa-print" class="ui-button-info" ajax="false" action="#"  >
                     <p:printer target="gpBillPreview" ></p:printer>
                 </p:commandButton>
-                <p:commandButton value="New Bill" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
+                <p:commandButton value="New Bill" icon="fa fa-plus" class="ui-button-warning" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
                 </p:commandButton>
 
                 <h:panelGroup   id="gpBillPreview" > 

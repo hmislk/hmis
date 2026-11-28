@@ -16,11 +16,18 @@
             <h:form  >
                 <p:panel>
                     <f:facet name="header">
-                        <div class="d-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center justify-content-between w-100">
                             <div>
                                 <h:outputText value="Staff Credit Settle"/>
                             </div>
                             <div class="d-flex gap-2">
+                                <p:commandButton 
+                                    icon="fas fa-plus" 
+                                    class="ui-button-warning" 
+                                    value="New Bill" 
+                                    ajax="false" 
+                                    action="#{staffPaymentBillController.createNewSettleBill()}"  >
+                                </p:commandButton>
                                 <p:commandButton 
                                     class="ui-button-success"
                                     icon="fas fa-check"
@@ -28,14 +35,7 @@
                                     value="Settle"
                                     action="#{staffPaymentBillController.settleStaffCredit()}"
                                     ajax="false"
-                                    style="width: 150px; ">
-                                </p:commandButton>
-                                <p:commandButton 
-                                    icon="fas fa-plus" 
-                                    class="ui-button-warning" 
-                                    value="New Bill" 
-                                    ajax="false" 
-                                    action="#{staffPaymentBillController.createNewSettleBill()}"  >
+                                    style="min-width:120px">
                                 </p:commandButton>
                             </div>
                         </div>

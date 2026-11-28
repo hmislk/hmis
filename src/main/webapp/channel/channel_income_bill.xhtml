@@ -14,23 +14,23 @@
 
                 <p:panel rendered="#{!incomeExpensessBillController.printPreview}" >
                     <f:facet name="header" >
-                        <div class="d-flex justify-content-between">
-                            <h:outputLabel value="Cashier Transaction(Income)" class="mt-2"/>
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <h:outputLabel value="Cashier Transaction(Income)" />
                             <div class="d-flex gap-2">
-                                <p:commandButton  
-                                    value="Settle" 
-                                    action="#{incomeExpensessBillController.settleIncomeBill}" 
-                                    ajax="false"  
-                                    style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;"
-                                    class="ui-button-success"
-                                    icon="fa fa-check">
-                                </p:commandButton>
                                 <p:commandButton 
                                     value="New Bill" 
                                     ajax="false" 
                                     action="#{incomeExpensessBillController.prepareNewBill()}" 
                                     icon="fa fa-plus"
                                     class="ui-button-warning">
+                                </p:commandButton>
+                                <p:commandButton  
+                                    value="Settle" 
+                                    action="#{incomeExpensessBillController.settleIncomeBill}" 
+                                    ajax="false"  
+                                    style="min-width:120px"
+                                    class="ui-button-success"
+                                    icon="fa fa-check">
                                 </p:commandButton>   
                             </div>
                         </div>
