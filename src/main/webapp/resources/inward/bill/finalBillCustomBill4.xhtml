@@ -1157,11 +1157,11 @@
                                                     <h:panelGroup style="line-height: 1.05;" rendered="#{b.netTotal ne 0}">
 
                                                         <div class="d-flex gap-3" style="font-size: 11px;">
-                                                            <h:outputLabel value="#{b.deptId}" style="width: 110px;"/>
+                                                            <h:outputLabel value="#{b.deptId}" style="min-width: 150px; flex-shrink: 0; white-space: nowrap;"/>
 
                                                             <h:outputLabel value="#{b.paymentMethod}"  style="width: 40px;" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Payment Method on Payments on Final Bill On Final Bill Print',false)}"/>
 
-                                                            <h:outputLabel value="#{b.netTotal}" style="text-align: right;">
+                                                            <h:outputLabel value="#{b.netTotal}" style="min-width: 80px; text-align: right; margin-left: 1rem;">
                                                                 <f:convertNumber pattern="#,##0.00"/>
                                                             </h:outputLabel>
 
