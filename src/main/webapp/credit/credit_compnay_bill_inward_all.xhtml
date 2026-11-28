@@ -14,9 +14,19 @@
             <h:form  >
                 <p:panel rendered="#{!cashRecieveBillController.printPreview}" >
                     <f:facet name="header" >
-                        <div class="d-flex justify-content-between align-items-center w-100">
-                            <h:outputLabel value="INWARD CREDIT BIll PAYMENT"/>
+                        <div class="d-flex justify-content-between">
+                            <h:outputLabel value="INWARD CREDIT BIll PAYMENT" class="mt-2"/>
                             <div class="d-flex gap-2">
+                                <p:commandButton 
+                                    id="btnSettle" 
+                                    value="Settle" 
+                                    action="#{cashRecieveBillController.settleBillBht}"
+                                    ajax="false"  
+                                    style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;" 
+                                    class="ui-button-success"
+                                    icon="fa fa-check">
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSettle"/>
                                 <p:commandButton 
                                     value="New Bill" 
                                     ajax="false" 
@@ -24,16 +34,6 @@
                                     icon="fa fa-plus"
                                     class="ui-button-warning">
                                 </p:commandButton>
-                                <p:commandButton 
-                                    id="btnSettle" 
-                                    value="Settle" 
-                                    action="#{cashRecieveBillController.settleBillBht}"
-                                    ajax="false"  
-                                    style="min-width:120px" 
-                                    class="ui-button-success"
-                                    icon="fa fa-check">
-                                </p:commandButton>
-                                <p:defaultCommand target="btnSettle"/>
                             </div>
                         </div>
                     </f:facet>
@@ -82,22 +82,16 @@
 
                                     <div class="col-md-12">
                                         <div>
-                                            <h:panelGroup id="creditCard">
-                                                <h:panelGroup layout="block" rendered="#{cashRecieveBillController.current.paymentMethod eq 'Card'}">
-                                                    <pa:creditCard paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="creditCard" style="display: #{cashRecieveBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
+                                                <pa:creditCard paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="cheque">
-                                                <h:panelGroup layout="block" rendered="#{cashRecieveBillController.current.paymentMethod eq 'Cheque'}">
-                                                    <pa:cheque paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="cheque" style="display: #{cashRecieveBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
+                                                <pa:cheque paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="slip">
-                                                <h:panelGroup layout="block" rendered="#{cashRecieveBillController.current.paymentMethod eq 'Slip'}">
-                                                    <pa:slip paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="slip" style="display: #{cashRecieveBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
+                                                <pa:slip paymentMethodData="#{cashRecieveBillController.paymentMethodData}"/>
                                             </h:panelGroup>
                                         </div>
                                     </div>
@@ -152,7 +146,7 @@
                                         class="ui-button-danger mx-2"/>
                                 </f:facet>     
 
-                                <p:dataTable styleClass="p-datatable-sm" value="#{cashRecieveBillController.billItems}"
+                                <p:dataTable value="#{cashRecieveBillController.billItems}"
                                              rowIndexVar="rowIndex"   var="b" id="items"
                                              rowKey="#{b.searialNo}"
                                              selectionMode="multiple"                                            
