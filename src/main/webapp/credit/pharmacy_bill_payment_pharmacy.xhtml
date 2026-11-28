@@ -13,11 +13,10 @@
         <h:form>
             <p:panel header="Reprint"  rendered="#{!billController.printPreview}">
                 <f:facet name="header" >
-                    <div class="d-flex justify-content-between align-items-center w-100">
-                        <h:outputLabel value="Paymetnt For Pharmacy Bill" ></h:outputLabel>
-                        <p:commandButton value="Back To Search" ajax="false" icon="fa fa-arrow-left" class="ui-button-info ui-button-outlined" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
-                        </p:commandButton>
-                    </div>
+                    <h:outputLabel value="Paymetnt For Pharmacy Bill" ></h:outputLabel>
+                    <hr/>
+                    <p:commandButton value="Back To Search" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
+                    </p:commandButton>
                 </f:facet>
 
                 <p:panel>
@@ -78,27 +77,21 @@
                                 </h:panelGrid>
                                 <p:inputText value="#{billController.comment}" id="comment"/>
                                 
-                                <h:panelGroup id="creditCard">
-                                    <h:panelGroup layout="block" rendered="#{billController.paymentMethod eq 'Card'}">
-                                        <pa:creditCard paymentMethodData="#{billController.paymentMethodData}"/>
-                                    </h:panelGroup>
+                                <h:panelGroup id="creditCard" style="display: #{billController.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
+                                    <pa:creditCard paymentMethodData="#{billController.paymentMethodData}"/>
                                 </h:panelGroup>
 
-                                <h:panelGroup id="cheque">
-                                    <h:panelGroup layout="block" rendered="#{billController.paymentMethod eq 'Cheque'}">
-                                        <pa:cheque paymentMethodData="#{billController.paymentMethodData}"/>
-                                    </h:panelGroup>
+                                <h:panelGroup id="cheque" style="display: #{billController.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
+                                    <pa:cheque paymentMethodData="#{billController.paymentMethodData}"/>
                                 </h:panelGroup>
 
-                                <h:panelGroup id="slip">
-                                    <h:panelGroup layout="block" rendered="#{billController.paymentMethod eq 'Slip'}">
-                                        <pa:slip paymentMethodData="#{billController.paymentMethodData}"/>
-                                    </h:panelGroup>
+                                <h:panelGroup id="slip" style="display: #{billController.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
+                                    <pa:slip paymentMethodData="#{billController.paymentMethodData}"/>
                                 </h:panelGroup>
                             </p:panelGrid>
                             <p:outputLabel value="Paying Ammount" />
                             <p:inputText value="#{billController.opdPaymentCredit}" />
-                            <p:commandButton value="Pay" action="#{billController.saveBillPharmacyCredit()}" ajax="false" icon="fa fa-check" class="ui-button-success" />
+                            <p:commandButton value="Pay" action="#{billController.saveBillPharmacyCredit()}" ajax="false" />
                         </p:panelGrid>
                     </p:panel>
                 </p:panel>
@@ -108,10 +101,10 @@
 
 
             <h:panelGroup  rendered="#{billController.printPreview}">
-                <p:commandButton value="Print" icon="fa fa-print" class="ui-button-info" ajax="false" action="#"  >
+                <p:commandButton value="Print" ajax="false" action="#"  >
                     <p:printer target="gpBillPreview" ></p:printer>
                 </p:commandButton>
-                <p:commandButton value="New Bill" icon="fa fa-plus" class="ui-button-warning" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
+                <p:commandButton value="New Bill" ajax="false" action="/credit/pharmacy_search_bill_to_pay" actionListener="#{billController.clearPharmacy()}"  >
                 </p:commandButton>
 
                 <h:panelGroup   id="gpBillPreview" > 
