@@ -100,11 +100,8 @@ $env:JAVA_HOME="<path-to-jdk>"
 - **A route that never reaches the page under test is NOT REACHED, never PASS.**
   Say which page and why. A page with no menu path is a FAIL; NOT REACHED is for a
   route that exists but test data or setup is missing.
-- **One deployer at a time.** When several agents share one local Payara, only
-  one may run `asadmin` (deploy, set, flush) at a time. Before the first `asadmin`
-  command, create a lock file (for example `<work-dir>/RH-LOCK`) that holds your
-  task name. If the file exists and is not yours, stop and report. Remove it when
-  you finish.
+- **One deployer at a time.** When several agents share one local Payara, only one may run `asadmin` (deploy, set, flush) at a time. All agents on the machine use the same lock file: `~/.hmis-locks/<payara-domain>.lock`. Before the first `asadmin` command, create it with your task name and the UTC start time. If the file exists and is not yours, stop and report. Remove it when you finish.
+- **Stale lock.** A lock older than 2 hours is stale only if no `asadmin` or deploy process runs and its owner does not answer. Then record what you saw, remove it, and take your own lock.
 - **Leave no waits behind.** An agent that stops early must stop its own
   background waits. A wait that stays alive can start a deploy later, at the same
   time as another agent.
