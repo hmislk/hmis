@@ -20,19 +20,9 @@
             <h:form  >
                 <p:panel rendered="#{!cashRecieveBillController.printPreview}" >
                     <f:facet name="header" >
-                        <div class="d-flex justify-content-between">
-                            <h:outputLabel value="PHARMACY WHOLESALE CREDIT BIll PAYMENT" class="mt-2"/>
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <h:outputLabel value="PHARMACY WHOLESALE CREDIT BIll PAYMENT"/>
                             <div class="d-flex gap-2">
-                                <p:commandButton
-                                    id="btnSettle"
-                                    value="Settle"
-                                    action="#{cashRecieveBillController.settleUniversalCreditBills()}"
-                                    ajax="false"  
-                                    style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;"
-                                    class="ui-button-success"
-                                    icon="fa fa-check">
-                                </p:commandButton>
-                                <p:defaultCommand target="btnSettle"/>
                                 <p:commandButton 
                                     value="New Bill" 
                                     ajax="false" 
@@ -40,6 +30,16 @@
                                     icon="fa fa-plus"
                                     class="ui-button-warning">
                                 </p:commandButton>
+                                <p:commandButton
+                                    id="btnSettle"
+                                    value="Settle"
+                                    action="#{cashRecieveBillController.settleUniversalCreditBills()}"
+                                    ajax="false"  
+                                    style="min-width:120px"
+                                    class="ui-button-success"
+                                    icon="fa fa-check">
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSettle"/>
                             </div>
                         </div>
                     </f:facet>
@@ -142,7 +142,7 @@
 
 
                         <div class="col-md-6">
-                            <p:dataTable value="#{cashRecieveBillController.billItems}" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{cashRecieveBillController.billItems}" 
                                          rowIndexVar="rowIndex"   var="b" id="items"
                                          selectionMode="multiple"
                                          rowKey="#{b.searialNo}" selection="#{cashRecieveBillController.selectedBillItems}"
