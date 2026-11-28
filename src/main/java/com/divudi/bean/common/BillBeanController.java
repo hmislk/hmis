@@ -3178,16 +3178,16 @@ public class BillBeanController implements Serializable {
 
         f.setCreatedAt(new Date());
 
+        Bill parentBill = billItem.getBill();
+        Department billDepartment = parentBill != null ? parentBill.getDepartment() : null;
         if (billItem.getItem().getDepartment() != null) {
             f.setDepartment(billItem.getItem().getDepartment());
-        } else {
-            f.setDepartment(billItem.getBill().getDepartment());
+        } else if (billDepartment != null) {
+            f.setDepartment(billDepartment);
+        } else if (sessionController != null) {
+            f.setDepartment(sessionController.getDepartment());
         }
-        if (billItem.getItem().getInstitution() != null) {
-            f.setInstitution(billItem.getItem().getInstitution());
-        } else {
-            f.setInstitution(billItem.getBill().getDepartment().getInstitution());
-        }
+        f.setInstitution(resolveBillFeeInstitution(billItem.getItem(), parentBill));
         if (i.getStaff() != null) {
             f.setStaff(i.getStaff());
         } else {
@@ -3197,6 +3197,29 @@ public class BillBeanController implements Serializable {
 
         return f;
 
+    }
+
+    /**
+     * Institution for a new BillFee. Order: item institution, bill department's
+     * institution, bill institution, logged department's institution. Never
+     * throws; returns null when none is known.
+     */
+    Institution resolveBillFeeInstitution(Item item, Bill bill) {
+        if (item != null && item.getInstitution() != null) {
+            return item.getInstitution();
+        }
+        if (bill != null) {
+            if (bill.getDepartment() != null && bill.getDepartment().getInstitution() != null) {
+                return bill.getDepartment().getInstitution();
+            }
+            if (bill.getInstitution() != null) {
+                return bill.getInstitution();
+            }
+        }
+        if (sessionController != null && sessionController.getDepartment() != null) {
+            return sessionController.getDepartment().getInstitution();
+        }
+        return null;
     }
 
     public void saveEncounterComponents(List<Bill> bills, Bill batchBill, WebUser user) {
