@@ -15,14 +15,13 @@
                     
                     <p:panel>
                         <f:facet name="header" >
-                            <div class="d-flex align-items-center justify-content-between w-100">
+                            <div class="d-flex align-items-center justify-content-between">
                                 <div>
                                     <h:outputLabel value="Petty Cash Return" ></h:outputLabel>
                                 </div>
                                 <div>
                                     <p:commandButton  
-                                        class="ui-button-warning" 
-                                        style="min-width:120px"
+                                        class="mx-1 ui-button-warning" 
                                         icon="fas fa-arrow-rotate-left" 
                                         value="Return" 
                                         ajax="false"
@@ -85,22 +84,16 @@
                                     <div class="d-flex mt-1">
                                         <div class="col-3"></div>
                                         <div class="col-9">
-                                            <h:panelGroup id="creditCard">
-                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Card'}">
-                                                    <pa:creditCard paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="creditCard" style="display: #{pettyCashBillController.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
+                                                <pa:creditCard paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="cheque">
-                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Cheque'}">
-                                                    <pa:cheque paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="cheque" style="display: #{pettyCashBillController.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
+                                                <pa:cheque paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
                                             </h:panelGroup>
 
-                                            <h:panelGroup id="slip">
-                                                <h:panelGroup layout="block" rendered="#{pettyCashBillController.paymentMethod eq 'Slip'}">
-                                                    <pa:slip paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
-                                                </h:panelGroup>
+                                            <h:panelGroup id="slip" style="display: #{pettyCashBillController.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
+                                                <pa:slip paymentMethodData="#{pettyCashBillController.paymentMethodData}"/>
                                             </h:panelGroup>
                                         </div>
                                     </div>

@@ -14,9 +14,8 @@
                 <h:form>
                     <p:panel header="Reprint" >
                         <f:facet name="header" >
-                            <div class="d-flex justify-content-between align-items-center w-100 gap-2">
                             <h:outputLabel value="Reprint" ></h:outputLabel>
-                            <div class="d-flex align-items-center gap-2">
+                            <hr/>
                             <h:panelGroup class="mx-1" rendered="#{configOptionApplicationController.getBooleanValueByKey('Need Approvel For Petty Cash Bill Cancelletion') eq false}">
                                 <p:commandButton  ajax="false" value="Cancel" action="#{pettyCashBillSearch.navigateToPettyCashCancel()}" /> 
                             </h:panelGroup>
@@ -36,10 +35,8 @@
                                 </p:commandButton>
                             </h:panelGroup>
 
-                            <p:commandButton value="Return" icon="fa fa-undo" class="ui-button-warning" onclick="PF('confirmationDialog').show()">
+                            <p:commandButton  class="mx-1" value="Return" onclick="PF('confirmationDialog').show()">                           
                             </p:commandButton>
-                            </div>
-                            </div>
                         </f:facet>
 
 
@@ -77,22 +74,16 @@
                                     </p:selectOneMenu>
 
                                     <div class="mx-1">
-                                        <h:panelGroup id="creditCard">
-                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Card'}">
-                                                <pa:creditCard paymentMethodData="#{iouBillController.paymentMethodData}"/>
-                                            </h:panelGroup>
+                                        <h:panelGroup id="creditCard" style="display: #{iouBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
+                                            <pa:creditCard paymentMethodData="#{iouBillController.paymentMethodData}"/>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="cheque">
-                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Cheque'}">
-                                                <pa:cheque paymentMethodData="#{iouBillController.paymentMethodData}"/>
-                                            </h:panelGroup>
+                                        <h:panelGroup id="cheque" style="display: #{iouBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
+                                            <pa:cheque paymentMethodData="#{iouBillController.paymentMethodData}"/>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="slip">
-                                            <h:panelGroup layout="block" rendered="#{iouBillController.current.paymentMethod eq 'Slip'}">
-                                                <pa:slip paymentMethodData="#{iouBillController.paymentMethodData}"/>
-                                            </h:panelGroup>
+                                        <h:panelGroup id="slip" style="display: #{iouBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
+                                            <pa:slip paymentMethodData="#{iouBillController.paymentMethodData}"/>
                                         </h:panelGroup>
                                     </div>
                                 </div>
