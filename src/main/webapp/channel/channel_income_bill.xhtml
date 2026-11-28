@@ -24,14 +24,15 @@
                                     icon="fa fa-plus"
                                     class="ui-button-warning">
                                 </p:commandButton>
-                                <p:commandButton  
+                                <p:commandButton id="btnSettle"  
                                     value="Settle" 
                                     action="#{incomeExpensessBillController.settleIncomeBill}" 
                                     ajax="false"  
                                     style="min-width:120px"
                                     class="ui-button-success"
                                     icon="fa fa-check">
-                                </p:commandButton>   
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSettle"/>   
                             </div>
                         </div>
                     </f:facet>
