@@ -30,7 +30,7 @@
                     </h:panelGrid>
                 </h:panelGrid>
                 <p:panel id="reportPrint" styleClass="summeryBorder noBorder">
-                    <p:dataTable value="#{channelReportTempController.agencies}" var="a" id="tbl1"
+                    <p:dataTable value="#{channelReportTempController.agencies}" var="a" id="tbl1" styleClass="p-datatable-sm"
                                  rowIndexVar="i" rowStyleClass="#{a.inactive ? 'redText':'' }">
                         <f:facet name="header">
                             <p:outputLabel value="#{sessionController.loggedUser.institution.name}" />
