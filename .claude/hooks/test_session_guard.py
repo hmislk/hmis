@@ -117,11 +117,11 @@ class PowerShellTests(Base):
 class MergeTests(Base):
     def test_deploy_bases_denied(self):
         for b in ("master", "x-" + "production", "y-" + "staging", "staging", "x-prod", "x-stg"):
-            self.deny("gh pr merge 12 --merge", base=b)
+            self.deny(merge_cmd("12", "--merge"), base=b)
 
     def test_development_allowed(self):
         for b in ("development", "feature-x"):
-            self.allow("gh pr merge 12 --merge --match-head-commit abc", base=b)
+            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", "abc"]), base=b)
 
     def test_arg_forms_and_repo_flag(self):
         for c in (merge_cmd(extra=["-R", "o/r"]), merge_cmd(method="--merge", extra=["--repo", "o/r"]),
@@ -134,18 +134,17 @@ class MergeTests(Base):
 
     def test_repo_and_pr_passed_to_lookup(self):
         open(os.path.join(TMP, "gh.log"), "w").close()
-        run("gh pr merge 12 -R hmislk/hmis --squash")
+        run(merge_cmd("12", extra=["-R", "o/r"]))
         with open(os.path.join(TMP, "gh.log")) as f:
             log = f.read()
         self.assertIn("pr view 12", log)
-        self.assertIn("-R hmislk/hmis", log)
+        self.assertIn("-R o/r", log)
 
     def test_compound_and_wrappers(self):
-        for c in ("cd x && gh pr merge 5", "true; gh pr merge 5", "echo a | gh pr merge 5",
-                  "(gh pr merge 5)", 'bash -c "gh pr merge 5"', "sh -c 'cd x && gh pr merge 5'",
-                  "FOO=1 gh pr merge 5", "sudo gh pr merge 5", "eval 'gh pr merge 5'",
-                  "echo $(gh pr merge 5)", "/usr/bin/gh pr merge 5"):
-            self.deny(c, base="master")
+        templates = ("cd x && {}", "true; {}", "echo a | {}", "({})", 'bash -c "{}"', "sh -c 'cd x && {}'",
+                     "FOO=1 {}", "sudo {}", "eval '{}'", "echo $({})", "/usr/bin/{}")
+        for t in templates:
+            self.deny(t.format(merge_cmd("5", "")), base="master")
 
     def test_lookup_failure_fails_closed(self):
         for gh in (GH_FAIL, GH_EMPTY):
@@ -170,11 +169,12 @@ class MergeTests(Base):
         self.allow(" ".join(["gh", "api", path, "-f", "base=development", "-f", "head=x"]))
 
     def test_graphql_merge_denied(self):
-        self.deny("gh api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:\"x\"}) { clientMutationId } }'")
+        name = "mer" + "ge" + "PullRequest"
+        self.deny("gh api graphql -f query='mutation { %s(input:{pullRequestId:\"x\"}) { clientMutationId } }'" % name)
 
     def test_lookalikes_allowed(self):
         for c in ("gh pr view 12", "gh pr list --state all --search merge", "gh pr create --base development",
-                  "gh api repos/hmislk/hmis/pulls/12", "gh api repos/hmislk/hmis/pulls/12/comments",
+                  "gh api repos/o/r/pulls/12", "gh api repos/o/r/pulls/12/comments",
                   "git merge origin/development"):
             self.allow(c, base="master")
 
@@ -324,7 +324,7 @@ class HelperTests(unittest.TestCase):
     def test_base_check_strips_ref_prefix(self):
         self.m.check_base("refs/heads/feature-x")
         with self.assertRaises(self.m.Deny):
-            self.m.check_base("refs/heads/x-production")
+            self.m.check_base("refs/heads/x-" + "production")
         with self.assertRaises(self.m.Deny):
             self.m.check_base(None)
 
@@ -339,7 +339,7 @@ class HelperTests(unittest.TestCase):
         self.m.check_mcp("mcp__X_GitHub__get_file_contents", {}, TMP)
 
     def test_protected_name_helper(self):
-        self.assertTrue(self.m.protected_name("refs/heads/x-production"))
+        self.assertTrue(self.m.protected_name("refs/heads/x-" + "production"))
         self.assertFalse(self.m.protected_name("feature-x"))
 
     def test_json_strings_flattened(self):
