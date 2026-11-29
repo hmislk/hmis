@@ -32,6 +32,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.Person;
@@ -54,6 +55,12 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.BillService;
+import com.divudi.service.opd.OpdPreSettleException;
+import com.divudi.service.opd.OpdPreSettlePaymentRows;
+import com.divudi.service.opd.OpdPreSettleRequest;
+import com.divudi.service.opd.OpdPreSettleWriter;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import java.io.Serializable;
 import java.text.DecimalFormat;
@@ -127,6 +134,12 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     private StaffFacade staffFacade;
     @EJB
     BillService billService;
+    @EJB
+    OpdPreSettleWriter opdPreSettleWriter;
+    @Inject
+    PatientDepositController patientDepositController;
+
+    private static final Logger LOGGER = Logger.getLogger(OpdPreSettleController.class.getName());
 
 /////////////////////////
     Item selectedAlternative;
@@ -369,6 +382,18 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     @Inject
     private PaymentSchemeController paymentSchemeController;
 
+    /**
+     * What the patient can pay with Patient Deposit: the balance of the patient's
+     * deposit record (the one the Patient Deposit receipt raises) plus the credit
+     * limit, as the normal OPD bill checks it (#26260).
+     */
+    private double depositAvailableForPurchase(Patient patient) {
+        PatientDeposit pd = patientDepositController.checkDepositOfThePatient(patient, getSessionController().getDepartment());
+        double balance = (pd == null || pd.getBalance() == null) ? 0.0 : pd.getBalance();
+        double creditLimitAbsolute = patient.getCreditLimit() == null ? 0.0 : Math.abs(patient.getCreditLimit());
+        return balance + creditLimitAbsolute;
+    }
+
     private boolean errorCheckForSaleBill() {
         if (getPaymentSchemeController().checkPaymentMethodError(paymentMethod, getPaymentMethodData())) {
             return true;
@@ -378,14 +403,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 JsfUtil.addErrorMessage("Patient has not account. Can't proceed with Patient Deposits");
                 return true;
             }
-            double creditLimitAbsolute = Math.abs(preBill.getPatient().getCreditLimit());
-            double runningBalance;
-            if (preBill.getPatient().getRunningBalance() != null) {
-                runningBalance = preBill.getPatient().getRunningBalance();
-            } else {
-                runningBalance = 0.0;
-            }
-            double availableForPurchase = runningBalance + creditLimitAbsolute;
+            double availableForPurchase = depositAvailableForPurchase(preBill.getPatient());
 
             if (netTotal > availableForPurchase) {
                 JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
@@ -400,11 +418,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 return true;
             }
         }
-        if (toStaff != null && getPaymentMethod() == PaymentMethod.Staff) {
-            staffBean.updateStaffCredit(toStaff, netTotal);
-            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
-        }
-
         if (paymentMethod == PaymentMethod.Staff_Welfare) {
             if (toStaff == null) {
                 JsfUtil.addErrorMessage("Please select Staff Member under welfare.");
@@ -440,14 +453,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                         JsfUtil.addErrorMessage("Patient has not account. Can't proceed with Patient Deposits");
                         return true;
                     }
-                    double creditLimitAbsolute = Math.abs(getPreBill().getPatient().getCreditLimit());
-                    double runningBalance;
-                    if (getPreBill().getPatient().getRunningBalance() != null) {
-                        runningBalance = getPreBill().getPatient().getRunningBalance();
-                    } else {
-                        runningBalance = 0.0;
-                    }
-                    double availableForPurchase = runningBalance + creditLimitAbsolute;
+                    double availableForPurchase = depositAvailableForPurchase(getPreBill().getPatient());
 
                     if (cd.getPaymentMethodData().getPatient_deposit().getTotalValue() > availableForPurchase) {
                         JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
@@ -509,6 +515,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
 
             getPaymentMethodData().getPatient_deposit().setTotalValue(netTotal);
+            PatientDeposit pd = patientDepositController.checkDepositOfThePatient(preBill.getPatient(), getSessionController().getDepartment());
+            if (pd != null && pd.getId() != null) {
+                getPaymentMethodData().getPatient_deposit().setPatientDepost(pd);
+            }
         }
         if (paymentMethod == PaymentMethod.Card) {
             getPaymentMethodData().getCreditCard().setTotalValue(netTotal);
@@ -522,7 +532,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         }
     }
 
-    private void saveSettlingBatchBill() {
+    private boolean saveSettlingBatchBill() {
         getSaleBill().copy(getPreBill());
         getSaleBill().copyValue(getPreBill());
         getSaleBill().setBalance(getSaleBill().getNetTotal());
@@ -549,60 +559,59 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
 
         getSaleBill().setSessionId(billNumberBean.generateDailyBillNumberForOpd(getPreBill().getDepartment()));
 
-        if (getSaleBill().getId() == null) {
-            getBillFacade().create(getSaleBill());
-        }
-        getSaleBill().setPayments(createPayment(getSaleBill(), getSaleBill().getPaymentMethod()));
-        if (getSaleBill().getId() == null) {
-            getBillFacade().create(getSaleBill());
-        } else {
-            getBillFacade().editAndCommit(getSaleBill());
-        }
+        OpdPreSettleRequest request = new OpdPreSettleRequest();
+        request.setSaleBill(getSaleBill());
+        request.setPreBill(getPreBill());
+        request.setPreIndividualBills(billController.billsOfBatchBill(getPreBill()));
+        request.setLoggedUser(getSessionController().getLoggedUser());
+        request.setPreBillPaymentMethod(getPreBill().getPaymentMethod());
+        request.setPaymentMethodData(getPaymentMethodData());
+        request.captureBillState();
+        List<Payment> payments;
 
-        updateSettledBatchBill();
+        // One transaction: the bill, its payments and the links commit together or not at all (#26246).
+        try {
+            payments = buildPayments(getSaleBill(), getSaleBill().getPaymentMethod(), request);
+            request.setPayments(payments);
+            if (toStaff != null && paymentMethod == PaymentMethod.Staff) {
+                // Single Staff method: the credit is saved by the writer, in the same transaction.
+                request.addStaffCredit(toStaff, netTotal);
+            }
+            if (paymentMethod == PaymentMethod.PatientDeposit) {
+                // Single Patient Deposit method: lower the patient balance and the deposit record, as the normal OPD bill does (#26260).
+                final Patient depositPatient = getSaleBill().getPatient();
+                final Double balanceBefore = depositPatient.getRunningBalance();
+                request.addUndo(() -> depositPatient.setRunningBalance(balanceBefore));
+                depositPatient.setRunningBalance((balanceBefore == null ? 0.0 : balanceBefore) - getSaleBill().getNetTotal());
+                request.getPatientsToSave().add(depositPatient);
+                request.addDepositUse(depositPatient, getSaleBill().getNetTotal());
+            }
+            billsOfBatchBilledBill = opdPreSettleWriter.settle(request);
+        } catch (RuntimeException e) {
+            request.restore();
+            LOGGER.log(Level.SEVERE, "OPD pre-bill settle failed; nothing was saved", e);
+            if (e instanceof OpdPreSettleException) {
+                JsfUtil.addErrorMessage(e.getMessage());
+            } else {
+                JsfUtil.addErrorMessage("The bill was not saved. Nothing was changed. Please try again.");
+            }
+            return false;
+        }
+        // The bill is committed; a busy drawer must not undo it, so the drawer is updated after.
+        // The writer saved the pre-bills with edit(); drop them from the shared cache as editAndCommit did.
+        getBillFacade().evictFromSharedCache(getPreBill().getId());
+        for (Bill individualPreBill : request.getPreIndividualBills()) {
+            getBillFacade().evictFromSharedCache(individualPreBill.getId());
+        }
+        drawerController.updateDrawerForIns(payments);
+        for (int i = 0; i < request.getStaffCredits().size(); i++) {
+            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
+        }
+        return true;
     }
 
-    public Bill createNewBilledBillfromPreBill(Bill inputPreBill) {
-        Bill outputBilledBill = new BilledBill();
-        outputBilledBill.copy(inputPreBill);
-        outputBilledBill.copyValue(inputPreBill);
-        outputBilledBill.setBalance(0.0);
-        outputBilledBill.setBillClassType(BillClassType.BilledBill);
-        outputBilledBill.setBillType(BillType.OpdBill);
-        outputBilledBill.setBillTypeAtomic(BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);
-
-        outputBilledBill.setDepartment(getSessionController().getLoggedUser().getDepartment());
-        outputBilledBill.setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
-
-        getBillBean().setBills(billsOfBatchBillPre);
-
-        outputBilledBill.setBillDate(new Date());
-        outputBilledBill.setBillTime(new Date());
-        outputBilledBill.setCreatedAt(Calendar.getInstance().getTime());
-        outputBilledBill.setCreater(getSessionController().getLoggedUser());
-
-        outputBilledBill.setReferenceBill(inputPreBill);
-
-        outputBilledBill.setBackwardReferenceBill(getSaleBill());
-
-        outputBilledBill.setInsId(inputPreBill.getInsId());
-        outputBilledBill.setDeptId(inputPreBill.getDeptId());
-
-        if (outputBilledBill.getId() == null) {
-            getBillFacade().create(outputBilledBill);
-        }
-
-        if (outputBilledBill.getId() == null) {
-            getBillFacade().create(outputBilledBill);
-        } else {
-            getBillFacade().editAndCommit(outputBilledBill);
-        }
-        inputPreBill.setReferenceBill(outputBilledBill);
-        getBillFacade().editAndCommit(inputPreBill);
-        return outputBilledBill;
-    }
-
-    public List<Payment> createPayment(Bill bill, PaymentMethod pm) {
+    /** Builds the payments of the settle in memory. Nothing is saved here; the writer saves them in its transaction. */
+    private List<Payment> buildPayments(Bill bill, PaymentMethod pm, OpdPreSettleRequest request) {
         List<Payment> ps = new ArrayList<>();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             for (ComponentDetail cd : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
@@ -613,54 +622,13 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 p.setCreatedAt(new Date());
                 p.setCreater(getSessionController().getLoggedUser());
                 p.setPaymentMethod(cd.getPaymentMethod());
-
-                switch (cd.getPaymentMethod()) {
-                    case Card:
-                        p.setBank(cd.getPaymentMethodData().getCreditCard().getInstitution());
-                        p.setCreditCardRefNo(cd.getPaymentMethodData().getCreditCard().getNo());
-                        p.setPaidValue(cd.getPaymentMethodData().getCreditCard().getTotalValue());
-                        p.setComments(cd.getPaymentMethodData().getCreditCard().getComment());
-                        break;
-                    case Cheque:
-                        p.setChequeDate(cd.getPaymentMethodData().getCheque().getDate());
-                        p.setChequeRefNo(cd.getPaymentMethodData().getCheque().getNo());
-                        p.setPaidValue(cd.getPaymentMethodData().getCheque().getTotalValue());
-                        p.setComments(cd.getPaymentMethodData().getCheque().getComment());
-                        break;
-                    case Cash:
-                        p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
-                        break;
-                    case ewallet:
-
-                    case Agent:
-                    case Credit:
-                        p.setReferenceNo(cd.getPaymentMethodData().getCredit().getReferralNo());
-                        p.setComments(cd.getPaymentMethodData().getCredit().getComment());
-                    case PatientDeposit:
-                        if (getSaleBill().getPatient().getRunningBalance() != null) {
-                            getSaleBill().getPatient().setRunningBalance(getSaleBill().getPatient().getRunningBalance() - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        } else {
-                            getSaleBill().getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        }
-                        getPatientFacade().edit(getSaleBill().getPatient());
-                    case Slip:
-                        p.setPaidValue(cd.getPaymentMethodData().getSlip().getTotalValue());
-                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
-                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
-                        p.setComments(cd.getPaymentMethodData().getSlip().getComment());
-                    case OnCall:
-                    case OnlineSettlement:
-                    case Staff:
-                        p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
-                            staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
-                        }
-                    case YouOweMe:
-                    case MultiplePaymentMethods:
+                if (cd.getPaymentMethod() == PaymentMethod.PatientDeposit) {
+                    // The deposit record is lowered by the amount of this row, in the writer's transaction (#26260).
+                    request.addDepositUse(bill.getPatient(), cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                 }
 
-                paymentFacade.create(p);
+                OpdPreSettlePaymentRows.fillMultipleRow(p, cd, getSaleBill().getPatient(), request);
+
                 ps.add(p);
             }
 
@@ -677,43 +645,32 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 case Card:
                     p.setBank(paymentMethodData.getCreditCard().getInstitution());
                     p.setCreditCardRefNo(paymentMethodData.getCreditCard().getNo());
-                    p.setPaidValue(paymentMethodData.getCreditCard().getTotalValue());
                     p.setComments(paymentMethodData.getCreditCard().getComment());
                     break;
                 case Cheque:
                     p.setChequeDate(paymentMethodData.getCheque().getDate());
                     p.setChequeRefNo(paymentMethodData.getCheque().getNo());
-                    p.setPaidValue(paymentMethodData.getCheque().getTotalValue());
                     p.setComments(paymentMethodData.getCheque().getComment());
                     break;
-                case Cash:
-                    p.setPaidValue(paymentMethodData.getCash().getTotalValue());
-                    break;
                 case ewallet:
-
                 case Agent:
                 case Credit:
                     p.setReferenceNo(paymentMethodData.getCredit().getReferralNo());
                     p.setComments(paymentMethodData.getCredit().getComment());
-                case PatientDeposit:
+                    break;
                 case Slip:
                     p.setBank(paymentMethodData.getSlip().getInstitution());
-                    p.setPaidValue(paymentMethodData.getSlip().getTotalValue());
                     p.setRealizedAt(paymentMethodData.getSlip().getDate());
                     p.setComments(paymentMethodData.getSlip().getComment());
-                case OnCall:
-                case OnlineSettlement:
-                case Staff:
-                case YouOweMe:
-                case MultiplePaymentMethods:
+                    break;
+                default:
+                    break;
             }
 
             p.setPaidValue(p.getBill().getNetTotal());
-            paymentFacade.create(p);
 
             ps.add(p);
         }
-        drawerController.updateDrawerForIns(ps);
         return ps;
     }
 
@@ -746,48 +703,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         getBillFacade().editAndCommit(individualBill);
 
         return savingSettlingIndividualBill;
-    }
-
-    private void updateSettledBatchBill() {
-        getPreBill().setReferenceBill(getSaleBill());
-        getBillFacade().editAndCommit(getPreBill());
-
-    }
-
-    private void saveIndividualBilledBillsOfPreBatchBill() {
-        billsOfBatchBilledBill = new ArrayList<>();
-        for (Bill individualBillsOfPreBatchBill : billController.billsOfBatchBill(preBill)) {
-
-            Bill newlyCreatedIndividualBilledBillOfBilledBatchBill = createNewBilledBillfromPreBill(individualBillsOfPreBatchBill);
-
-            for (BillItem tbi : individualBillsOfPreBatchBill.getBillItems()) {
-                BillItem newBillItem = new BillItem();
-                newBillItem.copy(tbi);
-                newBillItem.setBill(newlyCreatedIndividualBilledBillOfBilledBatchBill);
-                newBillItem.setCreatedAt(Calendar.getInstance().getTime());
-                newBillItem.setCreater(getSessionController().getLoggedUser());
-                if (newBillItem.getId() == null) {
-                    getBillItemFacade().create(newBillItem);
-                } else {
-                    getBillItemFacade().edit(newBillItem);
-                }
-                String sql = "Select bf From BillFee bf where bf.retired=false and bf.billItem.id=" + tbi.getId();
-                List<BillFee> preBillItemFees = getBillFeeFacade().findByJpql(sql);
-                List<BillFee> newBillBillItemFees = createNewBillItemFeesForBilledBillFromPreBillItem(preBillItemFees, newBillItem);
-                newBillItem.setBillFees(newBillBillItemFees);
-                newlyCreatedIndividualBilledBillOfBilledBatchBill.getBillItems().add(newBillItem);
-                newlyCreatedIndividualBilledBillOfBilledBatchBill.getBillFees().addAll(newBillBillItemFees);
-
-            }
-
-            newlyCreatedIndividualBilledBillOfBilledBatchBill.setPaymentMethod(getSaleBill().getPaymentMethod());
-
-            getBillBean().setPaymentMethodData(newlyCreatedIndividualBilledBillOfBilledBatchBill, getPreBill().getPaymentMethod(), paymentMethodData);
-
-            getBillFacade().editAndCommit(newlyCreatedIndividualBilledBillOfBilledBatchBill);
-            getBillFacade().editAndCommit(preBill);
-            billsOfBatchBilledBill.add(newlyCreatedIndividualBilledBillOfBilledBatchBill);
-        }
     }
 
     private void saveOpdIndividualBillItems(Bill individualPreBill, Bill newlyCreatedSettlingIndividualBill) {
@@ -827,24 +742,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
 
     }
 
-    public List<BillFee> createNewBillItemFeesForBilledBillFromPreBillItem(List<BillFee> preBillFees, BillItem newBilledBillItem) {
-        List<BillFee> nbfs = new ArrayList<>();
-        for (BillFee bfo : preBillFees) {
-            BillFee nbf = new BillFee();
-            nbf.copy(bfo);
-            nbf.setCreatedAt(Calendar.getInstance().getTime());
-            nbf.setCreater(sessionController.getLoggedUser());
-            nbf.setBillItem(newBilledBillItem);
-            nbf.setBill(newBilledBillItem.getBill());
-
-            if (nbf.getId() == null) {
-                getBillFeeFacade().create(nbf);
-            }
-            nbfs.add(nbf);
-        }
-        return nbfs;
-    }
-
     public void settleBillWithPay2() {
         if (!billSettlingStarted.compareAndSet(false, true)) {
             return;
@@ -868,8 +765,9 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             JsfUtil.addErrorMessage("Tendered Amount is lower than Total");
             return;
         }
-        saveSettlingBatchBill();
-        saveIndividualBilledBillsOfPreBatchBill();
+        if (!saveSettlingBatchBill()) {
+            return;
+        }
 
 //        getPreBill().getCashBillsPre().add(getSaleBill());
         getBillFacade().editAndCommit(getPreBill());
@@ -954,14 +852,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 JsfUtil.addErrorMessage("Patient has not account. Can't proceed with Patient Deposits");
                 return true;
             }
-            double creditLimitAbsolute = Math.abs(preBill.getPatient().getCreditLimit());
-            double runningBalance;
-            if (preBill.getPatient().getRunningBalance() != null) {
-                runningBalance = preBill.getPatient().getRunningBalance();
-            } else {
-                runningBalance = 0.0;
-            }
-            double availableForPurchase = runningBalance + creditLimitAbsolute;
+            double availableForPurchase = depositAvailableForPurchase(preBill.getPatient());
 
             if (netTotal > availableForPurchase) {
                 JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
@@ -973,8 +864,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 JsfUtil.addSuccessMessage("Select the Staff");
                 return true;
             }
-            staffBean.updateStaffCredit(toStaff, netTotal);
-            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
             return false;
         } else if (paymentMethod == PaymentMethod.Staff_Welfare) {
             if (toStaff == null) {
@@ -1009,14 +898,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                         JsfUtil.addErrorMessage("Patient has not account. Can't proceed with Patient Deposits");
                         return true;
                     }
-                    double creditLimitAbsolute = Math.abs(getPreBill().getPatient().getCreditLimit());
-                    double runningBalance;
-                    if (getPreBill().getPatient().getRunningBalance() != null) {
-                        runningBalance = getPreBill().getPatient().getRunningBalance();
-                    } else {
-                        runningBalance = 0.0;
-                    }
-                    double availableForPurchase = runningBalance + creditLimitAbsolute;
+                    double availableForPurchase = depositAvailableForPurchase(getPreBill().getPatient());
 
                     if (cd.getPaymentMethodData().getPatient_deposit().getTotalValue() > availableForPurchase) {
                         JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
@@ -1070,8 +952,9 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
         }
 
-        saveSettlingBatchBill();
-        saveIndividualBilledBillsOfPreBatchBill();
+        if (!saveSettlingBatchBill()) {
+            return;
+        }
 
         getBillFacade().editAndCommit(getPreBill());
         setBill(getBillFacade().find(getSaleBill().getId()));
@@ -1191,12 +1074,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
 
         // saveSettlingBatchBill();
         // saveOpdBillsOfBatchBill();
-        return (BilledBill) getSaleBill();
-    }
-
-    public BilledBill createIndividualBilledBillForIndividualPreBill(Bill preBill) {
-        setPreBill(preBill);
-        saveIndividualBilledBillsOfPreBatchBill();
         return (BilledBill) getSaleBill();
     }
 
