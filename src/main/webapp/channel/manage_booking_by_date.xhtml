@@ -826,7 +826,7 @@
                                                         icon="fas fa-trash"
                                                         disabled="#{bookingControllerViewScope.checkItemIsSessionInstance(bi)}"
                                                         class="ui-button-danger"
-                                                        update="@form"
+                                                        update="@form :growl"
                                                         process="@this"
                                                         action="#{bookingControllerViewScope.removeAddedAditionalItem()}"
                                                         >
@@ -1498,7 +1498,6 @@
                         <p:tab title="Refund" id="refund"   disabled="#{!webUserController.hasPrivilege('ChannelBookingRefund')}">                          
 
                             <h:panelGroup id="pnlRefundTab" layout="block">
-                                <p:messages id="msgRefundErrors" severity="error,warn" showDetail="false" closable="true"/>
                                 <h:panelGroup id="pnlRefundMethod" layout="block" styleClass="d-flex gap-2 mb-2" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
                                     <p:outputLabel value="Refund Method" class="mt-2"/>
                                     <p:selectOneMenu id="cmbRefundMethod" title="Method used to pay the money back" value="#{bookingControllerViewScope.refundPaymentMethod}">
