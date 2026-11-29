@@ -13,6 +13,12 @@
         <h:form>
 
             <p:panel rendered="#{!transferIssueForRequestsController.printPreview}">
+                <!-- Enter key: fires Issue (it has a confirm prompt). Never Config or another button. -->
+                <p:defaultCommand target="btnSettleIssue" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}" />
+                <!-- Draft-workflow mode: Issue is not rendered, so Enter fires a hidden no-op button instead of Config. -->
+                <p:commandButton id="btnEnterNoOp" type="button" style="display:none" tabindex="-1" rendered="#{!(!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode)}" />
+                <p:defaultCommand target="btnEnterNoOp" rendered="#{!(!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode)}" />
+
 
                 <f:facet name="header" >
                     <div class="d-flex justify-content-between align-items-center w-100">
@@ -36,7 +42,7 @@
                 </f:facet>
 
                 <div class="row" >
-                    <div class="col-8" >
+                    <div class="col-12 col-xxl-8" >
                         <p:panel >
                             <f:facet name="header" >  
                                 <h:outputLabel styleClass="fas fa-list" />
@@ -170,7 +176,7 @@
                             </p:dataTable>  
                         </p:panel>
                     </div>
-                    <div class="col-4" >
+                    <div class="col-12 col-xxl-4" >
                         <p:panel >
                             <f:facet name="header" >                                  
                                 <div class="d-flex justify-content-between align-items-center w-100">
