@@ -15,12 +15,18 @@ Follow every 🚨 rule in it. Hard rules, restated:
   (issue, PR, comment, review), write the text to a file and run the
   `hmis-public-guard` subagent on it; post only after a PASS. The
   public-guard hook also scans those commands.
+  A worker that cannot start subagents (hmis-worker, hmis-deploy-porter) pushes
+  the branch, writes the PR body to a file, and stops; the dispatcher runs the
+  guard and opens the PR.
+- Before a UI brief sets the Enter key, read developer_docs/ui/data-dense-page-patterns.md:
+  `p:defaultCommand` never targets Settle, Finalize or Approve.
 - Hardening brief: the PR body starts with `@coderabbitai ignore`; public text is
   "hardening, tracked under #N" only.
 - Screenshots, Playwright output, PDFs and DB dumps go to the out-of-repo
   per-machine directory, never inside the repo tree. In-repo tmp/ is for small
   text files only.
-- Do not merge. Open the PR and report.
+- Do not merge. Open the PR and report. A worker without subagents opens no PR:
+  it reports the branch, the PR title and the PR body file path instead.
 
 For a QA or e2e brief, add:
 - Login: the brief names the login route. Either the approved loader puts the one
@@ -31,7 +37,7 @@ For a QA or e2e brief, add:
   work round it, even for a deadline.
 
 Task: <what to do, with the exact files in scope and any files to stay out of>
-When done: log_work on the hub and report branch, PR number and files changed.
+When done: log_work on the hub and report branch, PR number (or PR body file path) and files changed.
 ```
 
 Why: the coordinating session keeps a free window for conversation, and a worker that has read the project rules is far less likely to sweep untracked files or leak data. See also the git rules in CLAUDE.md.
