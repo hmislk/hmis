@@ -400,6 +400,35 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void paidMethodsOfACashBookingHaveNoAgentAndNoStaffCredit() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Cash);
+        assertFalse(list.contains(PaymentMethod.Agent));
+        assertFalse(list.contains(PaymentMethod.Staff));
+        assertTrue(list.contains(PaymentMethod.MultiplePaymentMethods));
+        assertTrue(list.containsAll(CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void paidMethodsOfAnAgentBookingHaveAgent() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Agent);
+        assertTrue(list.contains(PaymentMethod.Agent));
+        assertFalse(list.contains(PaymentMethod.Staff));
+    }
+
+    @Test
+    void paidMethodsOfAStaffCreditBookingHaveNoStaffCredit() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Staff);
+        assertFalse(list.contains(PaymentMethod.Staff));
+        assertFalse(list.contains(PaymentMethod.Agent));
+    }
+
+    @Test
+    void paidMethodsNeverKeepStaffCreditFromTheInputList() {
+        List<PaymentMethod> input = Arrays.asList(PaymentMethod.Cash, PaymentMethod.Staff);
+        assertFalse(MultiplePaymentSplitService.channelPaidMethods(input, PaymentMethod.Cash).contains(PaymentMethod.Staff));
+    }
+
+    @Test
     void defaultRefundLinesOfNoPaymentsAreEmpty() {
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(null, 1000, null).isEmpty());
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(Arrays.asList(), 1000, null).isEmpty());

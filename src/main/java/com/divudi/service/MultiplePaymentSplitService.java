@@ -259,6 +259,27 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * The methods a cashier can pick for a PAID channelling cancel or refund:
+     * the lines methods, Agent only when the booking itself is an Agent
+     * booking, and Multiple Payment Methods. Staff Credit is never in it: no
+     * code gives staff credit back on the paid path (#26378).
+     *
+     * @param lineMethods the non-credit methods the channel code can reverse
+     * @param bookingMethod the payment method of the booking
+     */
+    public static List<PaymentMethod> channelPaidMethods(List<PaymentMethod> lineMethods, PaymentMethod bookingMethod) {
+        List<PaymentMethod> list = new ArrayList<>(lineMethods);
+        list.remove(PaymentMethod.Staff);
+        if (bookingMethod == PaymentMethod.Agent && !list.contains(PaymentMethod.Agent)) {
+            list.add(PaymentMethod.Agent);
+        }
+        if (!list.contains(PaymentMethod.MultiplePaymentMethods)) {
+            list.add(PaymentMethod.MultiplePaymentMethods);
+        }
+        return list;
+    }
+
+    /**
      * The default refund or cancel method for the paid rows of a booking: the
      * method of the only row, Multiple Payment Methods for more than one row,
      * or null when there are no rows.

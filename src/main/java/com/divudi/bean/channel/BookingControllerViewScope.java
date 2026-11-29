@@ -543,8 +543,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     /**
-     * The methods a cashier can pick. No credit method is in the list, except
-     * the one the booking was paid with (Staff Credit), so the default can show.
+     * The methods a cashier can pick. No credit method is in the list. Only the
+     * unpaid On Call or Staff cancel keeps its old list, with Staff Credit.
      * Multiple Payment Methods is in the list when the booking has payments.
      */
     private List<PaymentMethod> channelCancelOrRefundMethods(boolean cancel) {
@@ -556,16 +556,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         List<PaymentMethod> list = new ArrayList<>(enumController.getPaymentMethodsForChannelRefundLines());
         Bill bill = selectedBillSession.getBill();
-        PaymentMethod billed = paidBillOfSelectedBooking().getPaymentMethod();
-        PaymentMethod bookingMethod = bill.getPaymentMethod();
-        if (billed == PaymentMethod.Agent || bookingMethod == PaymentMethod.Agent) {
-            list.add(PaymentMethod.Agent);
-        }
-        if (billed == PaymentMethod.Staff || bookingMethod == PaymentMethod.Staff) {
-            list.add(PaymentMethod.Staff);
-        }
-        list.add(PaymentMethod.MultiplePaymentMethods);
-        return list;
+        return MultiplePaymentSplitService.channelPaidMethods(list, bill.getPaymentMethod());
     }
 
     /**
@@ -612,7 +603,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         clearSplitLines();
         splitPurpose = SplitPurpose.CANCEL;
-        releaseSettleSplit();
         if (isUnpaidCreditFlowBooking()) {
             cancelPaymentMethod = allowedOrNull(selectedBillSession.getBill().getPaymentMethod(), true);
             return;
@@ -635,7 +625,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         clearSplitLines();
         splitPurpose = SplitPurpose.REFUND;
-        releaseSettleSplit();
         calRefundTotal();
         lastSplitRefundTotal = refundableTotal;
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
@@ -727,17 +716,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
         }
         fillSplitLines(splitPaidPayments, refundableTotal);
-    }
-
-    /**
-     * The Settle tab shares the lines with Cancel and Refund. Its Multiple
-     * Payment Methods panel is dropped, so only one balance display is on the
-     * page and the balance of the open tab updates.
-     */
-    private void releaseSettleSplit() {
-        if (settlePaymentMethod == PaymentMethod.MultiplePaymentMethods) {
-            settlePaymentMethod = PaymentMethod.Cash;
-        }
     }
 
     private double splitLinesTotal() {
