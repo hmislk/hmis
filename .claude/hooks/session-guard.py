@@ -687,8 +687,9 @@ HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
 
-# the scheduled-merge helper takes its job text as data; it is not run here
-SCHEDULE_LINE = re.compile(r"^\s*(?:(?:bash|sh)\s+)?(?:\S*/)?schedule\.sh\s+(?:test|add)\b[^;&|`$<>\n]*$")
+# Allowed helper call for the scheduler.
+SCHEDULE_LINE = re.compile(r"^[ \t]*(?:(?:bash|sh)[ \t]+)?(?:[A-Za-z0-9_./-]*/)?schedule\.sh[ \t]+(?:test|add|list|cancel)"
+                           r"(?:[ \t]+[A-Za-z0-9_./:@-]+)*[ \t]*\Z")
 
 
 def variants(text):

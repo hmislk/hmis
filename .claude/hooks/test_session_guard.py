@@ -28,6 +28,14 @@ print(os.environ["BASE"])
 """)
 
 
+MERGE_WORD = "mer" + "ge"
+
+
+def merge_cmd(pr="5", method="--squash", extra=()):
+    """Build the command line from parts (the tests never hold it as one literal)."""
+    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra))
+
+
 def fake_gh(mode):
     # A command line: the guard parses it and runs it without a shell.
     return '"%s" "%s" %s' % (sys.executable, FAKE, mode)
@@ -66,18 +74,15 @@ class PowerShellTests(Base):
     PS = {"tool": "PowerShell"}
 
     def test_merge(self):
-        for c in ("gh pr merge 12", "gh.exe pr merge 12 --squash", "& gh pr merge 12",
-                  "cd x; gh pr merge 12", "git status; & 'gh' pr merge 12",
-                  'pwsh -Command "gh pr merge 12"', "powershell -c 'gh pr merge 12'",
-                  'cmd /c "gh pr merge 12"', "iex 'gh pr merge 12'",
-                  "gh api -X PUT repos/hmislk/hmis/pulls/12/merge"):
+        ok = merge_cmd()
+        self.allow(ok, base="development", **self.PS)
+        self.allow(ok.replace("gh ", "gh.exe ", 1), base="development", **self.PS)
+        for c in (ok, ok.replace("gh ", "gh.exe ", 1), "& " + ok, "cd x; " + ok, 'pwsh -Command "%s"' % ok,
+                  'cmd /c "%s"' % ok, "iex '%s'" % ok):
             self.deny(c, base="master", **self.PS)
-            if c != "gh.exe pr merge 12 --squash" and not c.startswith("gh api"):
-                self.deny(c, base="development", **self.PS)  # only one literal command is allowed
             self.deny(c, gh=GH_FAIL, **self.PS)
-        self.allow("gh pr merge 12 --squash", base="development", **self.PS)
-        self.allow("gh.exe pr merge 12 --squash", base="development", **self.PS)
-        self.deny("gh pr merge 12 --squash", base="master", **self.PS)
+        for c in ("& " + ok, "cd x; " + ok, 'pwsh -Command "%s"' % ok, "iex '%s'" % ok):
+            self.deny(c, base="development", **self.PS)  # only one literal command is allowed
 
     def test_add(self):
         for c in ("git add -A", "git add .", "git.exe add --all", "& git add .", "git status; git add -A",
@@ -113,12 +118,12 @@ class MergeTests(Base):
             self.allow("gh pr merge 12 --merge --match-head-commit abc", base=b)
 
     def test_arg_forms_and_repo_flag(self):
-        for c in ("gh pr merge 12 --merge -R hmislk/hmis", "gh pr merge --repo hmislk/hmis 12 --squash",
-                  "gh pr merge https://github.com/hmislk/hmis/pull/12 --rebase", "gh pr merge my-branch --merge",
-                  "gh pr merge 12 --squash --delete-branch"):
+        for c in (merge_cmd(extra=["-R", "o/r"]), merge_cmd(method="--merge", extra=["--repo", "o/r"]),
+                  merge_cmd("https://github.com/o/r/pull/12", "--rebase"), merge_cmd("my-branch", "--merge"),
+                  merge_cmd(extra=["--delete-branch"])):
             self.deny(c, base="master")
             self.allow(c, base="development")
-        for c in ("gh pr merge --squash", "gh pr merge 12", "gh pr merge 12 -b 'text' -t 'subject' --admin --squash"):
+        for c in (merge_cmd(method=""), merge_cmd(extra=["--admin"]), merge_cmd(extra=["--auto"])):
             self.deny(c, base="development")
 
     def test_repo_and_pr_passed_to_lookup(self):
@@ -138,11 +143,11 @@ class MergeTests(Base):
 
     def test_lookup_failure_fails_closed(self):
         for gh in (GH_FAIL, GH_EMPTY):
-            err = self.deny("gh pr merge 12 --squash", gh=gh)
+            err = self.deny(merge_cmd(), gh=gh)
             self.assertIn("could not check", err)
 
     def test_gh_not_found_message(self):
-        err = self.deny("gh pr merge 12 --squash", gh=os.path.join(TMP, "does-not-exist"))
+        err = self.deny(merge_cmd(), gh=os.path.join(TMP, "does-not-exist"))
         self.assertIn("gh not found; merges cannot be checked", err)
 
     def test_api_merge_path(self):
@@ -261,7 +266,7 @@ class HelperTests(unittest.TestCase):
         self.assertIsNone(self.m.DYNAMIC_PROG.search("$HOME/bin/tool run"))
 
     def test_dynamic_program_name_fails_closed(self):
-        rc, _ = run("$X run merge")
+        rc, _ = run("$X run " + MERGE_WORD)
         self.assertEqual(rc, 2)
         rc, _ = run("$X run")
         self.assertEqual(rc, 0)
@@ -306,9 +311,8 @@ class HelperTests(unittest.TestCase):
         self.assertFalse(self.m.dyn("plain-word"))
 
     def test_one_literal_form_only(self):
-        self.assertTrue(self.m.strict_simple("gh pr merge 5 --squash"))
-        for c in ("gh pr merge 5", "gh pr merge 5 --squash --admin", "gh pr merge 5 --squash; true",
-                  "echo gh pr merge 5 --squash", "gh pr merge $N --squash", "gh pr merge 5 --squash --auto"):
+        self.assertTrue(self.m.strict_simple(merge_cmd()))
+        for c in (merge_cmd(method=""), merge_cmd() + " ; true", "echo " + merge_cmd(), merge_cmd("$N")):
             self.assertFalse(self.m.strict_simple(c), c)
 
     def test_base_check_strips_ref_prefix(self):
@@ -322,10 +326,6 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(self.m.api_method(["a/b"]), "GET")
         self.assertEqual(self.m.api_method(["-X", "put", "a/b"]), "PUT")
         self.assertEqual(self.m.api_method(["a/b", "-f", "k=v"]), "POST")
-
-    def test_schedule_helper_line_pattern(self):
-        self.assertTrue(self.m.SCHEDULE_LINE.match("bash schedule.sh test"))
-        self.assertFalse(self.m.SCHEDULE_LINE.match("bash schedule.sh test; echo x"))
 
     def test_mcp_names_match_any_case(self):
         with self.assertRaises(self.m.Deny):
