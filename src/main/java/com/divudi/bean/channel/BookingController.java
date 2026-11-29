@@ -2047,29 +2047,6 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     @Inject
     PastBookingController pastBookingController;
 
-    public String navigateChannelBookingViewForSession(SessionInstance session, Speciality speciality, Staff staff) {
-        if (session == null) {
-            return "/channel/channel_booking?faces-redirect=true";
-        }
-        if (speciality != null) {
-            this.speciality = speciality;
-        } else if (session.getStaff() != null) {
-            this.speciality = session.getStaff().getSpeciality();
-        }
-        listnerStaffListForRowSelect();
-        if (staff != null) {
-            this.staff = staff;
-        } else {
-            this.staff = session.getStaff();
-        }
-        if (this.staff != null) {
-            generateSessions();
-        }
-        this.selectedSessionInstance = session;
-        fillBillSessions();
-        return "/channel/channel_booking?faces-redirect=true";
-    }
-
     public String navigateChannelBookingViewFromChannelBookingByDate(SessionInstance session, Speciality speciality, Staff staff) {
 
         Calendar cal = Calendar.getInstance();
