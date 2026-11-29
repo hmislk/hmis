@@ -443,6 +443,22 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void onCallBookingSettledLaterByANonMoneyMethodIsCreditFlow() {
+        // The booking's own method is On Call, the paid bill was settled by a method that is not money in
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Staff));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Credit));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Staff_Welfare));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.PatientDeposit));
+    }
+
+    @Test
+    void onCallBookingSettledLaterByMoneyIsNotCreditFlow() {
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Cash));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Card));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.MultiplePaymentMethods));
+    }
+
+    @Test
     void cashCardAndAgentBookingsAreNotCreditFlow() {
         assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Cash, true));
         assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Card, true));

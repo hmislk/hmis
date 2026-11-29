@@ -269,6 +269,22 @@ public class MultiplePaymentSplitService {
      * @param hasPaidBill true when the booking has a paid bill
      */
     public static boolean isCreditFlowBooking(PaymentMethod bookingMethod, boolean hasPaidBill) {
+        return isCreditFlowBooking(bookingMethod, hasPaidBill, null);
+    }
+
+    /**
+     * As above, and a booking whose paid bill was settled by a method that is
+     * not money in (Staff Credit, Credit, Staff Welfare, Patient Deposit) is
+     * credit flow too, for example an On Call booking settled later with Staff
+     * Credit. Paying out cash for it would be wrong.
+     *
+     * @param paidBillMethod the payment method of the paid bill, or null
+     */
+    public static boolean isCreditFlowBooking(PaymentMethod bookingMethod, boolean hasPaidBill, PaymentMethod paidBillMethod) {
+        if (paidBillMethod == PaymentMethod.Staff || paidBillMethod == PaymentMethod.Credit
+                || paidBillMethod == PaymentMethod.Staff_Welfare || paidBillMethod == PaymentMethod.PatientDeposit) {
+            return true;
+        }
         if (bookingMethod == null) {
             return false;
         }

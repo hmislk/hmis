@@ -483,7 +483,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return false;
         }
         Bill b = selectedBillSession.getBill();
-        if (MultiplePaymentSplitService.isCreditFlowBooking(b.getPaymentMethod(), b.getPaidBill() != null)) {
+        Bill pb = b.getPaidBill();
+        if (MultiplePaymentSplitService.isCreditFlowBooking(b.getPaymentMethod(), pb != null, pb != null ? pb.getPaymentMethod() : null)) {
             return true;
         }
         return (b.getBillType() == BillType.ChannelOnCall || b.getBillType() == BillType.ChannelStaff) && b.getPaidBill() == null;
@@ -495,6 +496,15 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     private Bill paidBillOfSelectedBooking() {
         Bill b = selectedBillSession.getBill();
         return b.getPaidBill() != null ? b.getPaidBill() : b;
+    }
+
+    /**
+     * What the old "Same As Billed Bill" item gave: the method of the paid bill,
+     * or of the booking when it has no paid bill.
+     */
+    private PaymentMethod sameAsBilledMethod() {
+        Bill b = selectedBillSession.getBill();
+        return b.getPaidBill() != null ? b.getPaidBill().getPaymentMethod() : b.getPaymentMethod();
     }
 
     /**
@@ -562,6 +572,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             List<PaymentMethod> old = new ArrayList<>(Arrays.asList(enumController.getPaymentMethodsForChannel()));
             if (!cancel) {
                 old.remove(PaymentMethod.OnCall);
+            } else if (sameAsBilledMethod() != null && !old.contains(sameAsBilledMethod())) {
+                // As the old "Same As Billed Bill" item did (for example Patient Deposit)
+                old.add(sameAsBilledMethod());
             }
             return old;
         }
@@ -616,7 +629,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         splitPurpose = SplitPurpose.CANCEL;
         if (isCreditFlowBooking()) {
             // Same as the old "Same As Billed Bill": the method of the booking
-            cancelPaymentMethod = allowedOrNull(selectedBillSession.getBill().getPaymentMethod(), true);
+            cancelPaymentMethod = allowedOrNull(sameAsBilledMethod(), true);
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
