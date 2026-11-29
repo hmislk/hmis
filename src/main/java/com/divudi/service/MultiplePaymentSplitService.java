@@ -6,6 +6,8 @@ import com.divudi.core.data.PaymentType;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.Payment;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.PaymentFacade;
 import java.util.ArrayList;
@@ -240,6 +242,103 @@ public class MultiplePaymentSplitService {
                     + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
         }
         return null;
+    }
+
+    /**
+     * The default refund or cancel method for the paid rows of a booking: the
+     * method of the only row, Multiple Payment Methods for more than one row,
+     * or null when there are no rows.
+     */
+    public static PaymentMethod defaultMethodOfPayments(List<Payment> paid) {
+        if (paid == null || paid.isEmpty()) {
+            return null;
+        }
+        if (paid.size() == 1) {
+            return paid.get(0).getPaymentMethod();
+        }
+        return PaymentMethod.MultiplePaymentMethods;
+    }
+
+    /**
+     * The default lines of a Multiple Payment Methods refund or cancel: one line
+     * for each paid row, with the share of the paid value. Card, cheque and
+     * other details are copied from the paid row.
+     *
+     * @param paid the paid rows of the booking
+     * @param amount the refund amount, as a positive number
+     * @param patient the patient, for a Patient Deposit line
+     * @return one line for each paid row, in the same order
+     */
+    public static List<ComponentDetail> refundLinesFromPayments(List<Payment> paid, double amount, Patient patient) {
+        List<ComponentDetail> lines = new ArrayList<>();
+        if (paid == null || paid.isEmpty()) {
+            return lines;
+        }
+        List<Double> paidValues = new ArrayList<>();
+        for (Payment p : paid) {
+            paidValues.add(p.getPaidValue());
+        }
+        List<Double> amounts = amountsByShare(Math.abs(amount), paidValues);
+        for (int i = 0; i < paid.size(); i++) {
+            Payment p = paid.get(i);
+            double value = amounts.get(i);
+            ComponentDetail cd = new ComponentDetail();
+            cd.setPaymentMethod(p.getPaymentMethod());
+            if (cd.getPaymentMethod() != null) {
+                PaymentMethodData d = cd.getPaymentMethodData();
+                switch (cd.getPaymentMethod()) {
+                    case Cash:
+                        d.getCash().setTotalValue(value);
+                        d.getCash().setComment(p.getComments());
+                        break;
+                    case Card:
+                        d.getCreditCard().setInstitution(p.getBank());
+                        d.getCreditCard().setNo(p.getCreditCardRefNo());
+                        d.getCreditCard().setComment(p.getComments());
+                        d.getCreditCard().setTotalValue(value);
+                        break;
+                    case Cheque:
+                        d.getCheque().setInstitution(p.getBank());
+                        d.getCheque().setDate(p.getChequeDate());
+                        d.getCheque().setNo(p.getChequeRefNo());
+                        d.getCheque().setComment(p.getComments());
+                        d.getCheque().setTotalValue(value);
+                        break;
+                    case Slip:
+                        d.getSlip().setInstitution(p.getBank());
+                        d.getSlip().setDate(p.getPaymentDate() != null ? p.getPaymentDate() : p.getRealizedAt());
+                        d.getSlip().setReferenceNo(p.getReferenceNo());
+                        d.getSlip().setComment(p.getComments());
+                        d.getSlip().setTotalValue(value);
+                        break;
+                    case ewallet:
+                        d.getEwallet().setReferenceNo(p.getReferenceNo());
+                        d.getEwallet().setNo(p.getReferenceNo());
+                        d.getEwallet().setComment(p.getComments());
+                        d.getEwallet().setTotalValue(value);
+                        break;
+                    case PatientDeposit:
+                        d.getPatient_deposit().setPatient(patient);
+                        d.getPatient_deposit().setComment(p.getComments());
+                        d.getPatient_deposit().setTotalValue(value);
+                        break;
+                    case Staff_Welfare:
+                        d.getStaffWelfare().setToStaff(p.getToStaff());
+                        d.getStaffWelfare().setComment(p.getComments());
+                        d.getStaffWelfare().setTotalValue(value);
+                        break;
+                    case OnlineSettlement:
+                        d.getOnlineSettlement().setReferenceNo(p.getReferenceNo());
+                        d.getOnlineSettlement().setComment(p.getComments());
+                        d.getOnlineSettlement().setTotalValue(value);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            lines.add(cd);
+        }
+        return lines;
     }
 
     /**

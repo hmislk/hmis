@@ -2,6 +2,7 @@ package com.divudi.service;
 
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.entity.Payment;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -290,5 +291,67 @@ class MultiplePaymentSplitServiceTest {
     @Test
     void emptyRefundLinesAreRejected() {
         assertNotNull(MultiplePaymentSplitService.refundComponentsError(Arrays.asList(), 1750));
+    }
+
+    private static Payment paidRow(PaymentMethod method, double value) {
+        Payment p = new Payment();
+        p.setPaymentMethod(method);
+        p.setPaidValue(value);
+        return p;
+    }
+
+    @Test
+    void defaultMethodIsTheOnlyPaidMethod() {
+        assertEquals(PaymentMethod.Card,
+                MultiplePaymentSplitService.defaultMethodOfPayments(Arrays.asList(paidRow(PaymentMethod.Card, 2000))));
+    }
+
+    @Test
+    void defaultMethodOfTwoPaidRowsIsMultiplePaymentMethods() {
+        assertEquals(PaymentMethod.MultiplePaymentMethods,
+                MultiplePaymentSplitService.defaultMethodOfPayments(
+                        Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800))));
+    }
+
+    @Test
+    void defaultMethodWithNoPaidRowsIsNull() {
+        assertNull(MultiplePaymentSplitService.defaultMethodOfPayments(Arrays.asList()));
+        assertNull(MultiplePaymentSplitService.defaultMethodOfPayments(null));
+    }
+
+    @Test
+    void defaultRefundLinesFollowThePaidShares() {
+        // Booking 2000: Cash 1200 + Card 800. A part refund of 1500 gives Cash 900 + Card 600.
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800)), 1500, null);
+        assertEquals(2, lines.size());
+        assertEquals(PaymentMethod.Cash, lines.get(0).getPaymentMethod());
+        assertEquals(900, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertEquals(PaymentMethod.Card, lines.get(1).getPaymentMethod());
+        assertEquals(600, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1500));
+    }
+
+    @Test
+    void defaultCancelLinesAreTheFullPaidAmounts() {
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800)), 2000, null);
+        assertEquals(1200, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertEquals(800, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+    }
+
+    @Test
+    void defaultRefundLinesCopyTheCardDetails() {
+        Payment card = paidRow(PaymentMethod.Card, 800);
+        card.setCreditCardRefNo("1234");
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), card), 2000, null);
+        assertEquals("1234", lines.get(1).getPaymentMethodData().getCreditCard().getNo());
+    }
+
+    @Test
+    void defaultRefundLinesOfNoPaymentsAreEmpty() {
+        assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(null, 1000, null).isEmpty());
+        assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(Arrays.asList(), 1000, null).isEmpty());
     }
 }

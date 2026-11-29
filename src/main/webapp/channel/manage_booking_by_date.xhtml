@@ -342,6 +342,7 @@
                 <h:panelGroup rendered="#{!bookingControllerViewScope.printPreview}" >
 
                     <p:tabView id="detail" activeIndex="#{bookingControllerViewScope.manageBookingTabIndex}">
+                        <p:ajax event="tabChange" listener="#{bookingControllerViewScope.onManageTabChange}" update="@(.channel-cancel-refund-panel)"/>
                         <p:tab title="Settle" id="settle">
                             <h:panelGroup >
                                 <div class="row">
@@ -1359,14 +1360,21 @@
                                 </h:panelGroup>
 
                                 <div class="d-flex gap-4 mt-2">
-                                    <div class="d-flex gap-2">
+                                    <h:panelGroup id="pnlCancelMethod" layout="block" styleClass="d-flex gap-2 channel-cancel-refund-panel">
                                         <p:outputLabel value="Re-payment Method" class="mt-2"/>
-                                        <p:selectOneMenu  id="cmbCancellPs" value="#{bookingControllerViewScope.cancelPaymentMethod}">
+                                        <!-- Online bookings keep their own rule -->
+                                        <p:selectOneMenu  id="cmbCancellPs" value="#{bookingControllerViewScope.cancelPaymentMethod}" rendered="#{bookingControllerViewScope.onlineBookingSelected}">
                                             <f:selectItem itemLabel="Select Cancel Payment Method" ></f:selectItem>
                                             <f:selectItem itemLabel="Same As Billed Bill" itemValue="#{bookingControllerViewScope.billSession ne null ? (bookingControllerViewScope.billSession.bill.paidBill ne null ?  bookingControllerViewScope.billSession.bill.paidBill.paymentMethod : bookingControllerViewScope.billSession.bill.paymentMethod) : null}" ></f:selectItem>
                                             <f:selectItems value="#{bookingControllerViewScope.paymentMethodsToChannelCancellation}"/>
                                         </p:selectOneMenu>
-                                    </div>
+                                        <!-- Other bookings: defaults to the paid method or methods; the cashier may change it -->
+                                        <p:selectOneMenu  id="cmbCancelMethod" value="#{bookingControllerViewScope.cancelPaymentMethod}" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
+                                            <f:selectItem itemLabel="Select Cancel Payment Method" ></f:selectItem>
+                                            <f:selectItems value="#{bookingControllerViewScope.channelCancelMethods}" var="cm" itemLabel="#{cm.label}" itemValue="#{cm}"/>
+                                            <p:ajax event="change" process="@this" listener="#{bookingControllerViewScope.onCancelMethodChange}" update="@(.channel-cancel-refund-panel)"/>
+                                        </p:selectOneMenu>
+                                    </h:panelGroup>
                                     <p:commandButton 
                                         value="Cancel Booking"  
                                         class="ui-button-danger" 
@@ -1377,6 +1385,12 @@
                                         onclick="PF('confirmationDialog').show();">
                                     </p:commandButton>
                                 </div>
+
+                                <h:panelGroup id="pnlCancelSplit" layout="block" styleClass="mt-2 channel-cancel-refund-panel">
+                                    <h:panelGroup layout="block" rendered="#{bookingControllerViewScope.cancelSplitActive}">
+                                        <pa:multiple_payment_methods controller="#{bookingControllerViewScope}" paymentMethods="#{enumController.paymentMethodsForChannelRefundLines}" class="w-100"/>
+                                    </h:panelGroup>
+                                </h:panelGroup>
 
                             </h:panelGroup>
                             <h:panelGroup rendered="#{bookingControllerViewScope.printPreviewC}" >
@@ -1477,7 +1491,15 @@
                         <p:tab title="Refund" id="refund"   disabled="#{!webUserController.hasPrivilege('ChannelBookingRefund')}">                          
 
                             <h:panelGroup>
-                                <h:panelGrid columns="2" rendered="#{bookingControllerViewScope.billSession.billItem.bill.paymentMethod eq 'Agent'}" >
+                                <h:panelGroup id="pnlRefundMethod" layout="block" styleClass="d-flex gap-2 mb-2 channel-cancel-refund-panel" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
+                                    <p:outputLabel value="Refund Method" class="mt-2"/>
+                                    <p:selectOneMenu id="cmbRefundMethod" value="#{bookingControllerViewScope.refundPaymentMethod}">
+                                        <f:selectItem itemLabel="Select Refund Payment Method" ></f:selectItem>
+                                        <f:selectItems value="#{bookingControllerViewScope.channelRefundMethods}" var="rm" itemLabel="#{rm.label}" itemValue="#{rm}"/>
+                                        <p:ajax event="change" process="@this" listener="#{bookingControllerViewScope.onRefundMethodChange}" update="@(.channel-cancel-refund-panel)"/>
+                                    </p:selectOneMenu>
+                                </h:panelGroup>
+                                <h:panelGrid columns="2" rendered="#{bookingControllerViewScope.onlineBookingSelected and bookingControllerViewScope.billSession.billItem.bill.paymentMethod eq 'Agent'}" >
 
                                     <p:outputLabel value="Re-payment Method"/>
                                     <p:selectOneMenu  id="cmbRefundPs" value="#{bookingControllerViewScope.refundPaymentMethod}" >  
@@ -1508,7 +1530,7 @@
                                     <p:column headerText="Return Value">
                                         <p:inputText value="#{bi.tmpChangedValue}" disabled="#{configOptionApplicationController.getBooleanValueByKey('Disallow Modifications to Refund Amounts') or (configOptionApplicationController.getBooleanValueByKey('Channel Booking by date appoinment allow rufund doctor fee only') ? (bi.fee.feeType ne 'Staff' ? true :false) : false)}"  >
                                             <f:ajax execute="@this" render=":#{p:resolveFirstComponentWithId('tot',view).clientId}" event="blur" listener="#{bookingControllerViewScope.calRefundTotal()}"/>
-                                            <f:ajax execute="@this" render=":#{p:resolveFirstComponentWithId('tot',view).clientId} @this" event="blur" listener="#{bookingControllerViewScope.checkRefundTotal()}"/>
+                                            <f:ajax execute="@this" render=":#{p:resolveFirstComponentWithId('tot',view).clientId} @this :#{p:resolveFirstComponentWithId('pnlRefundSplit',view).clientId}" event="blur" listener="#{bookingControllerViewScope.checkRefundTotal()}"/>
                                         </p:inputText>
                                         <p:commandButton class="ui-button-warning mx-2"
                                                          icon="fas fa-copy"
@@ -1521,6 +1543,11 @@
                                         </p:commandButton>
                                     </p:column>
                                 </p:dataTable>
+                                <h:panelGroup id="pnlRefundSplit" layout="block" styleClass="mt-2 channel-cancel-refund-panel">
+                                    <h:panelGroup layout="block" rendered="#{bookingControllerViewScope.refundSplitActive}">
+                                        <pa:multiple_payment_methods controller="#{bookingControllerViewScope}" paymentMethods="#{enumController.paymentMethodsForChannelRefundLines}" class="w-100"/>
+                                    </h:panelGroup>
+                                </h:panelGroup>
                             </h:panelGroup>
                             <div class="d-flex align-items-center justify-content-between mt-5">
                                 <div class="d-flex align-items-center w-100">
@@ -1540,7 +1567,7 @@
                                             itemLabel="#{option}" 
                                             itemValue="#{option}"/>
                                     </p:selectOneMenu>                                    
-                                    <p:selectOneMenu class="py-2 mx-2 w-10" id="RefundPs" value="#{bookingControllerViewScope.refundPaymentMethod}">
+                                    <p:selectOneMenu class="py-2 mx-2 w-10" id="RefundPs" value="#{bookingControllerViewScope.refundPaymentMethod}" rendered="#{bookingControllerViewScope.onlineBookingSelected}">
                                         <f:selectItem itemLabel="Select Cancel Payment Method" ></f:selectItem>
                                         <f:selectItems value="#{enumController.paymentMethodsForChannel}"/>
                                     </p:selectOneMenu>
