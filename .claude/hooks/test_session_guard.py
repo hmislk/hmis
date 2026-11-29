@@ -229,6 +229,69 @@ class SshTests(Base):
             self.allow(c)
 
 
+class HelperTests(unittest.TestCase):
+    """Structural checks on the hook helpers (no gh call, no network)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_guard", HOOK)
+        cls.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.m)
+
+    def test_path_is_normalised(self):
+        self.assertEqual(self.m.norm_path("a//b/"), "a/b")
+        self.assertEqual(self.m.norm_path("/a/./b"), "a/b")
+        self.assertEqual(self.m.norm_path("a%2Fb"), "a/b")
+        self.assertEqual(self.m.norm_path("https://example.org/a/b?x=1"), "a/b")
+
+    def test_positionals_skip_flag_values(self):
+        self.assertEqual(self.m.api_positionals(["-X", "GET", "a/b", "-f", "k=v", "c"]), ["a/b", "c"])
+
+    def test_dynamic_program_name_detected(self):
+        self.assertTrue(self.m.DYNAMIC_PROG.search("$X run"))
+        self.assertTrue(self.m.DYNAMIC_PROG.search("a; ${X} run"))
+        self.assertIsNone(self.m.DYNAMIC_PROG.search("echo $X run"))
+        self.assertIsNone(self.m.DYNAMIC_PROG.search("$HOME/bin/tool run"))
+
+    def test_dynamic_program_name_fails_closed(self):
+        rc, _ = run("$X run merge")
+        self.assertEqual(rc, 2)
+        rc, _ = run("$X run")
+        self.assertEqual(rc, 0)
+
+    def test_missing_file_is_unreadable(self):
+        self.assertIsNone(self.m.read_text("no-such-file-here", TMP))
+
+    def test_mcp_write_tool_needs_target(self):
+        for name in ("x__merge_pull_request", "x__push_files", "x__update_ref"):
+            with self.assertRaises(self.m.Deny):
+                self.m.check_mcp(name, {}, TMP)
+
+    def test_mcp_other_tool_passes(self):
+        self.m.check_mcp("x__get_file_contents", {}, TMP)
+        self.m.check_mcp("x__list_branches", {"owner": "o", "repo": "r"}, TMP)
+
+    def test_mcp_tool_names_are_routed(self):
+        self.assertIn("merge_pull_request", self.m.MCP_PR)
+        for n in ("push_files", "create_or_update_file", "delete_file", "update_ref", "create_branch"):
+            self.assertIn(n, self.m.MCP_BRANCH)
+
+    def test_hook_is_wired_for_github_tools(self):
+        path = os.path.join(os.path.dirname(HOOK), "..", "settings.json")
+        with open(path) as f:
+            entries = json.load(f)["hooks"]["PreToolUse"]
+        found = [e for e in entries if "github" in e["matcher"]
+                 and any("session-guard.py" in h["command"] for h in e["hooks"])]
+        self.assertTrue(found)
+
+    def test_read_only_calls_still_pass(self):
+        rc, _ = run("gh pr view 1 --json state")
+        self.assertEqual(rc, 0)
+        rc, _ = run("gh api graphql -f query='query { viewer { login } }'")
+        self.assertEqual(rc, 0)
+
+
 class GeneralTests(Base):
     def test_non_bash_and_bad_input_pass(self):
         env = dict(os.environ)
