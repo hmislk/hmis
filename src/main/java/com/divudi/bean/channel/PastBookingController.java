@@ -146,6 +146,8 @@ public class PastBookingController implements Serializable, ControllerWithPatien
     @Inject
     ConfigOptionController configOptionController;
     @Inject
+    BookingController bookingController;
+    @Inject
     PriceMatrixController priceMatrixController;
     @Inject
     PatientController patientController;
@@ -389,6 +391,14 @@ public class PastBookingController implements Serializable, ControllerWithPatien
         }
 
         return "/channel/manage_booking_past?faces-redirect=true";
+    }
+
+    public String navigateToChannelBooking() {
+        if (selectedSessionInstance == null) {
+            JsfUtil.addErrorMessage("Please select a session");
+            return "";
+        }
+        return bookingController.navigateChannelBookingViewForSession(selectedSessionInstance, speciality, staff);
     }
 
     public String navigateBackToPastBookings() {
