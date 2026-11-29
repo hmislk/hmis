@@ -301,6 +301,8 @@ public class TransferIssueCancellationController implements Serializable {
             cancellationItem.setRetired(false);
             cancellationItem.setCreatedAt(new Date());
             cancellationItem.setCreater(sessionController.getLoggedUser());
+            // Link to the issue item, as the other cancel flow does (reports and audit).
+            cancellationItem.setReferanceBillItem(originalItem);
 
             // Reverse quantity - original was negative, cancellation is positive
             double originalQty = originalItem.getQty();
