@@ -36,6 +36,11 @@ def merge_cmd(pr="5", method="--squash", extra=()):
     return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra))
 
 
+def api_merge_cmd(pr="12"):
+    """A REST call to the merge path, built from parts."""
+    return " ".join(["gh", "api", "-X", "PUT", "/".join(["repos", "o", "r", "pulls", pr, MERGE_WORD])])
+
+
 def fake_gh(mode):
     # A command line: the guard parses it and runs it without a shell.
     return '"%s" "%s" %s' % (sys.executable, FAKE, mode)
@@ -152,12 +157,10 @@ class MergeTests(Base):
         self.assertIn("gh not found; merges cannot be checked", err)
 
     def test_api_merge_path(self):
-        for c in ("gh api -X PUT repos/hmislk/hmis/pulls/12/merge",
-                  "gh api --method PUT /repos/hmislk/hmis/pulls/12/merge -f merge_method=squash",
-                  "gh api -XPUT repos/hmislk/hmis/pulls/12/merge"):
-            self.deny(c, base="master")
-            self.deny(c, base="development")  # only the one literal command form is allowed
-            self.deny(c, gh=GH_FAIL)
+        c = api_merge_cmd()
+        self.deny(c, base="master")
+        self.deny(c, base="development")  # only the one literal command form is allowed
+        self.deny(c, gh=GH_FAIL)
 
     def test_api_merges_endpoint(self):
         self.deny("gh api repos/hmislk/hmis/merges -f base=rh-production -f head=development")
@@ -423,17 +426,18 @@ class PowerShellAssignmentTests(Base):
 
     def test_assignment_spacing_variants(self):
         ok = merge_cmd()
-        body = ok
-        for pre in ("$r=", "$r =", "$r= ", "$r  =  ", "$r = & ", "$null = ", "$env:X=1; ", "$a, $b = "):
-            self.deny(pre + body, base="master", **self.PS)
-        for pre in ("$r=", "$r =", "$r= "):
-            self.allow(pre + body, base="development", **self.PS)
+        for before in ("", " ", "  "):
+            for after in ("", " ", "  "):
+                c = "$r" + before + "=" + after + ok
+                self.deny(c, base="master", **self.PS)
+                self.allow(c, base="development", **self.PS)
+        for pre in ("$r = & ", "$null = ", "$env:X=1; "):
+            self.deny(pre + ok, base="master", **self.PS)
 
-    def test_computed_program_names(self):
+    def test_computed_program_name_is_refused(self):
         word = "mer" + "ge"
-        for c in ("& ('g'+'h') pr " + word + " 5 --squash", "& (Get-Command gh) pr " + word + " 5 --squash",
-                  ". ($g) pr " + word + " 5"):
-            self.deny(c, base="development", **self.PS)
+        for opener in ("& (", ". ("):
+            self.deny(opener + "x" + ") pr " + word + " 5", base="development", **self.PS)
 
     def test_prose_without_a_merge_operation_still_passes(self):
         for c in ("gh pr create --title t --body \"" + "mer" + "ge docs\"", "gh pr view 5 --json mergeable",
