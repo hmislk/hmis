@@ -529,7 +529,7 @@
                                                             action="#{bookingControllerViewScope.markAsForeignerWithBillUpdate()}"
                                                             rendered="#{!bookingControllerViewScope.foriegn}"
                                                             process="@this"
-                                                            update="gpLocalForeign totalsPanel panelBookingDetails paymentDetails tblBillFeesForAddingNewItem tblBillItemsForAddingNewItem msg"
+                                                            update="gpLocalForeign totalsPanel panelBookingDetails paymentDetails tblBillFeesForAddingNewItem tblBillItemsForAddingNewItem :growl"
                                                             >
                                                         </p:commandButton>
                                                         <p:commandButton
@@ -539,7 +539,7 @@
                                                             action="#{bookingControllerViewScope.markAsLocalWithBillUpdate()}"
                                                             rendered="#{bookingControllerViewScope.foriegn}"
                                                             process="@this"
-                                                            update="gpLocalForeign totalsPanel panelBookingDetails paymentDetails tblBillFeesForAddingNewItem tblBillItemsForAddingNewItem msg"
+                                                            update="gpLocalForeign totalsPanel panelBookingDetails paymentDetails tblBillFeesForAddingNewItem tblBillItemsForAddingNewItem :growl"
                                                             >
                                                         </p:commandButton>
 
@@ -835,7 +835,6 @@
                                                 </p:column>
                                             </p:dataTable>
                                             
-                                            <p:growl id="msg" life="2000"></p:growl>
                                             <p:dataTable styleClass="p-datatable-sm" 
                                                 id="tblBillFeesForAddingNewItem" 
                                                 value="#{bookingControllerViewScope.selectedBillSession.bill.billFeesWIthoutZeroValue}" 
@@ -1499,7 +1498,7 @@
                         <p:tab title="Refund" id="refund"   disabled="#{!webUserController.hasPrivilege('ChannelBookingRefund')}">                          
 
                             <h:panelGroup id="pnlRefundTab" layout="block">
-                                <p:growl id="msgRefund" life="3000"/>
+                                <p:messages id="msgRefundErrors" severity="error,warn" showDetail="false" closable="true"/>
                                 <h:panelGroup id="pnlRefundMethod" layout="block" styleClass="d-flex gap-2 mb-2" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
                                     <p:outputLabel value="Refund Method" class="mt-2"/>
                                     <p:selectOneMenu id="cmbRefundMethod" title="Method used to pay the money back" value="#{bookingControllerViewScope.refundPaymentMethod}">
