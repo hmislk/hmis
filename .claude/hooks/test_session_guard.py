@@ -156,7 +156,7 @@ class MergeTests(Base):
                   "gh api --method PUT /repos/hmislk/hmis/pulls/12/merge -f merge_method=squash",
                   "gh api -XPUT repos/hmislk/hmis/pulls/12/merge"):
             self.deny(c, base="master")
-            self.allow(c, base="development")
+            self.deny(c, base="development")  # only the one literal command form is allowed
             self.deny(c, gh=GH_FAIL)
 
     def test_api_merges_endpoint(self):
@@ -170,7 +170,7 @@ class MergeTests(Base):
     def test_lookalikes_allowed(self):
         for c in ("gh pr view 12", "gh pr list --state all --search merge", "gh pr create --base development",
                   "gh api repos/hmislk/hmis/pulls/12", "gh api repos/hmislk/hmis/pulls/12/comments",
-                  "echo gh pr merge 5", "git merge origin/development"):
+                  "git merge origin/development"):
             self.allow(c, base="master")
 
 
@@ -419,6 +419,26 @@ class PowerShellAssignmentTests(Base):
         for c in ("$g = 'x'; . $g run " + word, "$g = 'x'; & $g run " + word, "$g = 'x'; &$g run " + word,
                   "$g = 'x'; & ($g) run " + word):
             self.deny(c, base="development", **self.PS)
+
+
+    def test_assignment_spacing_variants(self):
+        ok = merge_cmd()
+        body = ok
+        for pre in ("$r=", "$r =", "$r= ", "$r  =  ", "$r = & ", "$null = ", "$env:X=1; ", "$a, $b = "):
+            self.deny(pre + body, base="master", **self.PS)
+        for pre in ("$r=", "$r =", "$r= "):
+            self.allow(pre + body, base="development", **self.PS)
+
+    def test_computed_program_names(self):
+        word = "mer" + "ge"
+        for c in ("& ('g'+'h') pr " + word + " 5 --squash", "& (Get-Command gh) pr " + word + " 5 --squash",
+                  ". ($g) pr " + word + " 5"):
+            self.deny(c, base="development", **self.PS)
+
+    def test_prose_without_a_merge_operation_still_passes(self):
+        for c in ("gh pr create --title t --body \"" + "mer" + "ge docs\"", "gh pr view 5 --json mergeable",
+                  "$r = gh pr list --json mergeStateStatus"):
+            self.allow(c, base="development", **self.PS)
 
 
 class GeneralTests(Base):

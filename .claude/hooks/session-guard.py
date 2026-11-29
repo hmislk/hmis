@@ -72,7 +72,8 @@ MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch
 
 MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr merge <number|url|branch>` "
             "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
-            "No shell syntax, no wrapper, no --admin, no --auto. Write one literal gh pr merge command.")
+            "No shell syntax, no wrapper, no --admin, no --auto. Use a literal sha, not a variable. "
+            "Write one literal gh pr merge command.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
 
@@ -659,27 +660,29 @@ def dyn(t):
     return any(c in DYN_CHARS for c in t)
 
 
-def strict_simple(command):
-    """True when the whole command is one literal `gh pr merge` in the allowed form."""
+def parse_strict(command):
+    """The pieces of a command that is one literal `gh pr merge` in the allowed form, else None."""
     m = re.match(r"""^\s*(?:\$\w+\s*=\s*)?(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
     if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[$`{}~*?;|&<>()\n\r]", m.group(2)):
-        return False
+        return None
     if not is_gh(m.group(1)):
-        return False
+        return None
     try:
         toks = shlex.split(m.group(2))
     except ValueError:
-        return False
-    i = 0
+        return None
+    i, repo = 0, None
     while i < len(toks) and toks[i].startswith("-"):
         if toks[i] in ("-R", "--repo") and i + 1 < len(toks):
+            repo = toks[i + 1]
             i += 2
         elif toks[i].startswith("--repo=") or (toks[i].startswith("-R") and len(toks[i]) > 2):
+            repo = toks[i].split("=", 1)[1] if "=" in toks[i] else toks[i][2:]
             i += 1
         else:
-            return False
+            return None
     if toks[i:i + 2] != ["pr", "merge"]:
-        return False
+        return None
     rest, methods, targets, j = toks[i + 2:], 0, 0, 0
     while j < len(rest):
         a = rest[j]
@@ -696,8 +699,17 @@ def strict_simple(command):
             targets += 1
             j += 1
         else:
-            return False
-    return methods == 1 and targets == 1
+            return None
+    if methods != 1 or targets != 1:
+        return None
+    return {"rest": rest, "repo": repo}
+
+
+def strict_simple(command):
+    """True when the whole command is one literal `gh pr merge` in the allowed form."""
+    return parse_strict(command) is not None
+
+
 
 
 def check_gh(args, env, cwd, raw):
@@ -897,9 +909,20 @@ def ps_neutralise(text):
     return PS_VALUE_STMT.sub(lambda m: m.group(1) + "x", text)
 
 
+MERGE_INTENT = re.compile(r"pr\s+merge\b|pulls/[^\s'\"]*merge\b|merge(?:PullRequest|Branch)|enablePullRequestAutoMerge", re.I)
+
+
+def merge_intent(text):
+    """True when the text names a merge operation (not the bare word in prose)."""
+    plain = re.sub(r"['\",`+]", " ", text)
+    joined = re.sub(r"['\"`\\]", "", text)
+    return any(MERGE_INTENT.search(t) for t in (text, plain, joined, urllib.parse.unquote(text),
+                                                urllib.parse.unquote(plain), urllib.parse.unquote(joined)))
+
+
 def variants(text):
     low = text.lower()
-    return low, re.sub(r"['\"\\{}]", "", low)
+    return low, re.sub(r"['\"\\{}`]", "", low)
 
 
 def main():
@@ -935,6 +958,14 @@ def main():
     merge_present = any("merge" in v for v in vs)
     STRICT_OK = strict_simple(command)
     try:
+        intent = merge_intent(an)
+        if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", an):
+            raise Deny(MSG_FORM)
+        if intent and gh_present:
+            info = parse_strict(command)
+            if info is None:
+                raise Deny(MSG_FORM)
+            check_pr_merge(info["rest"], {}, cwd, info["repo"])
         if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
