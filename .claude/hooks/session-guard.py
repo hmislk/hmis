@@ -185,13 +185,31 @@ def protected_name(n):
     return bool(DEPLOY_BASE.match(re.sub(r"^refs/heads/", "", n.strip())))
 
 
-def raw_git_opt(raw, opt):
-    """Value of a git global option from the raw (non-posix) text, backslashes kept."""
-    m = re.search(r"(?<![\w-])" + re.escape(opt) + r"(?:[ \t]+|=)(\"[^\"]*\"|'[^']*'|[^\s\"']+)", raw)
-    return m.group(1).strip("\"'") if m else None
+def git_opts(tokens):
+    """Global options (-C, --git-dir) between `git` and its subcommand, from one command's tokens."""
+    out = {"C": [], "gitdir": None}
+    i = 0
+    while i < len(tokens) and os.path.basename(tokens[i].strip("\"'").replace("\\", "/")).lower() not in ("git", "git.exe"):
+        i += 1
+    i += 1
+    while i < len(tokens) and tokens[i].startswith("-"):
+        a = tokens[i].strip("\"'")
+        val = tokens[i + 1].strip("\"'") if i + 1 < len(tokens) else None
+        if a == "-C" and val is not None:
+            out["C"].append(val)
+            i += 2
+        elif a.startswith("--git-dir="):
+            out["gitdir"] = a.split("=", 1)[1]
+            i += 1
+        elif a == "--git-dir" and val is not None:
+            out["gitdir"] = val
+            i += 2
+        else:
+            i += 2 if a in GIT_OPT_ARG else 1
+    return out
 
 
-def check_push(rest, cwd=None, raw="", prefix=()):
+def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
         if re.match(r"(?i)^(?:remote\.[^=]*\.(?:push|mirror)|push\.)", val or ""):
@@ -218,10 +236,10 @@ def check_push(rest, cwd=None, raw="", prefix=()):
         raise Deny(MSG_FORCE)
     if any("*" in r for r in positional):
         raise Deny(MSG_PUSH)
-    gitdir = raw_git_opt(raw, "--git-dir")
-    chdir = raw_git_opt(raw, "-C")
-    where = os.path.join(cwd, chdir) if (cwd and chdir) else cwd
-    pinned = bool(gitdir or chdir)
+    opts = opts or {"C": [], "gitdir": None}
+    gitdir = opts["gitdir"]
+    where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
+    pinned = bool(gitdir or opts["C"])
     specs = positional if repo_flag else positional[1:]
     for r in positional:
         if ":" in r:
@@ -442,6 +460,9 @@ def check_graphql(rest, raw, cwd):
              for m in GQL_BLOCKED.findall(text)}
     if names & {"mergepullrequest", "enablepullrequestautomerge"}:
         raise Deny(MSG_MERGE)
+    if names & {"mergebranch", "createref", "updateref", "deleteref", "createcommitonbranch"} and \
+            re.search(r"[\"']?\b(?:base|branchName|name|ref|qualifiedName)[\"']?\s*:\s*\$", text):
+        raise Deny(MSG_GQL)
     if "mergebranch" in names:
         bases = re.findall(r"[\"']?base[\"']?\s*:\s*[\"']([^\"']+)[\"']", text)
         if not bases:
@@ -770,7 +791,7 @@ def check_remote(raw):
         raise Deny(MSG_SSH)
 
 
-def check_segment(seg, raw, cwd, depth, ps=False):
+def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
     env, toks = split_prefix(seg)
     scan_gh(seg, env, cwd, raw)
     if not toks:
@@ -799,7 +820,7 @@ def check_segment(seg, raw, cwd, depth, ps=False):
         if sub == "add":
             check_add(args)
         elif sub == "push":
-            check_push(args, cwd, raw, rest[:len(rest) - len(args) - 1])
+            check_push(args, cwd, git_opts(rseg if rseg else seg), rest[:len(rest) - len(args) - 1])
     elif prog in REMOTE:
         check_remote(raw)
 
@@ -826,13 +847,13 @@ def analyse(cmd, cwd, depth=0, ps=False):
     except ValueError:
         raw_fallback(cmd)
         return
-    for seg in segs:
-        check_segment(seg, cmd, cwd, depth, ps)
+    try:
+        segs2 = tokenize(cmd, ps, posix=False)
+    except ValueError:
+        segs2 = []
+    for i, seg in enumerate(segs):
+        check_segment(seg, cmd, cwd, depth, ps, segs2[i] if len(segs2) == len(segs) else None)
     if depth == 0:
-        try:
-            segs2 = tokenize(cmd, ps, posix=False)
-        except ValueError:
-            return
         for seg in segs2:
             env, _ = split_prefix(seg)
             scan_gh(seg, env, cwd, cmd)
@@ -843,6 +864,16 @@ EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|e
                        r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
+
+
+PS_VALUE_STMT = re.compile(r"(?:^|(?<=[;{(\n]))([ \t]*)\$\w+(?:[.\[][^\s=|;]*)?[ \t]*(?=[-+*/]?=|\|)")
+PS_FOREACH = re.compile(r"(?i)\bforeach[ \t]*\([ \t]*\$\w+")
+
+
+def ps_neutralise(text):
+    """PowerShell: a statement that starts with a variable assignment, member access or pipe is a value, not a program."""
+    text = PS_FOREACH.sub("foreach ( x", text)
+    return PS_VALUE_STMT.sub(lambda m: m.group(1) + "x", text)
 
 
 def variants(text):
@@ -883,7 +914,7 @@ def main():
     merge_present = any("merge" in v for v in vs)
     STRICT_OK = strict_simple(command)
     try:
-        if merge_present and DYNAMIC_PROG.search(an):
+        if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
             raise Deny(MSG_DYNAMIC)

@@ -357,10 +357,19 @@ class HelperTests(unittest.TestCase):
     def test_method_override_header_detected(self):
         self.assertEqual(self.m.api_method(["-H", "X-HTTP-Method-Override: PUT", "a/b"]), "PUT")
 
-    def test_raw_option_keeps_backslashes(self):
-        self.assertEqual(self.m.raw_git_opt("git -C C:\\work\\r push", "-C"), "C:\\work\\r")
-        self.assertEqual(self.m.raw_git_opt("git --git-dir=D:\\g push", "--git-dir"), "D:\\g")
-        self.assertIsNone(self.m.raw_git_opt("git push", "-C"))
+    def test_git_options_come_from_the_same_command(self):
+        o = self.m.git_opts(["git", "-C", "C:\\work\\r", "push"])
+        self.assertEqual(o["C"], ["C:\\work\\r"])
+        o = self.m.git_opts(["git", "--git-dir=D:\\g", "-C", "x", "push", "-C", "ignored"])
+        self.assertEqual((o["gitdir"], o["C"]), ("D:\\g", ["x"]))
+        self.assertEqual(self.m.git_opts(["git", "push"]), {"C": [], "gitdir": None})
+
+    def test_powershell_value_statements_are_not_programs(self):
+        n = self.m.ps_neutralise
+        for c in ("$a = 5; run", "$a += 1", "$a.Length", "$a | Where-Object x", "foreach ($n in 1,2) { run }"):
+            self.assertIsNone(self.m.DYNAMIC_PROG.search(n(c)), c)
+        for c in ("& $a run", "$a run", "$(x) run"):
+            self.assertTrue(self.m.DYNAMIC_PROG.search(n(c)), c)
 
     def test_quoted_dynamic_program_detected(self):
         for c in ('"$X" run', "'$X' run", '"$(x)" run', 'a=1; "${X}" run'):
