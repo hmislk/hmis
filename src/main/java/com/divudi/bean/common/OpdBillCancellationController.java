@@ -750,7 +750,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
                     getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
-                    Math.abs(getBill().getNetTotal()), 0.01);
+                    Math.abs(getBill().getNetTotal()));
             if (multipleRefundError != null) {
                 JsfUtil.addErrorMessage(multipleRefundError);
                 return;
@@ -1961,7 +1961,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                     && paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
                 for (com.divudi.core.data.dataStructure.ComponentDetail cd
                         : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                    multiplePaymentMethodTotalValue += Math.abs(cd.getTotalValue());
+                    multiplePaymentMethodTotalValue += Math.abs(MultiplePaymentSplitService.lineAmount(cd));
                 }
             }
         }

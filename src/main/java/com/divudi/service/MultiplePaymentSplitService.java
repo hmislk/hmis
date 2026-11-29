@@ -206,16 +206,21 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * The largest accepted difference between the refund lines and the refund
+     * amount. Same as the Multiple Payment Methods check in PaymentService.
+     */
+    public static final double REFUND_TOLERANCE = 1.00;
+
+    /**
      * Checks the lines of a Multiple Payment Methods refund. The cashier may
      * change the default (the paid methods), but the lines must follow the
      * rules: no credit method, and the lines add up to the refund.
      *
      * @param components the refund lines, one per payment method
      * @param refundTotal the refund amount, as a positive number
-     * @param tolerance the largest accepted difference between the lines and the refund
      * @return an error message, or null when the lines are valid
      */
-    public static String refundComponentsError(List<ComponentDetail> components, double refundTotal, double tolerance) {
+    public static String refundComponentsError(List<ComponentDetail> components, double refundTotal) {
         if (components == null || components.isEmpty()) {
             return "Add at least one payment method for the refund.";
         }
@@ -230,14 +235,21 @@ public class MultiplePaymentSplitService {
             }
             sum += Math.abs(lineAmount(cd));
         }
-        if (Math.abs(Math.abs(refundTotal) - sum) > tolerance) {
+        if (Math.abs(Math.abs(refundTotal) - sum) > REFUND_TOLERANCE) {
             return "The refund lines total " + String.format("%.2f", sum)
                     + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
         }
         return null;
     }
 
-    private static double lineAmount(ComponentDetail cd) {
+    /**
+     * The amount of one refund line, read from the field of its payment method.
+     * The sign is kept as entered.
+     */
+    public static double lineAmount(ComponentDetail cd) {
+        if (cd == null || cd.getPaymentMethod() == null) {
+            return 0;
+        }
         PaymentMethodData d = cd.getPaymentMethodData();
         switch (cd.getPaymentMethod()) {
             case Cash:

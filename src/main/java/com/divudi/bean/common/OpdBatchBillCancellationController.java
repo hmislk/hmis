@@ -2809,7 +2809,7 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
                     getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
-                    Math.abs(getBatchBill().getNetTotal()), 1.0);
+                    Math.abs(getBatchBill().getNetTotal()));
             if (multipleRefundError != null) {
                 JsfUtil.addErrorMessage(multipleRefundError);
                 batchBillCancellationStarted = false;
