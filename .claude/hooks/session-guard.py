@@ -94,7 +94,7 @@ API_FLAG_VAL = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--ra
 GQL_BLOCKED = re.compile(r"createRef|deleteRef|updateBranchProtectionRule|deleteBranchProtectionRule|mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
                          r"createCommitOnBranch|updatePullRequestBranch", re.I)
 DYNAMIC_PROG = re.compile(
-    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*[\"']?(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+[\"']?(?=\s|$|[;&|)])")
+    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\.\s+)?[\"']?(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`|\(\s*\$\{?\w+\}?\s*\))+[\"']?(?=\s|$|[;&|)])")
 
 
 class Deny(Exception):
@@ -627,8 +627,26 @@ def is_gh(t):
     return t.lower() in ("gh", "gh.exe", "gh.cmd")
 
 
-def transparent(prefix):
+PS_VAR = re.compile(r"^\$[\w:.\[\]]+$")
+
+
+def strip_ps_prefix(seg):
+    """PowerShell: drop a leading `$name =`, `+=`, `-=` (or `{`) so the right-hand side is checked as a command."""
+    i = 0
+    while i < len(seg):
+        if seg[i] == "{":
+            i += 1
+        elif i + 1 < len(seg) and PS_VAR.match(seg[i]) and seg[i + 1] in ("=", "+=", "-=", "*=", "/="):
+            i += 2
+        else:
+            break
+    return seg[i:]
+
+
+def transparent(prefix, ps=False):
     for t in prefix:
+        if ps and (PS_VAR.match(t) or t in ("=", "+=", "-=", "*=", "/=")):
+            continue
         t = t.strip("'\"")
         b = os.path.basename(t.replace("\\", "/")).lower()
         if b in TRANSPARENT or t.startswith("-") or ASSIGN.match(t) or re.match(r"^\d+[smhd]?$", t) or t == "{}":
@@ -643,7 +661,7 @@ def dyn(t):
 
 def strict_simple(command):
     """True when the whole command is one literal `gh pr merge` in the allowed form."""
-    m = re.match(r"""^\s*(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
+    m = re.match(r"""^\s*(?:\$\w+\s*=\s*)?(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
     if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[$`{}~*?;|&<>()\n\r]", m.group(2)):
         return False
     if not is_gh(m.group(1)):
@@ -772,9 +790,9 @@ def check_gh(args, env, cwd, raw):
 GH_THEN_SUBST = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+(?:-\S+\s+)*(?:\$\(|`)", re.I)
 
 
-def scan_gh(seg, env, cwd, raw):
+def scan_gh(seg, env, cwd, raw, ps=False):
     for j, t in enumerate(seg):
-        if is_gh(t) and transparent(seg[:j]):
+        if is_gh(t) and transparent(seg[:j], ps):
             if j + 1 >= len(seg) and GH_THEN_SUBST.search(raw):
                 raise Deny(MSG_DYNAMIC)
             check_gh([x.strip("'\"") for x in seg[j + 1:]], env, cwd, raw)
@@ -792,8 +810,11 @@ def check_remote(raw):
 
 
 def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
+    if ps:
+        seg = strip_ps_prefix(seg)
+        rseg = strip_ps_prefix(rseg) if rseg else rseg
     env, toks = split_prefix(seg)
-    scan_gh(seg, env, cwd, raw)
+    scan_gh(seg, env, cwd, raw, ps)
     if not toks:
         return
     prog = re.sub(r"\.(?:exe|cmd|bat)$", "", os.path.basename(toks[0].replace("\\", "/")).lower())
@@ -856,7 +877,7 @@ def analyse(cmd, cwd, depth=0, ps=False):
     if depth == 0:
         for seg in segs2:
             env, _ = split_prefix(seg)
-            scan_gh(seg, env, cwd, cmd)
+            scan_gh(seg, env, cwd, cmd, ps)
 
 
 GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")

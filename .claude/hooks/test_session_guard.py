@@ -380,6 +380,13 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(self.m.protected_name("Master"))
         self.assertFalse(self.m.protected_name("feature-x"))
 
+    def test_powershell_prefix_helpers(self):
+        self.assertEqual(self.m.strip_ps_prefix(["$a", "=", "gh", "pr"]), ["gh", "pr"])
+        self.assertEqual(self.m.strip_ps_prefix(["{", "$a.b", "+=", "gh"]), ["gh"])
+        self.assertEqual(self.m.strip_ps_prefix(["gh", "pr"]), ["gh", "pr"])
+        self.assertTrue(self.m.transparent(["$a", "="], ps=True))
+        self.assertFalse(self.m.transparent(["$a", "="]))
+
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
@@ -389,6 +396,29 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         rc, _ = run("gh api graphql -f query='query { viewer { login } }'")
         self.assertEqual(rc, 0)
+
+
+class PowerShellAssignmentTests(Base):
+    PS = {"tool": "PowerShell"}
+
+    def test_assigned_command_is_still_checked(self):
+        ok = merge_cmd()
+        for c in ("$r = " + ok, "$r = & " + ok, "$x += " + ok, "$x.y = " + ok, "$r = $(" + ok + ")",
+                  "if ($true) { $r = " + ok + " }", "$r = " + ok + " 2>&1", "$r = " + ok + " | Out-String"):
+            self.deny(c, base="master", **self.PS)
+        self.allow("$r = " + ok, base="development", **self.PS)
+        self.deny("$r = " + merge_cmd(extra=["--admin"]), base="development", **self.PS)
+
+    def test_assigned_push_is_still_checked(self):
+        prot = "x-" + "production"
+        self.deny("$out = git push origin HEAD:" + prot, **self.PS)
+        self.allow("$out = git push origin HEAD:feature-x", **self.PS)
+
+    def test_dot_source_and_call_operators(self):
+        word = "mer" + "ge"
+        for c in ("$g = 'x'; . $g run " + word, "$g = 'x'; & $g run " + word, "$g = 'x'; &$g run " + word,
+                  "$g = 'x'; & ($g) run " + word):
+            self.deny(c, base="development", **self.PS)
 
 
 class GeneralTests(Base):
