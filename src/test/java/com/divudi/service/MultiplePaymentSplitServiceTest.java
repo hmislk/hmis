@@ -509,4 +509,24 @@ class MultiplePaymentSplitServiceTest {
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(null, 1000, null).isEmpty());
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(Arrays.asList(), 1000, null).isEmpty());
     }
+
+    @Test
+    void negativeDrawerDoesNotCoverPayout() {
+        assertFalse(MultiplePaymentSplitService.drawerCovers(-1000.0, 500.0));
+        assertEquals(-100000L, MultiplePaymentSplitService.drawerCents(-1000.0));
+    }
+
+    @Test
+    void nullDrawerCountsAsZero() {
+        assertEquals(0L, MultiplePaymentSplitService.drawerCents(null));
+        assertFalse(MultiplePaymentSplitService.drawerCovers(null, 0.01));
+        assertTrue(MultiplePaymentSplitService.drawerCovers(null, 0.0));
+    }
+
+    @Test
+    void drawerCoversUsesWholeCents() {
+        assertTrue(MultiplePaymentSplitService.drawerCovers(0.30, 0.10 + 0.20));
+        assertTrue(MultiplePaymentSplitService.drawerCovers(500.0, -500.0));
+        assertFalse(MultiplePaymentSplitService.drawerCovers(499.99, 500.0));
+    }
 }

@@ -805,10 +805,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 card += toCents(MultiplePaymentSplitService.lineAmount(cd));
             }
         }
-        if (cash > 0 && toCents(financialTransactionController.getLoggedUserDrawer().getCashInHandValue()) < cash) {
+        if (cash > 0 && !MultiplePaymentSplitService.drawerCovers(financialTransactionController.getLoggedUserDrawer().getCashInHandValue(), cash / 100.0)) {
             return "Not enough cash in your drawer to make this payment";
         }
-        if (card > 0 && toCents(financialTransactionController.getLoggedUserDrawer().getCardInHandValue()) < card) {
+        if (card > 0 && !MultiplePaymentSplitService.drawerCovers(financialTransactionController.getLoggedUserDrawer().getCardInHandValue(), card / 100.0)) {
             return "Not enough card value in your drawer to make this payment";
         }
         return null;
@@ -3546,7 +3546,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 }
             } else if (getCancelPaymentMethod() == PaymentMethod.Card && !isOnlineBookingSelected()
                     && configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)
-                    && toCents(financialTransactionController.getLoggedUserDrawer().getCardInHandValue()) < toCents(getCancelAmount())) {
+                    && !MultiplePaymentSplitService.drawerCovers(financialTransactionController.getLoggedUserDrawer().getCardInHandValue(), getCancelAmount())) {
                 // A booking paid by Card now cancels with Card by default: check the card drawer as for Cash (#26378)
                 JsfUtil.addErrorMessage("Not enough card value in your drawer to make this payment");
                 return;
@@ -9078,13 +9078,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
             switch (getRefundPaymentMethod()) {
                 case Cash:
-                    if (financialTransactionController.getLoggedUserDrawer().getCashInHandValue() < getRefundableTotal()) {
+                    if (!MultiplePaymentSplitService.drawerCovers(financialTransactionController.getLoggedUserDrawer().getCashInHandValue(), getRefundableTotal())) {
                         JsfUtil.addErrorMessage("No Enough Money in the Drawer");
                         return;
                     }
                     break;
                 case Card:
-                    if (financialTransactionController.getLoggedUserDrawer().getCardInHandValue() < getRefundableTotal()) {
+                    if (!MultiplePaymentSplitService.drawerCovers(financialTransactionController.getLoggedUserDrawer().getCardInHandValue(), getRefundableTotal())) {
                         JsfUtil.addErrorMessage("No Enough Money in the Drawer");
                         return;
                     }

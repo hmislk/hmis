@@ -233,6 +233,22 @@ public class MultiplePaymentSplitService {
     public static final double REFUND_TOLERANCE = 1.00;
 
     /**
+     * A drawer balance in whole cents, keeping its sign (a drawer can go
+     * negative). A null balance counts as zero.
+     */
+    public static long drawerCents(Double drawerValue) {
+        return drawerValue == null ? 0 : Math.round(drawerValue * 100);
+    }
+
+    /**
+     * True when the drawer balance covers the amount (absolute value, compared
+     * in whole cents). A negative or null balance covers nothing above zero.
+     */
+    public static boolean drawerCovers(Double drawerValue, double amount) {
+        return drawerCents(drawerValue) >= Math.round(Math.abs(amount) * 100);
+    }
+
+    /**
      * Checks the lines of a Multiple Payment Methods refund. The cashier may
      * change the default (the paid methods), but the lines must follow the
      * rules: no credit method, and the lines add up to the refund.
