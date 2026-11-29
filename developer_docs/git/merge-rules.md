@@ -13,6 +13,8 @@ Dev-hub team sessions (the user's own Claude sessions) may open a PR without ask
 If the author is not sure the fix is right, two members must e2e-test it before merge (the author plus one other, on a different machine/app) and record both results on the PR. Minor changes need only the REV OK.
 Also: never merge into `master` or any `*-production` / `*-staging` branch; merging deploys and stays the user's call. Opening hotfix PRs to them is fine.
 
+A session never merges to a live branch (master, `*-production`, `*-staging`) without the user's OK, by any means.
+
 ## "Done" criteria
 
 For work that needs an e2e test:
