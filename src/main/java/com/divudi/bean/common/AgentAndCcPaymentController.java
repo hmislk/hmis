@@ -80,6 +80,8 @@ public class AgentAndCcPaymentController implements Serializable {
     AgentAndCcApplicationController collectingCentreApplicationController;
     @Inject
     private PaymentSchemeController paymentSchemeController;
+    @Inject
+    private WebUserController webUserController;
 
     private PatientEncounter patientEncounter;
     private BillItem currentBillItem;
@@ -330,6 +332,10 @@ public class AgentAndCcPaymentController implements Serializable {
     }
 
     public void agencyPaymentRecieveSettleBill() {
+        if (!webUserController.hasPrivilege("Payment")) {
+            JsfUtil.addErrorMessage("You are not authorized to accept agency deposits.");
+            return;
+        }
         if (errorCheckForAgencyPaymentReceiptBill()) {
             return;
         }
