@@ -4572,7 +4572,7 @@ public class PharmacyBillSearch implements Serializable {
             // request is no longer fully issued and can be issued again (#26371).
             Bill requestBill = getBill().getBackwardReferenceBill();
             if (requestBill != null && requestBill.getId() != null) {
-                Bill freshRequest = getBillFacade().find(requestBill.getId());
+                Bill freshRequest = getBillFacade().findWithoutCache(requestBill.getId());
                 if (freshRequest != null && freshRequest.isFullyIssued()) {
                     freshRequest.setFullyIssued(false);
                     freshRequest.setFullyIssuedAt(null);
