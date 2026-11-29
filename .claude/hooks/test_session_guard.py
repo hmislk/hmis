@@ -397,6 +397,41 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(self.m.EXEC_WORD.search(q.sub('""', "echo 'x' | bash")))
         self.assertIsNone(self.m.EXEC_WORD.search(q.sub('""', "git commit -m 'run bash later'")))
 
+    def test_lookup_runs_once_per_merge_command(self):
+        open(os.path.join(TMP, "gh.log"), "w").close()
+        run(merge_cmd("31"))
+        with open(os.path.join(TMP, "gh.log")) as f:
+            self.assertEqual(len([l for l in f if "pr view 31" in l]), 1)
+
+    def test_tool_input_must_be_an_object(self):
+        for bad in (["x"], "x"):
+            p = subprocess.run([sys.executable, HOOK], capture_output=True, text=True,
+                               input=json.dumps({"tool_name": "Bash", "tool_input": bad}))
+            self.assertEqual(p.returncode, 2)
+
+    def test_push_remote_name_is_not_read_as_a_branch(self):
+        remote = "y-" + "staging"
+        rc, _ = run("git push %s feature-x" % remote)
+        self.assertEqual(rc, 0)
+
+    def test_branch_update_tool_checks_the_head_branch(self):
+        seen = []
+        original = self.m.run_gh
+        self.m.run_gh = lambda args, env, cwd: (seen.append(args) or "x-" + "production")
+        try:
+            with self.assertRaises(self.m.Deny):
+                self.m.check_mcp("x__update_pull_request_branch", {"owner": "o", "repo": "r", "pullNumber": 5}, TMP)
+        finally:
+            self.m.run_gh = original
+        self.assertIn(".head.ref", seen[0])
+
+    def test_input_forms_and_quoted_names(self):
+        self.assertEqual(self.m.input_arg(["--input=f.json"]), "f.json")
+        self.assertEqual(self.m.input_arg(["--input", "f.json"]), "f.json")
+        self.assertEqual(self.m.raw_inputs("x --input 'a b.json'"), ["a b.json"])
+        with self.assertRaises(self.m.Deny):
+            self.m.read_body(["--input", "-"], TMP)
+
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)

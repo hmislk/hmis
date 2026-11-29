@@ -32,6 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
@@ -242,7 +243,7 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
     specs = positional if repo_flag else positional[1:]
-    for r in positional:
+    for r in specs:
         if ":" in r:
             if any(protected_name(x) for x in r.split(":")[1:]):
                 raise Deny(MSG_PUSH)
@@ -274,19 +275,31 @@ def gh_command():
     return [exe] + parts[1:]
 
 
+LOOKUP_BUDGET = 14.0  # seconds in total; the hook limit is 20
+_LOOKUP_START = []
+_LOOKUP_CACHE = {}
+
+
 def run_gh(args, env, cwd):
     cmd = gh_command()
     if cmd is None:
         raise Deny(MSG_NO_GH)
+    key = (tuple(args), tuple(sorted(env.items())), cwd)
+    if key in _LOOKUP_CACHE:
+        return _LOOKUP_CACHE[key]
+    if not _LOOKUP_START:
+        _LOOKUP_START.append(time.monotonic())
+    left = LOOKUP_BUDGET - (time.monotonic() - _LOOKUP_START[0])
+    if left <= 0.5:
+        return None
     full = dict(os.environ)
     full.update(env)
     try:
-        out = subprocess.run(cmd + args, capture_output=True, text=True, timeout=12, env=full, cwd=cwd)
+        out = subprocess.run(cmd + args, capture_output=True, text=True, timeout=min(8.0, left), env=full, cwd=cwd)
     except Exception:
         return None
-    if out.returncode != 0:
-        return None
-    val = out.stdout.strip()
+    val = out.stdout.strip() if out.returncode == 0 else None
+    _LOOKUP_CACHE[key] = val or None
     return val or None
 
 
@@ -376,16 +389,38 @@ def api_positionals(rest):
     return out
 
 
+RAW_WORD = r"""(?:"([^"]*)"|'([^']*)'|([^\s"']+))"""
+
+
+def _pick(m):
+    return next(g for g in m.groups() if g is not None)
+
+
 def raw_paths(raw):
-    """File names read from the original (non-posix) text, backslashes kept."""
-    out = []
-    for m in re.finditer(r"(?:-[fF]|--field|--raw-field)[ =]?\s*[\"']?query=@([^\s\"']+)", raw):
-        out.append(m.group(1))
-    return out
+    """File names read from the original (non-posix) text, backslashes and spaces kept."""
+    return [_pick(m) for m in re.finditer(r"(?:-[fF]|--field|--raw-field)[ =]?\s*[\"']?query=@" + RAW_WORD, raw)]
 
 
 def raw_inputs(raw):
-    return [m.group(1) for m in re.finditer(r"--input[ =]\s*[\"']?([^\s\"']+)", raw) if m.group(1) != "-"]
+    return [_pick(m) for m in re.finditer(r"--input(?:[ \t]+|=)" + RAW_WORD, raw) if _pick(m) != "-"]
+
+
+def input_arg(rest):
+    """The --input value (separate or attached form), or None."""
+    for i, a in enumerate(rest):
+        if a == "--input" and i + 1 < len(rest):
+            return rest[i + 1]
+        if a.startswith("--input="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def read_first(cands, cwd):
+    for c in cands:
+        t = read_any(c, cwd)
+        if t is not None:
+            return t
+    return None
 
 
 def read_any(path, cwd):
@@ -428,26 +463,25 @@ def check_graphql(rest, raw, cwd):
                 qtext += "\n" + q
                 if q.lstrip().startswith("$") or "${" in q:
                     raise Deny(MSG_GQL)
-        if a == "--input" and i + 1 < len(rest):
-            if rest[i + 1] != "-":
-                ifiles.append(rest[i + 1])
-            elif is_gql and "query" not in raw:
-                raise Deny(MSG_GQL)
-        elif a.startswith("--input="):
-            ifiles.append(a.split("=", 1)[1])
-    if is_gql:
-        # Read paths from the raw text, which keeps Windows separators.
-        rq, ri = raw_paths(raw), raw_inputs(raw)
-        qfiles = rq if rq else qfiles
-        ifiles = ri if ri else ifiles
-    for f in qfiles:
-        t = read_any(f, cwd)
+    inp = input_arg(rest)
+    if inp == "-" and is_gql:
+        raise Deny(MSG_GQL)  # the body arrives on stdin and cannot be read here
+    if inp not in (None, "-"):
+        ifiles.append(inp)
+    # Read paths from the raw text as a second choice: it keeps Windows separators.
+    rq, ri = raw_paths(raw) if is_gql else [], raw_inputs(raw) if is_gql else []
+    qgroups = [[f] + ([rq[k]] if k < len(rq) else []) for k, f in enumerate(qfiles)] + \
+        [[f] for f in rq[len(qfiles):]]
+    igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
+        [[f] for f in ri[len(ifiles):]]
+    for g in qgroups:
+        t = read_first(g, cwd)
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
         qtext += "\n" + t
-    for f in ifiles:
-        t = read_any(f, cwd)
+    for g in igroups:
+        t = read_first(g, cwd)
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
@@ -486,6 +520,23 @@ def check_graphql(rest, raw, cwd):
     if names & {"updateref", "updatepullrequestbranch", "createref", "deleteref", "updatebranchprotectionrule",
                 "deletebranchprotectionrule"}:
         raise Deny(MSG_GQL)
+
+
+def read_body(rest, cwd):
+    """The JSON body given with --input (both forms) as a dict; stdin or an unreadable body is refused."""
+    f = input_arg(rest)
+    if f is None:
+        return {}
+    if f == "-":
+        raise Deny(MSG_BASE)
+    t = read_any(f, cwd)
+    if t is None:
+        raise Deny(MSG_BASE)
+    try:
+        obj = json.loads(t)
+    except ValueError:
+        raise Deny(MSG_BASE)
+    return obj if isinstance(obj, dict) else {}
 
 
 def api_has_file_value(rest):
@@ -546,20 +597,21 @@ def check_api(rest, env, cwd, raw=""):
         prefix = m.group(1)
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
+        body = read_body(rest, cwd)
+        for key in ("ref", "branch"):
+            if isinstance(body.get(key), str):
+                check_base(body[key])
         if m.group(2):
             if not re.match(r"^\d+$", m.group(3)):
                 raise Deny(MSG_DYNAMIC)
             args = ["api", "%s/pulls/%s" % (prefix, m.group(3)), "--jq", ".base.ref"]
             check_base(run_gh(args, env, cwd))
         elif m.group(4):
-            base = api_field(rest, "base")
-            if base is None and "--input" in rest:
-                try:
-                    f = rest[rest.index("--input") + 1]
-                    base = json.load(sys.stdin if f == "-" else open(os.path.join(cwd, f))).get("base")
-                except Exception:
-                    base = None
-            check_base(base)
+            bases = [b for b in (api_field(rest, "base"), body.get("base")) if b is not None]
+            if not bases:
+                raise Deny(MSG_BASE)
+            for b in bases:
+                check_base(b)
         elif m.group(8) or m.group(10):
             raise Deny(MSG_MERGE)
         elif m.group(9):
@@ -567,18 +619,11 @@ def check_api(rest, env, cwd, raw=""):
         elif m.group(11):
             check_base(api_field(rest, "ref"))
         elif m.group(12):
-            nb = api_field(rest, "base")
-            if "--input" in rest:
-                try:
-                    f = rest[rest.index("--input") + 1]
-                    with open(os.path.join(cwd, f)) as fh:
-                        nb = json.load(fh).get("base", nb)
-                except Exception:
-                    raise Deny(MSG_BASE)
-            if nb is not None:
-                if nb.startswith("@"):
-                    raise Deny(MSG_DYNAMIC)
-                check_base(nb)
+            for nb in (api_field(rest, "base"), body.get("base")):
+                if nb is not None:
+                    if nb.startswith("@"):
+                        raise Deny(MSG_DYNAMIC)
+                    check_base(nb)
             continue
         elif m.group(5):
             ref = m.group(6) or ""
@@ -608,7 +653,8 @@ def check_mcp(tool, ti, cwd):
             raise Deny(MSG_MCP)
         if not re.match(r"^[\w.-]+$", owner) or not re.match(r"^[\w.-]+$", repo):
             raise Deny(MSG_MCP)
-        base = run_gh(["api", "repos/%s/%s/pulls/%s" % (owner, repo, num), "--jq", ".base.ref"], {}, cwd)
+        field = ".head.ref" if name == "update_pull_request_branch" else ".base.ref"
+        base = run_gh(["api", "repos/%s/%s/pulls/%s" % (owner, repo, num), "--jq", field], {}, cwd)
         if base is None or DEPLOY_BASE.match(base.strip()):
             raise Deny(MSG_MCP)
     elif name in MCP_BRANCH:
@@ -853,7 +899,7 @@ def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
         if sub == "add":
             check_add(args)
         elif sub == "push":
-            check_push(args, cwd, git_opts(rseg if rseg else seg), rest[:len(rest) - len(args) - 1])
+            check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1])
     elif prog in REMOTE:
         check_remote(raw)
 
@@ -909,7 +955,7 @@ def ps_neutralise(text):
     return PS_VALUE_STMT.sub(lambda m: m.group(1) + "x", text)
 
 
-MERGE_INTENT = re.compile(r"pr\s+merge\b|pulls/[^\s'\"]*merge\b|merge(?:PullRequest|Branch)|enablePullRequestAutoMerge", re.I)
+MERGE_INTENT = re.compile(r"pr[\s(]+merge\b|pulls/[^\s'\"]*merge\b|merge(?:PullRequest|Branch)|enablePullRequestAutoMerge", re.I)
 
 
 def merge_intent(text):
@@ -1020,7 +1066,11 @@ def main():
         return 0
     if tool not in ("Bash", "PowerShell"):
         return 0
-    command = (data.get("tool_input") or {}).get("command") or ""
+    ti = data.get("tool_input")
+    if ti is not None and not isinstance(ti, dict):
+        sys.stderr.write(MSG_BAD_INPUT + "\n")
+        return 2
+    command = (ti or {}).get("command") or ""
     if not isinstance(command, str):
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
