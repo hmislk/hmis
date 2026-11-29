@@ -13,6 +13,7 @@ import com.divudi.core.data.admin.ConfigOptionInfo;
 import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.TransferIssueRequestLock;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -609,6 +610,24 @@ public class TransferIssueForRequestsController implements Serializable {
      * Approves the PHARMACY_ISSUE_PRE draft: moves stock and converts to PHARMACY_ISSUE.
      */
     public synchronized void approveDraftIssue() {
+        // Serialise users on the same transfer request: the live over-issue check and
+        // every save below must run as one step (#26369). Finalize moves no stock, so
+        // it keeps the early check only and takes no lock.
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(requestBillIdForLock())) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            approveDraftIssueLocked();
+        }
+    }
+
+    private Long requestBillIdForLock() {
+        return getRequestedBill() != null ? getRequestedBill().getId() : null;
+    }
+
+    private void approveDraftIssueLocked() {
         if (!isAuthorized("APPROVE_DRAFT_ISSUE", "PharmacyIssueForRequestApprove")) {
             return;
         }
@@ -885,6 +904,20 @@ public class TransferIssueForRequestsController implements Serializable {
     }
 
     public synchronized void settle() {
+        // Same lock as approveDraftIssue(): the live over-issue check, the stock moves
+        // and the remaining-quantity updates must not interleave with another user on
+        // the same request (#26369). The bill number is made inside, after the check.
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(requestBillIdForLock())) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            settleLocked();
+        }
+    }
+
+    private void settleLocked() {
         if (!isAuthorized("SETTLE_ISSUE", "PharmacyIssueForRequestFinalize")) {
             return;
         }
