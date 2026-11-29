@@ -391,6 +391,10 @@ public class PastBookingController implements Serializable, ControllerWithPatien
         return "/channel/manage_booking_past?faces-redirect=true";
     }
 
+    public String navigateToChannelBooking() {
+        return "/channel/channel_booking?faces-redirect=true";
+    }
+
     public String navigateBackToPastBookings() {
         return "/channel/past_channel_booking?faces-redirect=true";
     }
