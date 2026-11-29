@@ -524,8 +524,15 @@ public class AgentAndCcPaymentController implements Serializable {
 
         //Update Agent Max Credit Limit
         if ((getCurrent().getNetTotal() > (getCurrent().getFromInstitution().getMaxCreditLimit() - getCurrent().getFromInstitution().getStandardCreditLimit())) && (getCurrent().getFromInstitution().getMaxCreditLimit() != getCurrent().getFromInstitution().getStandardCreditLimit())) {
-            institutionController.createAgentCreditLimitUpdateHistory(getCurrent().getFromInstitution(), getCurrent().getFromInstitution().getAllowedCredit(), getCurrent().getFromInstitution().getStandardCreditLimit(), updatHistoryType, "Agent Payment Allowed Credit Limit Update");
-            getCurrent().getFromInstitution().setAllowedCredit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            // Channel agents keep their limit in allowedCreditLimit; collecting centres keep it in allowedCredit.
+            boolean agentLimit = updatHistoryType == HistoryType.AgentBalanceUpdateBill;
+            double limitBefore = agentLimit ? getCurrent().getFromInstitution().getAllowedCreditLimit() : getCurrent().getFromInstitution().getAllowedCredit();
+            institutionController.createAgentCreditLimitUpdateHistory(getCurrent().getFromInstitution(), limitBefore, getCurrent().getFromInstitution().getStandardCreditLimit(), updatHistoryType, "Agent Payment Allowed Credit Limit Update");
+            if (agentLimit) {
+                getCurrent().getFromInstitution().setAllowedCreditLimit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            } else {
+                getCurrent().getFromInstitution().setAllowedCredit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            }
             getInstitutionFacade().edit(getCurrent().getFromInstitution());
         }
         //Update Agent Max Credit Limit
@@ -568,7 +575,12 @@ public class AgentAndCcPaymentController implements Serializable {
                     getCurrent(),
                     "Agent Payment Allowed Credit Limit Reset");
 
-            getCurrent().getFromInstitution().setAllowedCredit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            // Channel agents keep their limit in allowedCreditLimit; collecting centres keep it in allowedCredit.
+            if (updatHistoryType == HistoryType.AgentBalanceUpdateBill) {
+                getCurrent().getFromInstitution().setAllowedCreditLimit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            } else {
+                getCurrent().getFromInstitution().setAllowedCredit(getCurrent().getFromInstitution().getStandardCreditLimit());
+            }
             getInstitutionFacade().edit(getCurrent().getFromInstitution());
         }
         //Update Agent Max Credit Limit

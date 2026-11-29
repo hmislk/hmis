@@ -474,7 +474,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         if (institution == null) {
             return;
         }
-        if (getNetFeeTotalForBooking() > institution.getBallance() + institution.getAllowedCredit()) {
+        if (getNetFeeTotalForBooking() > institution.getBallance() + institution.getAllowedCreditLimit()) {
             JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
         }
     }
@@ -1646,7 +1646,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         }
 
         if (paymentMethod == PaymentMethod.Agent
-                && getNetFeeTotalForBooking() > institution.getBallance() + institution.getAllowedCredit()) {
+                && getNetFeeTotalForBooking() > institution.getBallance() + institution.getAllowedCreditLimit()) {
             JsfUtil.addErrorMessage("Agency Balance is Not Enough. Please Increase Credit Limit or Balance");
             settleSucessFully = false;
             return;
@@ -3307,7 +3307,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 return true;
             }
 
-            if (institution.getBallance() - getNetFeeTotalForBooking() < 0 - institution.getAllowedCredit()) {
+            if (institution.getBallance() - getNetFeeTotalForBooking() < 0 - institution.getAllowedCreditLimit()) {
                 errorText = "Agency Balance is Not Enough";
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
