@@ -316,6 +316,7 @@ public class AgentAndCcPaymentController implements Serializable {
         agentHistory.setCreatedAt(new Date());
         agentHistory.setCreater(getSessionController().getLoggedUser());
         agentHistory.setBill(bill);
+        agentHistory.setAgency(ins);
         // agentHistory.setBillItem(billItem);
         //agentHistory.setBillSession(selectedBillSession);
         agentHistory.setBalanceBeforeTransaction(ins.getBallance());
