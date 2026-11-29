@@ -655,6 +655,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             fresh.setChecked(false);
             fresh.setCheckeAt(null);
             fresh.setApproveUser(null);
+            // Keep no unused bill number on the draft after a failed approve.
+            fresh.setDeptId(null);
+            fresh.setInsId(null);
             billFacade.edit(fresh);
             JsfUtil.addErrorMessage("Approval failed: " + ex.getMessage() + " The draft has been reset. Please try again.");
             return null;
