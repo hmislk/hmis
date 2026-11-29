@@ -501,11 +501,10 @@
                                                         layout="block"
                                                         id="multiplePaymentMethods"  rendered="#{opdBatchBillCancellationController.paymentMethod eq 'MultiplePaymentMethods'}"
                                                         >
-                                                        <pa:multiple_payment_methods_view
+                                                        <pa:multiple_payment_methods
                                                             controller="#{opdBatchBillCancellationController}"
                                                             paymentMethods="#{configOptionController.paymentMethodsUnderMultipleForOpdBilling}"
-                                                            class="w-100"
-                                                            rendered="#{opdBatchBillCancellationController.isInBatchCancellationDisplayMode()}"/>
+                                                            class="w-100"/>
                                                     </h:panelGroup>
                                                 </fieldset>
                                             </h:panelGroup>

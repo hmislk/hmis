@@ -66,7 +66,7 @@
                                         <p:selectOneMenu
                                             id="cmbPs"
                                             value="#{opdBillCancellationController.paymentMethod}"
-                                            disabled="#{opdBillCancellationController.paymentMethod eq 'Credit' or opdBillCancellationController.multiplePaymentCancellation}" >
+                                            disabled="#{opdBillCancellationController.paymentMethod eq 'Credit'}" >
                                             <f:selectItem itemLabel="Select a Cancellation Payment Method" ></f:selectItem>
                                             <f:selectItems value="#{enumController.paymentMethodsForOpdBillCanceling}"/>
                                             <p:ajax
@@ -465,35 +465,12 @@
                                                     id="multiplePaymentMethods"
                                                     rendered="#{opdBillCancellationController.paymentMethod eq 'MultiplePaymentMethods'}" >
 
-                                                    <!-- Check if original bill used Multiple Payment Methods -->
-                                                    <h:panelGroup rendered="#{opdBillCancellationController.bill.paymentMethod eq 'MultiplePaymentMethods'}" layout="block">
-                                                        <!-- Read-only refund: same methods as the original bill, by this bill's share -->
-                                                        <div class="alert alert-info mb-2">
-                                                            <i class="fas fa-info-circle me-2"></i>
-                                                            This bill was paid by multiple payment methods. It is refunded by the same methods, as shown below.
-                                                        </div>
-                                                        <p:dataTable value="#{opdBillCancellationController.multiplePaymentRefundLines}"
-                                                                     var="line"
-                                                                     styleClass="p-datatable-sm">
-                                                            <p:column headerText="Payment Method">
-                                                                <h:outputText value="#{line.paymentMethod.label}"/>
-                                                            </p:column>
-                                                            <p:column headerText="Refund Amount" styleClass="text-end">
-                                                                <h:outputText value="#{line.amount}">
-                                                                    <f:convertNumber pattern="#,##0.00"/>
-                                                                </h:outputText>
-                                                            </p:column>
-                                                        </p:dataTable>
-                                                    </h:panelGroup>
-
-                                                    <!-- Editable multiple payment methods for bills not originally paid with multiple methods -->
-                                                    <h:panelGroup rendered="#{opdBillCancellationController.bill.paymentMethod ne 'MultiplePaymentMethods'}" layout="block">
-                                                        <pa:multiple_payment_methods
-                                                            id="panelMultiplePaymentDetails"
-                                                            class="w-100"
-                                                            controller="#{opdBillCancellationController}"
-                                                            paymentMethods="#{configOptionController.paymentMethodsUnderMultipleForOpdBilling}"/>
-                                                    </h:panelGroup>
+                                                    <!-- Defaults to the paid methods for a bill paid by Multiple Payment Methods; the cashier may change the lines -->
+                                                    <pa:multiple_payment_methods
+                                                        id="panelMultiplePaymentDetails"
+                                                        class="w-100"
+                                                        controller="#{opdBillCancellationController}"
+                                                        paymentMethods="#{configOptionController.paymentMethodsUnderMultipleForOpdBilling}"/>
 
                                                 </h:panelGroup>
 

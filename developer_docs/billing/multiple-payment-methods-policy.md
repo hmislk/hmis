@@ -8,6 +8,11 @@
 
 The split follows `PaymentMethod.getPaymentType()`: `PaymentType.CREDIT` methods are excluded, `PaymentType.NON_CREDIT` methods are allowed. Staff Welfare is non-credit, so it is allowed; Staff Credit is credit, so it is not.
 
+## Refunds and cancellations (OPD)
+- An OPD cancellation or refund defaults to the method or methods the bill was paid with. For a Multiple Payment Methods bill, each paid method is prefilled with its paid share. A bill in a batch gets its share of each method.
+- The cashier may change the method, or the lines of a Multiple Payment Methods refund. Other combinations are allowed.
+- The rules above still hold. The lines add up to the refund amount, and no line is a credit method.
+
 ## For developers
 - Keep the existing validation in `PaymentService` ("Credit payments are not allowed inside Multiple Payment Methods."), which rejects any `CREDIT`-type component. Do not add a Staff Credit or Credit case to a multi-payment loop, and do not relax that validation for one module.
 - A bill that is partly on credit is not a multi-payment bill. Settle it fully on the credit method, or fully with non-credit methods.

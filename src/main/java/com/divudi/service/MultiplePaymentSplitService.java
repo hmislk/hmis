@@ -2,6 +2,9 @@ package com.divudi.service;
 
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.PaymentType;
+import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.PaymentFacade;
@@ -200,6 +203,62 @@ public class MultiplePaymentSplitService {
             amounts.add(amount);
         }
         return amounts;
+    }
+
+    /**
+     * Checks the lines of a Multiple Payment Methods refund. The cashier may
+     * change the default (the paid methods), but the lines must follow the
+     * rules: no credit method, and the lines add up to the refund.
+     *
+     * @param components the refund lines, one per payment method
+     * @param refundTotal the refund amount, as a positive number
+     * @param tolerance the largest accepted difference between the lines and the refund
+     * @return an error message, or null when the lines are valid
+     */
+    public static String refundComponentsError(List<ComponentDetail> components, double refundTotal, double tolerance) {
+        if (components == null || components.isEmpty()) {
+            return "Add at least one payment method for the refund.";
+        }
+        double sum = 0;
+        for (ComponentDetail cd : components) {
+            PaymentMethod pm = cd.getPaymentMethod();
+            if (pm == null) {
+                return "Select a payment method for every refund line.";
+            }
+            if (pm == PaymentMethod.MultiplePaymentMethods || pm.getPaymentType() == PaymentType.CREDIT) {
+                return "Credit payments are not allowed inside Multiple Payment Methods.";
+            }
+            sum += Math.abs(lineAmount(cd));
+        }
+        if (Math.abs(Math.abs(refundTotal) - sum) > tolerance) {
+            return "The refund lines total " + String.format("%.2f", sum)
+                    + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
+        }
+        return null;
+    }
+
+    private static double lineAmount(ComponentDetail cd) {
+        PaymentMethodData d = cd.getPaymentMethodData();
+        switch (cd.getPaymentMethod()) {
+            case Cash:
+                return d.getCash().getTotalValue();
+            case Card:
+                return d.getCreditCard().getTotalValue();
+            case Cheque:
+                return d.getCheque().getTotalValue();
+            case Slip:
+                return d.getSlip().getTotalValue();
+            case ewallet:
+                return d.getEwallet().getTotalValue();
+            case PatientDeposit:
+                return d.getPatient_deposit().getTotalValue();
+            case Staff_Welfare:
+                return d.getStaffWelfare().getTotalValue();
+            case OnlineSettlement:
+                return d.getOnlineSettlement().getTotalValue();
+            default:
+                return 0;
+        }
     }
 
     /**
