@@ -20,6 +20,23 @@ import java.util.List;
  */
 public class ComponentDetail {
 
+    /**
+     * Returns the last row that has a payment method, or null when there is
+     * none. Rows added by "Add Payment" have no method until the user picks one.
+     */
+    public static ComponentDetail lastWithPaymentMethod(List<ComponentDetail> rows) {
+        if (rows == null) {
+            return null;
+        }
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            ComponentDetail row = rows.get(i);
+            if (row != null && row.getPaymentMethod() != null) {
+                return row;
+            }
+        }
+        return null;
+    }
+
     private String no;
     private String comment;
     private Institution institution;
