@@ -1369,7 +1369,7 @@
                                             <f:selectItems value="#{bookingControllerViewScope.paymentMethodsToChannelCancellation}"/>
                                         </p:selectOneMenu>
                                         <!-- Other bookings: defaults to the paid method or methods; the cashier may change it -->
-                                        <p:selectOneMenu  id="cmbCancelMethod" value="#{bookingControllerViewScope.cancelPaymentMethod}" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
+                                        <p:selectOneMenu  id="cmbCancelMethod" title="Method used to pay the money back" value="#{bookingControllerViewScope.cancelPaymentMethod}" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
                                             <f:selectItem itemLabel="Select Cancel Payment Method" ></f:selectItem>
                                             <f:selectItems value="#{bookingControllerViewScope.channelCancelMethods}" var="cm" itemLabel="#{cm.label}" itemValue="#{cm}"/>
                                             <p:ajax event="change" process="@this" listener="#{bookingControllerViewScope.onCancelMethodChange}" update="@(.channel-cancel-refund-panel)"/>
@@ -1379,6 +1379,7 @@
                                         value="Cancel Booking"  
                                         class="ui-button-danger" 
                                         icon="fas fa-cancel"
+                                        title="Cancel the whole booking"
                                         disabled="#{ bookingControllerViewScope.selectedBillSession.bill.refunded==true
                                                      or bookingControllerViewScope.selectedBillSession.bill.cancelled==true
                                                      or bookingControllerViewScope.selectedBillACancellationBill}"
@@ -1474,12 +1475,17 @@
 
                                 <f:facet name="footer">
                                     <p:commandButton
-                                        class="mx-2 ui-button-warning"
+                                        class="mx-2 ui-button-danger"
+                                        icon="fas fa-check"
+                                        title="Cancel the booking"
                                         ajax="false"
                                         value="Yes"
                                         action="#{bookingControllerViewScope.channelBookingCancel()}"
                                         onclick="PF('confirmationDialog').hide();" />
                                     <p:commandButton
+                                        class="ui-button-secondary"
+                                        icon="fas fa-times"
+                                        title="Keep the booking"
                                         value="No"
                                         onclick="PF('confirmationDialog').hide();" />
                                 </f:facet>
@@ -1493,7 +1499,7 @@
                             <h:panelGroup>
                                 <h:panelGroup id="pnlRefundMethod" layout="block" styleClass="d-flex gap-2 mb-2 channel-cancel-refund-panel" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
                                     <p:outputLabel value="Refund Method" class="mt-2"/>
-                                    <p:selectOneMenu id="cmbRefundMethod" value="#{bookingControllerViewScope.refundPaymentMethod}">
+                                    <p:selectOneMenu id="cmbRefundMethod" title="Method used to pay the money back" value="#{bookingControllerViewScope.refundPaymentMethod}">
                                         <f:selectItem itemLabel="Select Refund Payment Method" ></f:selectItem>
                                         <f:selectItems value="#{bookingControllerViewScope.channelRefundMethods}" var="rm" itemLabel="#{rm.label}" itemValue="#{rm}"/>
                                         <p:ajax event="change" process="@this" listener="#{bookingControllerViewScope.onRefundMethodChange}" update="@(.channel-cancel-refund-panel)"/>
@@ -1572,7 +1578,7 @@
                                         <f:selectItems value="#{enumController.paymentMethodsForChannel}"/>
                                     </p:selectOneMenu>
 
-                                    <p:commandButton id="btnIdRefund" value="Refund Booking" class="ui-button-warning py-2" icon="fas fa-reply" ajax="false"
+                                    <p:commandButton id="btnIdRefund" value="Refund Booking" class="ui-button-warning py-2" icon="fas fa-reply" title="Refund the amounts entered" ajax="false"
                                                      disabled="#{bookingControllerViewScope.billSession.bill.refunded==true
                                                                  or bookingControllerViewScope.billSession.bill.cancelled==true or bookingControllerViewScope.disableRefund==true}"
                                                      action="#{bookingControllerViewScope.channelBookingRefund()}">
