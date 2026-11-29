@@ -614,7 +614,7 @@ public class TransferIssueForRequestsController implements Serializable {
         // every save below must run as one step (#26369). Finalize moves no stock, so
         // it keeps the early check only and takes no lock.
         try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
-                .tryAcquire(requestBillIdForLock())) {
+                .tryAcquire(requestBillIdForLockOfDraft())) {
             if (hold == null) {
                 JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
                 return;
@@ -623,8 +623,28 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
+    /**
+     * Lock key for settle: the request bill id. Reads the field, never getRequestedBill(),
+     * because that getter creates a new unsaved bill when the field is null.
+     */
     private Long requestBillIdForLock() {
-        return getRequestedBill() != null ? getRequestedBill().getId() : null;
+        return requestedBill != null ? requestedBill.getId() : null;
+    }
+
+    /**
+     * Lock key for approve: the id of the draft's own request (its referenceBill),
+     * falling back to the requestedBill field. Null-safe; creates nothing.
+     */
+    private Long requestBillIdForLockOfDraft() {
+        Bill draft = issuedBill;
+        if (draft != null && draft.getId() != null) {
+            Bill loaded = getBillFacade().find(draft.getId());
+            if (loaded != null && loaded.getReferenceBill() != null
+                    && loaded.getReferenceBill().getId() != null) {
+                return loaded.getReferenceBill().getId();
+            }
+        }
+        return requestBillIdForLock();
     }
 
     private void approveDraftIssueLocked() {
