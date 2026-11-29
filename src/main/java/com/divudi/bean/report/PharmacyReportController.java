@@ -67,6 +67,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.StockSnapshotRule;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.core.light.common.PrescriptionSummaryReportRow;
 
@@ -11555,14 +11556,18 @@ public class PharmacyReportController implements Serializable {
             Map<String, Object> params = new HashMap<>();
             StringBuilder jpql = new StringBuilder();
 
-            // Direct aggregation query using historical rates from StockHistory
-            // Note: stockQty, purchaseRate, costRate, retailRate are primitive double types in StockHistory entity,
-            // so they cannot be NULL. COALESCE is used defensively for rates in case of database inconsistencies.
+            // Stock snapshot rule shared with the F15 daily stock values report
+            // (see StockSnapshotRule): latest stock-history row per department and
+            // batch as-of the date, quantity counted as it is (negative too), value =
+            // quantity x the row's own rate, or the item batch's rate when the row
+            // rate is 0 or NULL. The rows are NOT filtered by their institution
+            // column (it can be NULL on the latest row); the institution filter uses
+            // the institution of the row's department.
             jpql.append("SELECT ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.purchaseRate, 0.0)), ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.costRate, 0.0)), ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.retailRate, 0.0)) ")
-                    .append("FROM StockHistory sh ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.PURCHASE, "sh", "ib")).append("), ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.COST, "sh", "ib")).append("), ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.RETAIL, "sh", "ib")).append(") ")
+                    .append("FROM StockHistory sh JOIN sh.itemBatch ib ")
                     .append("WHERE sh.retired = :ret ")
                     .append("AND sh.id IN (")
                     .append("SELECT MAX(sh2.id) FROM StockHistory sh2 ")
@@ -11573,7 +11578,7 @@ public class PharmacyReportController implements Serializable {
             params.put("et", date);
 
             // Add filters to subquery
-            addFilter(jpql, params, "sh2.institution", "ins", institution);
+            addFilter(jpql, params, "sh2.department.institution", "ins", institution);
             addFilter(jpql, params, "sh2.department.site", "sit", site);
             addFilter(jpql, params, "sh2.department", "dep", department);
             addFilter(jpql, params, "sh2.item", "itm", item);
@@ -11582,72 +11587,15 @@ public class PharmacyReportController implements Serializable {
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
 
-            jpql.append("GROUP BY sh2.department, sh2.itemBatch ")
-                    .append("HAVING MAX(sh2.id) IN (")
-                    .append("SELECT sh3.id FROM StockHistory sh3 ")
-                    .append("WHERE sh3.retired = :ret ");
+            jpql.append("GROUP BY sh2.department, sh2.itemBatch) ");
 
-            // Add filters to innermost query
-            addFilter(jpql, params, "sh3.institution", "ins2", institution);
-            addFilter(jpql, params, "sh3.department.site", "sit2", site);
-            addFilter(jpql, params, "sh3.department", "dep2", department);
-            addFilter(jpql, params, "sh3.item", "itm2", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh3.item.departmentType IN :departmentTypes ");
-            }
-
-            jpql.append("AND sh3.createdAt <= :et2)) ");
-            params.put("et2", date);
-
-            // Add filters to main query
-            addFilter(jpql, params, "sh.institution", "ins3", institution);
-            addFilter(jpql, params, "sh.department.site", "sit3", site);
-            addFilter(jpql, params, "sh.department", "dep3", department);
-            addFilter(jpql, params, "sh.item", "itm3", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh.item.departmentType IN :departmentTypes ");
-            }
-
-            // Group by item and filter positive quantities
-            jpql.append("AND sh.itemBatch.item.id IN (")
-                    .append("SELECT sh4.itemBatch.item.id FROM StockHistory sh4 ")
-                    .append("WHERE sh4.retired = :ret ")
-                    .append("AND sh4.id IN (")
-                    .append("SELECT MAX(sh5.id) FROM StockHistory sh5 ")
-                    .append("WHERE sh5.retired = :ret ")
-                    .append("AND sh5.createdAt <= :et3 ");
-
-            params.put("et3", date);
-
-            // Add filters to item filtering subqueries
-            addFilter(jpql, params, "sh5.institution", "ins4", institution);
-            addFilter(jpql, params, "sh5.department.site", "sit4", site);
-            addFilter(jpql, params, "sh5.department", "dep4", department);
-            addFilter(jpql, params, "sh5.item", "itm4", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh5.item.departmentType IN :departmentTypes ");
-            }
-
-            jpql.append("GROUP BY sh5.department, sh5.itemBatch) ");
-
-            addFilter(jpql, params, "sh4.institution", "ins5", institution);
-            addFilter(jpql, params, "sh4.department.site", "sit5", site);
-            addFilter(jpql, params, "sh4.department", "dep5", department);
-            addFilter(jpql, params, "sh4.item", "itm5", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh4.item.departmentType IN :departmentTypes ");
-            }
-
-            jpql.append("GROUP BY sh4.itemBatch.item.id ")
-                    .append("HAVING SUM(sh4.stockQty) > 0");
-
-            // Apply consignment filter if needed
-            if (isConsignmentItem()) {
-                jpql.append(" AND SUM(sh4.stockQty) <= 0");
-            }
-
-            jpql.append(")");
-
+            // NOTE: do NOT filter batches/items by SUM(stockQty) > 0 here. This snapshot
+            // must include every batch's latest quantity as-of `date`, positive, zero, or
+            // negative (oversold/backorder). Excluding negative-quantity items understates
+            // Opening/Closing Stock only on the snapshot where the item's running total
+            // happens to be negative, breaking the Opening + movements = Closing identity
+            // and producing a phantom COGS variance the moment that item's total crosses
+            // zero within the report window (issue #23018).
             // Execute the query
             List<Object[]> results = facade.findRawResultsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP);
 
