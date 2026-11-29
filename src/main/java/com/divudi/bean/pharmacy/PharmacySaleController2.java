@@ -482,7 +482,7 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
             if (arrSize == 0) {
                 return;
             }
-            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.lastWithPaymentMethod(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
             if (pm == null) {
                 return;
             }
@@ -2818,6 +2818,9 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
         List<Payment> ps = new ArrayList<>();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                if (cd.getPaymentMethod() == null) {
+                    continue; // empty row: no method chosen, nothing to pay
+                }
                 Payment p = new Payment();
                 p.setBill(bill);
                 p.setInstitution(getSessionController().getInstitution());

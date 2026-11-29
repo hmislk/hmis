@@ -50,4 +50,69 @@ public class ComponentDetailTest {
         rows.add(last);
         Assertions.assertSame(last, ComponentDetail.lastWithPaymentMethod(rows));
     }
+
+    private static ComponentDetail cashRow(double amount) {
+        ComponentDetail cd = row(PaymentMethod.Cash);
+        cd.setPaymentMethodData(new PaymentMethodData());
+        cd.getPaymentMethodData().getCash().setTotalValue(amount);
+        return cd;
+    }
+
+    @Test
+    public void amountForPaymentMethodReadsFieldOfMethod() {
+        ComponentDetail cd = row(PaymentMethod.Credit);
+        cd.setPaymentMethodData(new PaymentMethodData());
+        cd.getPaymentMethodData().getCredit().setTotalValue(7);
+        Assertions.assertEquals(7, cd.amountForPaymentMethod(), 0.0001);
+        cd.setPaymentMethod(PaymentMethod.Staff);
+        cd.getPaymentMethodData().getStaffCredit().setTotalValue(9);
+        Assertions.assertEquals(9, cd.amountForPaymentMethod(), 0.0001);
+        cd.setPaymentMethod(null);
+        Assertions.assertEquals(0, cd.amountForPaymentMethod(), 0.0001);
+    }
+
+    @Test
+    public void autoFillTargetIssueCaseFillsChangedRow() {
+        List<ComponentDetail> rows = new ArrayList<>();
+        ComponentDetail first = cashRow(0);
+        rows.add(first);
+        rows.add(row(null));
+        Assertions.assertSame(first, ComponentDetail.autoFillTarget(rows));
+    }
+
+    @Test
+    public void autoFillTargetKeepsFilledRowThatIsNotLast() {
+        List<ComponentDetail> rows = new ArrayList<>();
+        rows.add(row(null));
+        rows.add(cashRow(500));
+        rows.add(row(null));
+        Assertions.assertNull(ComponentDetail.autoFillTarget(rows));
+    }
+
+    @Test
+    public void autoFillTargetFillsEmptyRowThatIsNotLast() {
+        List<ComponentDetail> rows = new ArrayList<>();
+        rows.add(row(null));
+        ComponentDetail empty = cashRow(0);
+        rows.add(empty);
+        rows.add(row(null));
+        Assertions.assertSame(empty, ComponentDetail.autoFillTarget(rows));
+    }
+
+    @Test
+    public void autoFillTargetLastRowIsAlwaysFilled() {
+        List<ComponentDetail> rows = new ArrayList<>();
+        rows.add(cashRow(100));
+        ComponentDetail last = cashRow(300);
+        rows.add(last);
+        Assertions.assertSame(last, ComponentDetail.autoFillTarget(rows));
+    }
+
+    @Test
+    public void autoFillTargetNoMethodReturnsNull() {
+        List<ComponentDetail> rows = new ArrayList<>();
+        rows.add(row(null));
+        Assertions.assertNull(ComponentDetail.autoFillTarget(rows));
+        Assertions.assertNull(ComponentDetail.autoFillTarget(null));
+    }
 }

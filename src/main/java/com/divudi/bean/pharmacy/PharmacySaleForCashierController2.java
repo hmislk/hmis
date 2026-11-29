@@ -910,7 +910,7 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.lastWithPaymentMethod(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
             if (pm == null) {
                 return;
             }

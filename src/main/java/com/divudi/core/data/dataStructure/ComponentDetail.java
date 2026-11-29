@@ -37,6 +37,63 @@ public class ComponentDetail {
         return null;
     }
 
+    /**
+     * The amount typed in the field of this row's payment method. Returns 0
+     * when the row has no method.
+     */
+    public double amountForPaymentMethod() {
+        if (paymentMethod == null || paymentMethodData == null) {
+            return 0;
+        }
+        PaymentMethodData d = paymentMethodData;
+        switch (paymentMethod) {
+            case Cash:
+                return d.getCash().getTotalValue();
+            case Card:
+                return d.getCreditCard().getTotalValue();
+            case Cheque:
+                return d.getCheque().getTotalValue();
+            case Slip:
+                return d.getSlip().getTotalValue();
+            case ewallet:
+                return d.getEwallet().getTotalValue();
+            case PatientDeposit:
+                return d.getPatient_deposit().getTotalValue();
+            case Credit:
+                return d.getCredit().getTotalValue();
+            case Staff:
+                return d.getStaffCredit().getTotalValue();
+            case Staff_Welfare:
+                return d.getStaffWelfare().getTotalValue();
+            case OnlineSettlement:
+                return d.getOnlineSettlement().getTotalValue();
+            case IOU:
+            case YouOweMe:
+                return d.getIou().getTotalValue();
+            default:
+                return 0;
+        }
+    }
+
+    /**
+     * The row that "receive the remaining amount" must fill, or null when no
+     * row may be filled. It is the last row that has a payment method. When
+     * that row is not the last row of the list, it is filled only if its own
+     * amount is 0, so an amount the user already typed is never overwritten.
+     * When it is the last row of the list, it is always filled.
+     */
+    public static ComponentDetail autoFillTarget(List<ComponentDetail> rows) {
+        ComponentDetail target = lastWithPaymentMethod(rows);
+        if (target == null) {
+            return null;
+        }
+        boolean isLastRow = rows.get(rows.size() - 1) == target;
+        if (!isLastRow && target.amountForPaymentMethod() != 0) {
+            return null;
+        }
+        return target;
+    }
+
     private String no;
     private String comment;
     private Institution institution;

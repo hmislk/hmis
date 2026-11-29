@@ -1563,7 +1563,7 @@ public class SaleReturnController implements Serializable, com.divudi.bean.commo
                 return;
             }
 
-            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.lastWithPaymentMethod(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
             if (pm == null) {
                 return;
             }

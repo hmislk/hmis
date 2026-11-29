@@ -1296,7 +1296,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
             }
 
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.lastWithPaymentMethod(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
             if (pm == null) {
                 return;
             }

@@ -7915,7 +7915,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 }
 
                 com.divudi.core.data.dataStructure.ComponentDetail pm
-                        = com.divudi.core.data.dataStructure.ComponentDetail.lastWithPaymentMethod(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+                        = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
                 if (pm == null) {
                     return;
                 }
