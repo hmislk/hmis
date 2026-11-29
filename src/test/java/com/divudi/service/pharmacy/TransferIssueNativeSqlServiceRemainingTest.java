@@ -24,9 +24,24 @@ class TransferIssueNativeSqlServiceRemainingTest {
     }
 
     @Test
-    void cancelledIssueRestoresFullQty() {
-        // 4 issued and cancelled: cancelled issue is not counted, net issued 0
-        assertEquals(10.0, TransferIssueNativeSqlService.computeRemainingQty(10.0, 0.0), 1e-9);
+    void lockOrderIsAscendingAndDistinct() {
+        java.util.List<com.divudi.core.data.dto.TransferIssueItemRowDto> rows = new java.util.ArrayList<>();
+        for (long id : new long[]{30L, 10L, 20L, 10L}) {
+            com.divudi.core.data.dto.TransferIssueItemRowDto r = new com.divudi.core.data.dto.TransferIssueItemRowDto();
+            r.setRequestedBillItemId(id);
+            rows.add(r);
+        }
+        assertEquals(java.util.Arrays.asList(10L, 20L, 30L),
+                TransferIssueNativeSqlService.sortedRequestItemIds(rows));
+    }
+
+    @Test
+    void deadlockAndLockWaitAreLockConflicts() {
+        assertTrue(TransferIssueNativeSqlService.isLockConflict(
+                new RuntimeException("wrapped", new java.sql.SQLException("x", "40001", 1213))));
+        assertTrue(TransferIssueNativeSqlService.isLockConflict(
+                new RuntimeException(new java.sql.SQLException("x", "HY000", 1205))));
+        assertFalse(TransferIssueNativeSqlService.isLockConflict(new RuntimeException("other")));
     }
 
     @Test

@@ -495,6 +495,55 @@ public class TransferIssueNativeSqlService {
             long issuingDeptId,
             long issuingInstId,
             Long staffId) {
+        try {
+            return settleLocked(bill, items, issuingDeptId, issuingInstId, staffId);
+        } catch (TransferIssueConflictException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            if (isLockConflict(ex)) {
+                LOGGER.log(Level.WARNING, "[TINativeSettle] Lock conflict, settle rolled back", ex);
+                throw new TransferIssueConflictException("Another user is issuing this request. Try again.");
+            }
+            throw ex;
+        }
+    }
+
+    /** True when the throwable chain holds a MySQL deadlock (1213) or lock wait timeout (1205). */
+    static boolean isLockConflict(Throwable t) {
+        int depth = 0;
+        while (t != null && depth++ < 20) {
+            if (t instanceof java.sql.SQLException) {
+                int code = ((java.sql.SQLException) t).getErrorCode();
+                if (code == 1213 || code == 1205) {
+                    return true;
+                }
+            }
+            String m = t.getMessage();
+            if (m != null && (m.contains("Deadlock found") || m.contains("Lock wait timeout exceeded"))) {
+                return true;
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    /** Distinct requested bill item ids, ascending: one fixed lock order for all settles. */
+    static List<Long> sortedRequestItemIds(List<TransferIssueItemRowDto> rows) {
+        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
+        for (TransferIssueItemRowDto r : rows) {
+            if (r.getRequestedBillItemId() != null) {
+                ids.add(r.getRequestedBillItemId());
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    private TransferIssuePrintDto settleLocked(
+            Bill bill,
+            List<TransferIssueItemRowDto> items,
+            long issuingDeptId,
+            long issuingInstId,
+            Long staffId) {
 
         long t0 = System.currentTimeMillis();
 
@@ -509,7 +558,7 @@ public class TransferIssueNativeSqlService {
 
         if (itemsToProcess.isEmpty()) {
             LOGGER.log(Level.WARNING, "[TINativeSettle] No items with positive qty — rejecting before persist");
-            throw new RuntimeException("Nothing to issue — all quantities are zero or no stock allocated.");
+            throw new TransferIssueConflictException("Nothing to issue — all quantities are zero or no stock allocated.");
         }
 
         // Step 1: Persist or upgrade bill header via JPA.
@@ -533,6 +582,24 @@ public class TransferIssueNativeSqlService {
         Date now = new Date();
         long createrId = (bill.getCreater() != null && bill.getCreater().getId() != null)
                 ? bill.getCreater().getId() : 0L;
+
+        // Step 1b: Lock every requested item row of this settle, ascending id, before the
+        // issue rows are inserted. Inserting an issue item takes a shared lock on the request
+        // row through the foreign key on referanceBillItem_ID; locking first (in a fixed order)
+        // makes a concurrent settle wait here instead of deadlocking at step 9.
+        Map<Long, Double> lockedRequestQty = new java.util.HashMap<>();
+        for (Long reqItemId : sortedRequestItemIds(itemsToProcess)) {
+            @SuppressWarnings("unchecked")
+            List<Object> lockRows = em.createNativeQuery(
+                    "SELECT qty FROM " + billItemTable() + " WHERE ID = ? FOR UPDATE")
+                    .setParameter(1, reqItemId)
+                    .getResultList();
+            if (lockRows == null || lockRows.isEmpty()) {
+                throw new TransferIssueConflictException("Requested item not found (id " + reqItemId
+                        + "). Please reload the request and retry.");
+            }
+            lockedRequestQty.put(reqItemId, toDouble(lockRows.get(0)));
+        }
 
         // Step 2: Native INSERT BillItem + PharmaceuticalBillItem per item
         long[] processedBiIds = new long[itemsToProcess.size()];
@@ -672,8 +739,8 @@ public class TransferIssueNativeSqlService {
 
         // Step 9: Guard against over-issue, using the net issued quantity derived from the
         // issue bills (not the stored remainingQty, which can be stale or 0; #26371).
-        // The requested BillItem row is locked first, so two concurrent issues of the same
-        // request item run one after the other. The sum is then read with a locking read,
+        // The requested BillItem rows were locked in step 1b, so two concurrent issues of the
+        // same request item run one after the other. The sum is then read with a locking read,
         // which sees the latest committed rows, and it already includes the rows inserted
         // above in this transaction. If the net issued now exceeds the requested qty,
         // another transaction consumed the quantity first, so we abort.
@@ -685,16 +752,7 @@ public class TransferIssueNativeSqlService {
         }
         for (Map.Entry<Long, String> e : reqItemNames.entrySet()) {
             long reqItemId = e.getKey();
-            @SuppressWarnings("unchecked")
-            List<Object> lockRows = em.createNativeQuery(
-                    "SELECT qty FROM " + billItemTable() + " WHERE ID = ? FOR UPDATE")
-                    .setParameter(1, reqItemId)
-                    .getResultList();
-            if (lockRows == null || lockRows.isEmpty()) {
-                throw new RuntimeException("Requested item not found for " + e.getValue()
-                        + ". Please reload the request and retry.");
-            }
-            double requestedQty = toDouble(lockRows.get(0));
+            double requestedQty = lockedRequestQty.get(reqItemId);
             double netIssued = toDouble(em.createNativeQuery(
                     "SELECT COALESCE(SUM(ABS(ri.qty)), 0) FROM " + billItemTable() + " ri"
                     + " JOIN " + billTable() + " b ON b.ID = ri.bill_ID"
@@ -708,7 +766,7 @@ public class TransferIssueNativeSqlService {
                     .setParameter(2, BillTypeAtomic.PHARMACY_ISSUE.name())
                     .getSingleResult());
             if (isOverIssued(requestedQty, netIssued)) {
-                throw new RuntimeException(
+                throw new TransferIssueConflictException(
                     "Concurrent modification: insufficient remaining qty for " + e.getValue()
                     + ". Please reload the request and retry.");
             }
@@ -1061,7 +1119,7 @@ public class TransferIssueNativeSqlService {
                 .setParameter(3, qty)
                 .executeUpdate();
         if (updated == 0) {
-            throw new RuntimeException(
+            throw new TransferIssueConflictException(
                     "Insufficient dept stock for stock ID " + stockId + " (qty=" + qty + ")");
         }
     }
