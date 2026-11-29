@@ -34,7 +34,7 @@ import subprocess
 import sys
 import urllib.parse
 
-DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$")
+DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
                     "nice": {"-n"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s"}}
@@ -91,10 +91,10 @@ STRICT_OK = False
 GH_GLOBAL_VAL = {"-R", "--repo", "--hostname"}
 API_FLAG_VAL = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input",
                 "--jq", "-q", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
-GQL_BLOCKED = re.compile(r"createRef|updateBranchProtectionRule|deleteBranchProtectionRule|mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
+GQL_BLOCKED = re.compile(r"createRef|deleteRef|updateBranchProtectionRule|deleteBranchProtectionRule|mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
                          r"createCommitOnBranch|updatePullRequestBranch", re.I)
 DYNAMIC_PROG = re.compile(
-    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+(?=\s|$|[;&|)\"'])")
+    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*[\"']?(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+[\"']?(?=\s|$|[;&|)])")
 
 
 class Deny(Exception):
@@ -171,10 +171,10 @@ def check_add(rest):
             raise Deny(MSG_ADD)
 
 
-def current_branch(cwd):
+def current_branch(cwd, gitdir=None):
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + ["rev-parse", "--abbrev-ref", "HEAD"]
     try:
-        out = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True,
-                             timeout=5, cwd=cwd)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=5, cwd=cwd)
     except Exception:
         return None
     b = out.stdout.strip() if out.returncode == 0 else ""
@@ -185,8 +185,18 @@ def protected_name(n):
     return bool(DEPLOY_BASE.match(re.sub(r"^refs/heads/", "", n.strip())))
 
 
-def check_push(rest, cwd=None):
-    positional, i = [], 0
+def raw_git_opt(raw, opt):
+    """Value of a git global option from the raw (non-posix) text, backslashes kept."""
+    m = re.search(r"(?<![\w-])" + re.escape(opt) + r"(?:[ \t]+|=)(\"[^\"]*\"|'[^']*'|[^\s\"']+)", raw)
+    return m.group(1).strip("\"'") if m else None
+
+
+def check_push(rest, cwd=None, raw="", prefix=()):
+    for k, a in enumerate(prefix):
+        val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
+        if re.match(r"(?i)^(?:remote\.[^=]*\.(?:push|mirror)|push\.)", val or ""):
+            raise Deny(MSG_PUSH)
+    positional, repo_flag, i = [], False, 0
     while i < len(rest):
         a = rest[i]
         if a in ("-f", "--force", "--force-if-includes") or a.startswith("--force-with-lease"):
@@ -195,26 +205,36 @@ def check_push(rest, cwd=None):
             raise Deny(MSG_FORCE)
         if a in ("--all", "--mirror") or a.startswith(("--all=", "--mirror=")):
             raise Deny(MSG_PUSH)
+        if a.startswith("--repo="):
+            repo_flag = True
         if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
+            repo_flag = repo_flag or a == "--repo"
             i += 2
             continue
         if not a.startswith("-"):
             positional.append(a)
         i += 1
-    # positional[0] is the remote; the rest are refspecs
-    if any(r.startswith("+") for r in positional[1:]):
+    if any(r.startswith("+") for r in positional):
         raise Deny(MSG_FORCE)
-    specs = positional[1:]
-    if not specs:
-        cur = current_branch(cwd) if cwd else None
-        if cur and protected_name(cur):
+    if any("*" in r for r in positional):
+        raise Deny(MSG_PUSH)
+    gitdir = raw_git_opt(raw, "--git-dir")
+    chdir = raw_git_opt(raw, "-C")
+    where = os.path.join(cwd, chdir) if (cwd and chdir) else cwd
+    pinned = bool(gitdir or chdir)
+    specs = positional if repo_flag else positional[1:]
+    for r in positional:
+        if ":" in r:
+            if any(protected_name(x) for x in r.split(":")[1:]):
+                raise Deny(MSG_PUSH)
+        elif protected_name(r):
             raise Deny(MSG_PUSH)
-        return
-    for spec in specs:
-        dst = spec.split(":", 1)[1] if ":" in spec else spec
-        if dst in ("HEAD", "@", ""):
-            dst = (current_branch(cwd) if cwd else None) or ""
-        if dst and protected_name(dst):
+    need_current = not specs or any((r.split(":", 1)[1] if ":" in r else r) in ("HEAD", "@", "") for r in specs)
+    if need_current:
+        cur = current_branch(where, gitdir) if where else None
+        if cur is None and pinned:
+            raise Deny(MSG_PUSH)
+        if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
 
 
@@ -434,7 +454,14 @@ def check_graphql(rest, raw, cwd):
             raise Deny(MSG_GQL)
         for b in brs:
             check_base(b)
-    if names & {"updateref", "updatepullrequestbranch", "createref", "updatebranchprotectionrule",
+    if "createref" in names:
+        refs = re.findall(r"[\"']?name[\"']?\s*:\s*[\"']([^\"']+)[\"']", text)
+        if not refs:
+            raise Deny(MSG_GQL)
+        for r in refs:
+            check_base(r)
+        names.discard("createref")
+    if names & {"updateref", "updatepullrequestbranch", "createref", "deleteref", "updatebranchprotectionrule",
                 "deletebranchprotectionrule"}:
         raise Deny(MSG_GQL)
 
@@ -495,7 +522,7 @@ def check_api(rest, env, cwd, raw=""):
         if not m:
             continue
         prefix = m.group(1)
-        if api_has_file_value(rest):
+        if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
         if m.group(2):
             if not re.match(r"^\d+$", m.group(3)):
@@ -519,7 +546,16 @@ def check_api(rest, env, cwd, raw=""):
             check_base(api_field(rest, "ref"))
         elif m.group(12):
             nb = api_field(rest, "base")
+            if "--input" in rest:
+                try:
+                    f = rest[rest.index("--input") + 1]
+                    with open(os.path.join(cwd, f)) as fh:
+                        nb = json.load(fh).get("base", nb)
+                except Exception:
+                    raise Deny(MSG_BASE)
             if nb is not None:
+                if nb.startswith("@"):
+                    raise Deny(MSG_DYNAMIC)
                 check_base(nb)
             continue
         elif m.group(5):
@@ -763,12 +799,7 @@ def check_segment(seg, raw, cwd, depth, ps=False):
         if sub == "add":
             check_add(args)
         elif sub == "push":
-            gcwd = cwd
-            for k, a in enumerate(rest):
-                if a == "-C" and k + 1 < len(rest):
-                    gcwd = os.path.join(cwd, rest[k + 1])
-                    break
-            check_push(args, gcwd)
+            check_push(args, cwd, raw, rest[:len(rest) - len(args) - 1])
     elif prog in REMOTE:
         check_remote(raw)
 

@@ -357,6 +357,20 @@ class HelperTests(unittest.TestCase):
     def test_method_override_header_detected(self):
         self.assertEqual(self.m.api_method(["-H", "X-HTTP-Method-Override: PUT", "a/b"]), "PUT")
 
+    def test_raw_option_keeps_backslashes(self):
+        self.assertEqual(self.m.raw_git_opt("git -C C:\\work\\r push", "-C"), "C:\\work\\r")
+        self.assertEqual(self.m.raw_git_opt("git --git-dir=D:\\g push", "--git-dir"), "D:\\g")
+        self.assertIsNone(self.m.raw_git_opt("git push", "-C"))
+
+    def test_quoted_dynamic_program_detected(self):
+        for c in ('"$X" run', "'$X' run", '"$(x)" run', 'a=1; "${X}" run'):
+            self.assertTrue(self.m.DYNAMIC_PROG.search(c), c)
+        self.assertIsNone(self.m.DYNAMIC_PROG.search('echo "$(x)" run'))
+
+    def test_protected_names_ignore_case(self):
+        self.assertTrue(self.m.protected_name("Master"))
+        self.assertFalse(self.m.protected_name("feature-x"))
+
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
