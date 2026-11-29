@@ -178,8 +178,12 @@ public class TransferIssueDraftApproveService {
         billFacade.edit(fresh);
 
         boolean requestFullyIssued = false;
-        if (requestId != null) {
-            Bill request = billFacade.findWithoutCache(requestId);
+        // The draft's own request wins over the caller's: another tab can change the
+        // session's requested bill while this draft stays tied to its request.
+        Long draftRequestId = draftRequestId(draftId);
+        Long targetRequestId = draftRequestId != null ? draftRequestId : requestId;
+        if (targetRequestId != null) {
+            Bill request = billFacade.findWithoutCache(targetRequestId);
             if (request != null) {
                 request.getForwardReferenceBills().add(fresh);
                 billFacade.edit(request);
@@ -193,6 +197,14 @@ public class TransferIssueDraftApproveService {
             }
         }
         return new Result(fresh, freshItems, requestFullyIssued);
+    }
+
+    private Long draftRequestId(Long draftId) {
+        Bill draft = billFacade.find(draftId);
+        if (draft == null || draft.getReferenceBill() == null) {
+            return null;
+        }
+        return draft.getReferenceBill().getId();
     }
 
     private List<BillItem> requestItems(Bill request) {

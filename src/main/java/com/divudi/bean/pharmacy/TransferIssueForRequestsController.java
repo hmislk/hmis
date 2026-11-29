@@ -723,7 +723,9 @@ public class TransferIssueForRequestsController implements Serializable {
         }
 
         final Long draftId = fresh.getId();
-        final Long requestId = requestedBill != null ? requestedBill.getId() : null;
+        // The draft's own request (the lock key), not the session field: another tab
+        // can point requestedBill at a different request (#26389).
+        final Long requestId = lockedRequestId;
         final com.divudi.core.entity.WebUser approver = sessionController.getLoggedUser();
         final com.divudi.core.entity.Department issuingDepartment = sessionController.getDepartment();
         final String finalDeptId = deptId;
@@ -746,7 +748,9 @@ public class TransferIssueForRequestsController implements Serializable {
         fresh = result.getBill();
         List<BillItem> freshItems = result.getBillItems();
 
-        if (requestedBill != null) {
+        Long approvedRequestId = fresh.getReferenceBill() != null ? fresh.getReferenceBill().getId() : requestId;
+        if (requestedBill != null && requestedBill.getId() != null
+                && requestedBill.getId().equals(approvedRequestId)) {
             if (requestedBill.getForwardReferenceBills() != null
                     && !requestedBill.getForwardReferenceBills().contains(fresh)) {
                 requestedBill.getForwardReferenceBills().add(fresh);
