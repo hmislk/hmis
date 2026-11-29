@@ -37,7 +37,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*github.*",
+        "matcher": "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*",
         "hooks": [
           {
             "type": "command",

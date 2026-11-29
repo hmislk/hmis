@@ -72,8 +72,12 @@ class PowerShellTests(Base):
                   'cmd /c "gh pr merge 12"', "iex 'gh pr merge 12'",
                   "gh api -X PUT repos/hmislk/hmis/pulls/12/merge"):
             self.deny(c, base="master", **self.PS)
-            self.allow(c, base="development", **self.PS)
+            if c != "gh.exe pr merge 12 --squash" and not c.startswith("gh api"):
+                self.deny(c, base="development", **self.PS)  # only one literal command is allowed
             self.deny(c, gh=GH_FAIL, **self.PS)
+        self.allow("gh pr merge 12 --squash", base="development", **self.PS)
+        self.allow("gh.exe pr merge 12 --squash", base="development", **self.PS)
+        self.deny("gh pr merge 12 --squash", base="master", **self.PS)
 
     def test_add(self):
         for c in ("git add -A", "git add .", "git.exe add --all", "& git add .", "git status; git add -A",
@@ -109,11 +113,13 @@ class MergeTests(Base):
             self.allow("gh pr merge 12 --merge --match-head-commit abc", base=b)
 
     def test_arg_forms_and_repo_flag(self):
-        for c in ("gh pr merge 12 -R hmislk/hmis", "gh pr merge --repo hmislk/hmis 12",
-                  "gh pr merge https://github.com/hmislk/hmis/pull/12", "gh pr merge my-branch",
-                  "gh pr merge --squash", "gh pr merge 12 -b 'text' -t 'subject' --admin"):
+        for c in ("gh pr merge 12 --merge -R hmislk/hmis", "gh pr merge --repo hmislk/hmis 12 --squash",
+                  "gh pr merge https://github.com/hmislk/hmis/pull/12 --rebase", "gh pr merge my-branch --merge",
+                  "gh pr merge 12 --squash --delete-branch"):
             self.deny(c, base="master")
             self.allow(c, base="development")
+        for c in ("gh pr merge --squash", "gh pr merge 12", "gh pr merge 12 -b 'text' -t 'subject' --admin --squash"):
+            self.deny(c, base="development")
 
     def test_repo_and_pr_passed_to_lookup(self):
         open(os.path.join(TMP, "gh.log"), "w").close()
@@ -132,11 +138,11 @@ class MergeTests(Base):
 
     def test_lookup_failure_fails_closed(self):
         for gh in (GH_FAIL, GH_EMPTY):
-            err = self.deny("gh pr merge 12", gh=gh)
+            err = self.deny("gh pr merge 12 --squash", gh=gh)
             self.assertIn("could not check", err)
 
     def test_gh_not_found_message(self):
-        err = self.deny("gh pr merge 12", gh=os.path.join(TMP, "does-not-exist"))
+        err = self.deny("gh pr merge 12 --squash", gh=os.path.join(TMP, "does-not-exist"))
         self.assertIn("gh not found; merges cannot be checked", err)
 
     def test_api_merge_path(self):
@@ -278,12 +284,57 @@ class HelperTests(unittest.TestCase):
             self.assertIn(n, self.m.MCP_BRANCH)
 
     def test_hook_is_wired_for_github_tools(self):
+        import re
         path = os.path.join(os.path.dirname(HOOK), "..", "settings.json")
         with open(path) as f:
             entries = json.load(f)["hooks"]["PreToolUse"]
-        found = [e for e in entries if "github" in e["matcher"]
-                 and any("session-guard.py" in h["command"] for h in e["hooks"])]
-        self.assertTrue(found)
+        found = [e["matcher"] for e in entries if any("session-guard.py" in h["command"] for h in e["hooks"])]
+        for name in ("mcp__x_github__tool", "mcp__x_GitHub__tool"):
+            self.assertTrue(any(re.fullmatch(m, name) for m in found), name)
+
+    def test_program_token_detection(self):
+        for t in ("gh", "gh.exe", "/usr/bin/gh", "'gh'"):
+            self.assertTrue(self.m.is_gh(t))
+        for t in ("git", "ghost", "echo"):
+            self.assertFalse(self.m.is_gh(t))
+        self.assertTrue(self.m.transparent(["timeout", "5", "env", "A=1"]))
+        self.assertFalse(self.m.transparent(["echo"]))
+
+    def test_dynamic_characters(self):
+        self.assertTrue(self.m.dyn("$x"))
+        self.assertTrue(self.m.dyn("{a,b}"))
+        self.assertFalse(self.m.dyn("plain-word"))
+
+    def test_one_literal_form_only(self):
+        self.assertTrue(self.m.strict_simple("gh pr merge 5 --squash"))
+        for c in ("gh pr merge 5", "gh pr merge 5 --squash --admin", "gh pr merge 5 --squash; true",
+                  "echo gh pr merge 5 --squash", "gh pr merge $N --squash", "gh pr merge 5 --squash --auto"):
+            self.assertFalse(self.m.strict_simple(c), c)
+
+    def test_base_check_strips_ref_prefix(self):
+        self.m.check_base("refs/heads/feature-x")
+        with self.assertRaises(self.m.Deny):
+            self.m.check_base("refs/heads/x-production")
+        with self.assertRaises(self.m.Deny):
+            self.m.check_base(None)
+
+    def test_api_method_detection(self):
+        self.assertEqual(self.m.api_method(["a/b"]), "GET")
+        self.assertEqual(self.m.api_method(["-X", "put", "a/b"]), "PUT")
+        self.assertEqual(self.m.api_method(["a/b", "-f", "k=v"]), "POST")
+
+    def test_schedule_helper_line_pattern(self):
+        self.assertTrue(self.m.SCHEDULE_LINE.match("bash schedule.sh test"))
+        self.assertFalse(self.m.SCHEDULE_LINE.match("bash schedule.sh test; echo x"))
+
+    def test_mcp_names_match_any_case(self):
+        with self.assertRaises(self.m.Deny):
+            self.m.check_mcp("mcp__X_GitHub__push_files", {}, TMP)
+        self.m.check_mcp("mcp__X_GitHub__get_file_contents", {}, TMP)
+
+    def test_unreadable_input_is_refused(self):
+        p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
 
     def test_read_only_calls_still_pass(self):
         rc, _ = run("gh pr view 1 --json state")
@@ -296,7 +347,7 @@ class GeneralTests(Base):
     def test_non_bash_and_bad_input_pass(self):
         env = dict(os.environ)
         p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True, env=env)
-        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.returncode, 2)  # unreadable input is refused
         p = subprocess.run([sys.executable, HOOK], capture_output=True, text=True, env=env,
                            input=json.dumps({"tool_name": "Read", "tool_input": {"command": "git add -A"}}))
         self.assertEqual(p.returncode, 0)

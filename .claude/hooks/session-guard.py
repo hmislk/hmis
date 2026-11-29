@@ -14,6 +14,9 @@ Refused:
      asadmin get/list-jdbc* on property/password/jdbc-connection-pool, or any
      use of domain.xml. Ordinary ssh is not touched.
 
+Merges use an allow-list: one literal `gh pr merge` command is checked against the PR base;
+any other command that mentions gh and merge is refused. Unreadable input is refused.
+
 Deny = exit 2 with the reason on stderr (same as public-guard.py). The message
 never echoes the command. A failed merge-base lookup is refused (fail closed).
 
@@ -65,10 +68,28 @@ MSG_GQL = ("session-guard hook: this GraphQL call could change a protected branc
 MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch, or its target could not be "
            "checked, so it is refused. Ask the user.")
 
+MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr merge <number|url|branch>` "
+            "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
+            "No shell syntax, no wrapper, no --admin, no --auto. Write one literal gh pr merge command.")
+MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
+MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
+
+GH_TOP = {"alias", "api", "attestation", "auth", "browse", "cache", "codespace", "completion", "config",
+          "extension", "gist", "gpg-key", "issue", "label", "org", "pr", "project", "release", "repo",
+          "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow", "help",
+          "version", "licenses", "agent-task", "copilot", "preview", "skill"}
+TRANSPARENT = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs", "timeout",
+               "if", "then", "do", "else", "elif", "while", "until", "!", "{", "setsid", "stdbuf", "ionice",
+               "doas", "watch", "flock", "&"}
+EXEC_TOKENS = SHELLS | {"pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression", "source",
+                        "start-process", "saps", "start", "python", "python3", "node", "perl", "ruby", "php"}
+DYN_CHARS = set("$`{}*?~")
+STRICT_OK = False
+
 GH_GLOBAL_VAL = {"-R", "--repo", "--hostname"}
 API_FLAG_VAL = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input",
                 "--jq", "-q", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
-GQL_BLOCKED = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRef|"
+GQL_BLOCKED = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
                          r"createCommitOnBranch|updatePullRequestBranch", re.I)
 DYNAMIC_PROG = re.compile(
     r"(?:^|[;&|(\n\"'`])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+(?=\s|$|[;&|)\"'])")
@@ -78,7 +99,7 @@ class Deny(Exception):
     pass
 
 
-def tokenize(cmd, ps=False):
+def tokenize(cmd, ps=False, posix=True):
     """Return a list of segments, each a list of tokens. Raises ValueError if unparsable.
     ps=True reads PowerShell syntax: the backtick is an escape, not command substitution."""
     cmd = cmd.replace("\\\n", " ")
@@ -87,7 +108,7 @@ def tokenize(cmd, ps=False):
         cmd = cmd.replace("$(", " ; ( ")
     else:
         cmd = cmd.replace("$(", " ; ( ").replace("`", " ; ").replace("<(", " ; ( ")
-    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+    lex = shlex.shlex(cmd, posix=posix, punctuation_chars=True)
     lex.whitespace_split = True
     lex.commenters = ""
     segs, cur = [], []
@@ -198,7 +219,7 @@ def run_gh(args, env, cwd):
 def check_base(base):
     if base is None:
         raise Deny(MSG_BASE)
-    if DEPLOY_BASE.match(base.strip()):
+    if DEPLOY_BASE.match(re.sub(r"^refs/heads/", "", base.strip())):
         raise Deny(MSG_MERGE)
 
 
@@ -206,6 +227,8 @@ def check_pr_merge(rest, env, cwd, repo=None):
     with_val = {"-R", "--repo", "-b", "--body", "-t", "--subject", "-F", "--body-file", "-A",
                 "--author-email", "--match-head-commit"}
     pr, i = None, 0
+    if any(a in ("--admin", "--auto") or a.startswith(("--admin=", "--auto=")) for a in rest):
+        raise Deny(MSG_FORM)
     while i < len(rest):
         a = rest[i]
         if a in ("-R", "--repo") and i + 1 < len(rest):
@@ -279,10 +302,31 @@ def api_positionals(rest):
     return out
 
 
+def raw_paths(raw):
+    """File names read from the original text (backslashes kept)."""
+    out = []
+    for m in re.finditer(r"(?:-[fF]|--field|--raw-field)[ =]?\s*[\"']?query=@([^\s\"']+)", raw):
+        out.append(m.group(1))
+    for m in re.finditer(r"--input[ =]\s*[\"']?([^\s\"']+)", raw):
+        if m.group(1) != "-":
+            out.append(m.group(1))
+    return out
+
+
+def read_any(path, cwd):
+    for cand in (path, path.replace("\\", "/")):
+        t = read_text(cand, cwd)
+        if t is not None:
+            return t
+    return None
+
+
 def check_graphql(rest, raw, cwd):
-    """Scan the query text, files it reads, and the command text."""
+    """Scan the query text, files it reads, and the command text for ref and merge mutations."""
     text, qtext, files = raw + "\n" + " ".join(rest), "", []
     is_gql = "graphql" in api_positionals(rest)
+    if is_gql and ("$(" in raw or "`" in raw):
+        raise Deny(MSG_GQL)
     for i, a in enumerate(rest):
         val = None
         if a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(rest):
@@ -297,20 +341,26 @@ def check_graphql(rest, raw, cwd):
                 files.append(q[1:])
             else:
                 qtext += "\n" + q
+                if q.lstrip().startswith("$") or "${" in q:
+                    raise Deny(MSG_GQL)
         if a == "--input" and i + 1 < len(rest):
             if rest[i + 1] != "-":
                 files.append(rest[i + 1])
             elif is_gql and "query" not in raw:
                 raise Deny(MSG_GQL)
+    if is_gql:
+        files += [f for f in raw_paths(raw) if f not in files]
     for f in files:
-        t = read_text(f, cwd)
+        t = read_any(f, cwd)
         if t is None:
+            if any(os.path.basename(f.replace("\\", "/")) == os.path.basename(g.replace("\\", "/")) and
+                   read_any(g, cwd) is not None for g in files):
+                continue
             raise Deny(MSG_GQL)
         text += "\n" + t
         qtext += "\n" + t
-    if is_gql and "$" in qtext and re.search(r"merge|Ref", text):
-        raise Deny(MSG_GQL)
-    names = {m.lower() for m in GQL_BLOCKED.findall(text)}
+    names = {m.lower().rstrip("s") if m.lower().startswith("updateref") else m.lower()
+             for m in GQL_BLOCKED.findall(text)}
     if names & {"mergepullrequest", "enablepullrequestautomerge"}:
         raise Deny(MSG_MERGE)
     if "mergebranch" in names:
@@ -318,34 +368,59 @@ def check_graphql(rest, raw, cwd):
         if not bases:
             raise Deny(MSG_GQL)
         for b in bases:
-            check_base(re.sub(r"^refs/heads/", "", b))
+            check_base(b)
     if "createcommitonbranch" in names:
         brs = re.findall(r"[\"']?branchName[\"']?\s*:\s*[\"']([^\"']+)[\"']", text)
         if not brs:
             raise Deny(MSG_GQL)
         for b in brs:
-            check_base(re.sub(r"^refs/heads/", "", b))
+            check_base(b)
     if names & {"updateref", "updatepullrequestbranch"}:
         raise Deny(MSG_GQL)
 
 
+def api_method(rest):
+    method, fields = None, False
+    for i, a in enumerate(rest):
+        if a in ("-X", "--method") and i + 1 < len(rest):
+            method = rest[i + 1].upper()
+        elif a.startswith("--method="):
+            method = a.split("=", 1)[1].upper()
+        elif a.startswith("-X") and len(a) > 2:
+            method = a[2:].upper()
+        elif a in ("-f", "-F", "--field", "--raw-field", "--input") or re.match(r"^-[fF]\S", a) or \
+                a.startswith(("--field=", "--raw-field=", "--input=")):
+            fields = True
+    return method or ("POST" if fields else "GET")
+
+
+SENSITIVE = re.compile(r"^(repos/[^/]+/[^/]+|repositories/[^/]+)/"
+                       r"(?:(pulls/([^/]+)/merge)|(merges)|(git/refs(?:/(.*))?)|(contents(?:/.*)?))$", re.I)
+
+
 def check_api(rest, env, cwd, raw=""):
-    joined = " ".join(rest)
     check_graphql(rest, raw, cwd)
     pos = api_positionals(rest)
-    if re.search(r"merge", raw, re.I):
-        if any("$" in a or "`" in a for a in pos) or \
-                re.search(r"\bgh\b[^\n;&|]*\bapi\b[^\n;&|]*(?:\$\(|`)", raw):
-            if not any(a == "graphql" for a in pos):
+    if "graphql" in pos:
+        return
+    if api_method(rest) == "GET":
+        return
+    if not pos:
+        raise Deny(MSG_DYNAMIC)
+    for p in pos:
+        if "$" in p or "`" in p:
+            raise Deny(MSG_DYNAMIC)
+        n = norm_path(p)
+        m = SENSITIVE.match(n)
+        if not m:
+            continue
+        prefix = m.group(1)
+        if m.group(2):
+            if not re.match(r"^\d+$", m.group(3)):
                 raise Deny(MSG_DYNAMIC)
-    for p in [a for a in rest if not a.startswith("-")]:
-        p = norm_path(p)
-        m = re.match(r"^(repos/[^/]+/[^/]+)/pulls/(\d+)/merge$", p, re.I)
-        if m:
-            args = ["api", "%s/pulls/%s" % (m.group(1), m.group(2)), "--jq", ".base.ref"]
+            args = ["api", "%s/pulls/%s" % (prefix, m.group(3)), "--jq", ".base.ref"]
             check_base(run_gh(args, env, cwd))
-            return
-        if re.match(r"^repos/[^/]+/[^/]+/merges$", p, re.I):
+        elif m.group(4):
             base = api_field(rest, "base")
             if base is None and "--input" in rest:
                 try:
@@ -354,7 +429,18 @@ def check_api(rest, env, cwd, raw=""):
                 except Exception:
                     base = None
             check_base(base)
-            return
+        elif m.group(5):
+            ref = m.group(6) or ""
+            ref = re.sub(r"^(?:refs/)?heads/", "", ref) if ref else api_field(rest, "ref")
+            if ref and "$" in ref:
+                raise Deny(MSG_DYNAMIC)
+            check_base(ref)
+        else:
+            br = api_field(rest, "branch")
+            if br and "$" in br:
+                raise Deny(MSG_DYNAMIC)
+            check_base(br)
+        return
 
 
 MCP_PR = {"merge_pull_request", "update_pull_request_branch"}
@@ -385,6 +471,137 @@ def check_mcp(tool, ti, cwd):
             raise Deny(MSG_MCP)
 
 
+def is_gh(t):
+    t = t.strip("'\"")
+    t = re.sub(r"^.*[/\\]", "", t).lstrip(".")
+    return t.lower() in ("gh", "gh.exe", "gh.cmd")
+
+
+def transparent(prefix):
+    for t in prefix:
+        t = t.strip("'\"")
+        b = os.path.basename(t.replace("\\", "/")).lower()
+        if b in TRANSPARENT or t.startswith("-") or ASSIGN.match(t) or re.match(r"^\d+[smhd]?$", t) or t == "{}":
+            continue
+        return False
+    return True
+
+
+def dyn(t):
+    return any(c in DYN_CHARS for c in t)
+
+
+def strict_simple(command):
+    """True when the whole command is one literal `gh pr merge` in the allowed form."""
+    if re.search(r"[$`{}~*?;|&<>()\n\r]", command):
+        return False
+    parts = command.strip().split(None, 1)
+    if len(parts) < 2 or not is_gh(parts[0]):
+        return False
+    try:
+        toks = shlex.split(parts[1])
+    except ValueError:
+        return False
+    i = 0
+    while i < len(toks) and toks[i].startswith("-"):
+        if toks[i] in ("-R", "--repo") and i + 1 < len(toks):
+            i += 2
+        elif toks[i].startswith("--repo=") or (toks[i].startswith("-R") and len(toks[i]) > 2):
+            i += 1
+        else:
+            return False
+    if toks[i:i + 2] != ["pr", "merge"]:
+        return False
+    rest, methods, targets, j = toks[i + 2:], 0, 0, 0
+    while j < len(rest):
+        a = rest[j]
+        if a in ("--merge", "--squash", "--rebase", "-m", "-s", "-r"):
+            methods += 1
+            j += 1
+        elif a in ("--delete-branch", "-d"):
+            j += 1
+        elif a in ("--match-head-commit", "-R", "--repo") and j + 1 < len(rest):
+            j += 2
+        elif a.startswith("--match-head-commit=") or a.startswith("--repo=") or (a.startswith("-R") and len(a) > 2):
+            j += 1
+        elif not a.startswith("-") and re.match(r"^(?:\d+|https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w./-]+)$", a):
+            targets += 1
+            j += 1
+        else:
+            return False
+    return methods == 1 and targets == 1
+
+
+def check_gh(args, env, cwd, raw):
+    repo, i = None, 0
+    while i < len(args) and args[i].startswith("-"):
+        a = args[i]
+        if a in GH_GLOBAL_VAL and i + 1 < len(args):
+            repo = args[i + 1] if a != "--hostname" else repo
+            i += 2
+        elif a.startswith("--repo="):
+            repo = a.split("=", 1)[1]
+            i += 1
+        elif a.startswith("-R") and len(a) > 2 and not a.startswith("--"):
+            repo = a[2:]
+            i += 1
+        else:
+            i += 1
+    if i >= len(args):
+        return
+    top = args[i]
+    if dyn(top):
+        raise Deny(MSG_DYNAMIC)
+    if top not in GH_TOP:
+        raise Deny(MSG_UNKNOWN)
+    rest = args[i + 1:]
+    if top == "pr":
+        j = 0
+        while j < len(rest) and rest[j].startswith("-"):
+            if rest[j] in ("-R", "--repo") and j + 1 < len(rest):
+                repo = rest[j + 1]
+                j += 2
+            else:
+                j += 1
+        if j >= len(rest):
+            if re.search(r"(?<![\w-])pr\s+(?:-\S+\s+)*(?:\$\(|`)", raw):
+                raise Deny(MSG_DYNAMIC)
+            return
+        sub = rest[j]
+        if dyn(sub):
+            raise Deny(MSG_DYNAMIC)
+        if sub == "merge":
+            if not STRICT_OK:
+                raise Deny(MSG_FORM)
+            check_pr_merge(rest[j + 1:], env, cwd, repo)
+    elif top == "api":
+        check_api(rest, env, cwd, raw)
+    elif top == "alias":
+        if rest[:1] and rest[0] in ("set", "import"):
+            text = " ".join(rest[1:])
+            for f in [a for a in rest[1:] if not a.startswith("-")][:1] if rest[0] == "import" else []:
+                t = None if f == "-" else read_any(f, cwd)
+                if t is None:
+                    raise Deny(MSG_ALIAS_GH)
+                text += " " + t
+            if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
+                raise Deny(MSG_ALIAS_GH)
+            if re.search(r"merge|api", text, re.I) or dyn(text):
+                raise Deny(MSG_ALIAS_GH)
+
+
+GH_THEN_SUBST = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+(?:-\S+\s+)*(?:\$\(|`)", re.I)
+
+
+def scan_gh(seg, env, cwd, raw):
+    for j, t in enumerate(seg):
+        if is_gh(t) and transparent(seg[:j]):
+            if j + 1 >= len(seg) and GH_THEN_SUBST.search(raw):
+                raise Deny(MSG_DYNAMIC)
+            check_gh([x.strip("'\"") for x in seg[j + 1:]], env, cwd, raw)
+            return
+
+
 def check_remote(raw):
     low = raw
     if re.search(r"domain\.xml", low, re.I):
@@ -397,6 +614,7 @@ def check_remote(raw):
 
 def check_segment(seg, raw, cwd, depth, ps=False):
     env, toks = split_prefix(seg)
+    scan_gh(seg, env, cwd, raw)
     if not toks:
         return
     prog = re.sub(r"\.(?:exe|cmd|bat)$", "", os.path.basename(toks[0].replace("\\", "/")).lower())
@@ -424,26 +642,6 @@ def check_segment(seg, raw, cwd, depth, ps=False):
             check_add(args)
         elif sub == "push":
             check_push(args)
-    elif prog == "gh":
-        repo, i = None, 0
-        while i < len(rest) and rest[i].startswith("-"):
-            a = rest[i]
-            if a in GH_GLOBAL_VAL and i + 1 < len(rest):
-                repo = rest[i + 1] if a != "--hostname" else repo
-                i += 2
-            elif a.startswith("--repo="):
-                repo = a.split("=", 1)[1]
-                i += 1
-            elif a.startswith("-R") and len(a) > 2 and not a.startswith("--"):
-                repo = a[2:]
-                i += 1
-            else:
-                i += 1
-        rest = rest[i:]
-        if rest[:2] == ["pr", "merge"]:
-            check_pr_merge(rest[2:], env, cwd, repo)
-        elif rest[:1] == ["api"]:
-            check_api(rest[1:], env, cwd, raw)
     elif prog in REMOTE:
         check_remote(raw)
 
@@ -454,8 +652,10 @@ def raw_fallback(cmd):
         raise Deny(MSG_ADD)
     if re.search(r"\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*(?:\s-[A-Za-z]*f|\s--force|\s\+\S)", cmd):
         raise Deny(MSG_FORCE)
-    if re.search(r"\bgh\b[^\n;&|]*\bpr\s+merge\b", cmd) or re.search(r"\bgh\s+api\b[^\n;&|]*/merges?\b", cmd):
-        raise Deny(MSG_BASE)
+    if any(GH_WORD.search(v) for v in variants(cmd)) and any("merge" in v for v in variants(cmd)):
+        raise Deny(MSG_FORM)
+    if GQL_BLOCKED.search(cmd):
+        raise Deny(MSG_GQL)
     if re.search(r"\b(?:ssh|scp|sftp|rsync)\b", cmd):
         check_remote(cmd)
 
@@ -470,16 +670,44 @@ def analyse(cmd, cwd, depth=0, ps=False):
         return
     for seg in segs:
         check_segment(seg, cmd, cwd, depth, ps)
+    if depth == 0:
+        try:
+            segs2 = tokenize(cmd, ps, posix=False)
+        except ValueError:
+            return
+        for seg in segs2:
+            env, _ = split_prefix(seg)
+            scan_gh(seg, env, cwd, cmd)
+
+
+GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")
+EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|eval|iex|invoke-expression|"
+                       r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
+
+
+# the scheduled-merge helper takes its job text as data; it is not run here
+SCHEDULE_LINE = re.compile(r"^\s*(?:(?:bash|sh)\s+)?(?:\S*/)?schedule\.sh\s+(?:test|add)\b[^;&|`$<>\n]*$")
+
+
+def variants(text):
+    low = text.lower()
+    return low, re.sub(r"['\"\\{}]", "", low)
 
 
 def main():
+    global STRICT_OK
     try:
         data = json.load(sys.stdin)
     except ValueError:
-        return 0
-    tool = data.get("tool_name") or ""
+        data = None
+    if not isinstance(data, dict):
+        sys.stderr.write(MSG_BAD_INPUT + "\n")
+        return 2
+    tool = str(data.get("tool_name") or "")
     cwd = data.get("cwd") or os.getcwd()
-    if tool.startswith("mcp__"):
+    if tool.lower().startswith("mcp__"):
         ti = data.get("tool_input")
         try:
             check_mcp(tool, ti if isinstance(ti, dict) else {}, cwd)
@@ -490,13 +718,30 @@ def main():
     if tool not in ("Bash", "PowerShell"):
         return 0
     command = (data.get("tool_input") or {}).get("command") or ""
-    if re.search(r"merge", command, re.I) and DYNAMIC_PROG.search(command):
-        sys.stderr.write(MSG_DYNAMIC + "\n")
+    if not isinstance(command, str):
+        sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
-    if not re.search(r"\b(?:git|gh|ssh|scp|sftp|rsync|eval|iex|Invoke-Expression)\b", command):
+    if SCHEDULE_LINE.match(command):
         return 0
+    stripped = HEREDOC.sub(" ", command)
+    exec_present = bool(EXEC_WORD.search(stripped.lower()))
+    an = command if exec_present else stripped
+    vs = variants(an)
+    gh_present = any(GH_WORD.search(v) for v in vs)
+    merge_present = any("merge" in v for v in vs)
+    STRICT_OK = strict_simple(command)
     try:
-        analyse(command, cwd, ps=(tool == "PowerShell"))
+        if merge_present and DYNAMIC_PROG.search(an):
+            raise Deny(MSG_DYNAMIC)
+        if gh_present and exec_present and not STRICT_OK:
+            if merge_present:
+                raise Deny(MSG_FORM)
+            if "$" in an or "`" in an:
+                raise Deny(MSG_DYNAMIC)
+        if not any(re.search(r"\b(?:git|gh|ssh|scp|sftp|rsync|eval|iex|Invoke-Expression)\b", v) for v in vs) \
+                and not gh_present:
+            return 0
+        analyse(an, cwd, ps=(tool == "PowerShell"))
     except Deny as d:
         sys.stderr.write(str(d) + "\n")
         return 2
