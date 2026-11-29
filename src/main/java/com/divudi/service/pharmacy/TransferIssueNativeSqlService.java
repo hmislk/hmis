@@ -104,13 +104,15 @@ public class TransferIssueNativeSqlService {
             long requestedBillId, long departmentId, boolean byPurchaseRate, boolean byCostRate) {
 
         // Query 1: requested bill items
-        // Note: issuedPhamaceuticalItemQty is @Transient (never stored in DB) — derive
-        // alreadyIssuedQty from qty - remainingQty instead.
+        // Note: issuedPhamaceuticalItemQty is @Transient (never stored in DB). The stored
+        // remainingQty column is not read: cancel flows never restore it and older requests
+        // hold 0, so alreadyIssuedQty and remainingQty are derived below from the issue bills
+        // (net of cancelled issues), the same way the old Transfer Issue page does (#26371).
         String sql1 = "SELECT"
                 + " bi.ID AS reqBillItemId,"
                 + " bi.qty AS requestedQty,"
-                + " (bi.qty - COALESCE(bi.remainingQty, bi.qty)) AS alreadyIssuedQty,"
-                + " COALESCE(bi.remainingQty, bi.qty) AS remainingQty,"
+                + " 0 AS alreadyIssuedQty,"
+                + " bi.qty AS remainingQty,"
                 + " COALESCE(bi.searialNo, 0) AS searialNo,"
                 + " i.ID AS itemId,"
                 + " i.name AS itemName,"
@@ -132,6 +134,9 @@ public class TransferIssueNativeSqlService {
         if (reqRows == null || reqRows.isEmpty()) {
             return Collections.emptyList();
         }
+
+        // Net issued quantity per requested bill item (one bulk query for the whole request)
+        Map<Long, Double> netIssuedByReqItem = loadNetIssuedByRequestItem(requestedBillId);
 
         // Collect unique amp item IDs (skipping Vmpp) and unique Vmp IDs whose brand
         // Amps need to be resolved (stock is only ever recorded against the brand).
@@ -239,8 +244,8 @@ public class TransferIssueNativeSqlService {
 
             long reqBillItemId  = ((Number) reqRow[0]).longValue();
             double requestedQty = toDouble(reqRow[1]);
-            double alreadyIssued = toDouble(reqRow[2]);
-            double remainingQty  = toDouble(reqRow[3]);
+            double alreadyIssued = netIssuedByReqItem.getOrDefault(reqBillItemId, 0.0);
+            double remainingQty  = computeRemainingQty(requestedQty, alreadyIssued);
             long itemId          = ((Number) reqRow[5]).longValue();
             String itemName      = reqRow[6] == null ? "" : reqRow[6].toString();
             String itemCode      = reqRow[7] == null ? "" : reqRow[7].toString();
@@ -490,6 +495,55 @@ public class TransferIssueNativeSqlService {
             long issuingDeptId,
             long issuingInstId,
             Long staffId) {
+        try {
+            return settleLocked(bill, items, issuingDeptId, issuingInstId, staffId);
+        } catch (TransferIssueConflictException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            if (isLockConflict(ex)) {
+                LOGGER.log(Level.WARNING, "[TINativeSettle] Lock conflict, settle rolled back", ex);
+                throw new TransferIssueConflictException("Another user is issuing this request. Try again.");
+            }
+            throw ex;
+        }
+    }
+
+    /** True when the throwable chain holds a MySQL deadlock (1213) or lock wait timeout (1205). */
+    static boolean isLockConflict(Throwable t) {
+        int depth = 0;
+        while (t != null && depth++ < 20) {
+            if (t instanceof java.sql.SQLException) {
+                int code = ((java.sql.SQLException) t).getErrorCode();
+                if (code == 1213 || code == 1205) {
+                    return true;
+                }
+            }
+            String m = t.getMessage();
+            if (m != null && (m.contains("Deadlock found") || m.contains("Lock wait timeout exceeded"))) {
+                return true;
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    /** Distinct requested bill item ids, ascending: one fixed lock order for all settles. */
+    static List<Long> sortedRequestItemIds(List<TransferIssueItemRowDto> rows) {
+        java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
+        for (TransferIssueItemRowDto r : rows) {
+            if (r.getRequestedBillItemId() != null) {
+                ids.add(r.getRequestedBillItemId());
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    private TransferIssuePrintDto settleLocked(
+            Bill bill,
+            List<TransferIssueItemRowDto> items,
+            long issuingDeptId,
+            long issuingInstId,
+            Long staffId) {
 
         long t0 = System.currentTimeMillis();
 
@@ -504,7 +558,7 @@ public class TransferIssueNativeSqlService {
 
         if (itemsToProcess.isEmpty()) {
             LOGGER.log(Level.WARNING, "[TINativeSettle] No items with positive qty — rejecting before persist");
-            throw new RuntimeException("Nothing to issue — all quantities are zero or no stock allocated.");
+            throw new TransferIssueConflictException("Nothing to issue — all quantities are zero or no stock allocated.");
         }
 
         // Step 1: Persist or upgrade bill header via JPA.
@@ -528,6 +582,24 @@ public class TransferIssueNativeSqlService {
         Date now = new Date();
         long createrId = (bill.getCreater() != null && bill.getCreater().getId() != null)
                 ? bill.getCreater().getId() : 0L;
+
+        // Step 1b: Lock every requested item row of this settle, ascending id, before the
+        // issue rows are inserted. Inserting an issue item takes a shared lock on the request
+        // row through the foreign key on referanceBillItem_ID; locking first (in a fixed order)
+        // makes a concurrent settle wait here instead of deadlocking at step 9.
+        Map<Long, Double> lockedRequestQty = new java.util.HashMap<>();
+        for (Long reqItemId : sortedRequestItemIds(itemsToProcess)) {
+            @SuppressWarnings("unchecked")
+            List<Object> lockRows = em.createNativeQuery(
+                    "SELECT qty FROM " + billItemTable() + " WHERE ID = ? FOR UPDATE")
+                    .setParameter(1, reqItemId)
+                    .getResultList();
+            if (lockRows == null || lockRows.isEmpty()) {
+                throw new TransferIssueConflictException("Requested item not found (id " + reqItemId
+                        + "). Please reload the request and retry.");
+            }
+            lockedRequestQty.put(reqItemId, toDouble(lockRows.get(0)));
+        }
 
         // Step 2: Native INSERT BillItem + PharmaceuticalBillItem per item
         long[] processedBiIds = new long[itemsToProcess.size()];
@@ -665,25 +737,43 @@ public class TransferIssueNativeSqlService {
                     .executeUpdate();
         }
 
-        // Step 9: Update remainingQty on each requested BillItem atomically.
-        // The WHERE clause guards against concurrent over-issue: if another transaction
-        // already consumed the remaining qty, updateCount=0 and we abort.
-        // Note: issuedPhamaceuticalItemQty is @Transient and has no DB column — do NOT update it.
+        // Step 9: Guard against over-issue, using the net issued quantity derived from the
+        // issue bills (not the stored remainingQty, which can be stale or 0; #26371).
+        // The requested BillItem rows were locked in step 1b, so two concurrent issues of the
+        // same request item run one after the other. The sum is then read with a locking read,
+        // which sees the latest committed rows, and it already includes the rows inserted
+        // above in this transaction. If the net issued now exceeds the requested qty,
+        // another transaction consumed the quantity first, so we abort.
+        // The stored remainingQty column is still refreshed from the derived value for
+        // other readers. issuedPhamaceuticalItemQty is @Transient — do NOT update it.
+        Map<Long, String> reqItemNames = new LinkedHashMap<>();
         for (TransferIssueItemRowDto item : itemsToProcess) {
-            double packs = item.getIssuingQty().doubleValue();
-            int updated = em.createNativeQuery(
-                "UPDATE " + billItemTable()
-                + " SET remainingQty = GREATEST(0, COALESCE(remainingQty, qty) - ?)"
-                + " WHERE ID = ? AND COALESCE(remainingQty, qty) >= ?")
-                .setParameter(1, packs)
-                .setParameter(2, item.getRequestedBillItemId())
-                .setParameter(3, packs - 0.001)
-                .executeUpdate();
-            if (updated == 0) {
-                throw new RuntimeException(
-                    "Concurrent modification: insufficient remaining qty for " + item.getItemName()
+            reqItemNames.putIfAbsent(item.getRequestedBillItemId(), item.getItemName());
+        }
+        for (Map.Entry<Long, String> e : reqItemNames.entrySet()) {
+            long reqItemId = e.getKey();
+            double requestedQty = lockedRequestQty.get(reqItemId);
+            double netIssued = toDouble(em.createNativeQuery(
+                    "SELECT COALESCE(SUM(ABS(ri.qty)), 0) FROM " + billItemTable() + " ri"
+                    + " JOIN " + billTable() + " b ON b.ID = ri.bill_ID"
+                    + " WHERE ri.referanceBillItem_ID = ?"
+                    + " AND b.billTypeAtomic = ?"
+                    + " AND (b.cancelled IS NULL OR b.cancelled = 0)"
+                    + " AND (b.retired IS NULL OR b.retired = 0)"
+                    + " AND (ri.retired IS NULL OR ri.retired = 0)"
+                    + " LOCK IN SHARE MODE")
+                    .setParameter(1, reqItemId)
+                    .setParameter(2, BillTypeAtomic.PHARMACY_ISSUE.name())
+                    .getSingleResult());
+            if (isOverIssued(requestedQty, netIssued)) {
+                throw new TransferIssueConflictException(
+                    "Concurrent modification: insufficient remaining qty for " + e.getValue()
                     + ". Please reload the request and retry.");
             }
+            em.createNativeQuery("UPDATE " + billItemTable() + " SET remainingQty = ? WHERE ID = ?")
+                    .setParameter(1, computeRemainingQty(requestedQty, netIssued))
+                    .setParameter(2, reqItemId)
+                    .executeUpdate();
         }
 
         // Step 10: Update fullyIssued on requested bill if all items are now issued
@@ -940,14 +1030,67 @@ public class TransferIssueNativeSqlService {
     // fullyIssued update
     // -----------------------------------------------------------------------
 
-    private void updateFullyIssuedIfComplete(long requestedBillId, Long updaterId) {
-        // Count request bill items that still have remaining qty > 0
-        Object countObj = em.createNativeQuery(
-                "SELECT COUNT(*) FROM " + billItemTable()
-                + " WHERE bill_ID = ?"
-                + " AND (retired IS NULL OR retired = 0)"
-                + " AND COALESCE(remainingQty, qty) > 0.001")
+    /**
+     * Remaining quantity of a requested item: requested minus net issued, never below 0.
+     * Same rule as BillItemCalculationDTO used by the old Transfer Issue page.
+     */
+    static double computeRemainingQty(double requestedQty, double netIssuedQty) {
+        double remaining = requestedQty - netIssuedQty;
+        return remaining < 0 ? 0.0 : remaining;
+    }
+
+    /** True when the net issued quantity exceeds the requested quantity (0.001 tolerance). */
+    static boolean isOverIssued(double requestedQty, double netIssuedQty) {
+        return netIssuedQty > requestedQty + 0.001;
+    }
+
+    /**
+     * Net issued quantity per requested bill item of one request: sum of the quantities on
+     * non-retired items of issue bills (PHARMACY_ISSUE) that point to the request item and
+     * are not cancelled. A cancelled issue is excluded as a whole, so both transfer issue
+     * cancel flows are covered. One query for the whole request.
+     */
+    private Map<Long, Double> loadNetIssuedByRequestItem(long requestedBillId) {
+        String sql = "SELECT ri.referanceBillItem_ID, SUM(ABS(ri.qty))"
+                + " FROM " + billItemTable() + " ri"
+                + " JOIN " + billTable() + " b ON b.ID = ri.bill_ID"
+                + " WHERE ri.referanceBillItem_ID IN"
+                + "   (SELECT r.ID FROM " + billItemTable() + " r WHERE r.bill_ID = ?)"
+                + " AND b.billTypeAtomic = ?"
+                + " AND (b.cancelled IS NULL OR b.cancelled = 0)"
+                + " AND (b.retired IS NULL OR b.retired = 0)"
+                + " AND (ri.retired IS NULL OR ri.retired = 0)"
+                + " GROUP BY ri.referanceBillItem_ID";
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery(sql)
                 .setParameter(1, requestedBillId)
+                .setParameter(2, BillTypeAtomic.PHARMACY_ISSUE.name())
+                .getResultList();
+        Map<Long, Double> result = new HashMap<>();
+        if (rows != null) {
+            for (Object[] row : rows) {
+                result.put(((Number) row[0]).longValue(), toDouble(row[1]));
+            }
+        }
+        return result;
+    }
+
+    private void updateFullyIssuedIfComplete(long requestedBillId, Long updaterId) {
+        // Count request bill items that still have remaining qty > 0, with the remaining
+        // qty derived from the issue bills (net of cancelled issues), not the stored column.
+        Object countObj = em.createNativeQuery(
+                "SELECT COUNT(*) FROM " + billItemTable() + " r"
+                + " WHERE r.bill_ID = ?"
+                + " AND (r.retired IS NULL OR r.retired = 0)"
+                + " AND r.qty - COALESCE((SELECT SUM(ABS(ri.qty)) FROM " + billItemTable() + " ri"
+                + "   JOIN " + billTable() + " b ON b.ID = ri.bill_ID"
+                + "   WHERE ri.referanceBillItem_ID = r.ID"
+                + "   AND b.billTypeAtomic = ?"
+                + "   AND (b.cancelled IS NULL OR b.cancelled = 0)"
+                + "   AND (b.retired IS NULL OR b.retired = 0)"
+                + "   AND (ri.retired IS NULL OR ri.retired = 0)), 0) > 0.001")
+                .setParameter(1, requestedBillId)
+                .setParameter(2, BillTypeAtomic.PHARMACY_ISSUE.name())
                 .getSingleResult();
 
         long remaining = ((Number) countObj).longValue();
@@ -976,7 +1119,7 @@ public class TransferIssueNativeSqlService {
                 .setParameter(3, qty)
                 .executeUpdate();
         if (updated == 0) {
-            throw new RuntimeException(
+            throw new TransferIssueConflictException(
                     "Insufficient dept stock for stock ID " + stockId + " (qty=" + qty + ")");
         }
     }

@@ -646,6 +646,13 @@ public class TransferIssueNativeSqlController implements Serializable {
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId(),
                     staffId);
+        } catch (com.divudi.service.pharmacy.TransferIssueConflictException ex) {
+            fresh.setChecked(false);
+            fresh.setCheckeAt(null);
+            fresh.setApproveUser(null);
+            billFacade.edit(fresh);
+            JsfUtil.addErrorMessage("Approval failed: " + ex.getMessage() + " The draft has been reset. Please try again.");
+            return null;
         } catch (RuntimeException ex) {
             fresh.setChecked(false);
             fresh.setCheckeAt(null);
@@ -755,6 +762,12 @@ public class TransferIssueNativeSqlController implements Serializable {
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId(),
                     staffId);
+        } catch (com.divudi.service.pharmacy.TransferIssueConflictException ex) {
+            com.divudi.core.entity.Staff prevStaffC = issuedBill.getToStaff();
+            issuedBill = new com.divudi.core.entity.BilledBill();
+            issuedBill.setToStaff(prevStaffC);
+            JsfUtil.addErrorMessage("Settlement failed: " + ex.getMessage());
+            return;
         } catch (RuntimeException ex) {
             // Reinitialise the bill so a retry gets a fresh entity rather than a
             // detached one with a stale JPA-generated ID from the failed flush.
