@@ -3843,8 +3843,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 }
             }
 
-            // A cancelled Staff Credit booking gives the credit back to the staff, once (#26378)
-            if (bill.getPaymentMethod() == PaymentMethod.Staff) {
+            // A booking cancelled as Staff Credit gives the credit back to the staff, once.
+            // Cancelled with another method (for example Cash), the credit stays (#26378)
+            if (cancelPaymentMethod == PaymentMethod.Staff) {
                 giveBackStaffCredit(bill.getToStaff(), Math.abs(cb.getNetTotal()));
             }
 
