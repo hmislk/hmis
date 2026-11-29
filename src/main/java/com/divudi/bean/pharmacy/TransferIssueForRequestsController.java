@@ -1870,7 +1870,7 @@ public class TransferIssueForRequestsController implements Serializable {
         for (Map.Entry<Long, Double> e : needed.entrySet()) {
             Stock live = stockFacade.findWithoutCache(e.getKey());
             double available = (live == null || live.getStock() == null) ? 0.0 : live.getStock();
-            if (available < e.getValue() - 0.001) {
+            if (available < e.getValue()) {
                 JsfUtil.addErrorMessage(names.get(e.getKey())
                         + ": not enough stock to issue. Nothing was saved. Check the stock and try again.");
                 ok = false;

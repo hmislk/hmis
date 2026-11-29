@@ -655,7 +655,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             fresh.setChecked(false);
             fresh.setCheckeAt(null);
             fresh.setApproveUser(null);
-            // Keep no unused bill number on the draft after a failed approve.
+            // Keep no unused bill number on the draft after a failed approve, and keep it a draft:
+            // the service set PHARMACY_ISSUE on this object before it failed.
+            fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_PRE);
             fresh.setDeptId(null);
             fresh.setInsId(null);
             billFacade.edit(fresh);
@@ -665,7 +667,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             fresh.setChecked(false);
             fresh.setCheckeAt(null);
             fresh.setApproveUser(null);
-            // Keep no unused bill number on the draft after a failed approve.
+            // Keep no unused bill number on the draft after a failed approve, and keep it a draft:
+            // the service set PHARMACY_ISSUE on this object before it failed.
+            fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_PRE);
             fresh.setDeptId(null);
             fresh.setInsId(null);
             billFacade.edit(fresh);
