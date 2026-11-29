@@ -14,6 +14,8 @@ import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.TransferIssueRequestLock;
+import com.divudi.service.pharmacy.TransferIssueDraftApproveException;
+import com.divudi.service.pharmacy.TransferIssueDraftApproveService;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -83,6 +85,8 @@ public class TransferIssueForRequestsController implements Serializable {
     private StockFacade stockFacade;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private TransferIssueDraftApproveService transferIssueDraftApproveService;
     @Inject
     private PharmacyCalculation pharmacyCalculation;
     @EJB
@@ -682,69 +686,14 @@ public class TransferIssueForRequestsController implements Serializable {
         }
 
         // Over-issue guard before anything is persisted (checked flag, stock, remaining qty).
+        // The lock held by approveDraftIssue() keeps the live remaining qty stable until the
+        // approve transaction commits, so no second check is needed inside the service.
         if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
             return;
         }
 
-        // Mark checked=true BEFORE stock loop so a concurrent approve will see it and abort
-        fresh.setChecked(true);
-        fresh.setCheckeAt(new Date());
-        fresh.setCheckedBy(sessionController.getLoggedUser());
-        getBillFacade().edit(fresh);
-        issuedBill = fresh;
-
-        // Load items fresh from DB
-        Map<String, Object> params = new HashMap<>();
-        params.put("bill", fresh);
-        List<BillItem> freshItems = getBillItemFacade().findByJpql(
-                "SELECT bi FROM BillItem bi WHERE bi.bill=:bill AND bi.retired=false ORDER BY bi.searialNo",
-                params);
-
-        for (BillItem bi : freshItems) {
-            if (bi.getPharmaceuticalBillItem() == null
-                    || bi.getPharmaceuticalBillItem().getItemBatch() == null) {
-                continue;
-            }
-            if (bi.getPharmaceuticalBillItem().getQty() == 0.0) {
-                continue;
-            }
-            BillItem originalOrderItem = bi.getReferanceBillItem();
-            // Qty is stored negative (stock out); deductFromStock expects positive magnitude
-            double qtyToDeduct = Math.abs(bi.getPharmaceuticalBillItem().getQty());
-
-            boolean deducted = pharmacyBean.deductFromStock(
-                    bi.getPharmaceuticalBillItem().getStock(),
-                    qtyToDeduct,
-                    bi.getPharmaceuticalBillItem(),
-                    sessionController.getDepartment());
-
-            if (deducted) {
-                Stock staffStock = pharmacyBean.addToStock(
-                        bi.getPharmaceuticalBillItem(),
-                        qtyToDeduct,
-                        fresh.getToStaff());
-                bi.getPharmaceuticalBillItem().setStaffStock(staffStock);
-
-                if (originalOrderItem != null) {
-                    BillItem freshOrderItem = billItemFacade.findWithoutCache(originalOrderItem.getId());
-                    Double currentIssued = freshOrderItem.getIssuedPhamaceuticalItemQty();
-                    double currentIssuedValue = (currentIssued != null) ? currentIssued : 0.0;
-                    BigDecimal userEnteredQty = bi.getBillItemFinanceDetails() != null
-                            ? bi.getBillItemFinanceDetails().getQuantity() : null;
-                    double issuedQtyThisTime = (userEnteredQty != null)
-                            ? Math.abs(userEnteredQty.doubleValue()) : qtyToDeduct;
-                    freshOrderItem.setIssuedPhamaceuticalItemQty(currentIssuedValue + issuedQtyThisTime);
-                    Double remaining = freshOrderItem.getRemainingQty();
-                    double currentRemaining = (remaining != null) ? remaining : freshOrderItem.getQty();
-                    freshOrderItem.setRemainingQty(currentRemaining - issuedQtyThisTime);
-                    billItemFacade.editAndCommit(freshOrderItem);
-                    getBillItemFacade().edit(freshOrderItem);
-                }
-            }
-            getPharmaceuticalBillItemFacade().edit(bi.getPharmaceuticalBillItem());
-        }
-
-        // Assign bill numbers
+        // Draw the bill numbers first: the counters commit on their own, outside the approve
+        // transaction, so a rolled-back approve may leave a gap but never repeats a number (#26389).
         String deptId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Transfer Issue - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
             deptId = getBillNumberBean().departmentBillNumberGeneratorYearlyWithPrefixDeptInsYearCount(
@@ -773,43 +722,36 @@ public class TransferIssueForRequestsController implements Serializable {
                     BillType.PharmacyTransferIssue, BillClassType.BilledBill, BillNumberSuffix.PHTI);
         }
 
-        fresh.setDeptId(deptId);
-        fresh.setInsId(insId);
-        fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE);
-
-        // Calculate finance totals from freshItems (avoid lazy-loading the full bill collection
-        // which includes CascadeType.ALL + orphanRemoval and could cause unintended deletions)
-        if (fresh.getBillFinanceDetails() == null) {
-            fresh.setBillFinanceDetails(new BillFinanceDetails());
+        final Long draftId = fresh.getId();
+        final Long requestId = requestedBill != null ? requestedBill.getId() : null;
+        final com.divudi.core.entity.WebUser approver = sessionController.getLoggedUser();
+        final com.divudi.core.entity.Department issuingDepartment = sessionController.getDepartment();
+        final String finalDeptId = deptId;
+        final String finalInsId = insId;
+        TransferIssueDraftApproveService.Result result;
+        try {
+            // One transaction for every write: checked flag, stock, request lines,
+            // totals, request reference. A failure rolls all of it back (#26389).
+            result = pharmacyBean.runStockSave(() -> transferIssueDraftApproveService.approve(
+                    draftId, lockedRequestId, requestId, approver, issuingDepartment, finalDeptId, finalInsId));
+        } catch (TransferIssueDraftApproveException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            // Includes EJBException: the container rolled the approve back.
+            LOGGER.log(Level.SEVERE, "Draft transfer issue approve failed and was rolled back", e);
+            JsfUtil.addErrorMessage("Approve failed. Nothing was saved. Try again.");
+            return;
         }
-        double retailTotal = 0.0, purchaseTotal = 0.0, costTotal = 0.0;
-        for (BillItem bi : freshItems) {
-            if (bi.getPharmaceuticalBillItem() == null || bi.getPharmaceuticalBillItem().getItemBatch() == null) {
-                continue;
-            }
-            double qty = bi.getPharmaceuticalBillItem().getQty();
-            retailTotal += bi.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate() * qty;
-            purchaseTotal += bi.getPharmaceuticalBillItem().getItemBatch().getPurcahseRate() * qty;
-            costTotal += bi.getPharmaceuticalBillItem().getItemBatch().getCostRate() * qty;
-        }
-        fresh.getBillFinanceDetails().setTotalRetailSaleValue(BigDecimal.valueOf(retailTotal));
-        fresh.getBillFinanceDetails().setTotalPurchaseValue(BigDecimal.valueOf(purchaseTotal));
-        fresh.getBillFinanceDetails().setTotalCostValue(BigDecimal.valueOf(costTotal));
+        fresh = result.getBill();
+        List<BillItem> freshItems = result.getBillItems();
 
-        getBillFacade().edit(fresh);
-
-        // Update the transfer request reference
         if (requestedBill != null) {
-            requestedBill.getForwardReferenceBills().add(fresh);
-            getBillFacade().edit(requestedBill);
-
-            // Check if transfer request is now fully issued
-            Bill freshRequest = getBillFacade().findWithoutCache(requestedBill.getId());
-            if (freshRequest != null && !freshRequest.isFullyIssued() && isFullyIssued(freshRequest)) {
-                freshRequest.setFullyIssued(true);
-                freshRequest.setFullyIssuedAt(new Date());
-                freshRequest.setFullyIssuedBy(sessionController.getLoggedUser());
-                getBillFacade().edit(freshRequest);
+            if (requestedBill.getForwardReferenceBills() != null
+                    && !requestedBill.getForwardReferenceBills().contains(fresh)) {
+                requestedBill.getForwardReferenceBills().add(fresh);
+            }
+            if (result.isRequestFullyIssued()) {
                 requestedBill.setFullyIssued(true);
             }
         }
