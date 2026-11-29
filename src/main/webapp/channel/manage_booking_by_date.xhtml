@@ -1499,6 +1499,7 @@
                         <p:tab title="Refund" id="refund"   disabled="#{!webUserController.hasPrivilege('ChannelBookingRefund')}">                          
 
                             <h:panelGroup id="pnlRefundTab" layout="block">
+                                <p:growl id="msgRefund" life="3000"/>
                                 <h:panelGroup id="pnlRefundMethod" layout="block" styleClass="d-flex gap-2 mb-2" rendered="#{!bookingControllerViewScope.onlineBookingSelected}">
                                     <p:outputLabel value="Refund Method" class="mt-2"/>
                                     <p:selectOneMenu id="cmbRefundMethod" title="Method used to pay the money back" value="#{bookingControllerViewScope.refundPaymentMethod}">

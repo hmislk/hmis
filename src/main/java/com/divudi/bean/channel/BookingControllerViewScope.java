@@ -3843,6 +3843,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 }
             }
 
+            // A cancelled Staff Credit booking gives the credit back to the staff, once (#26378)
+            if (bill.getPaymentMethod() == PaymentMethod.Staff) {
+                giveBackStaffCredit(bill.getToStaff(), Math.abs(cb.getNetTotal()));
+            }
+
             //Update BillSession
             billSession.setReferenceBillSession(cbs);
             billSessionFacade.edit(billSession);
@@ -3885,6 +3890,23 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         JsfUtil.addSuccessMessage("Channel Cancelled");
 
+    }
+
+    /**
+     * Lowers the current credit of the staff by the amount. The booking raised
+     * it with StaffService.updateStaffCredit; this undoes it on the staff
+     * record read fresh from the database, so a stale copy is not saved.
+     */
+    private void giveBackStaffCredit(Staff staff, double amount) {
+        if (staff == null || staff.getId() == null || amount == 0) {
+            return;
+        }
+        Staff fresh = staffFacade.findWithoutCache(staff.getId());
+        if (fresh == null) {
+            return;
+        }
+        fresh.setCurrentCreditValue(ChannelRefundRules.creditAfterGiveBack(fresh.getCurrentCreditValue(), amount));
+        staffFacade.edit(fresh);
     }
 
     public void cancel1(Bill bill, BillItem billItem, BillSession billSession) {
@@ -9195,8 +9217,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     public void refund(Bill bill, BillItem billItem, List<BillFee> billFees, BillSession billSession) {
+        // The same fees as the Refund table shows; an online booking shows its reference bill (#26378)
+        billFees = ChannelRefundRules.refundFees(bill, billFees);
         if (configOptionApplicationController.getBooleanValueByKey("Channel Booking by date appoinment allow rufund doctor fee only", false)) {
-            for (BillFee fee : selectedBillSession.getBill().getBillFees()) {
+            for (BillFee fee : billFees) {
                 if (fee.getFee().getFeeType() != FeeType.Staff) {
                     if (fee.getTmpChangedValue() == null) {
                         continue;
@@ -9234,6 +9258,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 updateBallance(rb.getCreditCompany(), refundableTotal, HistoryType.ChannelBooking, rb, rBilItm, rSession, rSession.getBillItem().getAgentRefNo());
             }
 
+            // A refund taken back as Staff Credit lowers the staff's credit by the refund (#26378)
+            if (refundPaymentMethod == PaymentMethod.Staff) {
+                giveBackStaffCredit(bill.getToStaff(), refundableTotal);
+            }
+
 //            if (bill.getPaymentMethod() == PaymentMethod.Agent || bill.getPaymentMethod() == PaymentMethod.Card) {
 //                //rb.setPaymentMethod(refundPaymentMethod);
 //                //temp solution
@@ -9245,6 +9274,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             bill.setRefunded(true);
             bill.setRefundedBill(rb);
             getBillFacade().edit(bill);
+            JsfUtil.addSuccessMessage("Successfully Refunded");
 
         } else {
             if (refundPaymentMethod == null) {
@@ -9464,12 +9494,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     public void calRefundTotal() {
-        refundableTotal = 0;
-        for (BillFee bf : selectedBillSession.getBill().getBillFees()) {
-            if (bf.getTmpChangedValue() != null) {
-                refundableTotal += bf.getTmpChangedValue();
-            }
-        }
+        // The same fees as the Refund table shows; an online booking shows its reference bill (#26378)
+        refundableTotal = ChannelRefundRules.refundTotal(
+                ChannelRefundRules.refundFees(selectedBillSession.getBill(), selectedBillSession.getBill().getBillFees()));
     }
 
     public void copyValue(BillFee bf) {
@@ -9478,7 +9505,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     public void checkRefundTotal() {
         refundableTotal = 0;
-        for (BillFee bf : selectedBillSession.getBill().getBillFees()) {
+        for (BillFee bf : ChannelRefundRules.refundFees(selectedBillSession.getBill(), selectedBillSession.getBill().getBillFees())) {
             if (bf.getTmpChangedValue() != null) {
                 if (bf.getTmpChangedValue() > bf.getFeeValue()) {
                     bf.setTmpChangedValue(bf.getFeeValue());
