@@ -15,6 +15,7 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import com.divudi.ejb.PharmacyCalculation;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
@@ -99,6 +100,8 @@ public class TransferIssueCancellationController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private PharmacyCalculation pharmacyCalculation;
 
     // CDI Dependencies
     @Inject
@@ -645,6 +648,7 @@ public class TransferIssueCancellationController implements Serializable {
             // request is no longer fully issued and can be issued again (#26371).
             Bill requestBill = freshOriginalBill.getBackwardReferenceBill();
             if (requestBill != null && requestBill.getId() != null) {
+                pharmacyCalculation.restoreTransferRequestRemainingQty(requestBill);
                 Bill freshRequest = billFacade.findWithoutCache(requestBill.getId());
                 if (freshRequest != null && freshRequest.isFullyIssued()) {
                     freshRequest.setFullyIssued(false);
