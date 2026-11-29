@@ -3416,6 +3416,20 @@ public class PharmacyBillSearch implements Serializable {
             getBill().setCancelledBill(cb);
             getBillFacade().edit(getBill());
 
+            // The cancelled issue frees its quantity on the transfer request, so the
+            // request is no longer fully issued and can be issued again (#26371).
+            Bill requestBill = getBill().getBackwardReferenceBill();
+            if (requestBill != null && requestBill.getId() != null) {
+                pharmacyCalculation.restoreTransferRequestRemainingQty(requestBill);
+                Bill freshRequest = getBillFacade().findWithoutCache(requestBill.getId());
+                if (freshRequest != null && freshRequest.isFullyIssued()) {
+                    freshRequest.setFullyIssued(false);
+                    freshRequest.setFullyIssuedAt(null);
+                    freshRequest.setFullyIssuedBy(null);
+                    getBillFacade().edit(freshRequest);
+                }
+            }
+
 //            getBill().getBackwardReferenceBill().setForwardReferenceBill(null);
 //            getBillFacade().edit(getBill().getBackwardReferenceBill());
 //

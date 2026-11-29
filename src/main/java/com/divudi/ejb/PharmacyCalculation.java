@@ -1256,6 +1256,69 @@ public class PharmacyCalculation implements Serializable {
     }
 
     /**
+     * Remaining quantity of a transfer request item: requested quantity less the net
+     * issued quantity, never below 0. Same rule as BillItemCalculationDTO.
+     */
+    public static double computeRequestItemRemainingQty(double requestedQty, double netIssuedQty) {
+        double remaining = requestedQty - netIssuedQty;
+        return remaining < 0 ? 0.0 : remaining;
+    }
+
+    /**
+     * After a transfer issue is cancelled, set the stored remainingQty of every request item
+     * to the requested quantity less the non-cancelled PHARMACY_ISSUE quantities, so the old
+     * Transfer Issue page does not see a stale value (#26371). Call it after the cancelled
+     * flag of the issue is saved. Reads fresh data and saves only items whose value changes.
+     */
+    public void restoreTransferRequestRemainingQty(Bill requestBill) {
+        if (requestBill == null || requestBill.getId() == null) {
+            return;
+        }
+        Map<String, Object> issuedParams = new HashMap<>();
+        issuedParams.put("req", requestBill);
+        issuedParams.put("issueBta", BillTypeAtomic.PHARMACY_ISSUE);
+        List<Object[]> issuedRows = getBillItemFacade().findObjectArrayByJpql(
+                "SELECT bi.referanceBillItem.id, SUM(ABS(bi.qty)) FROM BillItem bi"
+                + " WHERE bi.bill.billTypeAtomic = :issueBta"
+                + " AND bi.bill.cancelled = false AND bi.bill.retired = false"
+                + " AND bi.retired = false"
+                + " AND bi.referanceBillItem.bill = :req"
+                + " GROUP BY bi.referanceBillItem.id", issuedParams, TemporalType.TIMESTAMP);
+        Map<Long, Double> issuedByItem = new HashMap<>();
+        if (issuedRows != null) {
+            for (Object[] row : issuedRows) {
+                if (row[0] != null && row[1] != null) {
+                    issuedByItem.put(((Number) row[0]).longValue(), ((Number) row[1]).doubleValue());
+                }
+            }
+        }
+        Map<String, Object> itemParams = new HashMap<>();
+        itemParams.put("req", requestBill);
+        List<BillItem> requestItems = getBillItemFacade().findByJpql(
+                "SELECT i FROM BillItem i WHERE i.bill = :req AND i.retired = false", itemParams);
+        if (requestItems == null) {
+            return;
+        }
+        for (BillItem requestItem : requestItems) {
+            if (requestItem.getId() == null) {
+                continue;
+            }
+            // Fresh copy: the list above can come from the shared cache.
+            BillItem fresh = getBillItemFacade().findWithoutCache(requestItem.getId());
+            if (fresh == null) {
+                continue;
+            }
+            double remaining = computeRequestItemRemainingQty(
+                    fresh.getQty() == null ? 0.0 : fresh.getQty(), issuedByItem.getOrDefault(fresh.getId(), 0.0));
+            double stored = fresh.getRemainingQty();
+            if (Math.abs(stored - remaining) > 0.0001) {
+                fresh.setRemainingQty(remaining);
+                getBillItemFacade().edit(fresh);
+            }
+        }
+    }
+
+    /**
      * Builds the calculation DTOs from the query rows.
      *
      * @param originalRows rows of {request item id, requested qty}
