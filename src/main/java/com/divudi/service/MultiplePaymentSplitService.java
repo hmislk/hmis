@@ -223,6 +223,17 @@ public class MultiplePaymentSplitService {
      * @return an error message, or null when the lines are valid
      */
     public static String refundComponentsError(List<ComponentDetail> components, double refundTotal) {
+        return refundComponentsError(components, refundTotal, null);
+    }
+
+    /**
+     * As refundComponentsError, and every line method must also be in the
+     * allowed list (when it is not null). Used by channelling, where only some
+     * methods can be reversed (#26378).
+     *
+     * @param allowed the methods a line may use, or null for any non-credit method
+     */
+    public static String refundComponentsError(List<ComponentDetail> components, double refundTotal, Collection<PaymentMethod> allowed) {
         if (components == null || components.isEmpty()) {
             return "Add at least one payment method for the refund.";
         }
@@ -234,6 +245,9 @@ public class MultiplePaymentSplitService {
             }
             if (pm == PaymentMethod.MultiplePaymentMethods || pm.getPaymentType() == PaymentType.CREDIT) {
                 return "Credit payments are not allowed inside Multiple Payment Methods.";
+            }
+            if (allowed != null && !allowed.contains(pm)) {
+                return "The payment method " + pm.getLabel() + " cannot be used for a refund line. Select another method.";
             }
             sum += Math.abs(lineAmount(cd));
         }
@@ -270,6 +284,18 @@ public class MultiplePaymentSplitService {
      * @return one line for each paid row, in the same order
      */
     public static List<ComponentDetail> refundLinesFromPayments(List<Payment> paid, double amount, Patient patient) {
+        return refundLinesFromPayments(paid, amount, patient, null);
+    }
+
+    /**
+     * As refundLinesFromPayments. A paid row whose method is not in the allowed
+     * list (when it is not null) is not copied: its line has no method and no
+     * amount, so the cashier must choose a method, and the lines do not add up
+     * until the cashier does.
+     *
+     * @param allowed the methods a line may use, or null for all methods
+     */
+    public static List<ComponentDetail> refundLinesFromPayments(List<Payment> paid, double amount, Patient patient, Collection<PaymentMethod> allowed) {
         List<ComponentDetail> lines = new ArrayList<>();
         if (paid == null || paid.isEmpty()) {
             return lines;
@@ -283,7 +309,9 @@ public class MultiplePaymentSplitService {
             Payment p = paid.get(i);
             double value = amounts.get(i);
             ComponentDetail cd = new ComponentDetail();
-            cd.setPaymentMethod(p.getPaymentMethod());
+            if (allowed == null || allowed.contains(p.getPaymentMethod())) {
+                cd.setPaymentMethod(p.getPaymentMethod());
+            }
             if (cd.getPaymentMethod() != null) {
                 PaymentMethodData d = cd.getPaymentMethodData();
                 switch (cd.getPaymentMethod()) {

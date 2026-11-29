@@ -565,12 +565,29 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             list.add(PaymentMethod.Staff);
         }
         list.add(PaymentMethod.MultiplePaymentMethods);
-        // The selected value must be in the list, or the form refuses it (for example a paid Patient Deposit)
-        PaymentMethod current = cancel ? cancelPaymentMethod : refundPaymentMethod;
-        if (current != null && !list.contains(current) && !(current == PaymentMethod.OnCall && !cancel)) {
-            list.add(current);
-        }
         return list;
+    }
+
+    /**
+     * The method when the channel code can reverse it, otherwise null, so the
+     * cashier must choose. A paid Patient Deposit, Staff Welfare, Credit and the
+     * like are not defaults: no code gives the balance back.
+     */
+    private PaymentMethod allowedOrNull(PaymentMethod method, boolean cancel) {
+        return method != null && channelCancelOrRefundMethods(cancel).contains(method) ? method : null;
+    }
+
+    /**
+     * Refuses a single cancel or refund method the channel code cannot reverse.
+     *
+     * @return an error message, or null when the method is allowed or empty
+     */
+    private String methodNotAllowedError(PaymentMethod method, boolean cancel) {
+        if (method == null || channelCancelOrRefundMethods(cancel).contains(method)) {
+            return null;
+        }
+        return "The payment method " + method.getLabel() + " cannot be used to " + (cancel ? "cancel" : "refund")
+                + " this booking. Select another method.";
     }
 
     private void clearSplitLines() {
@@ -580,7 +597,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     private void fillSplitLines(List<Payment> paid, double amount) {
         clearSplitLines();
         getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()
-                .addAll(MultiplePaymentSplitService.refundLinesFromPayments(paid, amount, selectedBillSession.getBill().getPatient()));
+                .addAll(MultiplePaymentSplitService.refundLinesFromPayments(paid, amount, selectedBillSession.getBill().getPatient(),
+                        enumController.getPaymentMethodsForChannelRefundLines()));
     }
 
     /**
@@ -594,12 +612,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         clearSplitLines();
         splitPurpose = SplitPurpose.CANCEL;
+        releaseSettleSplit();
         if (isUnpaidCreditFlowBooking()) {
-            cancelPaymentMethod = selectedBillSession.getBill().getPaymentMethod();
+            cancelPaymentMethod = allowedOrNull(selectedBillSession.getBill().getPaymentMethod(), true);
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
-        cancelPaymentMethod = defaultMethodOfSelectedBooking(splitPaidPayments);
+        cancelPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), true);
         if (cancelPaymentMethod == PaymentMethod.MultiplePaymentMethods) {
             fillSplitLines(splitPaidPayments, getCancelAmount());
         }
@@ -616,12 +635,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         clearSplitLines();
         splitPurpose = SplitPurpose.REFUND;
+        releaseSettleSplit();
         calRefundTotal();
         lastSplitRefundTotal = refundableTotal;
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
-        PaymentMethod m = defaultMethodOfSelectedBooking(splitPaidPayments);
-        // On Call is not a real payment, so it is not a refund method
-        refundPaymentMethod = m == PaymentMethod.OnCall ? null : m;
+        // On Call and the methods the code cannot reverse are not defaults: the cashier chooses
+        refundPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), false);
         if (refundPaymentMethod == PaymentMethod.MultiplePaymentMethods) {
             fillSplitLines(splitPaidPayments, refundableTotal);
         }
@@ -710,6 +729,17 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         fillSplitLines(splitPaidPayments, refundableTotal);
     }
 
+    /**
+     * The Settle tab shares the lines with Cancel and Refund. Its Multiple
+     * Payment Methods panel is dropped, so only one balance display is on the
+     * page and the balance of the open tab updates.
+     */
+    private void releaseSettleSplit() {
+        if (settlePaymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            settlePaymentMethod = PaymentMethod.Cash;
+        }
+    }
+
     private double splitLinesTotal() {
         double sum = 0;
         for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
@@ -728,7 +758,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return "Open the " + (purpose == SplitPurpose.CANCEL ? "Cancel" : "Refund") + " tab again to load the payment lines.";
         }
         return MultiplePaymentSplitService.refundComponentsError(
-                getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(), amount);
+                getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(), amount,
+                enumController.getPaymentMethodsForChannelRefundLines());
     }
 
     /**
@@ -764,6 +795,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * the whole list. An online booking keeps its single Payment row.
      */
     private void createRefundPaymentsAndUpdateDrawer(Bill refundBill, PaymentMethod method) {
+        if (method == null) {
+            method = refundPaymentMethod;
+        }
+        if (method == null) {
+            JsfUtil.addErrorMessage("Select a payment method for the refund.");
+            return;
+        }
         if (isOnlineBookingSelected()) {
             Payment p = createPaymentForCancellationsAndRefunds(refundBill, method);
             if (refundPaymentMethod != PaymentMethod.Agent) {
@@ -3442,6 +3480,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         // Multiple Payment Methods cancel: no credit method, and the lines add up to the cancel amount (#26378)
+        if (!isOnlineBookingSelected()) {
+            String cancelMethodError = methodNotAllowedError(getCancelPaymentMethod(), true);
+            if (cancelMethodError != null) {
+                JsfUtil.addErrorMessage(cancelMethodError);
+                return;
+            }
+        }
         if (!isOnlineBookingSelected() && getCancelPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
             String multipleCancelError = splitLinesError(SplitPurpose.CANCEL, getCancelAmount());
             if (multipleCancelError == null) {
@@ -8948,6 +8993,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         // Multiple Payment Methods refund: no credit method, and the lines add up to the refund (#26378)
         if (!isOnlineBookingSelected() && selectedBillSession != null) {
             calRefundTotal();
+            String refundMethodError = methodNotAllowedError(refundPaymentMethod, false);
+            if (refundMethodError != null) {
+                JsfUtil.addErrorMessage(refundMethodError);
+                return;
+            }
             if (refundPaymentMethod == PaymentMethod.MultiplePaymentMethods && refundableTotal > 0.0) {
                 String multipleRefundError = splitLinesError(SplitPurpose.REFUND, refundableTotal);
                 if (multipleRefundError == null) {

@@ -221,6 +221,10 @@ class MultiplePaymentSplitServiceTest {
             cd.getPaymentMethodData().getStaffCredit().setTotalValue(amount);
         } else if (pm == PaymentMethod.Staff_Welfare) {
             cd.getPaymentMethodData().getStaffWelfare().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Slip) {
+            cd.getPaymentMethodData().getSlip().setTotalValue(amount);
+        } else if (pm == PaymentMethod.PatientDeposit) {
+            cd.getPaymentMethodData().getPatient_deposit().setTotalValue(amount);
         }
         return cd;
     }
@@ -347,6 +351,52 @@ class MultiplePaymentSplitServiceTest {
         List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
                 Arrays.asList(paidRow(PaymentMethod.Cash, 1200), card), 2000, null);
         assertEquals("1234", lines.get(1).getPaymentMethodData().getCreditCard().getNo());
+    }
+
+    private static final List<PaymentMethod> CHANNEL_ALLOWED = Arrays.asList(
+            PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.ewallet);
+
+    @Test
+    void lineOfAMethodThatIsNotAllowedIsNotCopied() {
+        // Paid Cash 1200 + Patient Deposit 800: the deposit line has no method and no amount
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.PatientDeposit, 800)),
+                2000, null, CHANNEL_ALLOWED);
+        assertEquals(2, lines.size());
+        assertEquals(PaymentMethod.Cash, lines.get(0).getPaymentMethod());
+        assertEquals(1200, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertNull(lines.get(1).getPaymentMethod());
+        assertEquals(0, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void refundLineOfAMethodThatIsNotAllowedIsRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1200), line(PaymentMethod.PatientDeposit, 800));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000));
+        assertEquals("The payment method Patient Deposit cannot be used for a refund line. Select another method.",
+                MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void refundLineOfStaffWelfareAndOnCallAreRejectedWhenNotAllowed() {
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(
+                Arrays.asList(line(PaymentMethod.Staff_Welfare, 100)), 100, CHANNEL_ALLOWED));
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(
+                Arrays.asList(line(PaymentMethod.OnCall, 100)), 100, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void refundLinesOfAllowedMethodsPassTheFilter() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1200), line(PaymentMethod.Slip, 800));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void creditLineIsRefusedWithTheCreditMessageWhenFiltered() {
+        assertEquals("Credit payments are not allowed inside Multiple Payment Methods.",
+                MultiplePaymentSplitService.refundComponentsError(
+                        Arrays.asList(line(PaymentMethod.Staff, 100)), 100, CHANNEL_ALLOWED));
     }
 
     @Test
