@@ -594,6 +594,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("This draft has already been finalized.");
             return;
         }
+        if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
+            return;
+        }
         fresh.setCompleted(true);
         fresh.setCompletedAt(new Date());
         fresh.setCompletedBy(sessionController.getLoggedUser());
@@ -626,6 +629,11 @@ public class TransferIssueForRequestsController implements Serializable {
         }
         if (fresh.isChecked()) {
             JsfUtil.addErrorMessage("This draft has already been approved.");
+            return;
+        }
+
+        // Over-issue guard before anything is persisted (checked flag, stock, remaining qty).
+        if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
             return;
         }
 
@@ -959,6 +967,13 @@ public class TransferIssueForRequestsController implements Serializable {
         String stockError = findInsufficientStockError();
         if (stockError != null) {
             JsfUtil.addErrorMessage(stockError);
+            return;
+        }
+
+        // Over-issue guard: sum all lines per requested item and compare with the LIVE
+        // remaining qty in the database. The per-line check above uses a value read at
+        // page load, so it cannot see other lines of the same item or a later issue.
+        if (!validateNoOverIssueAgainstLiveRemaining(getBillItems())) {
             return;
         }
 
@@ -1748,6 +1763,108 @@ public class TransferIssueForRequestsController implements Serializable {
 
     public void setItemForSubstitution(BillItem itemForSubstitution) {
         this.itemForSubstitution = itemForSubstitution;
+    }
+
+    private List<BillItem> loadDraftIssueItems(Bill draft) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("bill", draft);
+        return getBillItemFacade().findByJpql(
+                "SELECT bi FROM BillItem bi WHERE bi.bill=:bill AND bi.retired=false ORDER BY bi.searialNo",
+                params);
+    }
+
+    /**
+     * Quantity a line will issue: the user-entered qty if present, otherwise the line qty.
+     * Always positive. Pure, so it can be unit tested.
+     */
+    static double issuingQtyOfLine(BillItem bi) {
+        if (bi == null) {
+            return 0.0;
+        }
+        BillItemFinanceDetails f = bi.getBillItemFinanceDetails();
+        if (f != null && f.getQuantity() != null) {
+            return Math.abs(f.getQuantity().doubleValue());
+        }
+        return Math.abs(bi.getQty());
+    }
+
+    /**
+     * Sums the issuing qty of all lines per requested bill item id (lines with qty > 0 only).
+     * Lines without a reference item are ignored. Pure, so it can be unit tested.
+     */
+    static Map<Long, Double> sumIssuingQtyByRequestItem(List<BillItem> lines) {
+        Map<Long, Double> sums = new java.util.LinkedHashMap<>();
+        if (lines == null) {
+            return sums;
+        }
+        for (BillItem line : lines) {
+            if (line == null || line.getReferanceBillItem() == null
+                    || line.getReferanceBillItem().getId() == null) {
+                continue;
+            }
+            double qty = issuingQtyOfLine(line);
+            if (qty <= 0) {
+                continue;
+            }
+            sums.merge(line.getReferanceBillItem().getId(), qty, Double::sum);
+        }
+        return sums;
+    }
+
+    static boolean exceedsRemaining(double totalIssuing, double liveRemaining) {
+        return totalIssuing > liveRemaining + 0.001;
+    }
+
+    /**
+     * Compares the total issuing qty per requested item with the remaining qty computed
+     * live from the database. Nothing is persisted yet when this runs.
+     * Remaining = requested qty - net issued, using the same rule as the page load
+     * (PharmacyCalculation.getBulkCalculationsForBillItems: PHARMACY_ISSUE bill items
+     * less PHARMACY_ISSUE_CANCELLED, retired excluded). The persisted remainingQty column
+     * is not used: it is maintained by a read-modify-write and may be stale.
+     * A draft being finalized or approved is PHARMACY_ISSUE_PRE, so it does not count itself.
+     * If the live read fails, the issue is blocked.
+     */
+    private boolean validateNoOverIssueAgainstLiveRemaining(List<BillItem> lines) {
+        Map<Long, Double> sums = sumIssuingQtyByRequestItem(lines);
+        if (sums.isEmpty()) {
+            return true;
+        }
+        Map<Long, BillItem> requestItems = new java.util.LinkedHashMap<>();
+        Map<Long, String> names = new HashMap<>();
+        for (BillItem line : lines) {
+            if (line != null && line.getReferanceBillItem() != null
+                    && line.getReferanceBillItem().getId() != null) {
+                Long id = line.getReferanceBillItem().getId();
+                requestItems.putIfAbsent(id, line.getReferanceBillItem());
+                if (line.getItem() != null) {
+                    names.putIfAbsent(id, line.getItem().getName());
+                }
+            }
+        }
+        java.util.Map<Long, com.divudi.core.data.dto.BillItemCalculationDTO> live;
+        try {
+            live = getPharmacyCalculation().getBulkCalculationsForBillItems(
+                    new ArrayList<>(requestItems.values()), BillTypeAtomic.PHARMACY_ISSUE);
+        } catch (RuntimeException ex) {
+            live = null;
+        }
+        boolean ok = true;
+        for (Map.Entry<Long, Double> e : sums.entrySet()) {
+            com.divudi.core.data.dto.BillItemCalculationDTO dto = live != null ? live.get(e.getKey()) : null;
+            if (dto == null || dto.getRemainingQty() == null) {
+                JsfUtil.addErrorMessage("Could not check remaining quantity; try again.");
+                return false;
+            }
+            double liveRemaining = dto.getRemainingQty();
+            if (exceedsRemaining(e.getValue(), liveRemaining)) {
+                String name = names.get(e.getKey()) != null ? names.get(e.getKey()) : "one of the items";
+                JsfUtil.addErrorMessage(name + ": issue qty " + String.format("%.2f", e.getValue())
+                        + " exceeds remaining requested qty " + String.format("%.2f", liveRemaining));
+                ok = false;
+            }
+        }
+        return ok;
     }
 
     public double getRemainingQuantityForItem(BillItem referenceItem) {
