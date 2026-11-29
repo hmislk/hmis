@@ -3051,8 +3051,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
-        if (paymentMethod == PaymentMethod.Agent && institution != null && feeNetTotalForSelectedBill != null) {
-            if (institution.getBallance() + institution.getAllowedCreditLimit() < feeNetTotalForSelectedBill) {
+        if (paymentMethod == PaymentMethod.Agent) {
+            // Check the amount saveBilledBill debits from the agency: the session total set in createBill().
+            // It does not depend on feeNetTotalForSelectedBill, which is null after a restored session.
+            if (institution == null || getSelectedSessionInstance().getOriginatingSession() == null
+                    || institution.getBallance() + institution.getAllowedCreditLimit() < getSelectedSessionInstance().getOriginatingSession().getTotal()) {
                 JsfUtil.addErrorMessage("Agency (balance+credit limit) exeeded. Please get a agency deposit or increase credit limit");
                 settleSucessFully = false;
                 return;

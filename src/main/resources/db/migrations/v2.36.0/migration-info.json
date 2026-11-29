@@ -9,7 +9,8 @@
   "affectedModules": ["Channelling"],
   "preRequisites": [
     "Database backup completed",
-    "Run after the code that reads ALLOWEDCREDITLIMIT for agents is deployed"
+    "Run after the code that reads ALLOWEDCREDITLIMIT for agents is deployed",
+    "After the migration, restart the application or evict the Institution cache so running servers read the new limit values"
   ],
   "rollbackNotes": ["No data rollback. ALLOWEDCREDIT is not changed."]
 }
