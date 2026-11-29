@@ -641,6 +641,19 @@ public class TransferIssueCancellationController implements Serializable {
 
             billFacade.edit(freshOriginalBill);
 
+            // The cancelled issue frees its quantity on the transfer request, so the
+            // request is no longer fully issued and can be issued again (#26371).
+            Bill requestBill = freshOriginalBill.getBackwardReferenceBill();
+            if (requestBill != null && requestBill.getId() != null) {
+                Bill freshRequest = billFacade.find(requestBill.getId());
+                if (freshRequest != null && freshRequest.isFullyIssued()) {
+                    freshRequest.setFullyIssued(false);
+                    freshRequest.setFullyIssuedAt(null);
+                    freshRequest.setFullyIssuedBy(null);
+                    billFacade.edit(freshRequest);
+                }
+            }
+
             // Reload the cancellation bill to get all persisted data
             Bill savedCancellationBill = billFacade.find(cancellationBill.getId());
             cancellationBill = savedCancellationBill;
