@@ -747,7 +747,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         PatientEncounter opdVisit;
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(current);
         opdVisit.setInstitution(sessionController.getInstitution());
@@ -770,7 +772,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         captureComponentController.setDataEntryForms(captureComponentController.listDataEntryForms());
         PatientEncounter opdVisit;
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(current);
         opdVisit.setInstitution(sessionController.getInstitution());
