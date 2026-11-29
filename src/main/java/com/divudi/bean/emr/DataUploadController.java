@@ -7361,7 +7361,9 @@ public class DataUploadController implements Serializable {
                 continue;
             }
             visit.setPatient(patient);
-            visit.setCreatedAt(new Date());
+            Date visitCreatedAt = new Date();
+            visit.setCreatedAt(visitCreatedAt);
+            visit.setFromTime(completedTime != null ? completedTime : visitCreatedAt);
             visit.setEncounterDate(completedTime);
             visit.setEncounterDateTime(completedTime);
             visit.setDepartment(sessionController.getDepartment());
