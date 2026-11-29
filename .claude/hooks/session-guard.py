@@ -173,10 +173,24 @@ def check_add(rest):
             raise Deny(MSG_ADD)
 
 
+LOOKUP_BUDGET = 14.0  # seconds in total from hook entry; the hook limit is 20
+_T0 = [time.monotonic()]
+COMPOUND = [False]
+
+
+def time_left():
+    return LOOKUP_BUDGET - (time.monotonic() - _T0[0])
+
+
 def current_branch(cwd, gitdir=None):
     cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + ["rev-parse", "--abbrev-ref", "HEAD"]
+    left = time_left()
+    if left <= 0.5:
+        raise Deny(MSG_PUSH)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=5, cwd=cwd)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=cwd)
+    except subprocess.TimeoutExpired:
+        raise Deny(MSG_PUSH)
     except Exception:
         return None
     b = out.stdout.strip() if out.returncode == 0 else ""
@@ -275,8 +289,6 @@ def gh_command():
     return [exe] + parts[1:]
 
 
-LOOKUP_BUDGET = 14.0  # seconds in total; the hook limit is 20
-_LOOKUP_START = []
 _LOOKUP_CACHE = {}
 
 
@@ -287,9 +299,7 @@ def run_gh(args, env, cwd):
     key = (tuple(args), tuple(sorted(env.items())), cwd)
     if key in _LOOKUP_CACHE:
         return _LOOKUP_CACHE[key]
-    if not _LOOKUP_START:
-        _LOOKUP_START.append(time.monotonic())
-    left = LOOKUP_BUDGET - (time.monotonic() - _LOOKUP_START[0])
+    left = time_left()
     if left <= 0.5:
         return None
     full = dict(os.environ)
@@ -485,6 +495,8 @@ def check_graphql(rest, raw, cwd):
         [[f] for f in rq[len(qfiles):]]
     igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
         [[f] for f in ri[len(ifiles):]]
+    if (qgroups or igroups) and COMPOUND[0]:
+        raise Deny(MSG_GQL)  # the file could change before gh reads it
     for g in qgroups:
         t = read_first(g, cwd)
         if t is None:
@@ -563,6 +575,17 @@ def body_values(bodies, key):
     return vals
 
 
+def check_any(field, body_vals):
+    """Check every destination given (field flag and body); one must exist."""
+    vals = ([field] if field is not None else []) + list(body_vals)
+    if not vals:
+        raise Deny(MSG_BASE)
+    for v in vals:
+        if "$" in v:
+            raise Deny(MSG_DYNAMIC)
+        check_base(v)
+
+
 def api_has_file_value(rest):
     for i, a in enumerate(rest):
         val = None
@@ -622,6 +645,8 @@ def check_api(rest, env, cwd, raw=""):
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
         bodies = read_bodies(rest, cwd)
+        if bodies and COMPOUND[0]:
+            raise Deny(MSG_BASE)  # the file could change before gh reads it
         for key in ("ref", "branch"):
             for v in body_values(bodies, key):
                 check_base(v)
@@ -639,9 +664,9 @@ def check_api(rest, env, cwd, raw=""):
         elif m.group(8) or m.group(10):
             raise Deny(MSG_MERGE)
         elif m.group(9):
-            check_base(api_field(rest, "branch"))
+            check_any(api_field(rest, "branch"), body_values(bodies, "branch"))
         elif m.group(11):
-            check_base(api_field(rest, "ref"))
+            check_any(api_field(rest, "ref"), body_values(bodies, "ref"))
         elif m.group(12):
             for nb in [api_field(rest, "base")] + body_values(bodies, "base"):
                 if nb is not None:
@@ -651,15 +676,12 @@ def check_api(rest, env, cwd, raw=""):
             continue
         elif m.group(5):
             ref = m.group(6) or ""
-            ref = re.sub(r"^(?:refs/)?heads/", "", ref) if ref else api_field(rest, "ref")
-            if ref and "$" in ref:
-                raise Deny(MSG_DYNAMIC)
-            check_base(ref)
+            if ref:
+                check_base(re.sub(r"^(?:refs/)?heads/", "", ref))
+            else:
+                check_any(api_field(rest, "ref"), body_values(bodies, "ref"))
         else:
-            br = api_field(rest, "branch")
-            if br and "$" in br:
-                raise Deny(MSG_DYNAMIC)
-            check_base(br)
+            check_any(api_field(rest, "branch"), body_values(bodies, "branch"))
         return
 
 
@@ -1079,6 +1101,7 @@ def main():
 
 def _main():
     global STRICT_OK
+    _T0[0] = time.monotonic()
     try:
         data = json.load(sys.stdin)
     except ValueError:
@@ -1110,10 +1133,11 @@ def _main():
     if tool == "PowerShell":
         command = re.sub(r"`\r?\n", "", command)
     bodies = [m.group(4) for m in HEREDOC.finditer(command)]
-    stripped = HEREDOC.sub(lambda m: m.group(1) + m.group(5), command)
+    stripped = HEREDOC.sub(lambda m: (m.group(1) + m.group(5)) if m.group(2) else m.group(0), command)
     unq = QUOTED.sub('""', stripped).lower()
     exec_present = bool(EXEC_WORD.search(unq) or PATHEXEC.search(QUOTED.sub('""', stripped)))
     an = command if exec_present else blank_prose(stripped)
+    COMPOUND[0] = len([1 for a, b in split_simple(an) if an[a:b].strip()]) > 1
     vs = variants(an)
     gh_present = any(GH_WORD.search(v) for v in vs)
     merge_present = any("merge" in v for v in vs)

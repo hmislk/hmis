@@ -437,6 +437,19 @@ class HelperTests(unittest.TestCase):
         with self.assertRaises(self.m.Deny):
             self.m.body_values([{"base": 5}], "base")
 
+    def test_one_deadline_from_hook_entry(self):
+        self.assertLessEqual(self.m.time_left(), self.m.LOOKUP_BUDGET)
+        original = self.m.subprocess.run
+
+        def slow(*a, **k):
+            raise self.m.subprocess.TimeoutExpired("git", 1)
+        self.m.subprocess.run = slow
+        try:
+            with self.assertRaises(self.m.Deny):
+                self.m.current_branch(TMP)
+        finally:
+            self.m.subprocess.run = original
+
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
@@ -497,6 +510,30 @@ class ProseTests(Base):
     def test_string_joins_with_an_exec_word_are_refused(self):
         pieces = " + ".join('"%s"' % x for x in ("g", "h pr ", "mer", "ge 5"))
         self.deny("iex (" + pieces + ")", base="development", tool="PowerShell")
+
+
+class RequestBodyTests(Base):
+    def _body(self, name, text):
+        path = os.path.join(TMP, name)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def _write_call(self, path):
+        return " ".join(["gh", "api", "-X", "PUT", "repos/o/r/contents/f.txt", "--input", path])
+
+    def test_destination_in_the_body_is_checked(self):
+        ok = self._body("body_ok.json", json.dumps({"branch": "feature-x"}))
+        bad = self._body("body_bad.json", json.dumps({"branch": "x-" + "production"}))
+        self.allow(self._write_call(ok))
+        self.deny(self._write_call(bad))
+
+    def test_file_backed_call_must_be_alone(self):
+        ok = self._body("body_alone.json", json.dumps({"branch": "feature-x"}))
+        self.deny("cp a.json b.json; " + self._write_call(ok))
+
+    def test_unquoted_heredoc_body_is_scanned(self):
+        self.deny("cat > n.md <<EOF\n$(" + merge_cmd() + ")\nEOF", base="master")
 
 
 class GeneralTests(Base):
