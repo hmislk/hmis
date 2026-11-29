@@ -522,7 +522,10 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
             if (arrSize == 0) {
                 return;
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return;
             }
