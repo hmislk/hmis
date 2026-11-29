@@ -102,9 +102,14 @@ public class TransferIssueDraftApproveService {
 
         Map<String, Object> params = new HashMap<>();
         params.put("bill", fresh);
+        // This findByJpql overload lets a query failure reach the transaction boundary
+        // (the two-argument one returns an empty list), so the approve rolls back.
         List<BillItem> freshItems = billItemFacade.findByJpql(
                 "SELECT bi FROM BillItem bi WHERE bi.bill=:bill AND bi.retired=false ORDER BY bi.searialNo",
-                params);
+                params, new HashMap<>());
+        if (freshItems == null || freshItems.isEmpty()) {
+            throw new TransferIssueDraftApproveException("This draft has no items to issue. Nothing was saved.");
+        }
 
         for (BillItem bi : freshItems) {
             if (bi.getPharmaceuticalBillItem() == null
@@ -194,8 +199,9 @@ public class TransferIssueDraftApproveService {
         Map<String, Object> m = new HashMap<>();
         m.put("b", request);
         m.put("ret", false);
+        // Throwing overload: a failed read must roll the approve back, not look like "no items".
         return billItemFacade.findByJpql(
-                "select bi from BillItem bi where bi.retired=:ret and bi.bill=:b", m);
+                "select bi from BillItem bi where bi.retired=:ret and bi.bill=:b", m, new HashMap<>());
     }
 
     /** User-entered qty if present, otherwise the stock qty. Always positive. */
