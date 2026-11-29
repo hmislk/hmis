@@ -391,6 +391,42 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(self.m.transparent(["$a", "="], ps=True))
         self.assertFalse(self.m.transparent(["$a", "="]))
 
+    def test_prose_values_are_blanked_for_text_programs(self):
+        word = "mer" + "ge"
+        text = "gh pr " + word
+        for c in ('git commit -m "%s docs"' % text, 'gh pr create --title t --body "%s later"' % text,
+                  'echo "%s" >> notes.txt' % text, 'git log --grep="%s"' % text):
+            self.assertNotIn(word, self.m.blank_prose(c), c)
+        kept = 'gh pr ' + word + ' 5'
+        self.assertIn(word, self.m.blank_prose(kept))
+        self.assertIn("$(x)", self.m.blank_prose('git commit -m "$(x)"'))
+
+    def test_pure_text_substitutions_are_blanked(self):
+        self.assertNotIn("EOF", self.m.blank_prose("git commit -m \"$(cat <<'EOF'\n\nEOF\n)\""))
+        self.assertEqual(self.m.blank_prose('git commit -m "$(cat body.md)"'), 'git commit -m ""')
+
+    def test_heredoc_keeps_the_opening_line(self):
+        out = self.m.HEREDOC.sub(lambda m: m.group(1) + m.group(5), "cat <<'EOF' | run\nbody\nEOF\nnext")
+        self.assertIn("| run", out)
+        self.assertNotIn("body", out)
+
+    def test_split_simple_is_quote_aware(self):
+        text = 'a "x; y" ; b | c'
+        parts = [text[a:b].strip() for a, b in self.m.split_simple(text)]
+        self.assertEqual(parts, ['a "x; y"', "b", "c"])
+
+    def test_joined_strings_show_the_merge_operation(self):
+        word = "mer" + "ge"
+        pieces = "+".join("'%s'" % x for x in ("g", "h pr ", "mer", "ge 5"))
+        self.assertTrue(self.m.merge_intent(pieces))
+        self.assertFalse(self.m.merge_intent("gh pr view 5 --json " + word + "able"))
+
+    def test_exec_words_outside_quotes(self):
+        q = self.m.QUOTED
+        self.assertTrue(self.m.EXEC_WORD.search(q.sub('""', "echo 'x' | bash")))
+        self.assertIsNone(self.m.EXEC_WORD.search(q.sub('""', "git commit -m 'run bash later'")))
+        self.assertTrue(self.m.PATHEXEC.search("cat > f <<'EOF'\n./f"))
+
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
@@ -443,6 +479,35 @@ class PowerShellAssignmentTests(Base):
         for c in ("gh pr create --title t --body \"" + "mer" + "ge docs\"", "gh pr view 5 --json mergeable",
                   "$r = gh pr list --json mergeStateStatus"):
             self.allow(c, base="development", **self.PS)
+
+
+class ProseTests(Base):
+    def test_prose_passes_but_the_operation_does_not(self):
+        word = "mer" + "ge"
+        text = "gh pr " + word + " 5"
+        for c in ('git commit -m "docs: %s rules"' % text, 'gh pr comment 5 --body "next: %s"' % text,
+                  'echo "%s" >> notes.txt' % text, 'grep -n "%s" notes.txt' % text,
+                  "git commit -F - <<'EOF'\nnotes about %s\nEOF" % text,
+                  "cat > notes.md <<'EOF'\nrun %s\nEOF" % text):
+            self.allow(c, base="development")
+        self.deny("echo '%s' | bash" % text, base="development")
+        self.deny("cat <<'EOF' | bash\n%s\nEOF" % text, base="development")
+        self.deny("cat > run.sh <<'EOF'\n%s\nEOF\n./run.sh" % text, base="development")
+
+    def test_line_continuation_joins_words(self):
+        c = merge_cmd().replace(MERGE_WORD, "me\\\n" + "rge")
+        self.deny(c, base="master")
+        self.deny(c.replace("gh ", "g\\\nh ", 1), base="master")
+
+    def test_substitution_in_a_command_is_refused(self):
+        word = "mer" + "ge"
+        self.deny('gh pr "$(echo %s)" 5 --squash' % word, base="development")
+        self.deny("gh pr \"me`echo rge`\" 5 --squash", base="development")
+
+    def test_string_joins_with_an_exec_word_are_refused(self):
+        pieces = " + ".join('"%s"' % x for x in ("g", "h pr ", "mer", "ge 5"))
+        for head in ("Invoke-Expression (", "iex ("):
+            self.deny(head + pieces + ")", base="development", tool="PowerShell")
 
 
 class GeneralTests(Base):

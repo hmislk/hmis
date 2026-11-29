@@ -73,7 +73,7 @@ MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch
 MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr merge <number|url|branch>` "
             "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
             "No shell syntax, no wrapper, no --admin, no --auto. Use a literal sha, not a variable. "
-            "Write one literal gh pr merge command.")
+            "For prose, use --body-file or a heredoc. Write one literal gh pr merge command.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
 
@@ -105,7 +105,7 @@ class Deny(Exception):
 def tokenize(cmd, ps=False, posix=True):
     """Return a list of segments, each a list of tokens. Raises ValueError if unparsable.
     ps=True reads PowerShell syntax: the backtick is an escape, not command substitution."""
-    cmd = cmd.replace("\\\n", " ")
+    cmd = cmd.replace("\\\n", "")
     if ps:
         cmd = re.sub(r"`(.)", r"\1", cmd, flags=re.S)
         cmd = cmd.replace("$(", " ; ( ")
@@ -895,7 +895,7 @@ def analyse(cmd, cwd, depth=0, ps=False):
 GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")
 EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|eval|iex|invoke-expression|"
                        r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
-HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n)(.*?)(\n[ \t]*\3[ \t]*)(?=\n|$)", re.S)
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
 
@@ -914,10 +914,84 @@ MERGE_INTENT = re.compile(r"pr\s+merge\b|pulls/[^\s'\"]*merge\b|merge(?:PullRequ
 
 def merge_intent(text):
     """True when the text names a merge operation (not the bare word in prose)."""
+    text = re.sub(r"['\"]\s*\+\s*['\"]", "", text)
     plain = re.sub(r"['\",`+]", " ", text)
     joined = re.sub(r"['\"`\\]", "", text)
     return any(MERGE_INTENT.search(t) for t in (text, plain, joined, urllib.parse.unquote(text),
                                                 urllib.parse.unquote(plain), urllib.parse.unquote(joined)))
+
+
+QUOTED = re.compile(r"""@"[\s\S]*?"@|@'[\s\S]*?'@|"(?:[^"\\]|\\.)*"|'[^']*'""")
+PATHEXEC = re.compile(r"(?:^|[;&|\n(][ \t]*)(?:\./|\.\\|~/)\S")
+PURE_HEREDOC = re.compile(r"""^"\$\(\s*cat\s*(?:<<-?\s*['"]?\w+['"]?[ \t]*\n\s*\w+\s*|[\w./~-]+\s*)\)"$""")
+VALUE = r"""(?P<val>@"[\s\S]*?"@|@'[\s\S]*?'@|"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)"""
+TEXT_OPT = re.compile(r"""(?P<opt>(?:^|(?<=\s))(?:-[A-Za-z]*m|--message|-b|--body|--title|-t|--search|--grep)(?:=|[ \t]+))""" + VALUE)
+FIELD_OPT = re.compile(r"""(?P<opt>(?:-f|-F|--field|--raw-field)[ \t]+(?:body|title)=)""" + VALUE)
+ECHO_LIKE = {"echo", "grep", "egrep", "rg", "select-string", "write-host", "write-output"}
+PROSE_HEAD = re.compile(
+    r"""^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:&\s+)?(?:\S*[/\\])?"""
+    r"""(?P<prog>git|gh|echo|grep|egrep|rg|Select-String|Write-Host|Write-Output)(?:\.exe)?(?![\w-])(?P<rest>.*)$""",
+    re.I | re.S)
+GIT_PROSE_SUB = re.compile(r"^(?:\s+(?:-C|-c)\s+\S+|\s+--\S+)*\s+(?:commit|log|tag)\b")
+GH_PROSE_SUB = re.compile(r"^(?:\s+-\S+(?:\s+\S+)?)*?\s+(?:pr\s+(?:create|comment|edit|list|view|review|checks|status)|issue\s+\w+)\b")
+
+
+def split_simple(text):
+    """(start, end) of each simple command; quote aware, splits on ; newline & |."""
+    out, start, i, n, q = [], 0, 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q is None and (text.startswith('@"', i) or text.startswith("@'", i)):
+            end = text.find(("\n" + text[i + 1] + "@"), i)
+            i = (end + 3) if end >= 0 else n
+            continue
+        if q == "'":
+            if c == "'":
+                q = None
+        elif q == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+        elif c in ";\n&|":
+            out.append((start, i))
+            start = i + 1
+        i += 1
+    out.append((start, n))
+    return out
+
+
+def _blank(m):
+    val = m.group("val")
+    if ("$(" in val or "`" in val) and not PURE_HEREDOC.match(val):
+        return m.group(0)
+    return m.group("opt") + '""'
+
+
+def blank_prose(text):
+    """Blank the text values of options (and the quoted words of echo/grep) of non-exec programs."""
+    parts, last = [], 0
+    for a, b in split_simple(text):
+        seg = text[a:b]
+        m = PROSE_HEAD.match(seg)
+        new = seg
+        if m:
+            prog, rest = m.group("prog").lower(), m.group("rest")
+            if prog in ECHO_LIKE:
+                new = QUOTED.sub(lambda q: q.group(0) if ("$(" in q.group(0) or "`" in q.group(0))
+                                 and not PURE_HEREDOC.match(q.group(0)) else '""', seg)
+            elif (prog == "git" and GIT_PROSE_SUB.match(rest)) or (prog == "gh" and GH_PROSE_SUB.match(rest)):
+                new = FIELD_OPT.sub(_blank, TEXT_OPT.sub(_blank, seg))
+            elif prog == "gh" and re.match(r"^(?:\s+-\S+(?:\s+\S+)?)*?\s+api\b", rest):
+                new = FIELD_OPT.sub(_blank, seg)
+        parts.append(text[last:a] + new)
+        last = b
+    parts.append(text[last:])
+    return "".join(parts)
 
 
 def variants(text):
@@ -950,22 +1024,32 @@ def main():
     if not isinstance(command, str):
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
-    stripped = HEREDOC.sub(" ", command)
-    exec_present = bool(EXEC_WORD.search(stripped.lower()))
-    an = command if exec_present else stripped
+    command = re.sub(r"\\\r?\n", "", command)
+    if tool == "PowerShell":
+        command = re.sub(r"`\r?\n", "", command)
+    bodies = [m.group(4) for m in HEREDOC.finditer(command)]
+    stripped = HEREDOC.sub(lambda m: m.group(1) + m.group(5), command)
+    unq = QUOTED.sub('""', stripped).lower()
+    exec_present = bool(EXEC_WORD.search(unq) or PATHEXEC.search(QUOTED.sub('""', stripped)))
+    an = command if exec_present else blank_prose(stripped)
     vs = variants(an)
     gh_present = any(GH_WORD.search(v) for v in vs)
     merge_present = any("merge" in v for v in vs)
     STRICT_OK = strict_simple(command)
     try:
+        if exec_present and any(merge_intent(b) for b in bodies) and not STRICT_OK:
+            raise Deny(MSG_FORM)
         intent = merge_intent(an)
         if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", an):
             raise Deny(MSG_FORM)
-        if intent and gh_present:
+        if intent and (gh_present or exec_present):
             info = parse_strict(command)
             if info is None:
                 raise Deny(MSG_FORM)
             check_pr_merge(info["rest"], {}, cwd, info["repo"])
+        if gh_present and ("$(" in an or "`" in an) and \
+                re.search(r"(?<![\w-])['\"]?gh(?:\.exe)?['\"]?\s+(?:-\S+\s+)*['\"]?(?:pr|api)['\"]?(?![\w-])", an, re.I):
+            raise Deny(MSG_DYNAMIC)
         if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
