@@ -77,11 +77,12 @@ class PowerShellTests(Base):
         ok = merge_cmd()
         self.allow(ok, base="development", **self.PS)
         self.allow(ok.replace("gh ", "gh.exe ", 1), base="development", **self.PS)
+        self.allow("& " + ok, base="development", **self.PS)
         for c in (ok, ok.replace("gh ", "gh.exe ", 1), "& " + ok, "cd x; " + ok, 'pwsh -Command "%s"' % ok,
                   'cmd /c "%s"' % ok, "iex '%s'" % ok):
             self.deny(c, base="master", **self.PS)
             self.deny(c, gh=GH_FAIL, **self.PS)
-        for c in ("& " + ok, "cd x; " + ok, 'pwsh -Command "%s"' % ok, "iex '%s'" % ok):
+        for c in ("cd x; " + ok, 'pwsh -Command "%s"' % ok, "iex '%s'" % ok):
             self.deny(c, base="development", **self.PS)  # only one literal command is allowed
 
     def test_add(self):
@@ -331,6 +332,30 @@ class HelperTests(unittest.TestCase):
         with self.assertRaises(self.m.Deny):
             self.m.check_mcp("mcp__X_GitHub__push_files", {}, TMP)
         self.m.check_mcp("mcp__X_GitHub__get_file_contents", {}, TMP)
+
+    def test_protected_name_helper(self):
+        self.assertTrue(self.m.protected_name("refs/heads/x-production"))
+        self.assertFalse(self.m.protected_name("feature-x"))
+
+    def test_json_strings_flattened(self):
+        self.assertEqual(sorted(self.m.json_strings({"a": ["b", {"c": "d"}]})), ["a", "b", "c", "d"])
+
+    def test_file_values_detected(self):
+        self.assertTrue(self.m.api_has_file_value(["-F", "k=@f"]))
+        self.assertFalse(self.m.api_has_file_value(["-f", "k=v"]))
+
+    def test_dynamic_characters_include_brackets(self):
+        for c in "$`{}*?[]~":
+            self.assertTrue(self.m.dyn("a" + c))
+
+    def test_current_branch_outside_a_repo_is_unknown(self):
+        self.assertIsNone(self.m.current_branch(TMP))
+
+    def test_call_operator_is_stripped_for_the_literal_form(self):
+        self.assertTrue(self.m.strict_simple("& " + merge_cmd()))
+
+    def test_method_override_header_detected(self):
+        self.assertEqual(self.m.api_method(["-H", "X-HTTP-Method-Override: PUT", "a/b"]), "PUT")
 
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)

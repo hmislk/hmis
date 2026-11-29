@@ -55,6 +55,8 @@ MSG_NO_GH = "session-guard hook: gh not found; merges cannot be checked, so this
 MSG_ADD = ("session-guard hook: `git add -A`, `--all` and `.` are refused. "
            "Stage explicit paths: `git add path/one path/two`. See developer_docs/rules/git.md.")
 MSG_ALIAS = "session-guard hook: git -c alias.* is refused. Use the git command itself."
+MSG_PUSH = ("session-guard hook: pushing to a deploy branch (master, *-production, *-staging) is the user's decision. "
+            "Push a feature branch and open a PR, or ask the user.")
 MSG_FORCE = ("session-guard hook: force push is refused. Push normally, or ask the user.")
 MSG_SSH = ("session-guard hook: reading app-server DB pool settings over ssh is refused. "
            "Do not read domain.xml or asadmin pool/property/password values. Ask the user.")
@@ -80,19 +82,19 @@ GH_TOP = {"alias", "api", "attestation", "auth", "browse", "cache", "codespace",
           "version", "licenses", "agent-task", "copilot", "preview", "skill"}
 TRANSPARENT = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs", "timeout",
                "if", "then", "do", "else", "elif", "while", "until", "!", "{", "setsid", "stdbuf", "ionice",
-               "doas", "watch", "flock", "&"}
+               "doas", "watch", "flock", "&", "foreach-object", "foreach", "invoke-command", "start-job", "%"}
 EXEC_TOKENS = SHELLS | {"pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression", "source",
                         "start-process", "saps", "start", "python", "python3", "node", "perl", "ruby", "php"}
-DYN_CHARS = set("$`{}*?~")
+DYN_CHARS = set("$`{}*?[]~")
 STRICT_OK = False
 
 GH_GLOBAL_VAL = {"-R", "--repo", "--hostname"}
 API_FLAG_VAL = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input",
                 "--jq", "-q", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
-GQL_BLOCKED = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
+GQL_BLOCKED = re.compile(r"createRef|updateBranchProtectionRule|deleteBranchProtectionRule|mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|"
                          r"createCommitOnBranch|updatePullRequestBranch", re.I)
 DYNAMIC_PROG = re.compile(
-    r"(?:^|[;&|(\n\"'`])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+(?=\s|$|[;&|)\"'])")
+    r"(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\{?\w+\}?|\$\([^)]*\)|`[^`]*`)+(?=\s|$|[;&|)\"'])")
 
 
 class Deny(Exception):
@@ -169,18 +171,51 @@ def check_add(rest):
             raise Deny(MSG_ADD)
 
 
-def check_push(rest):
-    positional = []
-    for a in rest:
+def current_branch(cwd):
+    try:
+        out = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True,
+                             timeout=5, cwd=cwd)
+    except Exception:
+        return None
+    b = out.stdout.strip() if out.returncode == 0 else ""
+    return b if b and b != "HEAD" else None
+
+
+def protected_name(n):
+    return bool(DEPLOY_BASE.match(re.sub(r"^refs/heads/", "", n.strip())))
+
+
+def check_push(rest, cwd=None):
+    positional, i = [], 0
+    while i < len(rest):
+        a = rest[i]
         if a in ("-f", "--force", "--force-if-includes") or a.startswith("--force-with-lease"):
             raise Deny(MSG_FORCE)
         if a.startswith("-") and not a.startswith("--") and re.match(r"^-[A-Za-z]+$", a) and "f" in a[1:]:
             raise Deny(MSG_FORCE)
+        if a in ("--all", "--mirror") or a.startswith(("--all=", "--mirror=")):
+            raise Deny(MSG_PUSH)
+        if a in ("-o", "--push-option", "--repo", "--receive-pack", "--exec"):
+            i += 2
+            continue
         if not a.startswith("-"):
             positional.append(a)
+        i += 1
     # positional[0] is the remote; the rest are refspecs
     if any(r.startswith("+") for r in positional[1:]):
         raise Deny(MSG_FORCE)
+    specs = positional[1:]
+    if not specs:
+        cur = current_branch(cwd) if cwd else None
+        if cur and protected_name(cur):
+            raise Deny(MSG_PUSH)
+        return
+    for spec in specs:
+        dst = spec.split(":", 1)[1] if ":" in spec else spec
+        if dst in ("HEAD", "@", ""):
+            dst = (current_branch(cwd) if cwd else None) or ""
+        if dst and protected_name(dst):
+            raise Deny(MSG_PUSH)
 
 
 def gh_command():
@@ -303,14 +338,15 @@ def api_positionals(rest):
 
 
 def raw_paths(raw):
-    """File names read from the original text (backslashes kept)."""
+    """File names read from the original (non-posix) text, backslashes kept."""
     out = []
     for m in re.finditer(r"(?:-[fF]|--field|--raw-field)[ =]?\s*[\"']?query=@([^\s\"']+)", raw):
         out.append(m.group(1))
-    for m in re.finditer(r"--input[ =]\s*[\"']?([^\s\"']+)", raw):
-        if m.group(1) != "-":
-            out.append(m.group(1))
     return out
+
+
+def raw_inputs(raw):
+    return [m.group(1) for m in re.finditer(r"--input[ =]\s*[\"']?([^\s\"']+)", raw) if m.group(1) != "-"]
 
 
 def read_any(path, cwd):
@@ -321,9 +357,19 @@ def read_any(path, cwd):
     return None
 
 
+def json_strings(obj):
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [x for k, v in obj.items() for x in json_strings(k) + json_strings(v)]
+    if isinstance(obj, list):
+        return [x for v in obj for x in json_strings(v)]
+    return []
+
+
 def check_graphql(rest, raw, cwd):
     """Scan the query text, files it reads, and the command text for ref and merge mutations."""
-    text, qtext, files = raw + "\n" + " ".join(rest), "", []
+    text, qtext, qfiles, ifiles = raw + "\n" + " ".join(rest), "", [], []
     is_gql = "graphql" in api_positionals(rest)
     if is_gql and ("$(" in raw or "`" in raw):
         raise Deny(MSG_GQL)
@@ -338,27 +384,40 @@ def check_graphql(rest, raw, cwd):
         if val and val.startswith("query="):
             q = val[len("query="):]
             if q.startswith("@"):
-                files.append(q[1:])
+                qfiles.append(q[1:])
             else:
                 qtext += "\n" + q
                 if q.lstrip().startswith("$") or "${" in q:
                     raise Deny(MSG_GQL)
         if a == "--input" and i + 1 < len(rest):
             if rest[i + 1] != "-":
-                files.append(rest[i + 1])
+                ifiles.append(rest[i + 1])
             elif is_gql and "query" not in raw:
                 raise Deny(MSG_GQL)
+        elif a.startswith("--input="):
+            ifiles.append(a.split("=", 1)[1])
     if is_gql:
-        files += [f for f in raw_paths(raw) if f not in files]
-    for f in files:
+        # paths come from the original text so that backslashes survive
+        rq, ri = raw_paths(raw), raw_inputs(raw)
+        qfiles = rq if rq else qfiles
+        ifiles = ri if ri else ifiles
+    for f in qfiles:
         t = read_any(f, cwd)
         if t is None:
-            if any(os.path.basename(f.replace("\\", "/")) == os.path.basename(g.replace("\\", "/")) and
-                   read_any(g, cwd) is not None for g in files):
-                continue
             raise Deny(MSG_GQL)
         text += "\n" + t
         qtext += "\n" + t
+    for f in ifiles:
+        t = read_any(f, cwd)
+        if t is None:
+            raise Deny(MSG_GQL)
+        text += "\n" + t
+        try:
+            obj = json.loads(t)
+            text += "\n" + "\n".join(json_strings(obj))
+        except ValueError:
+            if is_gql:
+                raise Deny(MSG_GQL)
     names = {m.lower().rstrip("s") if m.lower().startswith("updateref") else m.lower()
              for m in GQL_BLOCKED.findall(text)}
     if names & {"mergepullrequest", "enablepullrequestautomerge"}:
@@ -375,13 +434,32 @@ def check_graphql(rest, raw, cwd):
             raise Deny(MSG_GQL)
         for b in brs:
             check_base(b)
-    if names & {"updateref", "updatepullrequestbranch"}:
+    if names & {"updateref", "updatepullrequestbranch", "createref", "updatebranchprotectionrule",
+                "deletebranchprotectionrule"}:
         raise Deny(MSG_GQL)
+
+
+def api_has_file_value(rest):
+    for i, a in enumerate(rest):
+        val = None
+        if a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(rest):
+            val = rest[i + 1]
+        elif re.match(r"^-[fF]\S", a):
+            val = a[2:]
+        elif a.startswith(("--field=", "--raw-field=")):
+            val = a.split("=", 1)[1]
+        if val and "=" in val and val.split("=", 1)[1].startswith("@"):
+            return True
+    return False
 
 
 def api_method(rest):
     method, fields = None, False
     for i, a in enumerate(rest):
+        if a in ("-H", "--header") and i + 1 < len(rest):
+            mo = re.match(r"(?i)^\s*x-http-method-override\s*:\s*(\w+)", rest[i + 1])
+            if mo:
+                method = mo.group(1).upper()
         if a in ("-X", "--method") and i + 1 < len(rest):
             method = rest[i + 1].upper()
         elif a.startswith("--method="):
@@ -395,7 +473,9 @@ def api_method(rest):
 
 
 SENSITIVE = re.compile(r"^(repos/[^/]+/[^/]+|repositories/[^/]+)/"
-                       r"(?:(pulls/([^/]+)/merge)|(merges)|(git/refs(?:/(.*))?)|(contents(?:/.*)?))$", re.I)
+                       r"(?:(pulls/([^/]+)/merge)|(merges)|(git/refs(?:/(.*))?)|(contents(?:/.*)?)|"
+                       r"(branches/[^/]+/protection(?:/.*)?)|(merge-upstream)|(dispatches)|"
+                       r"(actions/workflows/[^/]+/dispatches)|(pulls/[^/]+))$", re.I)
 
 
 def check_api(rest, env, cwd, raw=""):
@@ -408,13 +488,15 @@ def check_api(rest, env, cwd, raw=""):
     if not pos:
         raise Deny(MSG_DYNAMIC)
     for p in pos:
-        if "$" in p or "`" in p:
+        if dyn(p):
             raise Deny(MSG_DYNAMIC)
         n = norm_path(p)
         m = SENSITIVE.match(n)
         if not m:
             continue
         prefix = m.group(1)
+        if api_has_file_value(rest):
+            raise Deny(MSG_DYNAMIC)
         if m.group(2):
             if not re.match(r"^\d+$", m.group(3)):
                 raise Deny(MSG_DYNAMIC)
@@ -429,6 +511,17 @@ def check_api(rest, env, cwd, raw=""):
                 except Exception:
                     base = None
             check_base(base)
+        elif m.group(8) or m.group(10):
+            raise Deny(MSG_MERGE)
+        elif m.group(9):
+            check_base(api_field(rest, "branch"))
+        elif m.group(11):
+            check_base(api_field(rest, "ref"))
+        elif m.group(12):
+            nb = api_field(rest, "base")
+            if nb is not None:
+                check_base(nb)
+            continue
         elif m.group(5):
             ref = m.group(6) or ""
             ref = re.sub(r"^(?:refs/)?heads/", "", ref) if ref else api_field(rest, "ref")
@@ -493,13 +586,13 @@ def dyn(t):
 
 def strict_simple(command):
     """True when the whole command is one literal `gh pr merge` in the allowed form."""
-    if re.search(r"[$`{}~*?;|&<>()\n\r]", command):
+    m = re.match(r"""^\s*(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
+    if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[$`{}~*?;|&<>()\n\r]", m.group(2)):
         return False
-    parts = command.strip().split(None, 1)
-    if len(parts) < 2 or not is_gh(parts[0]):
+    if not is_gh(m.group(1)):
         return False
     try:
-        toks = shlex.split(parts[1])
+        toks = shlex.split(m.group(2))
     except ValueError:
         return False
     i = 0
@@ -570,12 +663,38 @@ def check_gh(args, env, cwd, raw):
         sub = rest[j]
         if dyn(sub):
             raise Deny(MSG_DYNAMIC)
+        if sub == "edit":
+            for k, a in enumerate(rest[j + 1:]):
+                base = None
+                if a in ("-B", "--base") and j + 2 + k < len(rest):
+                    base = rest[j + 2 + k]
+                elif a.startswith("--base="):
+                    base = a.split("=", 1)[1]
+                if base is not None:
+                    if dyn(base):
+                        raise Deny(MSG_DYNAMIC)
+                    check_base(base)
         if sub == "merge":
             if not STRICT_OK:
                 raise Deny(MSG_FORM)
             check_pr_merge(rest[j + 1:], env, cwd, repo)
     elif top == "api":
         check_api(rest, env, cwd, raw)
+    elif top == "repo" and rest[:1] == ["sync"]:
+        raise Deny(MSG_MERGE)
+    elif top == "extension" and rest[:1] == ["exec"]:
+        raise Deny(MSG_UNKNOWN)
+    elif top == "workflow" and rest[:1] == ["run"]:
+        for k, a in enumerate(rest):
+            ref = None
+            if a in ("--ref", "-r") and k + 1 < len(rest):
+                ref = rest[k + 1]
+            elif a.startswith("--ref="):
+                ref = a.split("=", 1)[1]
+            if ref is not None:
+                if dyn(ref):
+                    raise Deny(MSG_DYNAMIC)
+                check_base(ref)
     elif top == "alias":
         if rest[:1] and rest[0] in ("set", "import"):
             text = " ".join(rest[1:])
@@ -585,6 +704,9 @@ def check_gh(args, env, cwd, raw):
                     raise Deny(MSG_ALIAS_GH)
                 text += " " + t
             if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
+                raise Deny(MSG_ALIAS_GH)
+            exp = [a for a in rest[1:] if not a.startswith("-")][1:]
+            if rest[0] == "set" and any(e.lstrip().startswith("!") for e in exp):
                 raise Deny(MSG_ALIAS_GH)
             if re.search(r"merge|api", text, re.I) or dyn(text):
                 raise Deny(MSG_ALIAS_GH)
@@ -641,7 +763,12 @@ def check_segment(seg, raw, cwd, depth, ps=False):
         if sub == "add":
             check_add(args)
         elif sub == "push":
-            check_push(args)
+            gcwd = cwd
+            for k, a in enumerate(rest):
+                if a == "-C" and k + 1 < len(rest):
+                    gcwd = os.path.join(cwd, rest[k + 1])
+                    break
+            check_push(args, gcwd)
     elif prog in REMOTE:
         check_remote(raw)
 
@@ -734,10 +861,12 @@ def main():
     try:
         if merge_present and DYNAMIC_PROG.search(an):
             raise Deny(MSG_DYNAMIC)
+        if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
+            raise Deny(MSG_DYNAMIC)
         if gh_present and exec_present and not STRICT_OK:
             if merge_present:
                 raise Deny(MSG_FORM)
-            if "$" in an or "`" in an:
+            if "$" in an or "`" in an or re.search(r"[\"']\s*\+\s*[\"']", an):
                 raise Deny(MSG_DYNAMIC)
         if not any(re.search(r"\b(?:git|gh|ssh|scp|sftp|rsync|eval|iex|Invoke-Expression)\b", v) for v in vs) \
                 and not gh_present:
