@@ -68,7 +68,7 @@
                                             value="#{opdBillCancellationController.paymentMethod}"
                                             disabled="#{opdBillCancellationController.paymentMethod eq 'Credit'}" >
                                             <f:selectItem itemLabel="Select a Cancellation Payment Method" ></f:selectItem>
-                                            <f:selectItems value="#{enumController.paymentMethodsForOpdBillCanceling}"/>
+                                            <f:selectItems value="#{enumController.paymentMethodsForOpdBillCancelingWithMultiple}"/>
                                             <p:ajax
                                                 process="cmbPs"
                                                 update="paymentDetails testPanel"
