@@ -13,6 +13,7 @@ import com.divudi.core.data.admin.ConfigOptionInfo;
 import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.TransferIssueRequestLock;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -124,7 +125,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * loads the requested bill using its id from DTO tables.
      */
     @Deprecated
-    public String navigateToPharmacyIssueForRequests() {
+    public synchronized String navigateToPharmacyIssueForRequests() {
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
@@ -140,7 +141,7 @@ public class TransferIssueForRequestsController implements Serializable {
     /**
      * Navigation helper when only the request bill id is available.
      */
-    public String navigateToPharmacyIssueForRequestsById() {
+    public synchronized String navigateToPharmacyIssueForRequestsById() {
         if (requestedBillId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
@@ -218,7 +219,7 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
-    public void makeNull() {
+    public synchronized void makeNull() {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         requestedBill = null;
         issuedBill = null;
@@ -248,7 +249,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * Setter used by DTO based tables to pass only the bill id. The full
      * {@link Bill} entity is fetched here when required.
      */
-    public void setRequestedBillId(Long requestedBillId) {
+    public synchronized void setRequestedBillId(Long requestedBillId) {
         this.requestedBillId = requestedBillId;
         if (requestedBillId != null) {
             this.requestedBill = billFacade.find(requestedBillId);
@@ -257,7 +258,7 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
-    public void createRequestIssueBillItems(Bill requestedBill) {
+    public synchronized void createRequestIssueBillItems(Bill requestedBill) {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
@@ -456,7 +457,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * entity-backed draft saved through {@link #saveDraftIssue()} before the native-SQL
      * workflow existed) rather than mishandling it on the native path (#23608).
      */
-    public String loadDraftIssueForEditing(Bill draft) {
+    public synchronized String loadDraftIssueForEditing(Bill draft) {
         makeNull();
         issuedBill = draft;
         draftMode = true;
@@ -609,6 +610,49 @@ public class TransferIssueForRequestsController implements Serializable {
      * Approves the PHARMACY_ISSUE_PRE draft: moves stock and converts to PHARMACY_ISSUE.
      */
     public synchronized void approveDraftIssue() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLockOfDraft())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
+        // Serialise users on the same transfer request: the live over-issue check and
+        // every save below must run as one step (#26369). Finalize moves no stock, so
+        // it keeps the early check only and takes no lock.
+        Long lockedRequestId = requestBillIdForLockOfDraft();
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            approveDraftIssueLocked(lockedRequestId);
+        }
+    }
+
+    /**
+     * Lock key for settle: the request bill id. Reads the field, never getRequestedBill(),
+     * because that getter creates a new unsaved bill when the field is null.
+     */
+    private Long requestBillIdForLock() {
+        return requestedBill != null ? requestedBill.getId() : null;
+    }
+
+    /**
+     * Lock key for approve: the id of the draft's own request (its referenceBill),
+     * falling back to the requestedBill field. Null-safe; creates nothing.
+     */
+    private Long requestBillIdForLockOfDraft() {
+        Bill draft = issuedBill;
+        if (draft != null && draft.getId() != null) {
+            Bill loaded = getBillFacade().find(draft.getId());
+            if (loaded != null && loaded.getReferenceBill() != null
+                    && loaded.getReferenceBill().getId() != null) {
+                return loaded.getReferenceBill().getId();
+            }
+        }
+        return requestBillIdForLock();
+    }
+
+    private void approveDraftIssueLocked(Long lockedRequestId) {
         if (!isAuthorized("APPROVE_DRAFT_ISSUE", "PharmacyIssueForRequestApprove")) {
             return;
         }
@@ -621,6 +665,11 @@ public class TransferIssueForRequestsController implements Serializable {
         Bill fresh = getBillFacade().findWithoutCache(getIssuedBill().getId());
         if (fresh == null || fresh.isRetired()) {
             JsfUtil.addErrorMessage("Draft bill not found.");
+            return;
+        }
+        if (lockedRequestId != null && (fresh.getReferenceBill() == null
+                || !lockedRequestId.equals(fresh.getReferenceBill().getId()))) {
+            JsfUtil.addErrorMessage("The request changed while waiting. Open the request again.");
             return;
         }
         if (!fresh.isCompleted()) {
@@ -885,6 +934,85 @@ public class TransferIssueForRequestsController implements Serializable {
     }
 
     public synchronized void settle() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLock())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
+        // Same lock as approveDraftIssue(): the live over-issue check, the stock moves
+        // and the remaining-quantity updates must not interleave with another user on
+        // the same request (#26369). The bill number is made inside, after the check.
+        Long lockedRequestId = requestBillIdForLock();
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            settleLocked(lockedRequestId);
+        }
+    }
+
+    /**
+     * Id of the request this bean holds now. The page posts it back as the request
+     * parameter "renderedRequestId" on the Issue and Approve buttons. Creates nothing.
+     */
+    public Long getRenderedRequestId() {
+        return requestBillIdForLock();
+    }
+
+    private String postedRenderedRequestId() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        return fc.getExternalContext().getRequestParameterMap().get("renderedRequestId");
+    }
+
+    /**
+     * True when the request id the page was rendered for equals the id the bean holds now.
+     * A missing, unparsable or different id fails. Pure, so it can be unit tested (#26369).
+     */
+    static boolean renderedRequestMatches(String posted, Long current) {
+        if (posted == null || current == null) {
+            return false;
+        }
+        try {
+            return current.equals(Long.valueOf(posted.trim()));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True when the request in memory is the one the lock was taken for: the requested bill
+     * id equals the locked id and every line that points at a request line belongs to that
+     * request. Lines with no request line are skipped. Pure, so it can be unit tested (#26369).
+     */
+    static boolean requestMatchesLock(Long lockedRequestId, Bill requested, List<BillItem> lines) {
+        if (lockedRequestId == null || requested == null
+                || !lockedRequestId.equals(requested.getId())) {
+            return false;
+        }
+        if (lines == null) {
+            return true;
+        }
+        for (BillItem line : lines) {
+            if (line == null || line.getReferanceBillItem() == null) {
+                continue;
+            }
+            Bill owner = line.getReferanceBillItem().getBill();
+            if (owner == null || !lockedRequestId.equals(owner.getId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void settleLocked(Long lockedRequestId) {
+        if (!requestMatchesLock(lockedRequestId, requestedBill, billItems)) {
+            JsfUtil.addErrorMessage("The request changed while waiting. Open the request again.");
+            return;
+        }
         if (!isAuthorized("SETTLE_ISSUE", "PharmacyIssueForRequestFinalize")) {
             return;
         }
