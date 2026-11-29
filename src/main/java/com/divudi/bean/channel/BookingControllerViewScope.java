@@ -472,14 +472,20 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     /**
-     * True for an unpaid On Call or Staff Credit booking. It has no Payment
-     * rows, so its cancel keeps the old list of methods.
+     * True for a booking made on credit (Staff Credit, Credit, or On Call not
+     * paid yet), by the payment method of the booking itself. A Staff Credit
+     * booking made on the booking page has a paid bill (itself), so the paid
+     * bill alone does not tell. It keeps the old cancel and refund lists and
+     * flow. See MultiplePaymentSplitService.isCreditFlowBooking.
      */
-    private boolean isUnpaidCreditFlowBooking() {
+    private boolean isCreditFlowBooking() {
         if (selectedBillSession == null || selectedBillSession.getBill() == null) {
             return false;
         }
         Bill b = selectedBillSession.getBill();
+        if (MultiplePaymentSplitService.isCreditFlowBooking(b.getPaymentMethod(), b.getPaidBill() != null)) {
+            return true;
+        }
         return (b.getBillType() == BillType.ChannelOnCall || b.getBillType() == BillType.ChannelStaff) && b.getPaidBill() == null;
     }
 
@@ -551,8 +557,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (selectedBillSession == null || selectedBillSession.getBill() == null) {
             return new ArrayList<>(enumController.getPaymentMethodsForChannelRefundLines());
         }
-        if (cancel && isUnpaidCreditFlowBooking()) {
-            return new ArrayList<>(Arrays.asList(enumController.getPaymentMethodsForChannel()));
+        if (isCreditFlowBooking()) {
+            // The old list, as before this change. On Call is not a refund method.
+            List<PaymentMethod> old = new ArrayList<>(Arrays.asList(enumController.getPaymentMethodsForChannel()));
+            if (!cancel) {
+                old.remove(PaymentMethod.OnCall);
+            }
+            return old;
         }
         List<PaymentMethod> list = new ArrayList<>(enumController.getPaymentMethodsForChannelRefundLines());
         Bill bill = selectedBillSession.getBill();
@@ -603,7 +614,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         clearSplitLines();
         splitPurpose = SplitPurpose.CANCEL;
-        if (isUnpaidCreditFlowBooking()) {
+        if (isCreditFlowBooking()) {
+            // Same as the old "Same As Billed Bill": the method of the booking
             cancelPaymentMethod = allowedOrNull(selectedBillSession.getBill().getPaymentMethod(), true);
             return;
         }
@@ -627,6 +639,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         splitPurpose = SplitPurpose.REFUND;
         calRefundTotal();
         lastSplitRefundTotal = refundableTotal;
+        if (isCreditFlowBooking()) {
+            // The old flow had no default: the cashier chooses
+            refundPaymentMethod = null;
+            return;
+        }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
         // On Call and the methods the code cannot reverse are not defaults: the cashier chooses
         refundPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), false);
@@ -735,9 +752,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (splitPurpose != purpose) {
             return "Open the " + (purpose == SplitPurpose.CANCEL ? "Cancel" : "Refund") + " tab again to load the payment lines.";
         }
-        return MultiplePaymentSplitService.refundComponentsError(
+        String error = MultiplePaymentSplitService.refundComponentsError(
                 getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(), amount,
                 enumController.getPaymentMethodsForChannelRefundLines());
+        // The check words are for a refund; a cancel says cancel
+        return error != null && purpose == SplitPurpose.CANCEL ? error.replace("refund", "cancel") : error;
     }
 
     /**

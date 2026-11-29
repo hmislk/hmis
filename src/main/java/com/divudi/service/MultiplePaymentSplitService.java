@@ -259,6 +259,26 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * True for a booking made on credit: its own payment method is Staff Credit
+     * or Credit, or it is an On Call booking nobody has paid yet. Such a booking
+     * keeps the old cancel and refund methods and flow, because no code on the
+     * paid path gives credit back (#26378). A booking is NOT credit flow when an
+     * On Call booking was paid later (it has a paid bill).
+     *
+     * @param bookingMethod the payment method of the booking itself
+     * @param hasPaidBill true when the booking has a paid bill
+     */
+    public static boolean isCreditFlowBooking(PaymentMethod bookingMethod, boolean hasPaidBill) {
+        if (bookingMethod == null) {
+            return false;
+        }
+        if (bookingMethod == PaymentMethod.Staff || bookingMethod == PaymentMethod.Credit) {
+            return true;
+        }
+        return bookingMethod == PaymentMethod.OnCall && !hasPaidBill;
+    }
+
+    /**
      * The methods a cashier can pick for a PAID channelling cancel or refund:
      * the lines methods, Agent only when the booking itself is an Agent
      * booking, and Multiple Payment Methods. Staff Credit is never in it: no

@@ -429,6 +429,29 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void staffCreditBookingIsCreditFlowEvenWithAPaidBill() {
+        // A Staff Credit booking made on the booking page has itself as paid bill
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Staff, true));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Staff, false));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Credit, true));
+    }
+
+    @Test
+    void onCallBookingIsCreditFlowOnlyUntilItIsPaid() {
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, false));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true));
+    }
+
+    @Test
+    void cashCardAndAgentBookingsAreNotCreditFlow() {
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Cash, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Card, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Agent, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.MultiplePaymentMethods, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(null, false));
+    }
+
+    @Test
     void defaultRefundLinesOfNoPaymentsAreEmpty() {
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(null, 1000, null).isEmpty());
         assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(Arrays.asList(), 1000, null).isEmpty());
