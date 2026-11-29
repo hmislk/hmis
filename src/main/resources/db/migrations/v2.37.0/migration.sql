@@ -10,6 +10,9 @@
 -- foreign key exists on AGENCY_ID, the script drops it, widens the column, and adds the same
 -- constraint again (same name, same parent column, same ON DELETE / ON UPDATE rules).
 --
+-- If the foreign key parent column is not BIGINT, the script changes nothing and prints a SKIPPED
+-- status: widen that column and AGENCY_ID by hand.
+--
 -- Safe to re-run: when AGENCY_ID is already BIGINT, nothing changes.
 --
 -- UNIVERSAL: detects actual table-name case via INFORMATION_SCHEMA so this works on both
@@ -72,13 +75,31 @@ SET @fk_del = (
     WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = @ah_table AND CONSTRAINT_NAME = @fk_name LIMIT 1
 );
 
+-- The parent column type of that foreign key (a foreign key needs the same type on both sides)
+SET @fk_ref_schema = (
+    SELECT REFERENCED_TABLE_SCHEMA FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @ah_table AND COLUMN_NAME = @ag_col
+      AND REFERENCED_TABLE_NAME IS NOT NULL LIMIT 1
+);
+SET @fk_ref_type = (
+    SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = @fk_ref_schema AND TABLE_NAME = @fk_ref_table AND COLUMN_NAME = @fk_ref_col LIMIT 1
+);
+
 -- Work to do only when the table and column exist and the type is not bigint
 SET @needs_change = IF(@ah_table IS NOT NULL AND @ag_col IS NOT NULL AND @ag_type <> 'bigint', 1, 0);
 
--- STEP 4: drop the foreign key on AGENCY_ID, only when the type must change
+-- If a foreign key exists and its parent column is not bigint, the foreign key could not be added
+-- again after the widen. In that case change nothing (no drop, no widen) and report it.
+SET @fk_blocked = IF(@needs_change = 1 AND @fk_name IS NOT NULL AND COALESCE(@fk_ref_type, 'unknown') <> 'bigint', 1, 0);
+SET @needs_change = IF(@fk_blocked = 1, 0, @needs_change);
+SET @blocked_msg = CONCAT('SELECT "SKIPPED: FK parent column is ', COALESCE(@fk_ref_type, 'unknown'),
+                          ', widen by hand" AS status');
+
+-- STEP 4: drop the foreign key on AGENCY_ID, only when the type must change and the parent column is bigint
 SET @sql = IF(@needs_change = 1 AND @fk_name IS NOT NULL,
     CONCAT('ALTER TABLE ', @ah_table, ' DROP FOREIGN KEY ', @fk_name),
-    'SELECT "SKIPPED: no foreign key to drop" AS status'
+    IF(@fk_blocked = 1, @blocked_msg, 'SELECT "SKIPPED: no foreign key to drop" AS status')
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
@@ -89,10 +110,12 @@ SET @sql = IF(@ah_table IS NULL,
     'SELECT "SKIPPED: AGENTHISTORY table not found" AS status',
     IF(@ag_col IS NULL,
         'SELECT "SKIPPED: AGENCY_ID column not found" AS status',
+        IF(@fk_blocked = 1,
+            @blocked_msg,
         IF(@needs_change = 0,
             'SELECT "SKIPPED: AGENCY_ID is already BIGINT" AS status',
             CONCAT('ALTER TABLE ', @ah_table, ' MODIFY COLUMN ', @ag_col, ' BIGINT ', @ag_null)
-        )
+        ))
     )
 );
 PREPARE stmt FROM @sql;
