@@ -13,11 +13,10 @@
         <h:form>
 
             <p:panel rendered="#{!transferIssueForRequestsController.printPreview}">
-                <!-- Enter key: fires Issue (it has a confirm prompt). Never Config or another button. -->
-                <p:defaultCommand target="btnSettleIssue" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}" />
-                <!-- Draft-workflow mode: Issue is not rendered, so Enter fires a hidden no-op button instead of Config. -->
-                <p:commandButton id="btnEnterNoOp" type="button" style="display:none" tabindex="-1" rendered="#{!(!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode)}" />
-                <p:defaultCommand target="btnEnterNoOp" rendered="#{!(!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode)}" />
+                <!-- Enter key does nothing on this page (data-dense-page-patterns: irreversible actions need a deliberate click).
+                     The default command is a hidden no-op button, so Enter never fires Config, Issue or any other button. -->
+                <p:commandButton id="btnEnterNoOp" type="button" style="display:none" tabindex="-1" />
+                <p:defaultCommand target="btnEnterNoOp" />
 
 
                 <f:facet name="header" >
