@@ -15,6 +15,11 @@ Follow every 🚨 rule in it. Hard rules, restated:
   (issue, PR, comment, review), write the text to a file and run the
   `hmis-public-guard` subagent on it; post only after a PASS. The
   public-guard hook also scans those commands.
+  A worker that cannot start subagents (hmis-worker, hmis-deploy-porter) pushes
+  the branch, writes the PR body to a file, and stops; the dispatcher runs the
+  guard and opens the PR.
+- Before a UI brief sets the Enter key, read developer_docs/ui/data-dense-page-patterns.md:
+  `p:defaultCommand` never targets Settle, Finalize or Approve.
 - Hardening brief: the PR body starts with `@coderabbitai ignore`; public text is
   "hardening, tracked under #N" only.
 - Screenshots, Playwright output, PDFs and DB dumps go to the out-of-repo
