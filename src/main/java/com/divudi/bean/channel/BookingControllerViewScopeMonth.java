@@ -3051,6 +3051,14 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        if (paymentMethod == PaymentMethod.Agent && institution != null && feeNetTotalForSelectedBill != null) {
+            if (institution.getBallance() + institution.getAllowedCreditLimit() < feeNetTotalForSelectedBill) {
+                JsfUtil.addErrorMessage("Agency (balance+credit limit) exeeded. Please get a agency deposit or increase credit limit");
+                settleSucessFully = false;
+                return;
+            }
+        }
+
         // Hold SessionBookingLock from the capacity check until the bill (and its BillSession) is saved, as the
         // main booking screen does, so two staff on this server cannot both take the last place (#25074).
         // The lock is released by try-with-resources on every path, including early returns and exceptions.
