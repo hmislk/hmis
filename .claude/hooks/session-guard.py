@@ -74,7 +74,11 @@ MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch
 MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr merge <number|url|branch>` "
             "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
             "No shell syntax, no wrapper, no --admin, no --auto. Use a literal sha, not a variable. "
-            "For prose, use --body-file or a heredoc. Write one literal gh pr merge command.")
+            "For prose, use --body-file or a quoted heredoc (<<'EOF'). Write one literal gh pr merge command.")
+MSG_ALONE_GQL = ("session-guard hook: this GraphQL call reads a file that could change before gh reads it, "
+                 "so it must be the only command on the line. Run it on its own.")
+MSG_ALONE_REST = ("session-guard hook: this API call reads a body file that could change before gh reads it, "
+                  "so it must be the only command on the line. Run it on its own.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
 
@@ -495,8 +499,8 @@ def check_graphql(rest, raw, cwd):
         [[f] for f in rq[len(qfiles):]]
     igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
         [[f] for f in ri[len(ifiles):]]
-    if (qgroups or igroups) and COMPOUND[0]:
-        raise Deny(MSG_GQL)  # the file could change before gh reads it
+    if is_gql and (qgroups or igroups) and COMPOUND[0]:
+        raise Deny(MSG_ALONE_GQL)  # the file could change before gh reads it
     for g in qgroups:
         t = read_first(g, cwd)
         if t is None:
@@ -646,7 +650,7 @@ def check_api(rest, env, cwd, raw=""):
             raise Deny(MSG_DYNAMIC)
         bodies = read_bodies(rest, cwd)
         if bodies and COMPOUND[0]:
-            raise Deny(MSG_BASE)  # the file could change before gh reads it
+            raise Deny(MSG_ALONE_REST)  # the file could change before gh reads it
         for key in ("ref", "branch"):
             for v in body_values(bodies, key):
                 check_base(v)

@@ -531,6 +531,13 @@ class RequestBodyTests(Base):
     def test_file_backed_call_must_be_alone(self):
         ok = self._body("body_alone.json", json.dumps({"branch": "feature-x"}))
         self.deny("cp a.json b.json; " + self._write_call(ok))
+        gql = " ".join(["gh", "api", "graphql", "--input", ok])
+        self.deny("cp a.json b.json; " + gql)
+
+    def test_plain_rest_with_a_body_file_may_be_compound(self):
+        body = self._body("body_plain.json", json.dumps({"body": "text"}))
+        call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", body])
+        self.allow(call + " && echo ok")
 
     def test_unquoted_heredoc_body_is_scanned(self):
         self.deny("cat > n.md <<EOF\n$(" + merge_cmd() + ")\nEOF", base="master")
