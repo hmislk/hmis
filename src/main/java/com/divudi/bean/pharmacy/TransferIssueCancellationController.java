@@ -100,7 +100,7 @@ public class TransferIssueCancellationController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
-    @EJB
+    @Inject
     private PharmacyCalculation pharmacyCalculation;
 
     // CDI Dependencies
