@@ -51,4 +51,14 @@ public class TransferIssueRequestMatchTest {
         assertFalse(TransferIssueForRequestsController.requestMatchesLock(null, bill(5), null));
         assertFalse(TransferIssueForRequestsController.requestMatchesLock(5L, null, null));
     }
+
+    @Test
+    void renderedRequestComparison() {
+        assertTrue(TransferIssueForRequestsController.renderedRequestMatches("5", 5L));
+        assertFalse(TransferIssueForRequestsController.renderedRequestMatches("6", 5L));
+        assertFalse(TransferIssueForRequestsController.renderedRequestMatches(null, 5L));
+        assertFalse(TransferIssueForRequestsController.renderedRequestMatches("", 5L));
+        assertFalse(TransferIssueForRequestsController.renderedRequestMatches("x", 5L));
+        assertFalse(TransferIssueForRequestsController.renderedRequestMatches("5", null));
+    }
 }

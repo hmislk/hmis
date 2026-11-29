@@ -610,6 +610,10 @@ public class TransferIssueForRequestsController implements Serializable {
      * Approves the PHARMACY_ISSUE_PRE draft: moves stock and converts to PHARMACY_ISSUE.
      */
     public synchronized void approveDraftIssue() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLockOfDraft())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
         // Serialise users on the same transfer request: the live over-issue check and
         // every save below must run as one step (#26369). Finalize moves no stock, so
         // it keeps the early check only and takes no lock.
@@ -930,6 +934,10 @@ public class TransferIssueForRequestsController implements Serializable {
     }
 
     public synchronized void settle() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLock())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
         // Same lock as approveDraftIssue(): the live over-issue check, the stock moves
         // and the remaining-quantity updates must not interleave with another user on
         // the same request (#26369). The bill number is made inside, after the check.
@@ -941,6 +949,37 @@ public class TransferIssueForRequestsController implements Serializable {
                 return;
             }
             settleLocked(lockedRequestId);
+        }
+    }
+
+    /**
+     * Id of the request this bean holds now. The page posts it back as the request
+     * parameter "renderedRequestId" on the Issue and Approve buttons. Creates nothing.
+     */
+    public Long getRenderedRequestId() {
+        return requestBillIdForLock();
+    }
+
+    private String postedRenderedRequestId() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        return fc.getExternalContext().getRequestParameterMap().get("renderedRequestId");
+    }
+
+    /**
+     * True when the request id the page was rendered for equals the id the bean holds now.
+     * A missing, unparsable or different id fails. Pure, so it can be unit tested (#26369).
+     */
+    static boolean renderedRequestMatches(String posted, Long current) {
+        if (posted == null || current == null) {
+            return false;
+        }
+        try {
+            return current.equals(Long.valueOf(posted.trim()));
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

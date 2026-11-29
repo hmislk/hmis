@@ -182,7 +182,9 @@
                                     ajax="false"
                                     class="ui-button-success mx-2"
                                     disabled="#{not webUserController.hasPrivilege('PharmacyIssueForRequestFinalize')}"
-                                    rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}"/>
+                                    rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}">
+                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
+                                </p:commandButton>
 
                                 <!-- 3-step workflow buttons -->
                                 <p:commandButton
@@ -216,7 +218,9 @@
                                     onclick="if (!confirm('Approve this issue? Stock will be moved.')) return false;"
                                     ajax="false"
                                     styleClass="ui-button-stage-approve mx-2"
-                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.completed and !transferIssueForRequestsController.issuedBill.checked and webUserController.hasPrivilege('PharmacyIssueForRequestApprove')}"/>
+                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.completed and !transferIssueForRequestsController.issuedBill.checked and webUserController.hasPrivilege('PharmacyIssueForRequestApprove')}">
+                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
+                                </p:commandButton>
 
                                 <p:commandButton
                                     id="btnCancelDraftIssue"
