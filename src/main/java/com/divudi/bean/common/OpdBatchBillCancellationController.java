@@ -21,6 +21,7 @@ import com.divudi.core.data.dataStructure.YearMonthDay;
 import com.divudi.ejb.BillEjb;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
+import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.StaffService;
 import com.divudi.core.entity.AuditEvent;
 import com.divudi.core.entity.Bill;
@@ -2802,6 +2803,18 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         if (errorsPresentOnOpdBatchBillCancellation()) {
             batchBillCancellationStarted = false;
             return "";
+        }
+
+        // Multiple Payment Methods refund: no credit method, and the lines add up to the refund
+        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
+                    getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
+                    Math.abs(getBatchBill().getNetTotal()));
+            if (multipleRefundError != null) {
+                JsfUtil.addErrorMessage(multipleRefundError);
+                batchBillCancellationStarted = false;
+                return "";
+            }
         }
 
         List<Bill> individualBills = billService.fetchIndividualBillsOfBatchBill(getBatchBill());
@@ -5808,6 +5821,14 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         this.paymentMethods = paymentMethods;
     }
 
+    /**
+     * The amount the lines of a Multiple Payment Methods refund must add up to:
+     * the net total of the batch bill being cancelled.
+     */
+    private double refundTotalForMultiplePayments() {
+        return batchBill != null ? Math.abs(batchBill.getNetTotal()) : total;
+    }
+
     @Override
     public double calculatRemainForMultiplePaymentTotal() {
 
@@ -5821,11 +5842,12 @@ public class OpdBatchBillCancellationController implements Serializable, Control
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffWelfare().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
 
             }
-            remainAmount = total - multiplePaymentMethodTotalValue;
-            return total - multiplePaymentMethodTotalValue;
+            remainAmount = refundTotalForMultiplePayments() - multiplePaymentMethodTotalValue;
+            return remainAmount;
 
         }
         remainAmount = total;
@@ -5865,6 +5887,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
                     break;
                 case Staff:
                     pm.getPaymentMethodData().getStaffCredit().setTotalValue(remainAmount);
+                    break;
+                case Staff_Welfare:
+                    pm.getPaymentMethodData().getStaffWelfare().setTotalValue(remainAmount);
                     break;
                 case OnlineSettlement:
                     pm.getPaymentMethodData().getOnlineSettlement().setTotalValue(remainAmount);
