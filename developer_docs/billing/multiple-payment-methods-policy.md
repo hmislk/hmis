@@ -15,7 +15,8 @@ The split follows `PaymentMethod.getPaymentType()`: `PaymentType.CREDIT` methods
 
 ## Refunds and cancellations (Channelling)
 - A channelling cancel or refund (Channelling > Manage Booking by date) defaults to the method or methods the booking was paid with. For a booking paid by Multiple Payment Methods, each paid method is prefilled with its paid share. A cancel returns the full paid amounts. A refund splits the refund amount by the same shares.
-- The cashier may change the method, or the lines. The lines add up to the cancel or refund amount, and no line is a credit method.
+- The cashier may change the method, or the lines. The lines add up to the cancel or refund amount (a difference of up to 1.00 is accepted, `MultiplePaymentSplitService.REFUND_TOLERANCE`), and no line is a credit method.
+- Channelling uses a narrower list than the general policy: Cash, Card, Cheque, Slip and e-Wallet (each only when its "is available for Channeling" option is on), plus Agent on an Agent booking. Patient Deposit and Staff Welfare are not offered, because the channel cancel and refund code does not give those balances back.
 - Online bookings keep their own rule. A cancel stays whole-booking only; a part amount is a refund.
 
 ## For developers

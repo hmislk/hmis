@@ -204,6 +204,41 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void amountsByShareNeverGoNegativeAndAddUpForATinyAmount() {
+        // 0.04 over six equal rows: four rows get 0.01, two get 0.00; none is negative and the sum is exact
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(0.04, Arrays.asList(1.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        long sumCents = 0;
+        for (Double d : a) {
+            assertTrue(d >= 0, "no negative line");
+            sumCents += Math.round(d * 100);
+        }
+        assertEquals(4, sumCents);
+    }
+
+    @Test
+    void amountsByShareKeepExactSplitsUnchanged() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(6, Arrays.asList(1.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        for (Double d : a) {
+            assertEquals(1.0, d, EPS);
+        }
+    }
+
+    @Test
+    void amountsByShareGiveTheLeftCentToTheLaterRowOnATie() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(100, Arrays.asList(1.0, 1.0, 1.0));
+        assertEquals(33.33, a.get(0), EPS);
+        assertEquals(33.33, a.get(1), EPS);
+        assertEquals(33.34, a.get(2), EPS);
+    }
+
+    @Test
+    void amountsByShareWithNoPaidValueGiveTheWholeToTheLastRow() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(50, Arrays.asList(0.0, 0.0));
+        assertEquals(0, a.get(0), EPS);
+        assertEquals(50, a.get(1), EPS);
+    }
+
+    @Test
     void amountsByShareUseAbsoluteValues() {
         List<Double> a = MultiplePaymentSplitService.amountsByShare(-1000, Arrays.asList(-400.0, -600.0));
         assertEquals(400, a.get(0), EPS);
@@ -382,8 +417,10 @@ class MultiplePaymentSplitServiceTest {
     void refundLineOfStaffWelfareAndOnCallAreRejectedWhenNotAllowed() {
         assertNotNull(MultiplePaymentSplitService.refundComponentsError(
                 Arrays.asList(line(PaymentMethod.Staff_Welfare, 100)), 100, CHANNEL_ALLOWED));
-        assertNotNull(MultiplePaymentSplitService.refundComponentsError(
-                Arrays.asList(line(PaymentMethod.OnCall, 100)), 100, CHANNEL_ALLOWED));
+        // The method check runs before the total check, so this is the method error and not a total mismatch
+        String onCallError = MultiplePaymentSplitService.refundComponentsError(
+                Arrays.asList(line(PaymentMethod.OnCall, 100)), 100, CHANNEL_ALLOWED);
+        assertEquals("The payment method " + PaymentMethod.OnCall.getLabel() + " cannot be used for a refund line. Select another method.", onCallError);
     }
 
     @Test

@@ -572,8 +572,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             List<PaymentMethod> old = new ArrayList<>(Arrays.asList(enumController.getPaymentMethodsForChannel()));
             if (!cancel) {
                 old.remove(PaymentMethod.OnCall);
-            } else if (sameAsBilledMethod() != null && !old.contains(sameAsBilledMethod())) {
-                // As the old "Same As Billed Bill" item did (for example Patient Deposit)
+            } else if (sameAsBilledMethod() != null && !old.contains(sameAsBilledMethod())
+                    && !isBalanceMethodNotReversedHere(sameAsBilledMethod())) {
+                // As the old "Same As Billed Bill" item did. Patient Deposit and Staff Welfare are not added:
+                // this page does not give the balance back (#26378)
                 old.add(sameAsBilledMethod());
             }
             return old;
@@ -581,6 +583,15 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         List<PaymentMethod> list = new ArrayList<>(enumController.getPaymentMethodsForChannelRefundLines());
         Bill bill = selectedBillSession.getBill();
         return MultiplePaymentSplitService.channelPaidMethods(list, bill.getPaymentMethod());
+    }
+
+    /**
+     * True for Patient Deposit and Staff Welfare. The channel cancel and refund
+     * code writes a negative Payment row but does not credit the deposit or the
+     * welfare balance, so this page does not offer them.
+     */
+    private static boolean isBalanceMethodNotReversedHere(PaymentMethod method) {
+        return method == PaymentMethod.PatientDeposit || method == PaymentMethod.Staff_Welfare;
     }
 
     /**
@@ -600,6 +611,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     private String methodNotAllowedError(PaymentMethod method, boolean cancel) {
         if (method == null || channelCancelOrRefundMethods(cancel).contains(method)) {
             return null;
+        }
+        if (isBalanceMethodNotReversedHere(method)) {
+            return "The " + method.getLabel() + " balance is not given back on this page. Select another method.";
         }
         return "The payment method " + method.getLabel() + " cannot be used to " + (cancel ? "cancel" : "refund")
                 + " this booking. Select another method.";
@@ -782,22 +796,30 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (!configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
             return null;
         }
-        double cash = 0;
-        double card = 0;
+        long cash = 0;
+        long card = 0;
         for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
             if (cd.getPaymentMethod() == PaymentMethod.Cash) {
-                cash += Math.abs(MultiplePaymentSplitService.lineAmount(cd));
+                cash += toCents(MultiplePaymentSplitService.lineAmount(cd));
             } else if (cd.getPaymentMethod() == PaymentMethod.Card) {
-                card += Math.abs(MultiplePaymentSplitService.lineAmount(cd));
+                card += toCents(MultiplePaymentSplitService.lineAmount(cd));
             }
         }
-        if (cash > 0 && financialTransactionController.getLoggedUserDrawer().getCashInHandValue() < cash) {
+        if (cash > 0 && toCents(financialTransactionController.getLoggedUserDrawer().getCashInHandValue()) < cash) {
             return "Not enough cash in your drawer to make this payment";
         }
-        if (card > 0 && financialTransactionController.getLoggedUserDrawer().getCardInHandValue() < card) {
+        if (card > 0 && toCents(financialTransactionController.getLoggedUserDrawer().getCardInHandValue()) < card) {
             return "Not enough card value in your drawer to make this payment";
         }
         return null;
+    }
+
+    /**
+     * An amount in whole cents (absolute value), so drawer checks do not fail on
+     * binary rounding, for example 0.10 + 0.20 against 0.30.
+     */
+    private static long toCents(double amount) {
+        return Math.round(Math.abs(amount) * 100);
     }
 
     /**
@@ -1572,6 +1594,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     public void recieveRemainAmountAutomatically() {
         double remainAmount = calculatRemainForMultiplePaymentTotal();
+        if ((isCancelSplitActive() || isRefundSplitActive()) && remainAmount < 0) {
+            // The lines are already above the cancel or refund amount: do not put a negative amount in a line (#26378)
+            return;
+        }
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods || settlePaymentMethod == PaymentMethod.MultiplePaymentMethods
                 || isCancelSplitActive() || isRefundSplitActive()) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
@@ -3518,6 +3544,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                         return;
                     }
                 }
+            } else if (getCancelPaymentMethod() == PaymentMethod.Card && !isOnlineBookingSelected()
+                    && configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)
+                    && toCents(financialTransactionController.getLoggedUserDrawer().getCardInHandValue()) < toCents(getCancelAmount())) {
+                // A booking paid by Card now cancels with Card by default: check the card drawer as for Cash (#26378)
+                JsfUtil.addErrorMessage("Not enough card value in your drawer to make this payment");
+                return;
             }
         }
 
@@ -9502,6 +9534,18 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     public void copyValue(BillFee bf) {
         bf.setTmpChangedValue(bf.getFeeValue());
+    }
+
+    /**
+     * The Copy button of the Refund table: copies the fee value, then updates
+     * the refund total and the split lines, so it does not depend on the order
+     * of the ajax listeners (#26378).
+     */
+    public void copyValueAndRecalculate(BillFee bf) {
+        copyValue(bf);
+        if (selectedBillSession != null && selectedBillSession.getBill() != null) {
+            checkRefundTotal();
+        }
     }
 
     public void checkRefundTotal() {

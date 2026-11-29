@@ -170,8 +170,8 @@ public class MultiplePaymentSplitService {
     /**
      * Amounts to refund for one bill of a batch, one for each original payment
      * row. Each row gets the bill value times its share of the batch payments.
-     * Amounts are rounded to 2 decimals and the last row takes the rounding
-     * remainder, so the amounts add up to the bill value.
+     * Whole cents are shared by the largest remainder (a tie goes to the later
+     * row), so no amount is negative and the amounts add up to the bill value.
      *
      * Example: value 1750, rows Cash 700 and Card 1050 give 700 and 1050. If
      * the batch has two bills, each bill gets its own part of every row.
@@ -185,24 +185,43 @@ public class MultiplePaymentSplitService {
         if (paidValues == null || paidValues.isEmpty()) {
             return amounts;
         }
-        double paidTotal = 0;
-        for (Double d : paidValues) {
-            paidTotal += d == null ? 0 : Math.abs(d);
+        int n = paidValues.size();
+        long[] weights = new long[n];
+        long weightTotal = 0;
+        for (int i = 0; i < n; i++) {
+            Double d = paidValues.get(i);
+            weights[i] = d == null ? 0 : Math.round(Math.abs(d) * 100.0);
+            weightTotal += weights[i];
         }
-        double target = Math.abs(billValue);
-        double used = 0;
-        for (int i = 0; i < paidValues.size(); i++) {
-            double amount;
-            if (i == paidValues.size() - 1) {
-                amount = Math.round((target - used) * 100.0) / 100.0;
-            } else if (paidTotal == 0) {
-                amount = 0;
-            } else {
-                double paid = paidValues.get(i) == null ? 0 : Math.abs(paidValues.get(i));
-                amount = Math.round(target * (paid / paidTotal) * 100.0) / 100.0;
+        long targetCents = Math.round(Math.abs(billValue) * 100.0);
+        long[] cents = new long[n];
+        long[] remainders = new long[n];
+        long used = 0;
+        if (weightTotal > 0) {
+            for (int i = 0; i < n; i++) {
+                cents[i] = targetCents * weights[i] / weightTotal;
+                remainders[i] = targetCents * weights[i] % weightTotal;
+                used += cents[i];
             }
-            used += amount;
-            amounts.add(amount);
+        }
+        long left = targetCents - used;
+        if (weightTotal == 0) {
+            cents[n - 1] = left;
+        } else {
+            while (left > 0) {
+                int best = -1;
+                for (int i = 0; i < n; i++) {
+                    if (best < 0 || remainders[i] >= remainders[best]) {
+                        best = i;
+                    }
+                }
+                cents[best]++;
+                remainders[best] = -1;
+                left--;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            amounts.add(cents[i] / 100.0);
         }
         return amounts;
     }

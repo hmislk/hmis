@@ -1543,7 +1543,7 @@
                                         </p:inputText>
                                         <p:commandButton class="ui-button-warning mx-2"
                                                          icon="fas fa-copy"
-                                                         action="#{bookingControllerViewScope.copyValue(bi)}"
+                                                         action="#{bookingControllerViewScope.copyValueAndRecalculate(bi)}"
                                                          ajax="false"
                                                          disabled="#{bi.fee.feeType eq 'OwnInstitution' and configOptionApplicationController.getBooleanValueByKey('Disable Hospital Fee Refunds')}"
                                                          rendered="#{configOptionApplicationController.getBooleanValueByKey('Enable Users to Fetch Refund Amounts Using a Button')}" >
