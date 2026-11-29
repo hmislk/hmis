@@ -23,8 +23,8 @@
                 <f:facet name="header" >
                     <div class="d-flex justify-content-between align-items-center w-100">
                         <div class="d-flex align-items-center gap-2">
-                            <h:outputLabel styleClass="fas fa-dolly" />
-                            <h:outputLabel value="Pharmacy Issue" />
+                            <h:outputText styleClass="fas fa-dolly" />
+                            <h:outputText value="Pharmacy Issue" />
 
                             <!-- Admin Config Button (Admin Only) -->
                             <h:panelGroup rendered="#{webUserController.hasPrivilege('Admin')}">
@@ -38,6 +38,67 @@
                                 </p:commandButton>
                             </h:panelGroup>
                         </div>
+
+                        <!-- RIGHT: page actions (primary rightmost) -->
+                                <div class="d-flex flex-row-reverse gap-2 align-items-center">
+
+                                <!-- Existing single-step Issue (shown when 3-step workflow is OFF) -->
+                                <p:commandButton
+                                    id="btnSettleIssue"
+                                    value="Issue"
+                                    icon="fas fa-check"
+                                    action="#{transferIssueForRequestsController.settle}"
+                                    onclick="if (!confirm('Are you sure you want to Settle This Bill ?')) return false;"
+                                    ajax="false"
+                                    class="ui-button-success"
+                                    disabled="#{not webUserController.hasPrivilege('PharmacyIssueForRequestFinalize')}"
+                                    rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}">
+                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
+                                </p:commandButton>
+
+                                <!-- 3-step workflow buttons -->
+                                <p:commandButton
+                                    id="btnSaveDraftIssue"
+                                    value="Save Draft"
+                                    icon="fas fa-floppy-disk"
+                                    actionListener="#{transferIssueForRequestsController.saveDraftIssue()}"
+                                    onclick="if (!confirm('Save this issue as a draft?')) return false;"
+                                    ajax="false"
+                                    styleClass="ui-button-stage-save"
+                                    rendered="#{configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.issuedBill.completed and webUserController.hasPrivilege('PharmacyIssueForRequestSave')}"/>
+
+                                <p:commandButton
+                                    id="btnFinalizeIssue"
+                                    value="Finalize"
+                                    icon="fas fa-lock"
+                                    actionListener="#{transferIssueForRequestsController.finalizeDraftIssue()}"
+                                    onclick="if (!confirm('Finalize this issue draft?')) return false;"
+                                    ajax="false"
+                                    styleClass="ui-button-stage-finalize"
+                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.id ne null and !transferIssueForRequestsController.issuedBill.completed and webUserController.hasPrivilege('PharmacyIssueForRequestFinalize')}"/>
+
+                                <p:commandButton
+                                    id="btnApproveIssue"
+                                    value="Approve"
+                                    icon="fas fa-check-double"
+                                    action="#{transferIssueForRequestsController.approveDraftIssue()}"
+                                    onclick="if (!confirm('Approve this issue? Stock will be moved.')) return false;"
+                                    ajax="false"
+                                    styleClass="ui-button-stage-approve"
+                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.completed and !transferIssueForRequestsController.issuedBill.checked and webUserController.hasPrivilege('PharmacyIssueForRequestApprove')}">
+                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
+                                </p:commandButton>
+
+                                <p:commandButton
+                                    id="btnCancelDraftIssue"
+                                    value="Cancel Draft"
+                                    icon="fas fa-times"
+                                    actionListener="#{transferIssueForRequestsController.cancelPendingIssue()}"
+                                    onclick="if (!confirm('Cancel this draft? This cannot be undone.')) return false;"
+                                    ajax="false"
+                                    class="ui-button-danger"
+                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.id ne null and !transferIssueForRequestsController.issuedBill.checked}"/>
+                                </div>
                     </div>
                 </f:facet>
 
@@ -179,68 +240,7 @@
                     <div class="col-12 col-xxl-4" >
                         <p:panel >
                             <f:facet name="header" >                                  
-                                <div class="d-flex justify-content-between align-items-center w-100">
-                                <h:outputText value="Issue Details" ></h:outputText>
-                                <div class="d-flex flex-row-reverse gap-2 align-items-center">
-
-                                <!-- Existing single-step Issue (shown when 3-step workflow is OFF) -->
-                                <p:commandButton
-                                    id="btnSettleIssue"
-                                    value="Issue"
-                                    icon="fas fa-check"
-                                    action="#{transferIssueForRequestsController.settle}"
-                                    onclick="if (!confirm('Are you sure you want to Settle This Bill ?')) return false;"
-                                    ajax="false"
-                                    class="ui-button-success"
-                                    disabled="#{not webUserController.hasPrivilege('PharmacyIssueForRequestFinalize')}"
-                                    rendered="#{!configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.draftMode}">
-                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
-                                </p:commandButton>
-
-                                <!-- 3-step workflow buttons -->
-                                <p:commandButton
-                                    id="btnSaveDraftIssue"
-                                    value="Save Draft"
-                                    icon="fas fa-floppy-disk"
-                                    actionListener="#{transferIssueForRequestsController.saveDraftIssue()}"
-                                    onclick="if (!confirm('Save this issue as a draft?')) return false;"
-                                    ajax="false"
-                                    styleClass="ui-button-stage-save"
-                                    rendered="#{configOptionApplicationController.getBooleanValueByKey('Use Save Finalize Approve Workflow for Issue for Requests', false) and !transferIssueForRequestsController.issuedBill.completed and webUserController.hasPrivilege('PharmacyIssueForRequestSave')}"/>
-
-                                <p:commandButton
-                                    id="btnFinalizeIssue"
-                                    value="Finalize"
-                                    icon="fas fa-lock"
-                                    actionListener="#{transferIssueForRequestsController.finalizeDraftIssue()}"
-                                    onclick="if (!confirm('Finalize this issue draft?')) return false;"
-                                    ajax="false"
-                                    styleClass="ui-button-stage-finalize"
-                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.id ne null and !transferIssueForRequestsController.issuedBill.completed and webUserController.hasPrivilege('PharmacyIssueForRequestFinalize')}"/>
-
-                                <p:commandButton
-                                    id="btnApproveIssue"
-                                    value="Approve"
-                                    icon="fas fa-check-double"
-                                    action="#{transferIssueForRequestsController.approveDraftIssue()}"
-                                    onclick="if (!confirm('Approve this issue? Stock will be moved.')) return false;"
-                                    ajax="false"
-                                    styleClass="ui-button-stage-approve"
-                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.completed and !transferIssueForRequestsController.issuedBill.checked and webUserController.hasPrivilege('PharmacyIssueForRequestApprove')}">
-                                    <f:param name="renderedRequestId" value="#{transferIssueForRequestsController.renderedRequestId}"/>
-                                </p:commandButton>
-
-                                <p:commandButton
-                                    id="btnCancelDraftIssue"
-                                    value="Cancel Draft"
-                                    icon="fas fa-times"
-                                    actionListener="#{transferIssueForRequestsController.cancelPendingIssue()}"
-                                    onclick="if (!confirm('Cancel this draft? This cannot be undone.')) return false;"
-                                    ajax="false"
-                                    class="ui-button-danger"
-                                    rendered="#{transferIssueForRequestsController.draftMode and transferIssueForRequestsController.issuedBill.id ne null and !transferIssueForRequestsController.issuedBill.checked}"/>
-                                </div>
-                            </div>
+                                <h:outputText value="Issue Details" />
                             </f:facet>
                             <p:panelGrid id="billDetails" columns="2" class="w-100">
                                 <h:outputLabel value="Items will be issued from &nbsp;" />
