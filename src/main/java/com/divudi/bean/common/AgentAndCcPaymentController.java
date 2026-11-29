@@ -80,6 +80,8 @@ public class AgentAndCcPaymentController implements Serializable {
     AgentAndCcApplicationController collectingCentreApplicationController;
     @Inject
     private PaymentSchemeController paymentSchemeController;
+    @Inject
+    private WebUserController webUserController;
 
     private PatientEncounter patientEncounter;
     private BillItem currentBillItem;
@@ -314,6 +316,7 @@ public class AgentAndCcPaymentController implements Serializable {
         agentHistory.setCreatedAt(new Date());
         agentHistory.setCreater(getSessionController().getLoggedUser());
         agentHistory.setBill(bill);
+        agentHistory.setAgency(ins);
         // agentHistory.setBillItem(billItem);
         //agentHistory.setBillSession(selectedBillSession);
         agentHistory.setBalanceBeforeTransaction(ins.getBallance());
@@ -330,6 +333,10 @@ public class AgentAndCcPaymentController implements Serializable {
     }
 
     public void agencyPaymentRecieveSettleBill() {
+        if (!webUserController.hasPrivilege("Payment")) {
+            JsfUtil.addErrorMessage("You are not authorized to accept agency deposits.");
+            return;
+        }
         if (errorCheckForAgencyPaymentReceiptBill()) {
             return;
         }
