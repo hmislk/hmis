@@ -397,7 +397,7 @@ def check_graphql(rest, raw, cwd):
         elif a.startswith("--input="):
             ifiles.append(a.split("=", 1)[1])
     if is_gql:
-        # paths come from the original text so that backslashes survive
+        # Read paths from the raw text, which keeps Windows separators.
         rq, ri = raw_paths(raw), raw_inputs(raw)
         qfiles = rq if rq else qfiles
         ifiles = ri if ri else ifiles
