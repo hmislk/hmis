@@ -3349,7 +3349,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
 
             //To Do
-//            if (institution.getBallance() - amount < 0 - institution.getAllowedCredit()) {
+//            if (institution.getBallance() - amount < 0 - institution.getAllowedCreditLimit()) {
 //                errorText = "Agency Balance is Not Enough";
 //                JsfUtil.addErrorMessage("Agency Balance is Not Enough");
 //                return true;
@@ -3370,7 +3370,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         if (isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -3378,7 +3378,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         if (!isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -6045,7 +6045,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 return true;
             }
 
-            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCredit()) {
+            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCreditLimit()) {
                 errorText = "Agency Balance is Not Enough";
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
@@ -7913,7 +7913,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (getBillSession().getBill().getPaymentMethod() == PaymentMethod.Credit) {
             if (getBillSession().getBill().getFromInstitution() != null
                     && getBillSession().getBill().getFromInstitution().getBallance()
-                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCredit()) {
+                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCreditLimit()) {
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
             }

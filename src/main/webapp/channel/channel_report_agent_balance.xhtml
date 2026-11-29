@@ -30,7 +30,7 @@
                     </h:panelGrid>
                 </h:panelGrid>
                 <p:panel id="reportPrint" styleClass="summeryBorder noBorder">
-                    <p:dataTable value="#{channelReportTempController.agencies}" var="a" id="tbl1"
+                    <p:dataTable value="#{channelReportTempController.agencies}" var="a" id="tbl1" styleClass="p-datatable-sm"
                                  rowIndexVar="i" rowStyleClass="#{a.inactive ? 'redText':'' }">
                         <f:facet name="header">
                             <p:outputLabel value="#{sessionController.loggedUser.institution.name}" />
@@ -78,11 +78,11 @@
                                 <f:convertNumber pattern="#,##,##0.00" />
                             </p:outputLabel>
                         </p:column>
-                        <p:column styleClass="numberCol" sortBy="#{a.allowedCredit}">
+                        <p:column styleClass="numberCol" sortBy="#{a.allowedCreditLimit}">
                             <f:facet name="header">
                                 <p:outputLabel value="Allowed C.L." />
                             </f:facet>
-                            <p:outputLabel value="#{a.allowedCredit}" >
+                            <p:outputLabel value="#{a.allowedCreditLimit}" >
                                 <f:convertNumber pattern="#,##,##0.00" />
                             </p:outputLabel>
                         </p:column>

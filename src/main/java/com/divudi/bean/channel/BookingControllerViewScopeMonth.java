@@ -2233,7 +2233,7 @@ public class BookingControllerViewScopeMonth implements Serializable {
             }
 
             //To Do
-//            if (institution.getBallance() - amount < 0 - institution.getAllowedCredit()) {
+//            if (institution.getBallance() - amount < 0 - institution.getAllowedCreditLimit()) {
 //                errorText = "Agency Balance is Not Enough";
 //                JsfUtil.addErrorMessage("Agency Balance is Not Enough");
 //                return true;
@@ -2254,7 +2254,7 @@ public class BookingControllerViewScopeMonth implements Serializable {
         }
 
         if (isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -2262,7 +2262,7 @@ public class BookingControllerViewScopeMonth implements Serializable {
         }
 
         if (!isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -2980,6 +2980,17 @@ public class BookingControllerViewScopeMonth implements Serializable {
         if (selectedSessionInstance.isCancelled()) {
             JsfUtil.addErrorMessage("Cannot add patient to a canceled session. Please select an active session.");
             return;
+        }
+
+        if (paymentMethod == PaymentMethod.Agent) {
+            // Check the amount saveBilledBill debits from the agency: the session total set in createBill().
+            // It does not depend on feeNetTotalForSelectedBill, which is null after a restored session.
+            if (institution == null || getSelectedSessionInstance().getOriginatingSession() == null
+                    || institution.getBallance() + institution.getAllowedCreditLimit() < getSelectedSessionInstance().getOriginatingSession().getTotal()) {
+                JsfUtil.addErrorMessage("Agency (balance+credit limit) exeeded. Please get a agency deposit or increase credit limit");
+                settleSucessFully = false;
+                return;
+            }
         }
 
         saveSelected(patient);
@@ -6230,7 +6241,7 @@ public class BookingControllerViewScopeMonth implements Serializable {
         if (getBillSession().getBill().getPaymentMethod() == PaymentMethod.Credit) {
             if (getBillSession().getBill().getFromInstitution() != null
                     && getBillSession().getBill().getFromInstitution().getBallance()
-                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCredit()) {
+                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCreditLimit()) {
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
             }

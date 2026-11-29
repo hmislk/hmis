@@ -667,7 +667,15 @@
                                                             <h:outputLabel id="agent" value="Agent" />
                                                             <div>
                                                                 <p:outputLabel class="mx-2" value="Credit Limit" />
-                                                                <p:outputLabel id="creditLimitofagency" value="#{bookingControllerViewScope.institution.allowedCreditLimit}"></p:outputLabel>
+                                                                <p:outputLabel id="creditLimitofagency" value="#{bookingControllerViewScope.institution.allowedCreditLimit}">
+                                                                    <f:convertNumber pattern="#,##0.00" />
+                                                                </p:outputLabel>
+                                                            </div>
+                                                            <div class=" mx-4">
+                                                                <p:outputLabel class="mx-2" value="Remaining Credit" />
+                                                                <p:outputLabel id="remainingCreditofagency" value="#{bookingControllerViewScope.institution.allowedCreditLimit + bookingControllerViewScope.institution.ballance}">
+                                                                    <f:convertNumber pattern="#,##0.00" />
+                                                                </p:outputLabel>
                                                             </div>
                                                             <div class=" mx-4">
                                                                 <p:outputLabel class="mx-2" value="Agent Balance" />
@@ -684,7 +692,7 @@
                                                             <p:autoComplete class="w-75 mx-2" id="agent2" forceSelection="true"
                                                                             value="#{bookingControllerViewScope.institution}" completeMethod="#{agencyController.completeAgency}" var="ix"
                                                                             itemLabel="#{ix.name}" itemValue="#{ix}" size="38">
-                                                                <f:ajax event="itemSelect" execute="@this" render="balance2 creditLimitofagency totalsPanel agRefLbl agRefTxt :#{p:resolveFirstComponentWithId('agRefLbl',view).clientId} :#{p:resolveFirstComponentWithId('tblAgentBooks',view).clientId} gdManageBookings" listener="#{bookingControllerViewScope.validateAgentBalance()}"/>
+                                                                <f:ajax event="itemSelect" execute="@this" render="balance2 creditLimitofagency remainingCreditofagency totalsPanel agRefLbl agRefTxt :#{p:resolveFirstComponentWithId('agRefLbl',view).clientId} :#{p:resolveFirstComponentWithId('tblAgentBooks',view).clientId} gdManageBookings" listener="#{bookingControllerViewScope.validateAgentBalance()}"/>
                                                                 <p:column>#{ix.institutionCode}</p:column>
                                                                 <p:column>#{ix.name}</p:column>
                                                             </p:autoComplete>
