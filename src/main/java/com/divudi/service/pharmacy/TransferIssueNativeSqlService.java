@@ -464,6 +464,64 @@ public class TransferIssueNativeSqlService {
     }
 
     /**
+     * Read-only live check of the remaining requested qty (packs) per request line,
+     * with the same rule as the Step 9 guarded update in settle(): the qty to issue,
+     * summed over all batch rows of one request line, must not exceed the live
+     * requested qty minus the net issued qty from the issue bills (as Step 9). Reads the database with a native query, so the
+     * page-load values and the JPA cache are not used. Takes no lock; settle() keeps
+     * its own guarded update as the real guard.
+     *
+     * Returns one message per request line that would fail. Empty list means all pass.
+     */
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public List<String> checkRemainingQtyLive(List<TransferIssueItemRowDto> items) {
+        List<String> errors = new ArrayList<>();
+        if (items == null || items.isEmpty()) {
+            return errors;
+        }
+        Map<Long, Double> issuingByReqItem = new java.util.LinkedHashMap<>();
+        Map<Long, String> nameByReqItem = new HashMap<>();
+        for (TransferIssueItemRowDto item : items) {
+            if (item.getIssuingQty() == null
+                    || item.getIssuingQty().compareTo(BigDecimal.ZERO) <= 0
+                    || item.getDeptStockId() == null) {
+                continue;
+            }
+            long reqId = item.getRequestedBillItemId();
+            issuingByReqItem.merge(reqId, item.getIssuingQty().doubleValue(), Double::sum);
+            nameByReqItem.putIfAbsent(reqId, item.getItemName());
+        }
+        for (Map.Entry<Long, Double> e : issuingByReqItem.entrySet()) {
+            // Same rule as Step 9, without its lock: requested qty minus the net issued qty
+            // derived from the issue bills. The stored remainingQty column is not read
+            // (cancel flows never restore it and older requests hold 0; #26371).
+            Object r = em.createNativeQuery(
+                    "SELECT qty FROM " + billItemTable() + " WHERE ID=?")
+                    .setParameter(1, e.getKey())
+                    .getResultList().stream().findFirst().orElse(null);
+            double requestedQty = r == null ? 0.0 : ((Number) r).doubleValue();
+            double netIssued = toDouble(em.createNativeQuery(
+                    "SELECT COALESCE(SUM(ABS(ri.qty)), 0) FROM " + billItemTable() + " ri"
+                    + " JOIN " + billTable() + " b ON b.ID = ri.bill_ID"
+                    + " WHERE ri.referanceBillItem_ID = ?"
+                    + " AND b.billTypeAtomic = ?"
+                    + " AND (b.cancelled IS NULL OR b.cancelled = 0)"
+                    + " AND (b.retired IS NULL OR b.retired = 0)"
+                    + " AND (ri.retired IS NULL OR ri.retired = 0)")
+                    .setParameter(1, e.getKey())
+                    .setParameter(2, BillTypeAtomic.PHARMACY_ISSUE.name())
+                    .getSingleResult());
+            double remaining = computeRemainingQty(requestedQty, netIssued);
+            if (remaining < e.getValue() - 0.001) {
+                errors.add("Concurrent modification: insufficient remaining qty for "
+                        + nameByReqItem.get(e.getKey()) + " (issuing " + e.getValue()
+                        + ", remaining " + remaining + "). Please reload the request and retry.");
+            }
+        }
+        return errors;
+    }
+
+    /**
      * Settles the transfer issue using native SQL for stock operations and BillItem inserts.
      * Replicates the logic of TransferIssueForRequestsController.settle() (without UserStock).
      *

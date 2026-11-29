@@ -692,6 +692,13 @@ public class TransferIssueForRequestsController implements Serializable {
             return;
         }
 
+        // Live stock pre-check before any number is drawn (#26368). Read-only, no new lock:
+        // the stripe lock above is already held. The service keeps its own deductFromStock
+        // check as the real guard.
+        if (!draftStockIsEnoughLive(loadDraftIssueItems(fresh))) {
+            return;
+        }
+
         // Draw the bill numbers first: the counters commit on their own, outside the approve
         // transaction, so a rolled-back approve may leave a gap but never repeats a number (#26389).
         String deptId;
@@ -1837,6 +1844,39 @@ public class TransferIssueForRequestsController implements Serializable {
 
     public void setItemForSubstitution(BillItem itemForSubstitution) {
         this.itemForSubstitution = itemForSubstitution;
+    }
+
+    /**
+     * Reads the department stock fresh (cache bypassed) and checks it covers the qty of the
+     * draft lines, summed per stock row. Shows the same text the approve service uses.
+     */
+    private boolean draftStockIsEnoughLive(List<BillItem> lines) {
+        Map<Long, Double> needed = new java.util.LinkedHashMap<>();
+        Map<Long, String> names = new HashMap<>();
+        if (lines != null) {
+            for (BillItem bi : lines) {
+                if (bi == null || bi.getPharmaceuticalBillItem() == null
+                        || bi.getPharmaceuticalBillItem().getStock() == null
+                        || bi.getPharmaceuticalBillItem().getStock().getId() == null
+                        || bi.getPharmaceuticalBillItem().getQty() == 0.0) {
+                    continue;
+                }
+                Long stockId = bi.getPharmaceuticalBillItem().getStock().getId();
+                needed.merge(stockId, Math.abs(bi.getPharmaceuticalBillItem().getQty()), Double::sum);
+                names.putIfAbsent(stockId, bi.getItem() != null ? bi.getItem().getName() : "one of the items");
+            }
+        }
+        boolean ok = true;
+        for (Map.Entry<Long, Double> e : needed.entrySet()) {
+            Stock live = stockFacade.findWithoutCache(e.getKey());
+            double available = (live == null || live.getStock() == null) ? 0.0 : live.getStock();
+            if (available < e.getValue()) {
+                JsfUtil.addErrorMessage(names.get(e.getKey())
+                        + ": not enough stock to issue. Nothing was saved. Check the stock and try again.");
+                ok = false;
+            }
+        }
+        return ok;
     }
 
     private List<BillItem> loadDraftIssueItems(Bill draft) {
