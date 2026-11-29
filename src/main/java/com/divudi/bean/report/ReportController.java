@@ -14,6 +14,8 @@ import com.divudi.core.data.CategoryCount;
 import com.divudi.core.data.InstitutionType;
 import com.divudi.core.data.ItemCount;
 import com.divudi.core.data.ItemLight;
+import com.divudi.core.data.EncounterType;
+import com.divudi.core.data.inward.PatientEncounterType;
 import java.util.logging.Level;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.ReportTemplateRow;
@@ -2641,7 +2643,8 @@ public class ReportController implements Serializable, ControllerWithReportFilte
 
         String peJpql = "select pe.dateOfAdmission, pe.timeOfAdmission, pe.fromTime, "
                 + " pe.dateOfDischarge, pe.timeOfDischarge, pe.toTime, "
-                + " pe.bhtNo, pe.encounterId, at.name, cr.name "
+                + " pe.bhtNo, pe.encounterId, at.name, cr.name, "
+                + " pe.patientEncounterType, pe.encounterType "
                 + " from PatientEncounter pe"
                 + " left join pe.admissionType at"
                 + " left join pe.creater cr"
@@ -2676,16 +2679,24 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         Long encounterId = (Long) row[7];
         String admissionTypeName = (String) row[8];
         String userName = (String) row[9];
+        PatientEncounterType patientEncounterType = null;
+        EncounterType encounterType = null;
+        if (row.length >= 12) {
+            patientEncounterType = (PatientEncounterType) row[10];
+            encounterType = (EncounterType) row[11];
+        }
+        boolean opdVisit = patientEncounterType == PatientEncounterType.OpdVisit
+                || encounterType == EncounterType.Opd;
 
         String visitNo = firstNonEmpty(bhtNo, encounterId != null ? encounterId.toString() : null);
 
         Date admissionDate = firstNonNullDate(dateOfAdmission, timeOfAdmission, fromTime);
         if (admissionDate != null) {
-            String description = admissionTypeName != null ? admissionTypeName : "";
+            String description = admissionTypeName != null ? admissionTypeName : (opdVisit ? "OPD Visit" : "");
             patientJourneyRows.add(new PatientJourneyRow(
                     admissionDate,
                     visitNo,
-                    "Admission",
+                    opdVisit ? "OPD Visit" : "Admission",
                     visitNo,
                     description,
                     userName != null ? userName : ""));
