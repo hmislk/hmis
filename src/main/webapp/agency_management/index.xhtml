@@ -85,7 +85,7 @@
                                     <p:tab title="Agent">
                                         <div class="d-grid gap-2">
                                             <p:commandButton class="w-100" ajax="false" value="Agent Payment" action="/agency_management/agency_deposit_bill?faces-redirect=true" actionListener="#{agentAndCcPaymentController.prepareNewBill()}" />
-                                            <p:commandButton class="w-100" ajax="false" value="Agent Payment Bill Search" action="/agent_bill_search_own?faces-redirect=true" actionListener="#{searchController.makeListNull}" />
+                                            <p:commandButton class="w-100" ajax="false" value="Agent Payment Bill Search" action="/agency_management/agency_bill_search_own?faces-redirect=true" actionListener="#{searchController.makeListNull}" />
                                             <p:commandButton  class="w-100" ajax="false" value="Pay Agent"  action="/channel/channel_payment_agent_bill?faces-redirect=true" rendered="#{webUserController.hasPrivilege('ChannellingPaymentPayDoctor')}" />
                                             <p:commandButton  class="w-100" ajax="false" value="Payment Done Search"  action="/channel/channel_payment_agency_bill_search?faces-redirect=true" actionListener="#{billSearch.recreateModel}" rendered="#{webUserController.hasPrivilege('ChannellingPaymentDoneSearch')}"/>
 
