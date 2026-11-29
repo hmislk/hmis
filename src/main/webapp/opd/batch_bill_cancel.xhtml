@@ -517,7 +517,7 @@
                                             <h:outputText styleClass="fas fa-list-alt"></h:outputText>
                                             <h:outputLabel value="Cancelling Bills Details" class="mx-2"></h:outputLabel>
                                         </f:facet>
-                                        <p:dataTable rowIndexVar="rowIndex" value="#{opdBatchBillCancellationController.bills}" var="bill">
+                                        <p:dataTable rowIndexVar="rowIndex" styleClass="p-datatable-sm" value="#{opdBatchBillCancellationController.bills}" var="bill">
                                             <p:column>
                                                 <f:facet name="header">Bill No</f:facet>
                                                 <h:outputLabel value="#{bill.deptId}"/>
