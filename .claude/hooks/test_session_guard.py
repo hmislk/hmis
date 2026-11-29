@@ -426,11 +426,16 @@ class HelperTests(unittest.TestCase):
         self.assertIn(".head.ref", seen[0])
 
     def test_input_forms_and_quoted_names(self):
-        self.assertEqual(self.m.input_arg(["--input=f.json"]), "f.json")
-        self.assertEqual(self.m.input_arg(["--input", "f.json"]), "f.json")
+        self.assertEqual(self.m.input_args(["--input=a.json", "--input", "b.json"]), ["a.json", "b.json"])
         self.assertEqual(self.m.raw_inputs("x --input 'a b.json'"), ["a b.json"])
         with self.assertRaises(self.m.Deny):
-            self.m.read_body(["--input", "-"], TMP)
+            self.m.read_bodies(["--input", "-"], TMP)
+
+    def test_endpoint_forms_and_body_types(self):
+        self.assertTrue(self.m.is_graphql_call(["/graphql"]))
+        self.assertTrue(self.m.is_graphql_call(["https://api.github.com/graphql"]))
+        with self.assertRaises(self.m.Deny):
+            self.m.body_values([{"base": 5}], "base")
 
     def test_unreadable_input_is_refused(self):
         p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)

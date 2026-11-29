@@ -405,14 +405,26 @@ def raw_inputs(raw):
     return [_pick(m) for m in re.finditer(r"--input(?:[ \t]+|=)" + RAW_WORD, raw) if _pick(m) != "-"]
 
 
-def input_arg(rest):
-    """The --input value (separate or attached form), or None."""
+def input_args(rest):
+    """Every --input value (separate or attached form), in order; gh sends the last one."""
+    out = []
     for i, a in enumerate(rest):
         if a == "--input" and i + 1 < len(rest):
-            return rest[i + 1]
-        if a.startswith("--input="):
-            return a.split("=", 1)[1]
-    return None
+            out.append(rest[i + 1])
+        elif a.startswith("--input="):
+            out.append(a.split("=", 1)[1])
+    return out
+
+
+def input_arg(rest):
+    """The last --input value, or None."""
+    vals = input_args(rest)
+    return vals[-1] if vals else None
+
+
+def is_graphql_call(rest):
+    """True when an endpoint argument is the GraphQL endpoint (also /graphql and the full URL)."""
+    return any(norm_path(a).lower() == "graphql" for a in api_positionals(rest))
 
 
 def read_first(cands, cwd):
@@ -444,7 +456,7 @@ def json_strings(obj):
 def check_graphql(rest, raw, cwd):
     """Scan the query text, files it reads, and the command text for ref and merge mutations."""
     text, qtext, qfiles, ifiles = raw + "\n" + " ".join(rest), "", [], []
-    is_gql = "graphql" in api_positionals(rest)
+    is_gql = is_graphql_call(rest)
     if is_gql and ("$(" in raw or "`" in raw):
         raise Deny(MSG_GQL)
     for i, a in enumerate(rest):
@@ -463,11 +475,10 @@ def check_graphql(rest, raw, cwd):
                 qtext += "\n" + q
                 if q.lstrip().startswith("$") or "${" in q:
                     raise Deny(MSG_GQL)
-    inp = input_arg(rest)
-    if inp == "-" and is_gql:
+    inputs = input_args(rest)
+    if "-" in inputs and is_gql:
         raise Deny(MSG_GQL)  # the body arrives on stdin and cannot be read here
-    if inp not in (None, "-"):
-        ifiles.append(inp)
+    ifiles.extend(f for f in inputs if f != "-")
     # Read paths from the raw text as a second choice: it keeps Windows separators.
     rq, ri = raw_paths(raw) if is_gql else [], raw_inputs(raw) if is_gql else []
     qgroups = [[f] + ([rq[k]] if k < len(rq) else []) for k, f in enumerate(qfiles)] + \
@@ -488,7 +499,7 @@ def check_graphql(rest, raw, cwd):
         try:
             obj = json.loads(t)
             text += "\n" + "\n".join(json_strings(obj))
-        except ValueError:
+        except (ValueError, RecursionError):
             if is_gql:
                 raise Deny(MSG_GQL)
     names = {m.lower().rstrip("s") if m.lower().startswith("updateref") else m.lower()
@@ -522,21 +533,34 @@ def check_graphql(rest, raw, cwd):
         raise Deny(MSG_GQL)
 
 
-def read_body(rest, cwd):
-    """The JSON body given with --input (both forms) as a dict; stdin or an unreadable body is refused."""
-    f = input_arg(rest)
-    if f is None:
-        return {}
-    if f == "-":
-        raise Deny(MSG_BASE)
-    t = read_any(f, cwd)
-    if t is None:
-        raise Deny(MSG_BASE)
-    try:
-        obj = json.loads(t)
-    except ValueError:
-        raise Deny(MSG_BASE)
-    return obj if isinstance(obj, dict) else {}
+def read_bodies(rest, cwd):
+    """Every JSON body given with --input (both forms); stdin or an unreadable body is refused."""
+    out = []
+    for f in input_args(rest):
+        if f == "-":
+            raise Deny(MSG_BASE)
+        t = read_any(f, cwd)
+        if t is None:
+            raise Deny(MSG_BASE)
+        try:
+            obj = json.loads(t)
+        except (ValueError, RecursionError):
+            raise Deny(MSG_BASE)
+        if not isinstance(obj, dict):
+            raise Deny(MSG_BASE)
+        out.append(obj)
+    return out
+
+
+def body_values(bodies, key):
+    """The values of one key across all bodies; a value that is not a string is refused."""
+    vals = []
+    for b in bodies:
+        if key in b:
+            if not isinstance(b[key], str):
+                raise Deny(MSG_BASE)
+            vals.append(b[key])
+    return vals
 
 
 def api_has_file_value(rest):
@@ -581,7 +605,7 @@ SENSITIVE = re.compile(r"^(repos/[^/]+/[^/]+|repositories/[^/]+)/"
 def check_api(rest, env, cwd, raw=""):
     check_graphql(rest, raw, cwd)
     pos = api_positionals(rest)
-    if "graphql" in pos:
+    if is_graphql_call(rest):
         return
     if api_method(rest) == "GET":
         return
@@ -597,17 +621,17 @@ def check_api(rest, env, cwd, raw=""):
         prefix = m.group(1)
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
-        body = read_body(rest, cwd)
+        bodies = read_bodies(rest, cwd)
         for key in ("ref", "branch"):
-            if isinstance(body.get(key), str):
-                check_base(body[key])
+            for v in body_values(bodies, key):
+                check_base(v)
         if m.group(2):
             if not re.match(r"^\d+$", m.group(3)):
                 raise Deny(MSG_DYNAMIC)
             args = ["api", "%s/pulls/%s" % (prefix, m.group(3)), "--jq", ".base.ref"]
             check_base(run_gh(args, env, cwd))
         elif m.group(4):
-            bases = [b for b in (api_field(rest, "base"), body.get("base")) if b is not None]
+            bases = [b for b in [api_field(rest, "base")] + body_values(bodies, "base") if b is not None]
             if not bases:
                 raise Deny(MSG_BASE)
             for b in bases:
@@ -619,7 +643,7 @@ def check_api(rest, env, cwd, raw=""):
         elif m.group(11):
             check_base(api_field(rest, "ref"))
         elif m.group(12):
-            for nb in (api_field(rest, "base"), body.get("base")):
+            for nb in [api_field(rest, "base")] + body_values(bodies, "base"):
                 if nb is not None:
                     if nb.startswith("@"):
                         raise Deny(MSG_DYNAMIC)
@@ -1046,6 +1070,14 @@ def variants(text):
 
 
 def main():
+    try:
+        return _main()
+    except Exception:
+        sys.stderr.write("session-guard hook: unexpected error while checking this call, so it is refused.\n")
+        return 2
+
+
+def _main():
     global STRICT_OK
     try:
         data = json.load(sys.stdin)
