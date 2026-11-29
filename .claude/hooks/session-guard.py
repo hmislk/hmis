@@ -845,11 +845,6 @@ HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
 
-# Allowed helper call for the scheduler.
-SCHEDULE_LINE = re.compile(r"^[ \t]*(?:(?:bash|sh)[ \t]+)?(?:[A-Za-z0-9_./-]*/)?schedule\.sh[ \t]+(?:test|add|list|cancel)"
-                           r"(?:[ \t]+[A-Za-z0-9_./:@-]+)*[ \t]*\Z")
-
-
 def variants(text):
     low = text.lower()
     return low, re.sub(r"['\"\\{}]", "", low)
@@ -880,8 +875,6 @@ def main():
     if not isinstance(command, str):
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
-    if SCHEDULE_LINE.match(command):
-        return 0
     stripped = HEREDOC.sub(" ", command)
     exec_present = bool(EXEC_WORD.search(stripped.lower()))
     an = command if exec_present else stripped
