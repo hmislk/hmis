@@ -11,6 +11,12 @@
         <ui:define name="content">
             <div class="container text-center mt-5">
                 <h1 class="text-danger">System Error - Unable to Process Request</h1>
+                <h:panelGroup layout="block" styleClass="alert alert-danger mt-3 mx-auto" style="max-width: 600px;"
+                              rendered="#{errorHandler.referenceNo != null}">
+                    <h5 class="mb-1">Reference number</h5>
+                    <h2 class="font-weight-bold mb-1">#{errorHandler.referenceNo}</h2>
+                    <p class="mb-0">Please give this number to support when you report this error.</p>
+                </h:panelGroup>
                 <div class="alert alert-warning mt-4 mx-auto" style="max-width: 600px;">
                     <h4 class="alert-heading">What happened?</h4>
                     <p class="mb-2">The system encountered an unexpected error while processing your request. This is not caused by anything you did wrong.</p>
