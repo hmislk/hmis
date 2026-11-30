@@ -3606,8 +3606,6 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
-        finalizeRunningTimedServices(date);
-
         if (!getPatientEncounter().isClinicallyDischarged()) {
             JsfUtil.addErrorMessage("Warning: Clinical discharge has not been confirmed for this patient.");
         }
@@ -3642,6 +3640,9 @@ public class BhtSummeryController implements Serializable {
             if (fresh.isDischarged()) {
                 return DISCHARGED_ELSEWHERE_MESSAGE;
             }
+            // Stop running timed services only when the discharge is accepted,
+            // in the same transaction, so a refused discharge changes nothing.
+            finalizeRunningTimedServices(dischargeDate);
             fresh.setDateOfDischarge(dischargeDate);
             getDischargeController().setCurrent((Admission) fresh);
             getDischargeController().discharge();
@@ -6008,21 +6009,17 @@ public class BhtSummeryController implements Serializable {
         params.put("discount", discount);
         params.put("due", due);
         params.put("id", patientEncounter.getId());
-        try {
-            patientEncounterFacade.updateByJpql("update PatientEncounter pe set"
-                    + " pe.lastProcessBy = :by,"
-                    + " pe.lastProcessAt = :at,"
-                    + " pe.totalAtFinalProcessing = :total,"
-                    + " pe.totalPatientPaidAtFinalProcessing = :patientPaid,"
-                    + " pe.totalCompanyPaidAtFinalProcessing = :companyPaid,"
-                    + " pe.discountAvailableAtFinalProcessing = :discount,"
-                    + " pe.amountDueAtFinalProcessing = :due"
-                    + " where pe.id = :id", params);
-        } catch (RuntimeException e) {
-            // The snapshot is information only; a failed write must not stop the page.
-            java.util.logging.Logger.getLogger(BhtSummeryController.class.getName()).log(java.util.logging.Level.WARNING,
-                    "Could not save the last processing details of admission " + patientEncounter.getId(), e);
-        }
+        // A failure propagates, as the old edit() did: inside a final-bill
+        // transaction it rolls that back, so it is not hidden in a log.
+        patientEncounterFacade.updateByJpql("update PatientEncounter pe set"
+                + " pe.lastProcessBy = :by,"
+                + " pe.lastProcessAt = :at,"
+                + " pe.totalAtFinalProcessing = :total,"
+                + " pe.totalPatientPaidAtFinalProcessing = :patientPaid,"
+                + " pe.totalCompanyPaidAtFinalProcessing = :companyPaid,"
+                + " pe.discountAvailableAtFinalProcessing = :discount,"
+                + " pe.amountDueAtFinalProcessing = :due"
+                + " where pe.id = :id", params);
     }
 
     public void changeIsMade() {
