@@ -439,8 +439,8 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
      * method.
      */
     public void onPaymentMethodChange() {
-        if (isMultiplePaymentCancellation()) {
-            // The method is fixed for a Multiple Payment Methods bill (#26211)
+        if (isMultiplePaymentCancellation() && paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            // Back to Multiple Payment Methods: restore the paid methods as the default; the cashier may still change them
             applyOriginalMethodsOfMultiplePaymentBill();
             return;
         }
@@ -736,8 +736,6 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             JsfUtil.addErrorMessage("The batch bill " + batchBillForCheck.getDeptId() + " has already been cancelled. Cannot cancel individual bills separately.");
             return;
         }
-        // Do not trust the page: a Multiple Payment Methods bill is always refunded by its original methods (#26211)
-        applyOriginalMethodsOfMultiplePaymentBill();
         if (paymentMethod == null) {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
@@ -746,6 +744,17 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         // Validate payment method data
         if (validatePaymentMethodData()) {
             return;
+        }
+
+        // Multiple Payment Methods refund: no credit method, and the lines add up to the refund
+        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
+                    getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
+                    Math.abs(getBill().getNetTotal()));
+            if (multipleRefundError != null) {
+                JsfUtil.addErrorMessage(multipleRefundError);
+                return;
+            }
         }
 
         if (getBill().getBackwardReferenceBill().getPaymentMethod() == PaymentMethod.Credit) {
@@ -1100,8 +1109,8 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
 
     /**
      * True when the bill being cancelled was paid by Multiple Payment Methods.
-     * Such a bill is refunded by the same methods as the original, so the
-     * cashier does not pick a method (#26211).
+     * Such a bill defaults to the paid methods and amounts. The cashier may
+     * change them.
      */
     public boolean isMultiplePaymentCancellation() {
         return bill != null
@@ -1110,51 +1119,9 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
     }
 
     /**
-     * One line of the read-only refund shown for a Multiple Payment Methods
-     * bill: the method and the amount refunded by it.
-     */
-    public static class RefundLine implements Serializable {
-
-        private final PaymentMethod paymentMethod;
-        private final double amount;
-
-        public RefundLine(PaymentMethod paymentMethod, double amount) {
-            this.paymentMethod = paymentMethod;
-            this.amount = amount;
-        }
-
-        public PaymentMethod getPaymentMethod() {
-            return paymentMethod;
-        }
-
-        public double getAmount() {
-            return amount;
-        }
-    }
-
-    /**
-     * The methods and amounts that will be refunded when a Multiple Payment
-     * Methods bill is cancelled. Same shares as the original payments.
-     */
-    public List<RefundLine> getMultiplePaymentRefundLines() {
-        List<RefundLine> lines = new ArrayList<>();
-        if (!isMultiplePaymentCancellation() || billPayments == null || billPayments.isEmpty()) {
-            return lines;
-        }
-        List<Double> paidValues = new ArrayList<>();
-        for (Payment p : billPayments) {
-            paidValues.add(p.getPaidValue());
-        }
-        List<Double> amounts = MultiplePaymentSplitService.amountsByShare(Math.abs(bill.getNetTotal()), paidValues);
-        for (int i = 0; i < billPayments.size(); i++) {
-            lines.add(new RefundLine(billPayments.get(i).getPaymentMethod(), amounts.get(i)));
-        }
-        return lines;
-    }
-
-    /**
-     * Sets the cancellation method and amounts from the original payments of
-     * the batch, by the share of this bill. Does nothing for other bills.
+     * Sets the default cancellation method and amounts from the original
+     * payments of the batch, by the share of this bill. The cashier may change
+     * them. Does nothing for other bills.
      */
     private void applyOriginalMethodsOfMultiplePaymentBill() {
         if (!isMultiplePaymentCancellation()) {
@@ -1205,7 +1172,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                 initializePaymentDataFromOriginalPayments(billPayments);
             }
 
-            // Multiple Payment Methods: refund the same methods as the original (#26211)
+            // Multiple Payment Methods: default to the paid methods (the cashier may change them)
             applyOriginalMethodsOfMultiplePaymentBill();
 
             // Load and store original payment details for UI compatibility (card picker, etc.)
@@ -1994,7 +1961,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                     && paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
                 for (com.divudi.core.data.dataStructure.ComponentDetail cd
                         : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                    multiplePaymentMethodTotalValue += Math.abs(cd.getTotalValue());
+                    multiplePaymentMethodTotalValue += Math.abs(MultiplePaymentSplitService.lineAmount(cd));
                 }
             }
         }
@@ -2015,7 +1982,10 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                 }
 
                 com.divudi.core.data.dataStructure.ComponentDetail pm
-                        = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+                        = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+                if (pm == null) {
+                    return;
+                }
 
                 if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);

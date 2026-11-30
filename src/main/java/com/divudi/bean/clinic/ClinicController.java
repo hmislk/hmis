@@ -727,7 +727,10 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                 pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
             } else if (pm.getPaymentMethod() == PaymentMethod.Card) {
@@ -2538,7 +2541,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             }
 
             //To Do
-//            if (institution.getBallance() - amount < 0 - institution.getAllowedCredit()) {
+//            if (institution.getBallance() - amount < 0 - institution.getAllowedCreditLimit()) {
 //                errorText = "Agency Balance is Not Enough";
 //                JsfUtil.addErrorMessage("Agency Balance is Not Enough");
 //                return true;
@@ -2559,7 +2562,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         }
 
         if (isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFfee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -2567,7 +2570,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         }
 
         if (!isForiegn()) {
-            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCredit())) {
+            if (getSelectedSessionInstance().getOriginatingSession().getTotalFee() > (institution.getBallance() + institution.getAllowedCreditLimit())) {
                 JsfUtil.addErrorMessage("Please Increase Credit Limit or Balance");
                 activeCreditLimitPannel = true;
                 return;
@@ -5160,7 +5163,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
                 return true;
             }
 
-            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCredit()) {
+            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCreditLimit()) {
                 errorText = "Agency Balance is Not Enough";
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
@@ -6989,7 +6992,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         if (getBillSession().getBill().getPaymentMethod() == PaymentMethod.Credit) {
             if (getBillSession().getBill().getFromInstitution() != null
                     && getBillSession().getBill().getFromInstitution().getBallance()
-                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCredit()) {
+                    - getBillSession().getBill().getTotal() < -getBillSession().getBill().getFromInstitution().getAllowedCreditLimit()) {
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
             }

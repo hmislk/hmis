@@ -1,6 +1,7 @@
 package com.divudi.service;
 
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.dataStructure.ComponentDetail;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -205,5 +207,88 @@ class MultiplePaymentSplitServiceTest {
         List<Double> a = MultiplePaymentSplitService.amountsByShare(-1000, Arrays.asList(-400.0, -600.0));
         assertEquals(400, a.get(0), EPS);
         assertEquals(600, a.get(1), EPS);
+    }
+
+    private static ComponentDetail line(PaymentMethod pm, double amount) {
+        ComponentDetail cd = new ComponentDetail();
+        cd.setPaymentMethod(pm);
+        if (pm == PaymentMethod.Cash) {
+            cd.getPaymentMethodData().getCash().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Card) {
+            cd.getPaymentMethodData().getCreditCard().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Staff) {
+            cd.getPaymentMethodData().getStaffCredit().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Staff_Welfare) {
+            cd.getPaymentMethodData().getStaffWelfare().setTotalValue(amount);
+        }
+        return cd;
+    }
+
+    @Test
+    void refundLinesThatAddUpAreValid() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 1050));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLinesChangedByTheCashierAreValidWhenTheyAddUp() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1750), line(PaymentMethod.Staff_Welfare, 0));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLinesThatDoNotAddUpAreRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 1000));
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLinesWithACreditMethodAreRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Staff, 1050));
+        assertEquals("Credit payments are not allowed inside Multiple Payment Methods.",
+                MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLinesOneUnitOverAreAccepted() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 1051));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLinesMoreThanOneUnitOverAreRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 1051.01));
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLineOfMultiplePaymentMethodsInsideIsRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1750), line(PaymentMethod.MultiplePaymentMethods, 0));
+        assertEquals("Credit payments are not allowed inside Multiple Payment Methods.",
+                MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void refundLineWithNoMethodIsRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1750), line(null, 0));
+        assertEquals("Select a payment method for every refund line.",
+                MultiplePaymentSplitService.refundComponentsError(lines, 1750));
+    }
+
+    @Test
+    void negativeRefundLinesCountByTheirAbsoluteValue() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, -700), line(PaymentMethod.Card, -1050));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, -1750));
+    }
+
+    @Test
+    void lineAmountReadsTheFieldOfTheLineMethod() {
+        assertEquals(700, MultiplePaymentSplitService.lineAmount(line(PaymentMethod.Cash, 700)), EPS);
+        assertEquals(0, MultiplePaymentSplitService.lineAmount(line(null, 5)), EPS);
+    }
+
+    @Test
+    void emptyRefundLinesAreRejected() {
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(Arrays.asList(), 1750));
     }
 }

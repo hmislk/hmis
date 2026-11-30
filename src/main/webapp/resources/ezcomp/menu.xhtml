@@ -1974,8 +1974,8 @@
                         </p:submenu>
 
                         <p:submenu label="Agent"  rendered="#{webUserController.hasPrivilege('Payment')}">
-                            <p:menuitem  ajax="false"  action="/agent_bill?faces-redirect=true" value="Agent Payment" actionListener="#{agentAndCcPaymentController.prepareNewBill()}" ></p:menuitem>
-                            <p:menuitem  ajax="false"  action="/agent_bill_search_own?faces-redirect=true"
+                            <p:menuitem  ajax="false"  action="/agency_management/agency_deposit_bill?faces-redirect=true" value="Agent Payment" actionListener="#{agentAndCcPaymentController.prepareNewBill()}" ></p:menuitem>
+                            <p:menuitem  ajax="false"  action="/agency_management/agency_bill_search_own?faces-redirect=true"
                                          actionListener="#{searchController.makeListNull}"  value="Agent Payment Bill Search"  ></p:menuitem>
                         </p:submenu>
 

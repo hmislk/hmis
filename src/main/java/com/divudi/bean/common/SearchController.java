@@ -8397,7 +8397,8 @@ public class SearchController implements Serializable {
         temMap.put("fromDate", getFromDate());
         temMap.put("btp", BillType.OpdBill);
         temMap.put("btpc", BillType.CollectingCentreBill);
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
 //        List<BillFee> removeingBillFees = new ArrayList<>();
 //        for (BillFee bf : billFees) {
 //            sql = "SELECT bi FROM BillItem bi where bi.retired=false and bi.referanceBillItem.id=" + bf.getBillItem().getId();
@@ -8644,7 +8645,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 50);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8733,7 +8735,8 @@ public class SearchController implements Serializable {
 
         sql += "  order by b.staff.id    ";
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8810,7 +8813,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         calTotalSplittingHeldProfessionalFees();
     }
 
@@ -16120,9 +16124,10 @@ public class SearchController implements Serializable {
         hm.put("class", BilledBill.class);
 
         if (getReportKeyWord().isAdditionalDetails()) {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
+            // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, "b.bill.patient");
         } else {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP, 50);
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         }
 
     }
