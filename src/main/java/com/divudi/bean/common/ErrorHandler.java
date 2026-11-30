@@ -5,8 +5,17 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import javax.enterprise.context.RequestScoped;
 import javax.faces.context.FacesContext;
+import javax.inject.Inject;
 import javax.inject.Named;
+import javax.ejb.EJB;
+import javax.servlet.http.HttpServletRequest;
+import java.util.Date;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import com.divudi.core.entity.ApplicationError;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.ApplicationErrorService;
 
 /**
  * Error Handler Bean
@@ -16,7 +25,23 @@ import com.divudi.core.util.CommonFunctions;
 @RequestScoped
 public class ErrorHandler implements Serializable {
     
+    private static final Logger LOGGER = Logger.getLogger(ErrorHandler.class.getName());
+
+    @EJB
+    private ApplicationErrorService applicationErrorService;
+    @Inject
+    private SessionController sessionController;
+
     private final LocalDateTime errorTime;
+    private boolean saveAttempted = false;
+    private String referenceNo;
+    private String userNote;
+    private String reportMessage;
+    private boolean reported;
+
+    private static final java.util.regex.Pattern REFERENCE_PATTERN
+            = java.util.regex.Pattern.compile("ERR-\\d{4}-\\d{1,12}");
+    private static final String REFERENCE_PARAM = "errRef";
     
     public ErrorHandler() {
         this.errorTime = LocalDateTime.now();
@@ -61,6 +86,153 @@ public class ErrorHandler implements Serializable {
         StringBuilder sb = new StringBuilder();
         appendStackTrace(t, sb);
         return sb.toString();
+    }
+
+    /**
+     * Saves the error once per request and returns its reference number, or
+     * null when the save failed. Never throws.
+     */
+    public String getReferenceNo() {
+        if (saveAttempted) {
+            return referenceNo;
+        }
+        saveAttempted = true;
+        try {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc == null) {
+                return null;
+            }
+            java.util.Map<String, Object> req = fc.getExternalContext().getRequestMap();
+            Throwable t = (Throwable) req.get("javax.servlet.error.exception");
+            Object code = req.get("javax.servlet.error.status_code");
+            if (t == null && code == null) {
+                // Report Error postback: no error attributes, so reuse the posted reference; never save a row here
+                String posted = fc.getExternalContext().getRequestParameterMap().get(REFERENCE_PARAM);
+                if (posted != null && REFERENCE_PATTERN.matcher(posted.trim()).matches()) {
+                    referenceNo = posted.trim();
+                    return referenceNo;
+                }
+                return null; // no error in this request: nothing to save
+            }
+            Object uri = req.get("javax.servlet.error.request_uri");
+            Object msg = req.get("javax.servlet.error.message");
+
+            ApplicationError e = new ApplicationError();
+            e.setErrorTime(new Date());
+            e.setRequestUri(uri != null ? uri.toString() : null);
+            e.setStatusCode(code != null ? code.toString() : null);
+            e.setExceptionType(t != null ? t.getClass().getName() : exceptionTypeFromRequest(req));
+            e.setMessage(t != null && t.getMessage() != null ? t.getMessage() : (msg != null ? msg.toString() : null));
+            if (t != null) {
+                StringBuilder sb = new StringBuilder();
+                appendRawStackTrace(t, sb);
+                e.setStackTrace(sb.toString());
+            }
+            Object request = fc.getExternalContext().getRequest();
+            if (request instanceof HttpServletRequest) {
+                e.setUserAgent(((HttpServletRequest) request).getHeader("User-Agent"));
+            }
+            if (fc.getExternalContext().getSession(false) != null && sessionController != null) {
+                e.setWebUser(sessionController.getLoggedUser());
+                if (e.getWebUser() != null) {
+                    e.setDepartment(sessionController.getDepartment());
+                    e.setInstitution(sessionController.getInstitution());
+                }
+            }
+            LOGGER.log(Level.SEVERE, "Application error at " + e.getRequestUri(), t);
+            referenceNo = applicationErrorService.saveError(e);
+            rememberReference(fc, referenceNo);
+        } catch (Throwable ex) {
+            try {
+                LOGGER.log(Level.WARNING, "Could not prepare application error for saving", ex);
+            } catch (Throwable ignored) {
+                // the error page must still show
+            }
+            referenceNo = null;
+        }
+        return referenceNo;
+    }
+
+    /** Binds the reference number to the HTTP session so only this session can report it. Never throws. */
+    private void rememberReference(FacesContext fc, String ref) {
+        try {
+            if (ref != null) {
+                ApplicationErrorService.addSessionRef(fc.getExternalContext().getSessionMap(), ref);
+            }
+        } catch (Throwable ex) {
+            // the error page must still show
+        }
+    }
+
+    private boolean sessionOwnsReference(String ref) {
+        try {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            return fc != null && fc.getExternalContext().getSession(false) != null
+                    && ApplicationErrorService.sessionHasRef(fc.getExternalContext().getSessionMap(), ref);
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
+    /** Report Error button: marks the saved error as reported, with the optional note. Never throws. */
+    public void report() {
+        try {
+            String ref = getReferenceNo();
+            WebUser user = null;
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null && fc.getExternalContext().getSession(false) != null && sessionController != null) {
+                user = sessionController.getLoggedUser();
+            }
+            if (ref == null || !sessionOwnsReference(ref)) {
+                reportMessage = "Could not send the report. Please give the reference number to support.";
+                return;
+            }
+            ApplicationErrorService.ReportResult result = applicationErrorService.reportError(ref, userNote, user);
+            if (result == ApplicationErrorService.ReportResult.REPORTED) {
+                reported = true;
+                reportMessage = "Thank you. Your report for " + ref + " was sent to support.";
+            } else if (result == ApplicationErrorService.ReportResult.ALREADY_REPORTED) {
+                reportMessage = "This error was already reported.";
+            } else {
+                reportMessage = "Could not send the report. Please give the reference number to support.";
+            }
+        } catch (Throwable t) {
+            reportMessage = "Could not send the report. Please give the reference number to support.";
+        }
+    }
+
+    public String getUserNote() {
+        return userNote;
+    }
+
+    public void setUserNote(String userNote) {
+        this.userNote = userNote;
+    }
+
+    public String getReportMessage() {
+        return reportMessage;
+    }
+
+    public boolean isReported() {
+        return reported;
+    }
+
+    private String exceptionTypeFromRequest(java.util.Map<String, Object> req) {
+        Object type = req.get("javax.servlet.error.exception_type");
+        return type != null ? type.toString() : null;
+    }
+
+    /** Raw (not HTML-escaped) text for the database; escape only when shown. */
+    private void appendRawStackTrace(Throwable t, StringBuilder sb) {
+        sb.append(t.getClass().getName()).append(": ").append(t.getMessage()).append("\n");
+        for (StackTraceElement element : t.getStackTrace()) {
+            sb.append("    at ").append(element.toString()).append("\n");
+        }
+        Throwable cause = t.getCause();
+        if (cause != null && cause != t) {
+            sb.append("Caused by: ");
+            appendRawStackTrace(cause, sb);
+        }
     }
 
     private void appendStackTrace(Throwable t, StringBuilder sb) {
