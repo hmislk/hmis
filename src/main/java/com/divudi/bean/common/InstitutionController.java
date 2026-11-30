@@ -776,20 +776,23 @@ public class InstitutionController implements Serializable {
         Institution i = getFacade().find(current.getId());
         double mcl = i.getMaxCreditLimit();
         //// // System.out.println("mcl = " + mcl);
-        double acl = i.getAllowedCredit();
+        // Channel agents keep their limit in allowedCreditLimit; collecting centres keep it in allowedCredit.
+        boolean agentLimit = historyType == HistoryType.AgentBalanceUpdateBill;
+        double acl = agentLimit ? i.getAllowedCreditLimit() : i.getAllowedCredit();
+        double currentAcl = agentLimit ? current.getAllowedCreditLimit() : current.getAllowedCredit();
         double scl = i.getStandardCreditLimit();
 
-        if (current.getStandardCreditLimit() > current.getAllowedCredit()) {
+        if (current.getStandardCreditLimit() > currentAcl) {
             JsfUtil.addErrorMessage("Allowed Credit Limit must Grater Than or Equal To Standard Credit Limit");
             return;
         }
 
-        if (current.getMaxCreditLimit() < current.getAllowedCredit()) {
+        if (current.getMaxCreditLimit() < currentAcl) {
             JsfUtil.addErrorMessage("Allowed Credit Limit must Less Than Maximum Credit Limit");
             return;
         }
 
-        if ((current.getStandardCreditLimit() == scl) && (current.getAllowedCredit() == acl) && (current.getMaxCreditLimit() == mcl)) {
+        if ((current.getStandardCreditLimit() == scl) && (currentAcl == acl) && (current.getMaxCreditLimit() == mcl)) {
             JsfUtil.addErrorMessage("Nothing To Update");
             return;
         }
@@ -799,8 +802,8 @@ public class InstitutionController implements Serializable {
             JsfUtil.addSuccessMessage("Standard Credit Limit Updated");
         }
 
-        if (current.getAllowedCredit() != acl) {
-            createAgentCreditLimitUpdateHistory(current, acl, current.getAllowedCredit(), historyType, "Allowed Credit Limit");
+        if (currentAcl != acl) {
+            createAgentCreditLimitUpdateHistory(current, acl, currentAcl, historyType, "Allowed Credit Limit");
             JsfUtil.addSuccessMessage("Allowed Credit Limit Updated");
         }
 
@@ -1321,6 +1324,7 @@ public class InstitutionController implements Serializable {
 
             // Credit settings
             auditData.put("allowedCredit", inst.getAllowedCredit());
+            auditData.put("allowedCreditLimit", inst.getAllowedCreditLimit());
             auditData.put("maxCreditLimit", inst.getMaxCreditLimit());
             auditData.put("standardCreditLimit", inst.getStandardCreditLimit());
         }

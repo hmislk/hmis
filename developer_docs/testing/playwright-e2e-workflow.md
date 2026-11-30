@@ -100,6 +100,16 @@ $env:JAVA_HOME="<path-to-jdk>"
 - **A route that never reaches the page under test is NOT REACHED, never PASS.**
   Say which page and why. A page with no menu path is a FAIL; NOT REACHED is for a
   route that exists but test data or setup is missing.
+- **One deployer at a time.** When several agents share one local Payara, only one may run `asadmin` (deploy, set, flush) at a time. All agents on the machine use the same lock file: `~/.hmis-locks/<payara-domain>.lock`. Before the first `asadmin` command, create it with an exclusive create that fails if the file exists (for example `mkdir -p ~/.hmis-locks && (set -o noclobber; echo "<task> <UTC time>" > ~/.hmis-locks/<payara-domain>.lock)`). Go on only if that create succeeds. If it fails, stop and report. Remove it when you finish.
+- **Stale lock.** A lock older than 2 hours is stale only if no `asadmin` or deploy process runs and its owner does not answer. Then record what you saw, remove it, and take your own lock with the same exclusive create. If that create fails, another agent took the lock first: stop.
+- **Leave no waits behind.** An agent that stops early must stop its own
+  background waits. A wait that stays alive can start a deploy later, at the same
+  time as another agent.
+- **Collided deploys break the class loader.** Symptoms: `Virtual server server
+  already has a web module rh loaded`, then HTTP 500 with `Can not set ...Facade
+  field ... to __EJB31_Generated__`. `undeploy` does not fix it. Stop the domain
+  and start it again (`stop-domain`, then `start-domain`; not `restart-domain`),
+  then check that every app on the domain answers.
 
 ---
 
@@ -110,6 +120,12 @@ The HMIS login + landing flow has a fixed shape:
 1. `browser_navigate` to the deployment URL.
 2. On a local database, log in as the shared local QA user, never the developer's own login ([rules](local-test-logins.md)). On a named test or staging environment, use the login the developer supplies. Fill username/password and submit. Use real key events (see §3) if a plain
    fill doesn't register.
+   The brief gives the login route: the approved loader puts the one value into a
+   variable with one command, or a SQL hash reset of the local test user on a
+   local DB. Never run grep, sed, cat, head, loops or any read on files in the
+   credentials folder. Never print a masked or shaped form of any line. If the
+   login fails or a check refuses a step, stop and return BLOCKED. Do not work
+   round it, even for a deadline.
 3. After login the app lands on an **index/landing** page. The main menu bar
    (Pharmacy, Inward, etc.) **only appears on inner pages**, not on the
    department-selection screen.

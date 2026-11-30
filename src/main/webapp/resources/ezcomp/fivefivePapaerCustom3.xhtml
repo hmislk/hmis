@@ -54,7 +54,7 @@
                             <div>
                                 <div>
                                     <b>
-                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left"></h:outputLabel>
+                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left;font-size: 20px;font-weight: bold"></h:outputLabel>
                                     </b>
                                 </div>
                             </div>
@@ -125,7 +125,7 @@
                     <td>
 
                         <b>
-                            <h:outputLabel value="Consultant #{cc.attrs.bill.billItems.size()}" ></h:outputLabel>
+                            <h:outputLabel value="Consultant" ></h:outputLabel>
                         </b>
                     </td>
                     <td>
@@ -137,7 +137,6 @@
                     <td>
                         <b>
                             <ui:repeat value="#{cc.attrs.bill.billItems}" var="cbi" >
-                                <h:outputLabel value="#{cbi.billSession.id}" ></h:outputLabel>
                                 <h:outputLabel value="#{cbi.billSession.staff.person.nameWithTitle}" ></h:outputLabel>
                             </ui:repeat>
                         </b>

@@ -14,9 +14,9 @@
             <h:form  >
                 <p:panel rendered="#{!supplierPaymentController.printPreview}" >
                     <f:facet name="header" >
-                        <h:panelGrid columns="15"  >
-                            <h:outputLabel value="Cash Bill" />
-                            <h:outputLabel value="&nbsp;&nbsp;&nbsp;&nbsp;" style="min-width: 50px;" />
+                        <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                        <h:outputLabel value="Cash Bill" />
+                        <h:panelGrid columns="4"  >
                             <p:selectOneMenu   id="cmbPs" value="#{supplierPaymentController.current.paymentMethod}">                                                                     
                                 <f:selectItems value="#{enumController.paymentMethodsWithoutCredit}"  />
                                 <p:ajax process="cmbPs" 
@@ -24,27 +24,32 @@
                                         event="change" />
 
                             </p:selectOneMenu>
-                            <h:panelGroup id="creditCard" style="display: #{supplierPaymentController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                <pa:creditCard paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="creditCard">
+                                <h:panelGroup layout="block" rendered="#{supplierPaymentController.current.paymentMethod eq 'Card'}">
+                                    <pa:creditCard paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
 
-                            <h:panelGroup id="cheque" style="display: #{supplierPaymentController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                <pa:cheque paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="cheque">
+                                <h:panelGroup layout="block" rendered="#{supplierPaymentController.current.paymentMethod eq 'Cheque'}">
+                                    <pa:cheque paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
 
-                            <h:panelGroup id="slip" style="display: #{supplierPaymentController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                <pa:slip paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="slip">
+                                <h:panelGroup layout="block" rendered="#{supplierPaymentController.current.paymentMethod eq 'Slip'}">
+                                    <pa:slip paymentMethodData="#{supplierPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
-
-
-                            <p:commandButton id="btnSettle" value="Settle" action="#{supplierPaymentController.settleBill}" ajax="false"  style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;">
+                        </h:panelGrid>
+                        <div class="d-flex gap-2">
+                            <p:commandButton value="New Bill" ajax="false" action="#{supplierPaymentController.makeNull()}" icon="fa fa-plus" class="ui-button-warning">
+                            </p:commandButton>
+                            <p:commandButton id="btnSettle" value="Settle" action="#{supplierPaymentController.settleBill}" ajax="false" style="min-width:120px" icon="fa fa-check" class="ui-button-success">
                             </p:commandButton>
                             <p:defaultCommand target="btnSettle"/>
-
-                            <p:commandButton value="New Bill" ajax="false" action="#{supplierPaymentController.makeNull()}" >
-                            </p:commandButton>
-
-                        </h:panelGrid>
+                        </div>
+                        </div>
                     </f:facet>
                     <h:panelGrid columns="2" style="min-width: 100%;">
                         <h:panelGrid columns="3">
@@ -90,7 +95,7 @@
                             <p:commandButton id="btnAddIx" value="Add" action="#{supplierPaymentController.addToBill()}" ajax="false"/>
                         </h:panelGrid>
 
-                        <p:dataTable value="#{supplierPaymentController.billItems}" rowIndexVar="rowIndex"   var="b" id="items">
+                        <p:dataTable styleClass="p-datatable-sm" value="#{supplierPaymentController.billItems}" rowIndexVar="rowIndex"   var="b" id="items">
                             <f:facet name="header">
                                 <h:outputLabel value="Paying GRN : "/>
                                 <h:outputLabel value="#{supplierPaymentController.current.toInstitution.name}"/>

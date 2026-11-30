@@ -21,6 +21,8 @@ public class InwardTechnicianChargeRowDTO implements Serializable {
     private Date feeAddedDate;
     private double addedFeeValue;
     private double paidFeeValue;
+    private String billNo;
+    private String type;
 
     public InwardTechnicianChargeRowDTO() {
     }
@@ -34,6 +36,14 @@ public class InwardTechnicianChargeRowDTO implements Serializable {
         this.feeAddedDate = feeAddedDate;
         this.addedFeeValue = addedFeeValue != null ? addedFeeValue : 0.0;
         this.paidFeeValue = paidFeeValue != null ? paidFeeValue : 0.0;
+    }
+
+    // Adds the bill number and the line type (Fee / Cancelled / Returned), issue #26321.
+    public InwardTechnicianChargeRowDTO(String bhtNo, Long staffId, String staffName, Title staffTitle,
+            Date feeAddedDate, Double addedFeeValue, Double paidFeeValue, String billNo, String type) {
+        this(bhtNo, staffId, staffName, staffTitle, feeAddedDate, addedFeeValue, paidFeeValue);
+        this.billNo = billNo != null ? billNo : "";
+        this.type = type != null ? type : "Fee";
     }
 
     // Technician name prefixed with the title, e.g. "Mr. A Perera".
@@ -98,5 +108,21 @@ public class InwardTechnicianChargeRowDTO implements Serializable {
 
     public void setPaidFeeValue(double paidFeeValue) {
         this.paidFeeValue = paidFeeValue;
+    }
+
+    public String getBillNo() {
+        return billNo != null ? billNo : "";
+    }
+
+    public void setBillNo(String billNo) {
+        this.billNo = billNo;
+    }
+
+    public String getType() {
+        return type != null ? type : "Fee";
+    }
+
+    public void setType(String type) {
+        this.type = type;
     }
 }
