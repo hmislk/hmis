@@ -111,33 +111,63 @@ public class ApplicationErrorService {
      * @return true when the record was updated
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public boolean reportError(String referenceNo, String note, WebUser loggedUser) {
+    public ReportResult reportError(String referenceNo, String note, WebUser loggedUser) {
         try {
             if (referenceNo == null || referenceNo.trim().isEmpty()) {
-                return false;
+                return ReportResult.FAILED;
             }
             Map<String, Object> params = new HashMap<>();
             params.put("ref", referenceNo.trim());
             ApplicationError e = applicationErrorFacade.findFirstByJpql(
                     "select e from ApplicationError e where e.referenceNo = :ref", params);
             if (e == null) {
-                return false;
+                return ReportResult.FAILED;
             }
             if (!mayReport(e.getWebUser(), loggedUser)) {
-                return false;
+                return ReportResult.FAILED;
             }
-            e.setReportedByUser(true);
-            e.setUserNote(cleanNote(note));
-            e.setReportedAt(new Date());
-            return true;
+            int rows = applicationErrorFacade.markReported(referenceNo.trim(), cleanNote(note), new Date());
+            return rows > 0 ? ReportResult.REPORTED : ReportResult.ALREADY_REPORTED;
         } catch (Throwable t) {
             try {
                 LOGGER.log(Level.WARNING, "Could not mark application error as reported", t);
             } catch (Throwable ignored) {
                 // nothing more can be done
             }
+            return ReportResult.FAILED;
+        }
+    }
+
+    public enum ReportResult { REPORTED, ALREADY_REPORTED, FAILED }
+
+    /** Session key for the set of reference numbers this browser session was shown. */
+    public static final String SESSION_REFS_KEY = "hmisErrorRefs";
+
+    /** Adds a reference number to the session set (created when missing). */
+    public static void addSessionRef(java.util.Map<String, Object> sessionMap, String ref) {
+        if (sessionMap == null || ref == null) {
+            return;
+        }
+        Object o = sessionMap.get(SESSION_REFS_KEY);
+        java.util.Set<String> refs;
+        if (o instanceof java.util.Set) {
+            @SuppressWarnings("unchecked")
+            java.util.Set<String> existing = (java.util.Set<String>) o;
+            refs = existing;
+        } else {
+            refs = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+            sessionMap.put(SESSION_REFS_KEY, refs);
+        }
+        refs.add(ref);
+    }
+
+    /** True when this session was shown the reference number. */
+    public static boolean sessionHasRef(java.util.Map<String, Object> sessionMap, String ref) {
+        if (sessionMap == null || ref == null) {
             return false;
         }
+        Object o = sessionMap.get(SESSION_REFS_KEY);
+        return o instanceof java.util.Set && ((java.util.Set<?>) o).contains(ref);
     }
 
     /** A record with an owner can be reported only by that owner; a record with no owner by anyone. */

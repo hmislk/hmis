@@ -141,6 +141,7 @@ public class ErrorHandler implements Serializable {
             }
             LOGGER.log(Level.SEVERE, "Application error at " + e.getRequestUri(), t);
             referenceNo = applicationErrorService.saveError(e);
+            rememberReference(fc, referenceNo);
         } catch (Throwable ex) {
             try {
                 LOGGER.log(Level.WARNING, "Could not prepare application error for saving", ex);
@@ -152,6 +153,27 @@ public class ErrorHandler implements Serializable {
         return referenceNo;
     }
 
+    /** Binds the reference number to the HTTP session so only this session can report it. Never throws. */
+    private void rememberReference(FacesContext fc, String ref) {
+        try {
+            if (ref != null) {
+                ApplicationErrorService.addSessionRef(fc.getExternalContext().getSessionMap(), ref);
+            }
+        } catch (Throwable ex) {
+            // the error page must still show
+        }
+    }
+
+    private boolean sessionOwnsReference(String ref) {
+        try {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            return fc != null && fc.getExternalContext().getSession(false) != null
+                    && ApplicationErrorService.sessionHasRef(fc.getExternalContext().getSessionMap(), ref);
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
     /** Report Error button: marks the saved error as reported, with the optional note. Never throws. */
     public void report() {
         try {
@@ -161,9 +183,16 @@ public class ErrorHandler implements Serializable {
             if (fc != null && fc.getExternalContext().getSession(false) != null && sessionController != null) {
                 user = sessionController.getLoggedUser();
             }
-            if (ref != null && applicationErrorService.reportError(ref, userNote, user)) {
+            if (ref == null || !sessionOwnsReference(ref)) {
+                reportMessage = "Could not send the report. Please give the reference number to support.";
+                return;
+            }
+            ApplicationErrorService.ReportResult result = applicationErrorService.reportError(ref, userNote, user);
+            if (result == ApplicationErrorService.ReportResult.REPORTED) {
                 reported = true;
                 reportMessage = "Thank you. Your report for " + ref + " was sent to support.";
+            } else if (result == ApplicationErrorService.ReportResult.ALREADY_REPORTED) {
+                reportMessage = "This error was already reported.";
             } else {
                 reportMessage = "Could not send the report. Please give the reference number to support.";
             }

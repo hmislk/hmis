@@ -61,4 +61,15 @@ class ApplicationErrorServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.mayReport(null, null));
         org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.mayReport(null, user(2L)));
     }
+
+    @Test
+    void sessionRefSetBindsReferenceToSession() {
+        java.util.Map<String, Object> session = new java.util.HashMap<>();
+        org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.sessionHasRef(session, "ERR-2026-000001"));
+        ApplicationErrorService.addSessionRef(session, "ERR-2026-000001");
+        ApplicationErrorService.addSessionRef(session, null);
+        org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.sessionHasRef(session, "ERR-2026-000001"));
+        org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.sessionHasRef(session, "ERR-2026-000002"));
+        org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.sessionHasRef(null, "ERR-2026-000001"));
+    }
 }

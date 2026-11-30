@@ -148,14 +148,13 @@ public class ApplicationErrorController implements Serializable {
         if (selected.getId() == null) {
             return;
         }
-        // Reload so only the status is written; report and count fields stay as in the database
-        ApplicationError fresh = applicationErrorFacade.find(selected.getId());
+        // Bulk update writes only the status column; the record is then re-read for the panel and the row
+        applicationErrorFacade.updateStatus(selected.getId(), selectedStatus);
+        ApplicationError fresh = applicationErrorFacade.findFresh(selected.getId());
         if (fresh == null) {
             JsfUtil.addErrorMessage("This error record no longer exists.");
             return;
         }
-        fresh.setStatus(selectedStatus);
-        applicationErrorFacade.edit(fresh);
         selected = fresh;
         refreshErrorRow(fresh);
         JsfUtil.addSuccessMessage("Status saved.");
