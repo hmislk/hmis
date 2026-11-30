@@ -165,6 +165,8 @@ public class BhtSummeryController implements Serializable {
     @Inject
     WebUserController webUserController;
     @Inject
+    private InwardBalanceDisplay inwardBalanceDisplay;
+    @Inject
     PriceMatrixController priceMatrixController;
     //////////////////////////
     @EJB
@@ -6470,8 +6472,13 @@ public class BhtSummeryController implements Serializable {
         this.vatTotal = vatTotal;
     }
 
+    /**
+     * The due as the pages show it: a balance below the configured amount is
+     * shown as zero (#26397). Only pages read this getter; the calculations
+     * use the exact {@code due} field.
+     */
     public double getDue() {
-        return due;
+        return inwardBalanceDisplay.shown(due);
     }
 
     public void setDue(double due) {
