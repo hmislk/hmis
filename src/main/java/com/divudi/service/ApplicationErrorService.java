@@ -50,9 +50,8 @@ public class ApplicationErrorService {
 
             ApplicationError existing = findRecentRepeat(error, now);
             if (existing != null) {
-                existing.setOccurrenceCount(existing.getOccurrenceCount() + 1);
-                existing.setLastOccurredAt(now);
-                // existing is managed in this transaction; the commit writes the change
+                // atomic bulk update; the managed copy is not modified, so the commit does not overwrite the count
+                applicationErrorFacade.incrementOccurrence(existing.getId(), now);
                 return existing.getReferenceNo();
             }
 
@@ -124,8 +123,7 @@ public class ApplicationErrorService {
             if (e == null) {
                 return false;
             }
-            if (loggedUser != null && e.getWebUser() != null
-                    && !loggedUser.getId().equals(e.getWebUser().getId())) {
+            if (!mayReport(e.getWebUser(), loggedUser)) {
                 return false;
             }
             e.setReportedByUser(true);
@@ -142,6 +140,15 @@ public class ApplicationErrorService {
         }
     }
 
+    /** A record with an owner can be reported only by that owner; a record with no owner by anyone. */
+    public static boolean mayReport(WebUser owner, WebUser requestUser) {
+        if (owner == null) {
+            return true;
+        }
+        return requestUser != null && requestUser.getId() != null
+                && requestUser.getId().equals(owner.getId());
+    }
+
     public static String cleanNote(String note) {
         if (note == null) {
             return null;
@@ -153,7 +160,7 @@ public class ApplicationErrorService {
         return truncate(t, MAX_NOTE_LENGTH);
     }
 
-    /** Nightly: deletes error records older than the retention period. Touches no other table. */
+    /** Nightly: deletes error records whose last occurrence is older than the retention period (12 months since lastOccurredAt). Touches no other table. */
     @Schedule(hour = "2", minute = "40", second = "0", persistent = false)
     public void purgeOldErrors() {
         try {

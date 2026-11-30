@@ -112,7 +112,7 @@
                                 <p:column headerText="" width="5em">
                                     <p:commandButton value="View" icon="fa fa-eye"
                                                      action="#{applicationErrorController.select(e)}"
-                                                     process="@this" update="pnlDetail :growl"
+                                                     process="@this" update=":frmErrorLog:pnlDetail :growl"
                                                      title="Open this error" class="ui-button-info ui-button-outlined" />
                                 </p:column>
                             </p:dataTable>

@@ -22,9 +22,17 @@ public class ApplicationErrorFacade extends AbstractFacade<ApplicationError> {
         super(ApplicationError.class);
     }
 
-    /** Bulk delete of ApplicationError rows only; returns the number deleted. */
+    /** Atomic repeat count: one UPDATE, so concurrent repeats do not lose increments. */
+    public int incrementOccurrence(Long id, Date now) {
+        return em.createQuery("update ApplicationError e set e.occurrenceCount = e.occurrenceCount + 1, e.lastOccurredAt = :now where e.id = :id")
+                .setParameter("now", now, TemporalType.TIMESTAMP)
+                .setParameter("id", id)
+                .executeUpdate();
+    }
+
+    /** Retention is 12 months since the last occurrence (lastOccurredAt), not since the first (errorTime). Bulk delete of ApplicationError rows only; returns the number deleted. */
     public int deleteErrorsBefore(Date before) {
-        return em.createQuery("delete from ApplicationError e where e.errorTime < :before")
+        return em.createQuery("delete from ApplicationError e where e.lastOccurredAt < :before")
                 .setParameter("before", before, TemporalType.TIMESTAMP)
                 .executeUpdate();
     }

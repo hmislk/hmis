@@ -42,4 +42,23 @@ class ApplicationErrorServiceTest {
     void retentionIsTwelveMonths() {
         assertEquals(12, ApplicationErrorService.RETENTION_MONTHS);
     }
+
+    private static com.divudi.core.entity.WebUser user(Long id) {
+        com.divudi.core.entity.WebUser u = new com.divudi.core.entity.WebUser();
+        u.setId(id);
+        return u;
+    }
+
+    @Test
+    void ownedRecordIsReportableOnlyByItsOwner() {
+        org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.mayReport(user(1L), user(1L)));
+        org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.mayReport(user(1L), user(2L)));
+        org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.mayReport(user(1L), null));
+    }
+
+    @Test
+    void ownerlessRecordIsReportableByAnyone() {
+        org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.mayReport(null, null));
+        org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.mayReport(null, user(2L)));
+    }
 }

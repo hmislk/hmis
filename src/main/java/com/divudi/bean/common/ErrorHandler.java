@@ -102,16 +102,16 @@ public class ErrorHandler implements Serializable {
             if (fc == null) {
                 return null;
             }
-            String posted = fc.getExternalContext().getRequestParameterMap().get(REFERENCE_PARAM);
-            if (posted != null && REFERENCE_PATTERN.matcher(posted.trim()).matches()) {
-                // Report Error postback: a new request with no error attributes; never save a row here
-                referenceNo = posted.trim();
-                return referenceNo;
-            }
             java.util.Map<String, Object> req = fc.getExternalContext().getRequestMap();
             Throwable t = (Throwable) req.get("javax.servlet.error.exception");
             Object code = req.get("javax.servlet.error.status_code");
             if (t == null && code == null) {
+                // Report Error postback: no error attributes, so reuse the posted reference; never save a row here
+                String posted = fc.getExternalContext().getRequestParameterMap().get(REFERENCE_PARAM);
+                if (posted != null && REFERENCE_PATTERN.matcher(posted.trim()).matches()) {
+                    referenceNo = posted.trim();
+                    return referenceNo;
+                }
                 return null; // no error in this request: nothing to save
             }
             Object uri = req.get("javax.servlet.error.request_uri");

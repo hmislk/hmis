@@ -145,9 +145,32 @@ public class ApplicationErrorController implements Serializable {
             JsfUtil.addErrorMessage("Select an error and a status first.");
             return;
         }
-        selected.setStatus(selectedStatus);
-        applicationErrorFacade.edit(selected);
+        if (selected.getId() == null) {
+            return;
+        }
+        // Reload so only the status is written; report and count fields stay as in the database
+        ApplicationError fresh = applicationErrorFacade.find(selected.getId());
+        if (fresh == null) {
+            JsfUtil.addErrorMessage("This error record no longer exists.");
+            return;
+        }
+        fresh.setStatus(selectedStatus);
+        applicationErrorFacade.edit(fresh);
+        selected = fresh;
+        refreshErrorRow(fresh);
         JsfUtil.addSuccessMessage("Status saved.");
+    }
+
+    private void refreshErrorRow(ApplicationError updated) {
+        if (errors == null || updated == null || updated.getId() == null) {
+            return;
+        }
+        for (int i = 0; i < errors.size(); i++) {
+            if (updated.getId().equals(errors.get(i).getId())) {
+                errors.set(i, updated);
+                return;
+            }
+        }
     }
 
     public ApplicationErrorStatus[] getStatuses() {
