@@ -240,12 +240,12 @@
                                                 </div>
                                             </div>
 
-                                            <div class="d-flex justify-content-between align-items-center mt-2 p-2 rounded border #{inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing gt 0 ? 'border-danger bg-danger-subtle' : 'border-success bg-success-subtle'}">
+                                            <div class="d-flex justify-content-between align-items-center mt-2 p-2 rounded border #{inwardBalanceDisplay.shown(inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing) gt 0 ? 'border-danger bg-danger-subtle' : 'border-success bg-success-subtle'}">
                                                 <span class="fw-bold text-uppercase">
                                                     <i class="fa fa-money-bill-wave me-1"/> Due Amount
                                                 </span>
-                                                <span class="fw-bold fs-5 #{inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing gt 0 ? 'text-danger' : 'text-success'}">
-                                                    <h:outputText value="#{inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing}">
+                                                <span class="fw-bold fs-5 #{inwardBalanceDisplay.shown(inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing) gt 0 ? 'text-danger' : 'text-success'}">
+                                                    <h:outputText value="#{inwardBalanceDisplay.shown(inwardPaymentController.current.patientEncounter.amountDueAtFinalProcessing)}">
                                                         <f:convertNumber pattern="#,##0.00"/>
                                                     </h:outputText>
                                                 </span>

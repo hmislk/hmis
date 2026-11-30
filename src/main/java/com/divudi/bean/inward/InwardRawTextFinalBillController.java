@@ -63,6 +63,8 @@ public class InwardRawTextFinalBillController implements Serializable {
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
     @Inject
+    private InwardBalanceDisplay inwardBalanceDisplay;
+    @Inject
     private BhtSummeryController bhtSummeryController;
 
     public void streamFinalBill(Bill bill) {
@@ -164,7 +166,8 @@ public class InwardRawTextFinalBillController implements Serializable {
             addFinalBillCharges(d, bill, money);
             d.totalAmount = money.format(bill.getTotal());
             d.discounts = money.format(bill.getDiscount());
-            d.netAmount = money.format(bill.getNetTotal() - bill.getPaidAmount());
+            // A balance below the configured amount prints as 0.00 (#26397).
+            d.netAmount = money.format(inwardBalanceDisplay.shown(bill.getNetTotal() - bill.getPaidAmount()));
             // Same as Custom Bill 3: when a credit company owes part of the bill, list each payer
             // (the screen lists them in place of "Due Amount"). A patient-only due is just NET AMOUNT.
             List<CreditCompanyAllocation> dues = bhtSummeryController.creditCompanyDueBreakdownForPrint(bill);
