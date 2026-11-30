@@ -33,6 +33,7 @@ import com.divudi.core.data.inward.AdmissionTypeEnum;
 import com.divudi.core.data.inward.InwardChargeType;
 import static com.divudi.core.data.inward.InwardChargeType.RoomCharges;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.ejb.FinalBillLockBean;
 
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFee;
@@ -150,6 +151,8 @@ public class BhtSummeryController implements Serializable {
 
     @EJB
     private BillNumberGenerator billNumberBean;
+    @EJB
+    private FinalBillLockBean finalBillLockBean;
     @Inject
     WebUserController webUserController;
     @Inject
@@ -211,6 +214,10 @@ public class BhtSummeryController implements Serializable {
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
+    private static final String FINAL_BILL_SAVED_ELSEWHERE_MESSAGE = "A final bill is already saved for this admission,"
+            + " possibly in another session. Nothing was changed. Open the Interim Bill again to see the current state.";
+    private static final String DISCHARGED_ELSEWHERE_MESSAGE = "This admission was already discharged, possibly in another session."
+            + " Nothing was changed. Open the Interim Bill again to see the current state.";
 
     private boolean creatingNewVersion;
     //////////////////////////
@@ -2683,7 +2690,7 @@ public class BhtSummeryController implements Serializable {
         // saveProvisionalBill() for a bill that is about to become BillType.InwardProvisionalBill,
         // not a final bill — flipping confirmedFinalBill there would wrongly unconfirm the real
         // confirmed version on every provisional save.
-        boolean saved = getBillNumberBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+        boolean saved = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
             if (getCurrent().getId() != null || (!creatingNewVersion && isFinalizedInDatabase())) {
                 return false;
             }
@@ -2709,7 +2716,7 @@ public class BhtSummeryController implements Serializable {
         // The last write of this bill, under the lock: every edit(getCurrent())
         // re-saves the session's confirmed flag, so a later one could undo the
         // unconfirming done by a concurrent save of another version.
-        getBillNumberBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+        getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
             getCurrent().setReferenceBill(originalBill);
             getInwardBean().unconfirmOtherFinalBills(getPatientEncounter(), getCurrent());
             getBillFacade().edit(getCurrent());
@@ -2794,7 +2801,7 @@ public class BhtSummeryController implements Serializable {
 
         setPatientEncounter(b.getPatientEncounter());
 
-        boolean settled = getBillNumberBean().withFinalBillVersionLock(getPatientEncounter(), () -> convertProvisionalToFinalBill(b));
+        boolean settled = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> convertProvisionalToFinalBill(b));
         if (!settled) {
             JsfUtil.addErrorMessage(PAYMENT_FINALIZED_MESSAGE);
             return "";
@@ -3493,7 +3500,7 @@ public class BhtSummeryController implements Serializable {
 
         Map<String, Object> before = new LinkedHashMap<>();
         // Under the lock, so a final bill can't be saved while the discharge is cancelled.
-        boolean cancelled = getBillNumberBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+        boolean cancelled = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
             if (isFinalizedInDatabase()) {
                 return false;
             }
@@ -3570,6 +3577,26 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
+        if (getPatientEncounter().getId() == null) {
+            return;
+        }
+
+        // The page's copy of the admission can be older than the database:
+        // another session may have discharged it or saved its final bill (#26394).
+        PatientEncounter inDatabase = getPatientEncounterFacade().findWithoutCache(getPatientEncounter().getId());
+        if (inDatabase == null) {
+            JsfUtil.addErrorMessage("This admission could not be found. Open the Interim Bill again.");
+            return;
+        }
+        if (isFinalizedInDatabase()) {
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return;
+        }
+        if (inDatabase.isDischarged()) {
+            JsfUtil.addErrorMessage(DISCHARGED_ELSEWHERE_MESSAGE);
+            return;
+        }
+
         if (date == null) {
             JsfUtil.addErrorMessage("Please Enter the Date");
             return;
@@ -3578,8 +3605,6 @@ public class BhtSummeryController implements Serializable {
         if (checkDischargeTime()) {
             return;
         }
-
-        finalizeRunningTimedServices(date);
 
         if (!getPatientEncounter().isClinicallyDischarged()) {
             JsfUtil.addErrorMessage("Warning: Clinical discharge has not been confirmed for this patient.");
@@ -3600,13 +3625,37 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
-        getPatientEncounter().setDateOfDischarge(date);
-        getDischargeController().setCurrent((Admission) getPatientEncounter());
-        getDischargeController().discharge();
+        // Save a fresh copy read under the final-bill lock, never the page's copy:
+        // merging the page's copy wrote its old values back (#26394).
+        final Date dischargeDate = date;
+        final Long encounterId = getPatientEncounter().getId();
+        Object outcome = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+            if (isFinalizedInDatabase()) {
+                return FINAL_BILL_SAVED_ELSEWHERE_MESSAGE;
+            }
+            PatientEncounter fresh = getPatientEncounterFacade().findWithoutCache(encounterId);
+            if (!(fresh instanceof Admission)) {
+                return "This admission could not be found. Open the Interim Bill again.";
+            }
+            if (fresh.isDischarged()) {
+                return DISCHARGED_ELSEWHERE_MESSAGE;
+            }
+            // Stop running timed services only when the discharge is accepted,
+            // in the same transaction, so a refused discharge changes nothing.
+            finalizeRunningTimedServices(dischargeDate);
+            fresh.setDateOfDischarge(dischargeDate);
+            getDischargeController().setCurrent((Admission) fresh);
+            getDischargeController().discharge();
+            return fresh;
+        });
+        if (!(outcome instanceof PatientEncounter)) {
+            JsfUtil.addErrorMessage((String) outcome);
+            return;
+        }
 
         JsfUtil.addSuccessMessage("Patient  Discharged");
 
-        setPatientEncounter(getPatientEncounter());
+        setPatientEncounter((PatientEncounter) outcome);
         createTables();
     }
 
@@ -3877,6 +3926,14 @@ public class BhtSummeryController implements Serializable {
         // finalized guard for this ordinary settle.
         creatingNewVersion = false;
 
+        // Check the database before createTables(): that recalculates and saves,
+        // so a page opened before a final bill saved in another session must
+        // stop here, not after the recalculation (#26394).
+        if (isFinalizedInDatabase()) {
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return "";
+        }
+
         if (!getPatientEncounter().isDischarged()) {
             JsfUtil.addErrorMessage(" Please Discharge This Patient ");
             return "";
@@ -3963,11 +4020,11 @@ public class BhtSummeryController implements Serializable {
         // (held for the read-count-then-write span, not just the read) so two
         // concurrent final-bill saves for the same admission cannot both compute
         // the same serial before either insert commits.
-        getBillNumberBean().withFinalBillVersionLock(patientEncounter, () -> {
+        getFinalBillLockBean().withFinalBillVersionLock(patientEncounter, () -> {
             int versionSerial = getBillNumberBean().computeNextFinalBillVersionSerial(patientEncounter);
             getCurrent().setFinalBillVersionSerial(versionSerial);
-            getCurrent().setDeptId(getBillNumberBean().departmentBillNumberGenerator(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
-            getCurrent().setInsId(getBillNumberBean().institutionBillNumberGenerator(patientEncounter.getInstitution(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
+            getCurrent().setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
+            getCurrent().setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
 
             if (getCurrent().getId() == null) {
                 getBillFacade().create(getCurrent());
@@ -4027,8 +4084,8 @@ public class BhtSummeryController implements Serializable {
         getOriginalBill().setInstitution(patientEncounter.getInstitution());
         getOriginalBill().setDepartment(patientEncounter.getDepartment());
         getOriginalBill().setBillTypeAtomic(BillTypeAtomic.INWARD_ORIGINAL_FINAL_BILL);
-        getOriginalBill().setDeptId(getBillNumberBean().departmentBillNumberGenerator(patientEncounter.getDepartment(), BillType.InwardOriginalFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINALORG));
-        getOriginalBill().setInsId(getBillNumberBean().institutionBillNumberGenerator(patientEncounter.getInstitution(), BillType.InwardOriginalFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINALORG));
+        getOriginalBill().setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardOriginalFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINALORG));
+        getOriginalBill().setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardOriginalFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINALORG));
 
         getOriginalBill().setBillType(BillType.InwardOriginalFinalBill);
 
@@ -4060,8 +4117,8 @@ public class BhtSummeryController implements Serializable {
         creditCompanyBill.setCreditCompany(ecc.getInstitution());
         creditCompanyBill.setPaymentMethod(PaymentMethod.Credit);
 
-        creditCompanyBill.setDeptId(getBillNumberBean().departmentBillNumberGenerator(patientEncounter.getDepartment(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
-        creditCompanyBill.setInsId(getBillNumberBean().institutionBillNumberGenerator(patientEncounter.getInstitution(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
+        creditCompanyBill.setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
+        creditCompanyBill.setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
 
         creditCompanyBill.setBillType(BillType.InwardFinalBillCCPayment);
         creditCompanyBill.setBillTypeAtomic(BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
@@ -4094,8 +4151,8 @@ public class BhtSummeryController implements Serializable {
         creditCompanyBill.setCreditCompany(company);
         creditCompanyBill.setPaymentMethod(PaymentMethod.Credit);
 
-        creditCompanyBill.setDeptId(getBillNumberBean().departmentBillNumberGenerator(patientEncounter.getDepartment(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
-        creditCompanyBill.setInsId(getBillNumberBean().institutionBillNumberGenerator(patientEncounter.getInstitution(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
+        creditCompanyBill.setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
+        creditCompanyBill.setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardFinalBillCCPayment, BillClassType.BilledBill, BillNumberSuffix.INWFINALCCPAY));
 
         creditCompanyBill.setBillType(BillType.InwardFinalBillCCPayment);
         creditCompanyBill.setBillTypeAtomic(BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
@@ -5928,15 +5985,41 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void persistLastProcessingSnapshot() {
+        // Never save an unsaved admission here: edit() would insert a new blank row on every call (#25820).
+        if (patientEncounter == null || patientEncounter.getId() == null) {
+            return;
+        }
+        Date processedAt = new Date();
         patientEncounter.setLastProcessBy(sessionController.getLoggedUser());
-        patientEncounter.setLastProcessAt(new Date());
+        patientEncounter.setLastProcessAt(processedAt);
         patientEncounter.setTotalAtFinalProcessing(grantTotal);
         patientEncounter.setTotalPatientPaidAtFinalProcessing(paidByPatient);
         patientEncounter.setTotalCompanyPaidAtFinalProcessing(paidByCompany);
         patientEncounter.setDiscountAvailableAtFinalProcessing(discount);
         patientEncounter.setAmountDueAtFinalProcessing(due);
-        patientEncounterFacade.edit(patientEncounter);
-        System.out.println("Update Last Processing Details of " + patientEncounter.getBhtNo());
+        // Write only the seven snapshot columns. Merging the page's copy of the
+        // admission wrote every field back, so a page opened before a final bill
+        // or a discharge saved in another session undid them (#26394).
+        Map<String, Object> params = new HashMap<>();
+        params.put("by", sessionController.getLoggedUser());
+        params.put("at", processedAt);
+        params.put("total", grantTotal);
+        params.put("patientPaid", paidByPatient);
+        params.put("companyPaid", paidByCompany);
+        params.put("discount", discount);
+        params.put("due", due);
+        params.put("id", patientEncounter.getId());
+        // A failure propagates, as the old edit() did: inside a final-bill
+        // transaction it rolls that back, so it is not hidden in a log.
+        patientEncounterFacade.updateByJpql("update PatientEncounter pe set"
+                + " pe.lastProcessBy = :by,"
+                + " pe.lastProcessAt = :at,"
+                + " pe.totalAtFinalProcessing = :total,"
+                + " pe.totalPatientPaidAtFinalProcessing = :patientPaid,"
+                + " pe.totalCompanyPaidAtFinalProcessing = :companyPaid,"
+                + " pe.discountAvailableAtFinalProcessing = :discount,"
+                + " pe.amountDueAtFinalProcessing = :due"
+                + " where pe.id = :id", params);
     }
 
     public void changeIsMade() {
@@ -6264,6 +6347,14 @@ public class BhtSummeryController implements Serializable {
 
     public void setBillNumberBean(BillNumberGenerator billNumberBean) {
         this.billNumberBean = billNumberBean;
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public DischargeController getDischargeController() {

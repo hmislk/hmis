@@ -24,6 +24,7 @@ import com.divudi.core.data.MessageType;
 import com.divudi.core.data.hr.ReportKeyWord;
 import com.divudi.core.data.inward.SurgeryBillType;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 
 import com.divudi.ejb.EjbApplication;
@@ -128,6 +129,8 @@ public class InwardSearch implements Serializable {
     private BillBeanController billBean;
     @EJB
     private BillNumberGenerator billNumberBean;
+    @EJB
+    private FinalBillLockBean finalBillLockBean;
     @Inject
     BhtSummeryFinalizedController bhtSummeryFinalizedController;
     @Inject
@@ -869,7 +872,7 @@ public class InwardSearch implements Serializable {
         Long previousFinalBillId = pe.getFinalBill() != null ? pe.getFinalBill().getId() : null;
 
         // Same lock as a final bill save, so one confirmed version can't race another.
-        getBillNumberBean().withFinalBillVersionLock(pe, () -> {
+        getFinalBillLockBean().withFinalBillVersionLock(pe, () -> {
             getInwardBean().unconfirmOtherFinalBills(pe, newConfirmed);
 
             newConfirmed.setConfirmedFinalBill(true);
@@ -3296,6 +3299,14 @@ public class InwardSearch implements Serializable {
      * Creates a new instance of BillSearch
      */
     public InwardSearch() {
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillNumberGenerator getBillNumberBean() {

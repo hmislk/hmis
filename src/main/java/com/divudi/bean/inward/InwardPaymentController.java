@@ -23,6 +23,7 @@ import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
@@ -48,6 +49,7 @@ import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
+import javax.persistence.TemporalType;
 import javax.servlet.http.HttpServletResponse;
 
 /**
@@ -65,6 +67,8 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     @EJB
     private BillNumberGenerator billNumberBean;
     @EJB
+    private FinalBillLockBean finalBillLockBean;
+    @EJB
     private BilledBillFacade billedBillFacade;
     @EJB
     private BillItemFacade billItemFacade;
@@ -80,6 +84,8 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     PatientFacade patientFacade;
     @EJB
     private com.divudi.service.BillService billService;
+    @EJB
+    private com.divudi.core.facade.PatientEncounterFacade patientEncounterFacade;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Controllers">
@@ -106,6 +112,9 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     private boolean printPreview;
     private double due;
     String comment;
+
+    /** True only for the "Inward Deposit" entry point - see {@link #navigateToInwardDepositPayment()}. */
+    private boolean advanceDepositEntry;
 
     private PaymentMethod paymentMethod;
     private double remainAmount;
@@ -177,6 +186,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
      */
     public String navigateToInwardDepositPayment() {
         makeNull();
+        advanceDepositEntry = true;
         financialTransactionController.findNonClosedShiftStartFundBillIsAvailable();
         if (financialTransactionController.getNonClosedShiftStartFundBill() == null) {
             // Use Flash scope to preserve error message across redirect
@@ -301,16 +311,39 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     }
 
     /**
-     * Rejects a paying amount above the live due once a confirmed final bill
-     * exists. Before the final bill there is no cap: advance money is taken
-     * as a Deposit, and any excess is refunded at finalization.
+     * Rejects a paying amount above the due. Once a confirmed final bill
+     * exists, the due is the live final-bill due ({@link #calculateFinalBillDue}).
+     * Before that, there is no single running bill to compute a live due
+     * from (charges accrue across several BillTypes), so the cap falls back
+     * to {@code patientEncounter.amountDueAtFinalProcessing} - the same
+     * "Due Amount" box this page already shows before finalization (not the
+     * separate {@link #due} field, which this page only renders once
+     * finalized) - net of any payment taken since that snapshot (re-queried
+     * live, so a payment just recorded in another tab/session is picked up
+     * and can't be collected twice against the same stale total). That
+     * snapshot is only set by the final-bill-edit page's "Process" action,
+     * so a never-processed encounter has no due baseline yet and is not
+     * capped.
+     *
+     * This pre-final-bill cap is skipped entirely for the "Inward Deposit"
+     * entry point ({@link #advanceDepositEntry}): that flow shares this same
+     * page/pay() path but is deliberately uncapped - advance money taken
+     * there is a Deposit, with any excess refunded at finalization.
      */
     private boolean payingAmountExceedsDue() {
         Bill finalBill = fetchConfirmedFinalBill();
-        if (finalBill == null) {
+        if (finalBill != null) {
+            due = calculateFinalBillDue(finalBill);
+        } else if (!advanceDepositEntry) {
+            PatientEncounter pe = patientEncounterFacade.find(getCurrent().getPatientEncounter().getId());
+            if (pe == null || pe.getLastProcessAt() == null) {
+                return false;
+            }
+            double paidSinceProcessing = getPaymentsSince(pe, pe.getLastProcessAt());
+            due = Math.max(0.0, pe.getAmountDueAtFinalProcessing() - paidSinceProcessing);
+        } else {
             return false;
         }
-        due = calculateFinalBillDue(finalBill);
         double payingAmount = getCurrent().getTotal();
         if (payingAmount > due + 0.01) {
             DecimalFormat df = new DecimalFormat("#,##0.00");
@@ -318,6 +351,26 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
             return true;
         }
         return false;
+    }
+
+    /**
+     * Sum of InwardPaymentBill netTotal (payments, deposits, and their
+     * negative cancellation/refund rows) recorded strictly after {@code since}
+     * - the part of the pre-final-bill due basis that
+     * {@code amountDueAtFinalProcessing} cannot already reflect, since it was
+     * only computed as of the last "Process" click.
+     */
+    private double getPaymentsSince(PatientEncounter pe, Date since) {
+        String sql = "Select sum(b.netTotal) From Bill b where"
+                + " b.retired=false "
+                + " and b.billType=:btp "
+                + " and b.patientEncounter=:pe "
+                + " and b.createdAt > :since";
+        HashMap hm = new HashMap();
+        hm.put("btp", BillType.InwardPaymentBill);
+        hm.put("pe", pe);
+        hm.put("since", since);
+        return getBilledBillFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
 
     private boolean errorCheck() {
@@ -878,16 +931,35 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
                 sessionController.getDepartment(),
                 sessionController.getLoggedUser());
 
-        getBillBean().updateInwardDipositList(getCurrent().getPatientEncounter(), getCurrent());
-
-        if (getCurrent().getPatientEncounter().isPaymentFinalized()) {
-            getInwardBean().updateFinalFill(getCurrent().getPatientEncounter());
-
-            if (getCurrent().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-                getInwardBean().updateCreditDetail(getCurrent().getPatientEncounter(), getCurrent().getPatientEncounter().getFinalBill().getNetTotal());
-            }
+        // The admission on this page was loaded when the page opened. A final
+        // bill settled or cancelled since then (another tab or user) is not in
+        // that copy, and saving it would undo the cancel (#25413). Work on the
+        // admission as it is in the database now, under the same per-admission
+        // lock that final bill settle and cancel hold.
+        PatientEncounter encounter = getCurrent().getPatientEncounter();
+        boolean linked = true;
+        if (encounter != null && encounter.getId() != null) {
+            linked = getFinalBillLockBean().withFinalBillVersionLock(encounter, () -> {
+                PatientEncounter fresh = patientEncounterFacade.findWithoutCache(getCurrent().getPatientEncounter().getId());
+                if (fresh == null) {
+                    fresh = getCurrent().getPatientEncounter();
+                } else {
+                    getCurrent().setPatientEncounter(fresh);
+                }
+                boolean ok = getBillBean().updateInwardDipositList(fresh, getCurrent());
+                if (ok && fresh.isPaymentFinalized() && fresh.getFinalBill() != null) {
+                    getInwardBean().updateFinalFill(fresh);
+                    if (fresh.getPaymentMethod() == PaymentMethod.Credit) {
+                        getInwardBean().updateCreditDetail(fresh, fresh.getFinalBill().getNetTotal());
+                    }
+                }
+                return ok;
+            });
         }
         JsfUtil.addSuccessMessage("Payment Bill Saved");
+        if (!linked) {
+            JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this payment was not added to it. Please check the admission's final bill.");
+        }
         paymentMethod = null;
         printPreview = true;
     }
@@ -1036,6 +1108,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         finalBillTotal = 0.0;
         due = 0.0;
         paymentInProgress = false;
+        advanceDepositEntry = false;
     }
 
     private void saveBill() {
@@ -1270,6 +1343,14 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         }
         inwardRawTextReceiptController.streamReceipt(getCurrent(), BillTypeAtomic.INWARD_PAYMENT,
                 false, sessionController.getDepartment(), "inward-payment-");
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillNumberGenerator getBillNumberBean() {
