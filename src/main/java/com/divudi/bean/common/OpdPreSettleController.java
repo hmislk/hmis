@@ -55,6 +55,8 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.BillService;
+import com.divudi.service.opd.OpdPreSettleCredit;
+import com.divudi.service.opd.OpdPreSettleAmounts;
 import com.divudi.service.opd.OpdPreSettleException;
 import com.divudi.service.opd.OpdPreSettlePaymentRows;
 import com.divudi.service.opd.OpdPreSettleRequest;
@@ -506,6 +508,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
 
     @Inject
     private BillBeanController billBean;
+    @Inject
+    private ConfigOptionController configOptionController;
 
     public void listnerForPaymentMethodChange() {
         paymentMethod = preBill.getPaymentMethod();
@@ -535,8 +539,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     private boolean saveSettlingBatchBill() {
         getSaleBill().copy(getPreBill());
         getSaleBill().copyValue(getPreBill());
-        getSaleBill().setBalance(getSaleBill().getNetTotal());
-        getSaleBill().setCashPaid(cashPaid);
+        // Same as the normal OPD bill: balance 0 when paid in full (Credit and Staff keep the total), cash paid and change stored (#26324).
+        OpdPreSettleAmounts.apply(getSaleBill(), getPreBill().getPaymentMethod(), cashPaid);
         getSaleBill().setBillClassType(BillClassType.BilledBill);
         getSaleBill().setBillType(BillType.OpdBill);
         getSaleBill().setBillTypeAtomic(BillTypeAtomic.OPD_BATCH_BILL_PAYMENT_COLLECTION_AT_CASHIER);
@@ -545,6 +549,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         getSaleBill().setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
 
         getBillBean().setPaymentMethodData(getSaleBill(), getSaleBill().getPaymentMethod(), getPaymentMethodData());
+        // Same as the normal OPD bill: store the credit company so Outpatient Credit Collection finds the bill (#26326).
+        OpdPreSettleCredit.apply(getSaleBill(), getSaleBill().getPaymentMethod(), getPaymentMethodData());
         getBillBean().setBills(billsOfBatchBillPre);
 
         getSaleBill().setBillDate(new Date());
@@ -661,6 +667,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 case Agent:
                 case Credit:
                     p.setReferenceNo(getPaymentMethodData().getCredit().getReferralNo());
+                    p.setCreditCompany(getPaymentMethodData().getCredit().getInstitution());
                     p.setComments(getPaymentMethodData().getCredit().getComment());
                     break;
                 case Slip:
@@ -946,6 +953,16 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
 
     public void settleOpdBatchBill() {
         editingQty = null;
+        if (getPreBill().getPaymentMethod() == null) {
+            JsfUtil.addErrorMessage("Please select the payment method");
+            return;
+        }
+        // The page binds the method to the pre-bill; the change event may not have run, so read it here (#26324).
+        paymentMethod = getPreBill().getPaymentMethod();
+        if (paymentMethod != PaymentMethod.Cash
+                && !sessionController.getDepartmentPreference().isPartialPaymentOfOpdBillsAllowed()) {
+            setCashPaid(getPreBill().getNetTotal());
+        }
         if (paymentMethodDataErrorCheck()) {
             return;
         }
@@ -1017,7 +1034,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (getPreBill().getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                 pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
             } else if (pm.getPaymentMethod() == PaymentMethod.Card) {
@@ -1223,11 +1243,19 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
         }
         getPreBill().setPaymentMethod(null);
+        paymentMethod = null;
+        cashPaid = 0;
         paymentScheme = new PaymentScheme();
         creditCompany = null;
         toStaff = null;
         //fillPaymentMethodDetails();
         netTotal = getPreBill().getNetTotal();
+        // The page shows the first method as selected; make the model match so Tendered shows for Cash on first load (#26324).
+        List<PaymentMethod> offeredMethods = configOptionController.getPaymentMethodsForOpdBilling();
+        if (offeredMethods != null && !offeredMethods.isEmpty()) {
+            getPreBill().setPaymentMethod(offeredMethods.get(0));
+            listnerForPaymentMethodChange();
+        }
         //calculateDiscount();
         return "/opd/opd_bill_pre_settle?faces-redirect=true";
 

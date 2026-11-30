@@ -14,17 +14,9 @@
             <h:panelGroup >
                 <p:panel rendered="#{!incomeExpensessBillController.printPreview}" >
                     <f:facet name="header" >
-                        <div class="d-flex justify-content-between">
-                            <h:outputLabel value="Cashier Transaction(Expenses)" class="mt-2"/>
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <h:outputLabel value="Cashier Transaction(Expenses)" />
                             <div class="d-flex gap-2">
-                                <p:commandButton  
-                                    value="Settle" 
-                                    action="#{incomeExpensessBillController.settleExpencesBill}" 
-                                    ajax="false"  
-                                    style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;"
-                                    class="ui-button-success"
-                                    icon="fa fa-check">
-                                </p:commandButton>
                                 <p:commandButton 
                                     value="New Bill" 
                                     ajax="false" 
@@ -32,6 +24,15 @@
                                     icon="fa fa-plus"
                                     class="ui-button-warning">
                                 </p:commandButton>
+                                <p:commandButton id="btnSettle"  
+                                    value="Settle" 
+                                    action="#{incomeExpensessBillController.settleExpencesBill}" 
+                                    ajax="false"  
+                                    style="min-width:120px"
+                                    class="ui-button-success"
+                                    icon="fa fa-check">
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSettle"/>
                             </div>
                         </div>
                     </f:facet>
@@ -54,16 +55,22 @@
                             <div class="col-md-7">
                                 <div>
                                     <h:panelGroup id="paymentDetails">
-                                        <h:panelGroup id="creditCard" style="display: #{incomeExpensessBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                            <pa:creditCard paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="creditCard">
+                                            <h:panelGroup layout="block" rendered="#{incomeExpensessBillController.current.paymentMethod eq 'Card'}">
+                                                <pa:creditCard paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="cheque" style="display: #{incomeExpensessBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                            <pa:cheque paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="cheque">
+                                            <h:panelGroup layout="block" rendered="#{incomeExpensessBillController.current.paymentMethod eq 'Cheque'}">
+                                                <pa:cheque paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
 
-                                        <h:panelGroup id="slip" style="display: #{incomeExpensessBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                            <pa:slip paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                        <h:panelGroup id="slip">
+                                            <h:panelGroup layout="block" rendered="#{incomeExpensessBillController.current.paymentMethod eq 'Slip'}">
+                                                <pa:slip paymentMethodData="#{incomeExpensessBillController.paymentMethodData}"/>
+                                            </h:panelGroup>
                                         </h:panelGroup>
                                     </h:panelGroup>
                                 </div>

@@ -1337,6 +1337,21 @@ public class EnumController implements Serializable {
         return paymentMethodsForOpdBillCanceling;
     }
 
+    /**
+     * Cancellation methods of the OPD single bill cancel page. Same as
+     * getPaymentMethodsForOpdBillCanceling plus Multiple Payment Methods, so a
+     * bill paid by Multiple Payment Methods shows it selected and the cashier
+     * can return to it. Credit methods are inside Multiple Payment Methods
+     * never; the lines list for it is built elsewhere.
+     */
+    public List<PaymentMethod> getPaymentMethodsForOpdBillCancelingWithMultiple() {
+        List<PaymentMethod> built = new ArrayList<>(getPaymentMethodsForOpdBillCanceling());
+        if (!built.contains(PaymentMethod.MultiplePaymentMethods)) {
+            built.add(PaymentMethod.MultiplePaymentMethods);
+        }
+        return built;
+    }
+
     public void setPaymentMethodsForOpdBillCanceling(List<PaymentMethod> paymentMethodsForOpdBillCanceling) {
         this.paymentMethodsForOpdBillCanceling = paymentMethodsForOpdBillCanceling;
     }

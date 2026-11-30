@@ -3625,7 +3625,7 @@ public class DataAdministrationController implements Serializable {
             }
             if (bool2) {
                 if (val2 != 0.0) {
-                    a.setAllowedCredit(val2);
+                    a.setAllowedCreditLimit(val2);
                 }
             }
             if (bool3) {
