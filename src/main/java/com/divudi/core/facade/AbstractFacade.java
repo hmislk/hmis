@@ -27,6 +27,7 @@ import javax.persistence.TemporalType;
 import javax.persistence.TypedQuery;
 import javax.persistence.criteria.ParameterExpression;
 import javax.persistence.criteria.Predicate;
+import org.eclipse.persistence.config.QueryHints;
 import org.eclipse.persistence.descriptors.ClassDescriptor;
 import org.eclipse.persistence.jpa.JpaHelper;
 
@@ -1009,6 +1010,46 @@ public abstract class AbstractFacade<T> {
                 qry.setParameter(pPara, pVal);
             }
 
+        }
+        return qry.getResultList();
+    }
+
+    /**
+     * Same as {@link #findByJpql(String, Map, TemporalType)}, and also loads
+     * the given relationship paths in the same query with outer joins
+     * (EclipseLink left-join-fetch). A row is never dropped when a link on a
+     * path is null.
+     *
+     * <p>Use it for a list that a page shows, so the page does not lazy-load
+     * these links later, after the transaction has ended, from an object that
+     * came from the shared cache (#26395). Each path starts with the root
+     * alias of the query, for example {@code "bf.bill.patient"}.</p>
+     */
+    public List<T> findByJpqlWithLeftJoinFetch(String jpql, Map<String, Object> parameters, TemporalType tt, String... leftJoinFetchPaths) {
+        return findByJpqlWithLeftJoinFetch(jpql, parameters, tt, 0, leftJoinFetchPaths);
+    }
+
+    /**
+     * Same as {@link #findByJpqlWithLeftJoinFetch(String, Map, TemporalType, String...)},
+     * limited to {@code maxRecords} rows when it is greater than zero.
+     */
+    public List<T> findByJpqlWithLeftJoinFetch(String jpql, Map<String, Object> parameters, TemporalType tt, int maxRecords, String... leftJoinFetchPaths) {
+        TypedQuery<T> qry = getEntityManager().createQuery(jpql, entityClass);
+        for (Map.Entry<String, Object> m : parameters.entrySet()) {
+            Object pVal = m.getValue();
+            if (pVal instanceof Date) {
+                qry.setParameter(m.getKey(), (Date) pVal, tt);
+            } else {
+                qry.setParameter(m.getKey(), pVal);
+            }
+        }
+        if (leftJoinFetchPaths != null) {
+            for (String path : leftJoinFetchPaths) {
+                qry.setHint(QueryHints.LEFT_FETCH, path);
+            }
+        }
+        if (maxRecords > 0) {
+            qry.setMaxResults(maxRecords);
         }
         return qry.getResultList();
     }
