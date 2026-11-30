@@ -25,4 +25,21 @@ class ApplicationErrorServiceTest {
     void repeatWindowIsSixtySeconds() {
         assertEquals(60_000L, ApplicationErrorService.REPEAT_WINDOW_MILLIS);
     }
+
+    @Test
+    void noteIsTrimmedAndCapped() {
+        assertNull(ApplicationErrorService.cleanNote(null));
+        assertNull(ApplicationErrorService.cleanNote("   "));
+        assertEquals("abc", ApplicationErrorService.cleanNote("  abc \n"));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ApplicationErrorService.MAX_NOTE_LENGTH + 50; i++) {
+            sb.append('x');
+        }
+        assertEquals(ApplicationErrorService.MAX_NOTE_LENGTH, ApplicationErrorService.cleanNote(sb.toString()).length());
+    }
+
+    @Test
+    void retentionIsTwelveMonths() {
+        assertEquals(12, ApplicationErrorService.RETENTION_MONTHS);
+    }
 }

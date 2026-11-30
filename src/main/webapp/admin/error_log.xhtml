@@ -1,0 +1,171 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html">
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+                <h:panelGroup rendered="#{!applicationErrorController.allowed}">
+                    <p:outputLabel value="YOU ARE NOT AUTHORIZED." />
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{applicationErrorController.allowed}">
+                    <h:form id="frmErrorLog">
+                        <p:panel class="m-2">
+                            <f:facet name="header">
+                                <div class="d-flex align-items-center justify-content-between w-100">
+                                    <div class="d-flex align-items-center">
+                                        <p:commandButton value="Home" icon="fa fa-home" ajax="false"
+                                                         action="/index?faces-redirect=true"
+                                                         title="Go to the home page"
+                                                         class="ui-button-info ui-button-outlined" />
+                                    </div>
+                                    <h:outputText value="Error Log" class="font-weight-bold" />
+                                    <div class="d-flex align-items-center">
+                                        <p:commandButton id="btnSearch" value="Search" icon="fa fa-search"
+                                                         action="#{applicationErrorController.search}"
+                                                         process="@form" update="tblErrors pnlDetail :growl"
+                                                         title="List errors for the filters"
+                                                         class="ui-button-success" />
+                                    </div>
+                                </div>
+                            </f:facet>
+
+                            <p:panelGrid columns="8" layout="tabular" class="w-100">
+                                <p:outputLabel for="dpFrom" value="From" />
+                                <p:datePicker id="dpFrom" value="#{applicationErrorController.fromDate}" showTime="true"
+                                              inputStyleClass="form-control"
+                                              pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                <p:outputLabel for="dpTo" value="To" />
+                                <p:datePicker id="dpTo" value="#{applicationErrorController.toDate}" showTime="true"
+                                              inputStyleClass="form-control"
+                                              pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                <p:outputLabel for="acUser" value="User" />
+                                <p:autoComplete id="acUser" value="#{applicationErrorController.user}"
+                                                completeMethod="#{webUserController.completeUser}"
+                                                var="w" itemLabel="#{w.webUserPerson.name}" itemValue="#{w}"
+                                                forceSelection="true" />
+                                <p:outputLabel for="acDept" value="Department" />
+                                <p:autoComplete id="acDept" value="#{applicationErrorController.department}"
+                                                completeMethod="#{departmentController.completeDept}"
+                                                var="d" itemLabel="#{d.name}" itemValue="#{d}"
+                                                forceSelection="true" />
+
+                                <p:outputLabel for="txtUri" value="Page contains" />
+                                <p:inputText id="txtUri" value="#{applicationErrorController.requestUri}" />
+                                <p:outputLabel for="txtType" value="Exception contains" />
+                                <p:inputText id="txtType" value="#{applicationErrorController.exceptionType}" />
+                                <p:outputLabel for="selReported" value="Reported" />
+                                <p:selectOneMenu id="selReported" value="#{applicationErrorController.reported}">
+                                    <f:selectItem itemLabel="All" itemValue="ALL" />
+                                    <f:selectItem itemLabel="Reported" itemValue="YES" />
+                                    <f:selectItem itemLabel="Not reported" itemValue="NO" />
+                                </p:selectOneMenu>
+                                <p:outputLabel for="selStatus" value="Status" />
+                                <p:selectOneMenu id="selStatus" value="#{applicationErrorController.status}">
+                                    <f:selectItem itemLabel="All" noSelectionOption="true" />
+                                    <f:selectItems value="#{applicationErrorController.statuses}" var="s"
+                                                   itemLabel="#{s}" itemValue="#{s}" />
+                                </p:selectOneMenu>
+                            </p:panelGrid>
+
+                            <p:dataTable id="tblErrors" value="#{applicationErrorController.errors}" var="e"
+                                         styleClass="p-datatable-sm mt-2" rowKey="#{e.id}"
+                                         emptyMessage="No errors found." scrollable="true" scrollHeight="360">
+                                <p:column headerText="Reference" width="9em">
+                                    <h:outputText value="#{e.referenceNo}" />
+                                </p:column>
+                                <p:column headerText="Time" width="11em">
+                                    <h:outputText value="#{e.errorTime}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </p:column>
+                                <p:column headerText="Last time" width="11em">
+                                    <h:outputText value="#{e.lastOccurredAt}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </p:column>
+                                <p:column headerText="Count" width="4em" styleClass="text-right">
+                                    <h:outputText value="#{e.occurrenceCount}" />
+                                </p:column>
+                                <p:column headerText="User">
+                                    <h:outputText value="#{e.webUser.name}" />
+                                </p:column>
+                                <p:column headerText="Department">
+                                    <h:outputText value="#{e.department.name}" />
+                                </p:column>
+                                <p:column headerText="Page">
+                                    <h:outputText value="#{e.requestUri}" />
+                                </p:column>
+                                <p:column headerText="Exception type">
+                                    <h:outputText value="#{e.exceptionType}" />
+                                </p:column>
+                                <p:column headerText="Reported" width="5em">
+                                    <h:outputText value="#{e.reportedByUser ? 'Yes' : 'No'}" />
+                                </p:column>
+                                <p:column headerText="Status" width="5em">
+                                    <h:outputText value="#{e.status}" />
+                                </p:column>
+                                <p:column headerText="" width="5em">
+                                    <p:commandButton value="View" icon="fa fa-eye"
+                                                     action="#{applicationErrorController.select(e)}"
+                                                     process="@this" update="pnlDetail :growl"
+                                                     title="Open this error" class="ui-button-info ui-button-outlined" />
+                                </p:column>
+                            </p:dataTable>
+                        </p:panel>
+
+                        <p:panel id="pnlDetail" header="Error Detail" class="m-2">
+                            <h:panelGroup rendered="#{applicationErrorController.selected == null}">
+                                <h:outputText value="Select an error with the View button." />
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{applicationErrorController.selected != null}">
+                                <p:panelGrid columns="4" layout="tabular" class="w-100">
+                                    <h:outputText value="Reference" />
+                                    <h:outputText value="#{applicationErrorController.selected.referenceNo}" />
+                                    <h:outputText value="Page" />
+                                    <h:outputText value="#{applicationErrorController.selected.requestUri}" />
+                                    <h:outputText value="Exception type" />
+                                    <h:outputText value="#{applicationErrorController.selected.exceptionType}" />
+                                    <h:outputText value="Status code" />
+                                    <h:outputText value="#{applicationErrorController.selected.statusCode}" />
+                                    <h:outputText value="Browser" />
+                                    <h:outputText value="#{applicationErrorController.selected.userAgent}" />
+                                    <h:outputText value="Reported at" />
+                                    <h:outputText value="#{applicationErrorController.selected.reportedAt}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </p:panelGrid>
+
+                                <h:outputText value="Message" class="d-block font-weight-bold mt-2" />
+                                <pre style="white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 8px; border: 1px solid #dee2e6; font-size: 12px; max-height: 160px; overflow-y: auto;"><h:outputText value="#{applicationErrorController.selected.message}" /></pre>
+
+                                <h:outputText value="User note" class="d-block font-weight-bold mt-2" />
+                                <pre style="white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 8px; border: 1px solid #dee2e6; font-size: 12px; max-height: 160px; overflow-y: auto;"><h:outputText value="#{applicationErrorController.selected.userNote}" /></pre>
+
+                                <h:outputText value="Stack trace" class="d-block font-weight-bold mt-2" />
+                                <pre style="white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 8px; border: 1px solid #dee2e6; font-size: 12px; max-height: 400px; overflow-y: auto;"><h:outputText value="#{applicationErrorController.selected.stackTrace}" /></pre>
+
+                                <div class="d-flex align-items-center mt-2">
+                                    <p:outputLabel for="selNewStatus" value="Status" class="mr-2" />
+                                    <p:selectOneMenu id="selNewStatus" value="#{applicationErrorController.selectedStatus}" class="mr-2">
+                                        <f:selectItems value="#{applicationErrorController.statuses}" var="s"
+                                                       itemLabel="#{s}" itemValue="#{s}" />
+                                    </p:selectOneMenu>
+                                    <p:commandButton value="Save Status" icon="fa fa-save"
+                                                     action="#{applicationErrorController.saveStatus}"
+                                                     process="pnlDetail" update="pnlDetail tblErrors :growl"
+                                                     title="Save the status of this error"
+                                                     class="ui-button-success" />
+                                </div>
+                            </h:panelGroup>
+                        </p:panel>
+                    </h:form>
+                </h:panelGroup>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

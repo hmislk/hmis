@@ -17,6 +17,26 @@
                     <h:outputText value="#{errorHandler.referenceNo}" styleClass="d-block font-weight-bold mb-1" style="font-size: 1.6rem;" />
                     <p class="mb-0">Please give this number to support when you report this error.</p>
                 </h:panelGroup>
+                <h:form id="frmReportError" rendered="#{errorHandler.referenceNo != null}">
+                    <div class="card mx-auto text-left" style="max-width: 600px;">
+                        <div class="card-body">
+                            <input type="hidden" name="errRef" value="#{errorHandler.referenceNo}" />
+                            <h:panelGroup layout="block" rendered="#{!errorHandler.reported}">
+                                <p:outputLabel for="txtErrorNote" value="What were you doing? (optional)" styleClass="font-weight-bold" />
+                                <p:inputTextarea id="txtErrorNote" value="#{errorHandler.userNote}" rows="3"
+                                                 maxlength="2000" styleClass="w-100"
+                                                 title="Describe what you were doing when the error happened" />
+                                <p:commandButton id="btnReportError" value="Report Error" icon="fa fa-paper-plane"
+                                                 title="Send this error to support"
+                                                 action="#{errorHandler.report}" ajax="false"
+                                                 styleClass="ui-button-warning mt-2" />
+                            </h:panelGroup>
+                            <h:outputText value="#{errorHandler.reportMessage}" styleClass="d-block font-weight-bold mt-2"
+                                          rendered="#{errorHandler.reportMessage != null}" />
+                        </div>
+                    </div>
+                </h:form>
+
                 <div class="alert alert-warning mt-4 mx-auto" style="max-width: 600px;">
                     <h:outputText value="What happened?" styleClass="d-block alert-heading font-weight-bold" style="font-size: 1.1rem;" />
                     <p class="mb-2">The system encountered an unexpected error while processing your request. This is not caused by anything you did wrong.</p>

@@ -1,6 +1,7 @@
 package com.divudi.service;
 
 import com.divudi.core.entity.ApplicationError;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.ApplicationErrorFacade;
 import java.util.Calendar;
 import java.util.Date;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
+import javax.ejb.Schedule;
 import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
@@ -95,6 +97,76 @@ public class ApplicationErrorService {
         Map<String, TemporalType> temporal = new HashMap<>();
         temporal.put("since", TemporalType.TIMESTAMP);
         return applicationErrorFacade.findByJpql(jpql.toString(), params, temporal).stream().findFirst().orElse(null);
+    }
+
+    /** Maximum length kept from the "what were you doing" note. */
+    public static final int MAX_NOTE_LENGTH = 2000;
+    /** Error records are kept this many months. */
+    public static final int RETENTION_MONTHS = 12;
+
+    /**
+     * Marks the error with this reference number as reported by the user and
+     * stores the optional note. Never throws.
+     *
+     * @param loggedUser the user of the current session, or null when none
+     * @return true when the record was updated
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public boolean reportError(String referenceNo, String note, WebUser loggedUser) {
+        try {
+            if (referenceNo == null || referenceNo.trim().isEmpty()) {
+                return false;
+            }
+            Map<String, Object> params = new HashMap<>();
+            params.put("ref", referenceNo.trim());
+            ApplicationError e = applicationErrorFacade.findFirstByJpql(
+                    "select e from ApplicationError e where e.referenceNo = :ref", params);
+            if (e == null) {
+                return false;
+            }
+            if (loggedUser != null && e.getWebUser() != null
+                    && !loggedUser.getId().equals(e.getWebUser().getId())) {
+                return false;
+            }
+            e.setReportedByUser(true);
+            e.setUserNote(cleanNote(note));
+            e.setReportedAt(new Date());
+            return true;
+        } catch (Throwable t) {
+            try {
+                LOGGER.log(Level.WARNING, "Could not mark application error as reported", t);
+            } catch (Throwable ignored) {
+                // nothing more can be done
+            }
+            return false;
+        }
+    }
+
+    public static String cleanNote(String note) {
+        if (note == null) {
+            return null;
+        }
+        String t = note.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        return truncate(t, MAX_NOTE_LENGTH);
+    }
+
+    /** Nightly: deletes error records older than the retention period. Touches no other table. */
+    @Schedule(hour = "2", minute = "40", second = "0", persistent = false)
+    public void purgeOldErrors() {
+        try {
+            Calendar c = Calendar.getInstance();
+            c.add(Calendar.MONTH, -RETENTION_MONTHS);
+            applicationErrorFacade.deleteErrorsBefore(c.getTime());
+        } catch (Throwable t) {
+            try {
+                LOGGER.log(Level.WARNING, "Purging old application errors failed; will retry tomorrow", t);
+            } catch (Throwable ignored) {
+                // nothing more can be done
+            }
+        }
     }
 
     public static String formatReferenceNo(int year, long id) {
