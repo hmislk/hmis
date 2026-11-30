@@ -13,6 +13,9 @@ import com.divudi.core.data.admin.ConfigOptionInfo;
 import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.TransferIssueRequestLock;
+import com.divudi.service.pharmacy.TransferIssueDraftApproveException;
+import com.divudi.service.pharmacy.TransferIssueDraftApproveService;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -82,6 +85,8 @@ public class TransferIssueForRequestsController implements Serializable {
     private StockFacade stockFacade;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private TransferIssueDraftApproveService transferIssueDraftApproveService;
     @Inject
     private PharmacyCalculation pharmacyCalculation;
     @EJB
@@ -124,7 +129,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * loads the requested bill using its id from DTO tables.
      */
     @Deprecated
-    public String navigateToPharmacyIssueForRequests() {
+    public synchronized String navigateToPharmacyIssueForRequests() {
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
@@ -140,7 +145,7 @@ public class TransferIssueForRequestsController implements Serializable {
     /**
      * Navigation helper when only the request bill id is available.
      */
-    public String navigateToPharmacyIssueForRequestsById() {
+    public synchronized String navigateToPharmacyIssueForRequestsById() {
         if (requestedBillId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
@@ -218,7 +223,7 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
-    public void makeNull() {
+    public synchronized void makeNull() {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         requestedBill = null;
         issuedBill = null;
@@ -248,7 +253,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * Setter used by DTO based tables to pass only the bill id. The full
      * {@link Bill} entity is fetched here when required.
      */
-    public void setRequestedBillId(Long requestedBillId) {
+    public synchronized void setRequestedBillId(Long requestedBillId) {
         this.requestedBillId = requestedBillId;
         if (requestedBillId != null) {
             this.requestedBill = billFacade.find(requestedBillId);
@@ -257,7 +262,7 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
-    public void createRequestIssueBillItems(Bill requestedBill) {
+    public synchronized void createRequestIssueBillItems(Bill requestedBill) {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
@@ -456,7 +461,7 @@ public class TransferIssueForRequestsController implements Serializable {
      * entity-backed draft saved through {@link #saveDraftIssue()} before the native-SQL
      * workflow existed) rather than mishandling it on the native path (#23608).
      */
-    public String loadDraftIssueForEditing(Bill draft) {
+    public synchronized String loadDraftIssueForEditing(Bill draft) {
         makeNull();
         issuedBill = draft;
         draftMode = true;
@@ -594,6 +599,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("This draft has already been finalized.");
             return;
         }
+        if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
+            return;
+        }
         fresh.setCompleted(true);
         fresh.setCompletedAt(new Date());
         fresh.setCompletedBy(sessionController.getLoggedUser());
@@ -606,6 +614,49 @@ public class TransferIssueForRequestsController implements Serializable {
      * Approves the PHARMACY_ISSUE_PRE draft: moves stock and converts to PHARMACY_ISSUE.
      */
     public synchronized void approveDraftIssue() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLockOfDraft())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
+        // Serialise users on the same transfer request: the live over-issue check and
+        // every save below must run as one step (#26369). Finalize moves no stock, so
+        // it keeps the early check only and takes no lock.
+        Long lockedRequestId = requestBillIdForLockOfDraft();
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            approveDraftIssueLocked(lockedRequestId);
+        }
+    }
+
+    /**
+     * Lock key for settle: the request bill id. Reads the field, never getRequestedBill(),
+     * because that getter creates a new unsaved bill when the field is null.
+     */
+    private Long requestBillIdForLock() {
+        return requestedBill != null ? requestedBill.getId() : null;
+    }
+
+    /**
+     * Lock key for approve: the id of the draft's own request (its referenceBill),
+     * falling back to the requestedBill field. Null-safe; creates nothing.
+     */
+    private Long requestBillIdForLockOfDraft() {
+        Bill draft = issuedBill;
+        if (draft != null && draft.getId() != null) {
+            Bill loaded = getBillFacade().find(draft.getId());
+            if (loaded != null && loaded.getReferenceBill() != null
+                    && loaded.getReferenceBill().getId() != null) {
+                return loaded.getReferenceBill().getId();
+            }
+        }
+        return requestBillIdForLock();
+    }
+
+    private void approveDraftIssueLocked(Long lockedRequestId) {
         if (!isAuthorized("APPROVE_DRAFT_ISSUE", "PharmacyIssueForRequestApprove")) {
             return;
         }
@@ -620,6 +671,11 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("Draft bill not found.");
             return;
         }
+        if (lockedRequestId != null && (fresh.getReferenceBill() == null
+                || !lockedRequestId.equals(fresh.getReferenceBill().getId()))) {
+            JsfUtil.addErrorMessage("The request changed while waiting. Open the request again.");
+            return;
+        }
         if (!fresh.isCompleted()) {
             JsfUtil.addErrorMessage("This draft must be finalized before it can be approved.");
             return;
@@ -629,65 +685,22 @@ public class TransferIssueForRequestsController implements Serializable {
             return;
         }
 
-        // Mark checked=true BEFORE stock loop so a concurrent approve will see it and abort
-        fresh.setChecked(true);
-        fresh.setCheckeAt(new Date());
-        fresh.setCheckedBy(sessionController.getLoggedUser());
-        getBillFacade().edit(fresh);
-        issuedBill = fresh;
-
-        // Load items fresh from DB
-        Map<String, Object> params = new HashMap<>();
-        params.put("bill", fresh);
-        List<BillItem> freshItems = getBillItemFacade().findByJpql(
-                "SELECT bi FROM BillItem bi WHERE bi.bill=:bill AND bi.retired=false ORDER BY bi.searialNo",
-                params);
-
-        for (BillItem bi : freshItems) {
-            if (bi.getPharmaceuticalBillItem() == null
-                    || bi.getPharmaceuticalBillItem().getItemBatch() == null) {
-                continue;
-            }
-            if (bi.getPharmaceuticalBillItem().getQty() == 0.0) {
-                continue;
-            }
-            BillItem originalOrderItem = bi.getReferanceBillItem();
-            // Qty is stored negative (stock out); deductFromStock expects positive magnitude
-            double qtyToDeduct = Math.abs(bi.getPharmaceuticalBillItem().getQty());
-
-            boolean deducted = pharmacyBean.deductFromStock(
-                    bi.getPharmaceuticalBillItem().getStock(),
-                    qtyToDeduct,
-                    bi.getPharmaceuticalBillItem(),
-                    sessionController.getDepartment());
-
-            if (deducted) {
-                Stock staffStock = pharmacyBean.addToStock(
-                        bi.getPharmaceuticalBillItem(),
-                        qtyToDeduct,
-                        fresh.getToStaff());
-                bi.getPharmaceuticalBillItem().setStaffStock(staffStock);
-
-                if (originalOrderItem != null) {
-                    BillItem freshOrderItem = billItemFacade.findWithoutCache(originalOrderItem.getId());
-                    Double currentIssued = freshOrderItem.getIssuedPhamaceuticalItemQty();
-                    double currentIssuedValue = (currentIssued != null) ? currentIssued : 0.0;
-                    BigDecimal userEnteredQty = bi.getBillItemFinanceDetails() != null
-                            ? bi.getBillItemFinanceDetails().getQuantity() : null;
-                    double issuedQtyThisTime = (userEnteredQty != null)
-                            ? Math.abs(userEnteredQty.doubleValue()) : qtyToDeduct;
-                    freshOrderItem.setIssuedPhamaceuticalItemQty(currentIssuedValue + issuedQtyThisTime);
-                    Double remaining = freshOrderItem.getRemainingQty();
-                    double currentRemaining = (remaining != null) ? remaining : freshOrderItem.getQty();
-                    freshOrderItem.setRemainingQty(currentRemaining - issuedQtyThisTime);
-                    billItemFacade.editAndCommit(freshOrderItem);
-                    getBillItemFacade().edit(freshOrderItem);
-                }
-            }
-            getPharmaceuticalBillItemFacade().edit(bi.getPharmaceuticalBillItem());
+        // Over-issue guard before anything is persisted (checked flag, stock, remaining qty).
+        // The lock held by approveDraftIssue() keeps the live remaining qty stable until the
+        // approve transaction commits, so no second check is needed inside the service.
+        if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
+            return;
         }
 
-        // Assign bill numbers
+        // Live stock pre-check before any number is drawn (#26368). Read-only, no new lock:
+        // the stripe lock above is already held. The service keeps its own deductFromStock
+        // check as the real guard.
+        if (!draftStockIsEnoughLive(loadDraftIssueItems(fresh))) {
+            return;
+        }
+
+        // Draw the bill numbers first: the counters commit on their own, outside the approve
+        // transaction, so a rolled-back approve may leave a gap but never repeats a number (#26389).
         String deptId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Transfer Issue - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
             deptId = getBillNumberBean().departmentBillNumberGeneratorYearlyWithPrefixDeptInsYearCount(
@@ -716,43 +729,40 @@ public class TransferIssueForRequestsController implements Serializable {
                     BillType.PharmacyTransferIssue, BillClassType.BilledBill, BillNumberSuffix.PHTI);
         }
 
-        fresh.setDeptId(deptId);
-        fresh.setInsId(insId);
-        fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE);
-
-        // Calculate finance totals from freshItems (avoid lazy-loading the full bill collection
-        // which includes CascadeType.ALL + orphanRemoval and could cause unintended deletions)
-        if (fresh.getBillFinanceDetails() == null) {
-            fresh.setBillFinanceDetails(new BillFinanceDetails());
+        final Long draftId = fresh.getId();
+        // The draft's own request (the lock key), not the session field: another tab
+        // can point requestedBill at a different request (#26389).
+        final Long requestId = lockedRequestId;
+        final com.divudi.core.entity.WebUser approver = sessionController.getLoggedUser();
+        final com.divudi.core.entity.Department issuingDepartment = sessionController.getDepartment();
+        final String finalDeptId = deptId;
+        final String finalInsId = insId;
+        TransferIssueDraftApproveService.Result result;
+        try {
+            // One transaction for every write: checked flag, stock, request lines,
+            // totals, request reference. A failure rolls all of it back (#26389).
+            result = pharmacyBean.runStockSave(() -> transferIssueDraftApproveService.approve(
+                    draftId, lockedRequestId, requestId, approver, issuingDepartment, finalDeptId, finalInsId));
+        } catch (TransferIssueDraftApproveException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            // Includes EJBException: the container rolled the approve back.
+            LOGGER.log(Level.SEVERE, "Draft transfer issue approve failed and was rolled back", e);
+            JsfUtil.addErrorMessage("Approve failed. Nothing was saved. Try again.");
+            return;
         }
-        double retailTotal = 0.0, purchaseTotal = 0.0, costTotal = 0.0;
-        for (BillItem bi : freshItems) {
-            if (bi.getPharmaceuticalBillItem() == null || bi.getPharmaceuticalBillItem().getItemBatch() == null) {
-                continue;
+        fresh = result.getBill();
+        List<BillItem> freshItems = result.getBillItems();
+
+        Long approvedRequestId = fresh.getReferenceBill() != null ? fresh.getReferenceBill().getId() : requestId;
+        if (requestedBill != null && requestedBill.getId() != null
+                && requestedBill.getId().equals(approvedRequestId)) {
+            if (requestedBill.getForwardReferenceBills() != null
+                    && !requestedBill.getForwardReferenceBills().contains(fresh)) {
+                requestedBill.getForwardReferenceBills().add(fresh);
             }
-            double qty = bi.getPharmaceuticalBillItem().getQty();
-            retailTotal += bi.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate() * qty;
-            purchaseTotal += bi.getPharmaceuticalBillItem().getItemBatch().getPurcahseRate() * qty;
-            costTotal += bi.getPharmaceuticalBillItem().getItemBatch().getCostRate() * qty;
-        }
-        fresh.getBillFinanceDetails().setTotalRetailSaleValue(BigDecimal.valueOf(retailTotal));
-        fresh.getBillFinanceDetails().setTotalPurchaseValue(BigDecimal.valueOf(purchaseTotal));
-        fresh.getBillFinanceDetails().setTotalCostValue(BigDecimal.valueOf(costTotal));
-
-        getBillFacade().edit(fresh);
-
-        // Update the transfer request reference
-        if (requestedBill != null) {
-            requestedBill.getForwardReferenceBills().add(fresh);
-            getBillFacade().edit(requestedBill);
-
-            // Check if transfer request is now fully issued
-            Bill freshRequest = getBillFacade().findWithoutCache(requestedBill.getId());
-            if (freshRequest != null && !freshRequest.isFullyIssued() && isFullyIssued(freshRequest)) {
-                freshRequest.setFullyIssued(true);
-                freshRequest.setFullyIssuedAt(new Date());
-                freshRequest.setFullyIssuedBy(sessionController.getLoggedUser());
-                getBillFacade().edit(freshRequest);
+            if (result.isRequestFullyIssued()) {
                 requestedBill.setFullyIssued(true);
             }
         }
@@ -877,6 +887,85 @@ public class TransferIssueForRequestsController implements Serializable {
     }
 
     public synchronized void settle() {
+        if (!renderedRequestMatches(postedRenderedRequestId(), requestBillIdForLock())) {
+            JsfUtil.addErrorMessage("The request changed in another tab. Open the request again.");
+            return;
+        }
+        // Same lock as approveDraftIssue(): the live over-issue check, the stock moves
+        // and the remaining-quantity updates must not interleave with another user on
+        // the same request (#26369). The bill number is made inside, after the check.
+        Long lockedRequestId = requestBillIdForLock();
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            settleLocked(lockedRequestId);
+        }
+    }
+
+    /**
+     * Id of the request this bean holds now. The page posts it back as the request
+     * parameter "renderedRequestId" on the Issue and Approve buttons. Creates nothing.
+     */
+    public Long getRenderedRequestId() {
+        return requestBillIdForLock();
+    }
+
+    private String postedRenderedRequestId() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        return fc.getExternalContext().getRequestParameterMap().get("renderedRequestId");
+    }
+
+    /**
+     * True when the request id the page was rendered for equals the id the bean holds now.
+     * A missing, unparsable or different id fails. Pure, so it can be unit tested (#26369).
+     */
+    static boolean renderedRequestMatches(String posted, Long current) {
+        if (posted == null || current == null) {
+            return false;
+        }
+        try {
+            return current.equals(Long.valueOf(posted.trim()));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True when the request in memory is the one the lock was taken for: the requested bill
+     * id equals the locked id and every line that points at a request line belongs to that
+     * request. Lines with no request line are skipped. Pure, so it can be unit tested (#26369).
+     */
+    static boolean requestMatchesLock(Long lockedRequestId, Bill requested, List<BillItem> lines) {
+        if (lockedRequestId == null || requested == null
+                || !lockedRequestId.equals(requested.getId())) {
+            return false;
+        }
+        if (lines == null) {
+            return true;
+        }
+        for (BillItem line : lines) {
+            if (line == null || line.getReferanceBillItem() == null) {
+                continue;
+            }
+            Bill owner = line.getReferanceBillItem().getBill();
+            if (owner == null || !lockedRequestId.equals(owner.getId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void settleLocked(Long lockedRequestId) {
+        if (!requestMatchesLock(lockedRequestId, requestedBill, billItems)) {
+            JsfUtil.addErrorMessage("The request changed while waiting. Open the request again.");
+            return;
+        }
         if (!isAuthorized("SETTLE_ISSUE", "PharmacyIssueForRequestFinalize")) {
             return;
         }
@@ -959,6 +1048,13 @@ public class TransferIssueForRequestsController implements Serializable {
         String stockError = findInsufficientStockError();
         if (stockError != null) {
             JsfUtil.addErrorMessage(stockError);
+            return;
+        }
+
+        // Over-issue guard: sum all lines per requested item and compare with the LIVE
+        // remaining qty in the database. The per-line check above uses a value read at
+        // page load, so it cannot see other lines of the same item or a later issue.
+        if (!validateNoOverIssueAgainstLiveRemaining(getBillItems())) {
             return;
         }
 
@@ -1748,6 +1844,141 @@ public class TransferIssueForRequestsController implements Serializable {
 
     public void setItemForSubstitution(BillItem itemForSubstitution) {
         this.itemForSubstitution = itemForSubstitution;
+    }
+
+    /**
+     * Reads the department stock fresh (cache bypassed) and checks it covers the qty of the
+     * draft lines, summed per stock row. Shows the same text the approve service uses.
+     */
+    private boolean draftStockIsEnoughLive(List<BillItem> lines) {
+        Map<Long, Double> needed = new java.util.LinkedHashMap<>();
+        Map<Long, String> names = new HashMap<>();
+        if (lines != null) {
+            for (BillItem bi : lines) {
+                if (bi == null || bi.getPharmaceuticalBillItem() == null
+                        || bi.getPharmaceuticalBillItem().getStock() == null
+                        || bi.getPharmaceuticalBillItem().getStock().getId() == null
+                        || bi.getPharmaceuticalBillItem().getQty() == 0.0) {
+                    continue;
+                }
+                Long stockId = bi.getPharmaceuticalBillItem().getStock().getId();
+                needed.merge(stockId, Math.abs(bi.getPharmaceuticalBillItem().getQty()), Double::sum);
+                names.putIfAbsent(stockId, bi.getItem() != null ? bi.getItem().getName() : "one of the items");
+            }
+        }
+        boolean ok = true;
+        for (Map.Entry<Long, Double> e : needed.entrySet()) {
+            Stock live = stockFacade.findWithoutCache(e.getKey());
+            double available = (live == null || live.getStock() == null) ? 0.0 : live.getStock();
+            if (available < e.getValue()) {
+                JsfUtil.addErrorMessage(names.get(e.getKey())
+                        + ": not enough stock to issue. Nothing was saved. Check the stock and try again.");
+                ok = false;
+            }
+        }
+        return ok;
+    }
+
+    private List<BillItem> loadDraftIssueItems(Bill draft) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("bill", draft);
+        return getBillItemFacade().findByJpql(
+                "SELECT bi FROM BillItem bi WHERE bi.bill=:bill AND bi.retired=false ORDER BY bi.searialNo",
+                params);
+    }
+
+    /**
+     * Quantity a line will issue: the user-entered qty if present, otherwise the line qty.
+     * Always positive. Pure, so it can be unit tested.
+     */
+    static double issuingQtyOfLine(BillItem bi) {
+        if (bi == null) {
+            return 0.0;
+        }
+        BillItemFinanceDetails f = bi.getBillItemFinanceDetails();
+        if (f != null && f.getQuantity() != null) {
+            return Math.abs(f.getQuantity().doubleValue());
+        }
+        return Math.abs(bi.getQty());
+    }
+
+    /**
+     * Sums the issuing qty of all lines per requested bill item id (lines with qty > 0 only).
+     * Lines without a reference item are ignored. Pure, so it can be unit tested.
+     */
+    static Map<Long, Double> sumIssuingQtyByRequestItem(List<BillItem> lines) {
+        Map<Long, Double> sums = new java.util.LinkedHashMap<>();
+        if (lines == null) {
+            return sums;
+        }
+        for (BillItem line : lines) {
+            if (line == null || line.getReferanceBillItem() == null
+                    || line.getReferanceBillItem().getId() == null) {
+                continue;
+            }
+            double qty = issuingQtyOfLine(line);
+            if (qty <= 0) {
+                continue;
+            }
+            sums.merge(line.getReferanceBillItem().getId(), qty, Double::sum);
+        }
+        return sums;
+    }
+
+    static boolean exceedsRemaining(double totalIssuing, double liveRemaining) {
+        return totalIssuing > liveRemaining + 0.001;
+    }
+
+    /**
+     * Compares the total issuing qty per requested item with the remaining qty computed
+     * live from the database. Nothing is persisted yet when this runs.
+     * Remaining = requested qty - net issued, using the same rule as the page load
+     * (PharmacyCalculation.getBulkCalculationsForBillItems: PHARMACY_ISSUE bill items
+     * less PHARMACY_ISSUE_CANCELLED, retired excluded). The persisted remainingQty column
+     * is not used: it is maintained by a read-modify-write and may be stale.
+     * A draft being finalized or approved is PHARMACY_ISSUE_PRE, so it does not count itself.
+     * If the live read fails, the issue is blocked.
+     */
+    private boolean validateNoOverIssueAgainstLiveRemaining(List<BillItem> lines) {
+        Map<Long, Double> sums = sumIssuingQtyByRequestItem(lines);
+        if (sums.isEmpty()) {
+            return true;
+        }
+        Map<Long, BillItem> requestItems = new java.util.LinkedHashMap<>();
+        Map<Long, String> names = new HashMap<>();
+        for (BillItem line : lines) {
+            if (line != null && line.getReferanceBillItem() != null
+                    && line.getReferanceBillItem().getId() != null) {
+                Long id = line.getReferanceBillItem().getId();
+                requestItems.putIfAbsent(id, line.getReferanceBillItem());
+                if (line.getItem() != null) {
+                    names.putIfAbsent(id, line.getItem().getName());
+                }
+            }
+        }
+        java.util.Map<Long, com.divudi.core.data.dto.BillItemCalculationDTO> live;
+        try {
+            live = getPharmacyCalculation().getBulkCalculationsForBillItems(
+                    new ArrayList<>(requestItems.values()), BillTypeAtomic.PHARMACY_ISSUE);
+        } catch (RuntimeException ex) {
+            live = null;
+        }
+        boolean ok = true;
+        for (Map.Entry<Long, Double> e : sums.entrySet()) {
+            com.divudi.core.data.dto.BillItemCalculationDTO dto = live != null ? live.get(e.getKey()) : null;
+            if (dto == null || dto.getRemainingQty() == null) {
+                JsfUtil.addErrorMessage("Could not check remaining quantity; try again.");
+                return false;
+            }
+            double liveRemaining = dto.getRemainingQty();
+            if (exceedsRemaining(e.getValue(), liveRemaining)) {
+                String name = names.get(e.getKey()) != null ? names.get(e.getKey()) : "one of the items";
+                JsfUtil.addErrorMessage(name + ": issue qty " + String.format("%.2f", e.getValue())
+                        + " exceeds remaining requested qty " + String.format("%.2f", liveRemaining));
+                ok = false;
+            }
+        }
+        return ok;
     }
 
     public double getRemainingQuantityForItem(BillItem referenceItem) {

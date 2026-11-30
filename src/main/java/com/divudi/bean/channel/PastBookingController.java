@@ -391,6 +391,10 @@ public class PastBookingController implements Serializable, ControllerWithPatien
         return "/channel/manage_booking_past?faces-redirect=true";
     }
 
+    public String navigateToChannelBooking() {
+        return "/channel/channel_booking?faces-redirect=true";
+    }
+
     public String navigateBackToPastBookings() {
         return "/channel/past_channel_booking?faces-redirect=true";
     }
@@ -1500,7 +1504,7 @@ public class PastBookingController implements Serializable, ControllerWithPatien
                 return true;
             }
 
-            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCredit()) {
+            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCreditLimit()) {
                 errorText = "Agency Balance is Not Enough";
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
