@@ -3450,7 +3450,8 @@ public class PatientInvestigationController implements Serializable {
         }
         jpql += " ORDER BY r.id DESC";
         params.put("ret", false);
-        patientReports = patientReportFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated
@@ -3910,7 +3911,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
 
-        items = getFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void listPatientInvestigationsForCcs() {
@@ -6369,7 +6371,8 @@ public class PatientInvestigationController implements Serializable {
         params.put("ret", false);
         params.put("bill", bill);
 
-        items = getFacade().findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void navigateToSamplesFromSelectedBill(Bill bill) {
@@ -6407,7 +6410,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("pi", patientInvestigation);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     public void navigateToPatientReportsFromSelectedBill(Bill bill) {
@@ -6424,7 +6428,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("bill", bill);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated
