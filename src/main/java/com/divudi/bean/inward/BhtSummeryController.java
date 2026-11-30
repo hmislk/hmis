@@ -245,6 +245,10 @@ public class BhtSummeryController implements Serializable {
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
+    private static final String FINAL_BILL_SAVED_ELSEWHERE_MESSAGE = "A final bill is already saved for this admission,"
+            + " possibly in another session. Nothing was changed. Open the Interim Bill again to see the current state.";
+    private static final String DISCHARGED_ELSEWHERE_MESSAGE = "This admission was already discharged, possibly in another session."
+            + " Nothing was changed. Open the Interim Bill again to see the current state.";
 
     private boolean creatingNewVersion;
     //////////////////////////
@@ -4376,6 +4380,26 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
+        if (getPatientEncounter().getId() == null) {
+            return;
+        }
+
+        // The page's copy of the admission can be older than the database:
+        // another session may have discharged it or saved its final bill (#26394).
+        PatientEncounter inDatabase = getPatientEncounterFacade().findWithoutCache(getPatientEncounter().getId());
+        if (inDatabase == null) {
+            JsfUtil.addErrorMessage("This admission could not be found. Open the Interim Bill again.");
+            return;
+        }
+        if (isFinalizedInDatabase()) {
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return;
+        }
+        if (inDatabase.isDischarged()) {
+            JsfUtil.addErrorMessage(DISCHARGED_ELSEWHERE_MESSAGE);
+            return;
+        }
+
         if (date == null) {
             JsfUtil.addErrorMessage("Please Enter the Date");
             return;
@@ -4407,8 +4431,6 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
-        finalizeRunningTimedServices(date);
-
         if (!getPatientEncounter().isClinicallyDischarged()) {
             JsfUtil.addErrorMessage("Warning: Clinical discharge has not been confirmed for this patient.");
         }
@@ -4430,13 +4452,37 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
-        getPatientEncounter().setDateOfDischarge(date);
-        getDischargeController().setCurrent((Admission) getPatientEncounter());
-        getDischargeController().discharge();
+        // Save a fresh copy read under the final-bill lock, never the page's copy:
+        // merging the page's copy wrote its old values back (#26394).
+        final Date dischargeDate = date;
+        final Long encounterId = getPatientEncounter().getId();
+        Object outcome = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+            if (isFinalizedInDatabase()) {
+                return FINAL_BILL_SAVED_ELSEWHERE_MESSAGE;
+            }
+            PatientEncounter fresh = getPatientEncounterFacade().findWithoutCache(encounterId);
+            if (!(fresh instanceof Admission)) {
+                return "This admission could not be found. Open the Interim Bill again.";
+            }
+            if (fresh.isDischarged()) {
+                return DISCHARGED_ELSEWHERE_MESSAGE;
+            }
+            // Stop running timed services only when the discharge is accepted,
+            // in the same transaction, so a refused discharge changes nothing.
+            finalizeRunningTimedServices(dischargeDate);
+            fresh.setDateOfDischarge(dischargeDate);
+            getDischargeController().setCurrent((Admission) fresh);
+            getDischargeController().discharge();
+            return fresh;
+        });
+        if (!(outcome instanceof PatientEncounter)) {
+            JsfUtil.addErrorMessage((String) outcome);
+            return;
+        }
 
         JsfUtil.addSuccessMessage("Patient  Discharged");
 
-        setPatientEncounter(getPatientEncounter());
+        setPatientEncounter((PatientEncounter) outcome);
         createTables();
     }
 
@@ -4722,6 +4768,14 @@ public class BhtSummeryController implements Serializable {
         // A New Version that was started and abandoned must not lift the
         // finalized guard for this ordinary settle.
         creatingNewVersion = false;
+
+        // Check the database before createTables(): that recalculates and saves,
+        // so a page opened before a final bill saved in another session must
+        // stop here, not after the recalculation (#26394).
+        if (isFinalizedInDatabase()) {
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return "";
+        }
 
         if (!getPatientEncounter().isDischarged()) {
             JsfUtil.addErrorMessage(" Please Discharge This Patient ");
@@ -7025,15 +7079,37 @@ public class BhtSummeryController implements Serializable {
         if (patientEncounter == null || patientEncounter.getId() == null) {
             return;
         }
+        Date processedAt = new Date();
         patientEncounter.setLastProcessBy(sessionController.getLoggedUser());
-        patientEncounter.setLastProcessAt(new Date());
+        patientEncounter.setLastProcessAt(processedAt);
         patientEncounter.setTotalAtFinalProcessing(grantTotal);
         patientEncounter.setTotalPatientPaidAtFinalProcessing(paidByPatient);
         patientEncounter.setTotalCompanyPaidAtFinalProcessing(paidByCompany);
         patientEncounter.setDiscountAvailableAtFinalProcessing(discount);
         patientEncounter.setAmountDueAtFinalProcessing(due);
-        patientEncounterFacade.edit(patientEncounter);
-        System.out.println("Update Last Processing Details of " + patientEncounter.getBhtNo());
+        // Write only the seven snapshot columns. Merging the page's copy of the
+        // admission wrote every field back, so a page opened before a final bill
+        // or a discharge saved in another session undid them (#26394).
+        Map<String, Object> params = new HashMap<>();
+        params.put("by", sessionController.getLoggedUser());
+        params.put("at", processedAt);
+        params.put("total", grantTotal);
+        params.put("patientPaid", paidByPatient);
+        params.put("companyPaid", paidByCompany);
+        params.put("discount", discount);
+        params.put("due", due);
+        params.put("id", patientEncounter.getId());
+        // A failure propagates, as the old edit() did: inside a final-bill
+        // transaction it rolls that back, so it is not hidden in a log.
+        patientEncounterFacade.updateByJpql("update PatientEncounter pe set"
+                + " pe.lastProcessBy = :by,"
+                + " pe.lastProcessAt = :at,"
+                + " pe.totalAtFinalProcessing = :total,"
+                + " pe.totalPatientPaidAtFinalProcessing = :patientPaid,"
+                + " pe.totalCompanyPaidAtFinalProcessing = :companyPaid,"
+                + " pe.discountAvailableAtFinalProcessing = :discount,"
+                + " pe.amountDueAtFinalProcessing = :due"
+                + " where pe.id = :id", params);
     }
 
     public void changeIsMade() {
