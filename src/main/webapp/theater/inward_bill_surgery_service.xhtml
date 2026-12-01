@@ -1,4 +1,4 @@
-﻿<?xml version='1.0' encoding='UTF-8' ?>
+<?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
                 template="/resources/template/template.xhtml"
@@ -403,6 +403,7 @@
                         <p:commandButton value="New Bill" ajax="false" action="#{billBhtController.resetBillData()}"  >
                         </p:commandButton>
                         <p:commandButton ajax="false" value="Batch Cancel" action="#{billBhtController.cancellAll}" style="float: right;"
+                                         disabled="#{not billBhtController.hasCancellableBills}"
                                          onclick="if (!confirm('Are you sure you want to Cancel This Bill ?'))
                                                      return false;"/>
                     </div>
@@ -422,6 +423,9 @@
                                             <div class="receiptno" >
                                                 <h:outputLabel value="#{bill.insId}">
                                                 </h:outputLabel>
+                                                <h:outputLabel value="Cancelled"
+                                                               rendered="#{bill.cancelled}"
+                                                               style="color: red; font-weight: bold; margin-left: 8px;"/>
                                             </div>
 
                                             <div class="billdate" >
