@@ -446,6 +446,7 @@ public class PatientReportController implements Serializable {
             }
             currentPatientReport = getFacade().find(decoded[0]);
         }
+            rememberLoadedValues();
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
         // accepted. Their 1-month TTL lapsed after 2026-07-09, so none remain
         // valid, and the fixed key is public in the repository. A non-HMAC token
@@ -760,6 +761,7 @@ public class PatientReportController implements Serializable {
         }
         currentPatientReport = r;
         if (currentPatientReport != null && currentPatientReport.getApproveUser() != null) {
+        rememberLoadedValues();
             getStaffController().setCurrent(currentPatientReport.getApproveUser().getStaff());
         } else {
             getStaffController().setCurrent(null);
@@ -2855,6 +2857,8 @@ public class PatientReportController implements Serializable {
         getFacade().edit(freshReport);
         currentPatientReport = freshReport;
         return true;
+        // Same report, fresh copy: its values are the database values now.
+        rememberLoadedValues();
     }
 
     public void reportExport() {
@@ -3729,6 +3733,7 @@ public class PatientReportController implements Serializable {
      * faces-redirect suffix). Microbiology reports open in their own page; all
      * other reports open in the general patient report page.
      */
+        rememberLoadedValues();
     public String patientReportPageFor(PatientReport patientReport) {
         if (patientReport != null
                 && patientReport.getTransInvestigation() != null
@@ -3794,6 +3799,7 @@ public class PatientReportController implements Serializable {
             if (configOptionApplicationController.getBooleanValueByKey("Obtaining the report format related to the logged-in department's site.", false)) {
                 avalilableReportFormats = reportFormatController.fillReportFormatsForLoggedDepartmentSite(patientReport);
 
+        rememberLoadedValues();
                 if (!avalilableReportFormats.isEmpty()) {
                     if (avalilableReportFormats.size() >= 1) {
                         patientReport.setReportFormat(avalilableReportFormats.get(0));
