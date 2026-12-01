@@ -199,8 +199,10 @@ public class MultiplePaymentSplitService {
         long used = 0;
         if (weightTotal > 0) {
             for (int i = 0; i < n; i++) {
-                cents[i] = targetCents * weights[i] / weightTotal;
-                remainders[i] = targetCents * weights[i] % weightTotal;
+                java.math.BigInteger[] qr = java.math.BigInteger.valueOf(targetCents).multiply(java.math.BigInteger.valueOf(weights[i]))
+                        .divideAndRemainder(java.math.BigInteger.valueOf(weightTotal));
+                cents[i] = qr[0].longValue();
+                remainders[i] = qr[1].longValue();
                 used += cents[i];
             }
         }

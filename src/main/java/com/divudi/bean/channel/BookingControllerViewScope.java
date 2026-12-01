@@ -3077,7 +3077,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         if (configOptionApplicationController.getBooleanValueByKey("Automatically Load and Display the Refund Amount Upon Page Load")) {
             if (configOptionApplicationController.getBooleanValueByKey("Disable Hospital Fee Refunds")) {
-                for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
+                for (BillFee bf : autoLoadRefundFees(bs.getBill())) {
                     if (!(bf.getFee().getFeeType() == FeeType.OwnInstitution)) {
                         copyValue(bf);
                         calRefundTotal();
@@ -3085,7 +3085,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     }
                 }
             } else {
-                for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
+                for (BillFee bf : autoLoadRefundFees(bs.getBill())) {
                     copyValue(bf);
                     calRefundTotal();
                     checkRefundTotal();
@@ -3155,7 +3155,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         
         if (configOptionApplicationController.getBooleanValueByKey("Automatically Load and Display the Refund Amount Upon Page Load")) {
             if (configOptionApplicationController.getBooleanValueByKey("Disable Hospital Fee Refunds")) {
-                for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
+                for (BillFee bf : autoLoadRefundFees(bs.getBill())) {
                     if (!(bf.getFee().getFeeType() == FeeType.OwnInstitution)) {
                         copyValue(bf);
                         calRefundTotal();
@@ -3163,7 +3163,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     }
                 }
             } else {
-                for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
+                for (BillFee bf : autoLoadRefundFees(bs.getBill())) {
                     copyValue(bf);
                     calRefundTotal();
                     checkRefundTotal();
@@ -9524,6 +9524,24 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         billFacade.edit(b);
 
         billItemFacade.edit(bt);
+    }
+
+    /**
+     * The fees the automatic refund load fills: the same fees the Refund table
+     * sums (the reference bill fees for an online booking), without zero fees (#26378).
+     */
+    private List<BillFee> autoLoadRefundFees(Bill bill) {
+        List<BillFee> own = bill.getBillFeesWIthoutZeroValue();
+        if (bill.getReferenceBill() == null || bill.getReferenceBill().getOnlineBooking() == null) {
+            return own;
+        }
+        List<BillFee> result = new ArrayList<>();
+        for (BillFee bf : ChannelRefundRules.refundFees(bill, bill.getBillFees())) {
+            if (bf.getFeeValue() > 0 || bf.getFeeDiscount() > 0) {
+                result.add(bf);
+            }
+        }
+        return result;
     }
 
     public void calRefundTotal() {

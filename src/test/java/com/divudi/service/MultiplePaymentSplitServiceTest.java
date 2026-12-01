@@ -529,4 +529,13 @@ class MultiplePaymentSplitServiceTest {
         assertTrue(MultiplePaymentSplitService.drawerCovers(500.0, -500.0));
         assertFalse(MultiplePaymentSplitService.drawerCovers(499.99, 500.0));
     }
+
+    @Test
+    void amountsByShareDoesNotOverflowOnLargeAmounts() {
+        List<Double> amounts = MultiplePaymentSplitService.amountsByShare(
+                40000000.0, java.util.Arrays.asList(40000000.0, 40000000.0));
+        assertEquals(2, amounts.size());
+        assertEquals(20000000.0, amounts.get(0), 0.001);
+        assertEquals(20000000.0, amounts.get(1), 0.001);
+    }
 }
