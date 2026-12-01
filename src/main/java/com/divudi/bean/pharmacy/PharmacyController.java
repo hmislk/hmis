@@ -2,9 +2,10 @@
  * Open Hospital Management Information System
  *
  * Dr M H B Ariyaratne
- * Acting Consultant (Health Informatics)
+ * Consultant (Health Informatics)
  * (94) 71 5812399
- * (94) 71 5812399
+ * buddhika.ari@gmail.com
+ *
  */
 package com.divudi.bean.pharmacy;
 
@@ -43,7 +44,15 @@ import com.divudi.core.light.pharmacy.PharmaceuticalItemLight;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyService;
 import com.divudi.service.BillService;
-import com.itextpdf.text.*;
+import com.itextpdf.text.BaseColor;
+import com.itextpdf.text.Document;
+import com.itextpdf.text.DocumentException;
+import com.itextpdf.text.Element;
+//import com.itextpdf.text.Font;
+import com.itextpdf.text.FontFactory;
+import com.itextpdf.text.PageSize;
+import com.itextpdf.text.Paragraph;
+import com.itextpdf.text.Phrase;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
@@ -82,6 +91,8 @@ import com.divudi.bean.common.PageMetadataRegistry;
 import com.divudi.core.data.admin.ConfigOptionInfo;
 import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.usermodel.XSSFRow;
 
 /**
  * @author Dr. M. H. B. Ariyaratne, MBBS, MSc, MD(Health Informatics) Acting
@@ -200,6 +211,8 @@ public class PharmacyController implements Serializable {
     private List<BillItem> directPurchase;
     private List<PharmacyItemPurchaseDTO> directPurchaseDtos;
     private List<Bill> bills;
+    // GRN Summary Report "Stock Amount" column — bill.id -> summed BillItemFinanceDetails.valueAtPurchaseRate. See #23170.
+    private Map<Long, BigDecimal> grnStockAmountsByBillId;
     List<ItemTransactionSummeryRow> itemTransactionSummeryRows;
     private int managePharamcyReportIndex = -1;
     double persentage;
@@ -250,6 +263,11 @@ public class PharmacyController implements Serializable {
     private Institution fromInstitution;
     private PaymentMethod paymentMethod;
     private String reportType;
+    // Purchase-type filter for the GRN Summary Report page (grn_summary_report.xhtml).
+    // "grn" = GRNs + GRN cancellations, "direct" = Direct Purchases + their cancellations,
+    // "grnReturn" = GRN Returns, "directReturn" = Direct Purchase Returns,
+    // null/unset = all of them. Issues #22984, #24107.
+    private String purchaseType;
     private double totalCreditPurchaseValue;
     private double totalCashPurchaseValue;
     private double totalCashCostValue;
@@ -2312,6 +2330,25 @@ public class PharmacyController implements Serializable {
                 JsfUtil.addErrorMessage(e, " Something Went Worng!");
             }
 
+            // For detailReport, eagerly fetch billItems and their associations to avoid
+            // LazyInitializationException when the JSF view iterates row.billItems
+            if ("detailReport".equals(reportType) && bills != null && !bills.isEmpty()) {
+                List<Long> ids = bills.stream().map(Bill::getId).collect(Collectors.toList());
+                String fetchJpql = "SELECT DISTINCT b FROM Bill b"
+                        + " LEFT JOIN FETCH b.billItems bi"
+                        + " LEFT JOIN FETCH bi.pharmaceuticalBillItem pbi"
+                        + " LEFT JOIN FETCH pbi.itemBatch"
+                        + " WHERE b.id IN :ids"
+                        + " ORDER BY b.id DESC";
+                Map<String, Object> fetchParams = new HashMap<>();
+                fetchParams.put("ids", ids);
+                try {
+                    bills = getBillFacade().findByJpql(fetchJpql, fetchParams);
+                } catch (Exception e) {
+                    Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Error eagerly fetching bill items for detail report", e);
+                }
+            }
+
             // Use simplified calculation for detailReport and summeryReport, standard for others
             if ("detailReport".equals(reportType) || "summeryReport".equals(reportType)) {
                 calculateTotalsForDetailReport(bills);
@@ -2457,7 +2494,33 @@ public class PharmacyController implements Serializable {
         filters.put("Payment Method", paymentMethod != null ? paymentMethod.getLabel() : "All");
         filters.put("Supplier", fromInstitution != null ? fromInstitution.getName() : "All");
         filters.put("report type", reportType != null ? reportType : "All");
-       
+
+
+        return filters;
+    }
+
+    /**
+     * Filters map for the standalone GRN Summary Report page
+     * (reports/inventoryReports/grn_summary_report.xhtml), which only exposes
+     * From/To Date, Institution, Site, Department/Store, Payment Mode and
+     * Purchase Type as inputs. {@link #getFiltersForGRNDetailReport()} lists
+     * fields (Department Type, Category, Dosage Form, Supplier) that belong to
+     * the older combined GRN/Direct Purchase report (grn.xhtml) and are not
+     * present on this page — using it here showed those as "All" on every PDF
+     * and Excel export regardless of what the user actually filtered by. See
+     * issue #23170.
+     */
+    public Map<String, Object> getFiltersForGRNSummaryReport() {
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+        Map<String, Object> filters = new LinkedHashMap<>();
+
+        filters.put("From Date", fromDate != null ? sdf.format(fromDate) : "None");
+        filters.put("To Date", toDate != null ? sdf.format(toDate) : "None");
+        filters.put("Institution", institution != null ? institution.getName() : "All Institutions");
+        filters.put("Site", site != null ? site.getName() : "All Sites");
+        filters.put("Department/Store", dept != null ? dept.getName() : "All Departments");
+        filters.put("Payment Mode", paymentMethod != null ? paymentMethod.getLabel() : "All Modes");
+        filters.put("Purchase Type", grnSummaryPurchaseTypeLabel());
 
         return filters;
     }
@@ -10315,25 +10378,49 @@ public class PharmacyController implements Serializable {
     public void generateGrnReport() {
         resetFields();
 
+        // Each option covers a purchase type together with its own reversals, so the
+        // period total nets correctly: a cancellation is counted in the period its
+        // cancellation bill was made, whether the original GRN / Direct Purchase falls
+        // inside the period or before the From date. Issue #24107.
+        boolean allTypes = purchaseType == null || purchaseType.trim().isEmpty();
         List<BillTypeAtomic> bta = new ArrayList<>();
-
-        bta.add(BillTypeAtomic.PHARMACY_GRN);
-        bta.add(BillTypeAtomic.PHARMACY_GRN_RETURN);
-        bta.add(BillTypeAtomic.PHARMACY_GRN_CANCELLED);
-        bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE);
-        bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED);
-        bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND);
+        if (allTypes || "grn".equals(purchaseType)) {
+            bta.add(BillTypeAtomic.PHARMACY_GRN);
+            bta.add(BillTypeAtomic.PHARMACY_GRN_CANCELLED);
+        }
+        if (allTypes || "direct".equals(purchaseType)) {
+            bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE);
+            bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED);
+        }
+        if (allTypes || "grnReturn".equals(purchaseType)) {
+            bta.add(BillTypeAtomic.PHARMACY_GRN_RETURN);
+            // Deprecated legacy GRN return type, still present in older databases.
+            bta.add(BillTypeAtomic.PHARMACY_GRN_REFUND);
+        }
+        if (allTypes || "directReturn".equals(purchaseType)) {
+            bta.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND);
+        }
 
         bills = new ArrayList<>();
 
+        // Returns count only once approved: unapproved ones never moved stock (issue
+        // #24110). GRNs / Direct Purchases count only once they carry a bill number:
+        // unnumbered ones are saved drafts that never moved stock. Cancellations and
+        // legacy PHARMACY_GRN_REFUND bills (from a flow with no approval step) always count.
         String sql = "SELECT b FROM Bill b "
                 + " WHERE b.retired = false"
                 + " and b.billTypeAtomic In :btas"
-                + " and b.createdAt between :fromDate and :toDate";
+                + " and b.createdAt between :fromDate and :toDate"
+                + " and ((b.billTypeAtomic IN :returnBtas AND b.completed = true)"
+                + " or (b.billTypeAtomic IN :purchaseBtas AND b.deptId IS NOT NULL)"
+                + " or b.billTypeAtomic IN :alwaysIncludedBtas)";
 
         Map<String, Object> tmp = new HashMap<>();
 
         tmp.put("btas", bta);
+        tmp.put("returnBtas", Arrays.asList(BillTypeAtomic.PHARMACY_GRN_RETURN, BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND));
+        tmp.put("purchaseBtas", Arrays.asList(BillTypeAtomic.PHARMACY_GRN, BillTypeAtomic.PHARMACY_DIRECT_PURCHASE));
+        tmp.put("alwaysIncludedBtas", Arrays.asList(BillTypeAtomic.PHARMACY_GRN_CANCELLED, BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED, BillTypeAtomic.PHARMACY_GRN_REFUND));
         tmp.put("fromDate", getFromDate());
         tmp.put("toDate", getToDate());
 
@@ -10362,6 +10449,7 @@ public class PharmacyController implements Serializable {
             tmp.put("supplier", fromInstitution);
             List<BillTypeAtomic> refundBtas = new ArrayList<>();
             refundBtas.add(BillTypeAtomic.PHARMACY_GRN_RETURN);
+            refundBtas.add(BillTypeAtomic.PHARMACY_GRN_REFUND);
             refundBtas.add(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND);
             tmp.put("refundBtas", refundBtas);
         }
@@ -10399,6 +10487,218 @@ public class PharmacyController implements Serializable {
         } catch (Exception e) {
             JsfUtil.addErrorMessage(e, " Something Went Worng!");
         }
+
+        loadGrnStockAmounts();
+    }
+
+    /**
+     * Batch-computes the "Stock Amount" (value at purchase rate) for each bill
+     * currently loaded into {@link #bills}, summed from BillItemFinanceDetails.
+     * <p>
+     * Bill-level BillFinanceDetails.totalPurchaseValue is only populated via the
+     * GRN Costing workflow (see GrnCostingController) or the GRN BFD backfill
+     * service, so most GRNs never carry an aggregate on the bill itself. Summing
+     * from the line-level finance details (already populated at GRN receipt time
+     * for every bill item) avoids depending on that separate workflow having run.
+     * See issue #23170.
+     */
+    private void loadGrnStockAmounts() {
+        grnStockAmountsByBillId = new HashMap<>();
+        if (bills == null || bills.isEmpty()) {
+            return;
+        }
+        List<Long> billIds = new ArrayList<>();
+        for (Bill b : bills) {
+            if (b.getId() != null) {
+                billIds.add(b.getId());
+            }
+        }
+        if (billIds.isEmpty()) {
+            return;
+        }
+        String stockAmountJpql = "SELECT bi.bill.id, SUM(bi.billItemFinanceDetails.valueAtPurchaseRate) "
+                + " FROM BillItem bi "
+                + " WHERE bi.bill.id IN :billIds AND bi.retired = false "
+                + " GROUP BY bi.bill.id";
+        Map<String, Object> stockAmountParams = new HashMap<>();
+        stockAmountParams.put("billIds", billIds);
+        try {
+            List<Object[]> rows = getBillItemFacade().findObjectsArrayByJpql(stockAmountJpql, stockAmountParams, TemporalType.TIMESTAMP);
+            if (rows != null) {
+                for (Object[] row : rows) {
+                    if (row[0] != null && row[1] != null) {
+                        grnStockAmountsByBillId.put((Long) row[0], (BigDecimal) row[1]);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Error computing GRN stock amounts", e);
+        }
+    }
+
+    /**
+     * "Stock Amount" for a single bill row on the GRN Summary Report — see
+     * {@link #loadGrnStockAmounts()}. Falls back to zero when nothing was
+     * posted to stock (e.g. cancelled bills with no surviving bill items).
+     */
+    public BigDecimal getGrnStockAmount(Bill bill) {
+        if (bill == null || bill.getId() == null || grnStockAmountsByBillId == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal amt = grnStockAmountsByBillId.get(bill.getId());
+        return amt != null ? amt.abs().multiply(BigDecimal.valueOf(grnSummarySign(bill))) : BigDecimal.ZERO;
+    }
+
+    /**
+     * Display sign of a GRN Summary Report row, decided by bill type rather than
+     * by the stored sign of the bill's values. Stored signs are not consistent
+     * across the legacy and workflow return screens: a GRN Return's netTotal can
+     * be stored either positive or negative. Receipts (GRN, Direct Purchase)
+     * read positive; cancellations and returns read negative, since they reverse
+     * the purchase and stock value. See issues #24107 and #24108.
+     */
+    private int grnSummarySign(Bill bill) {
+        if (bill == null || bill.getBillTypeAtomic() == null) {
+            return 1;
+        }
+        switch (bill.getBillTypeAtomic()) {
+            case PHARMACY_GRN_CANCELLED:
+            case PHARMACY_DIRECT_PURCHASE_CANCELLED:
+            case PHARMACY_GRN_RETURN:
+            case PHARMACY_GRN_REFUND:
+            case PHARMACY_DIRECT_PURCHASE_REFUND:
+                return -1;
+            default:
+                return 1;
+        }
+    }
+
+    private String grnSummaryPurchaseTypeLabel() {
+        if (purchaseType == null || purchaseType.trim().isEmpty()) {
+            return "All Types";
+        }
+        switch (purchaseType) {
+            case "grn":
+                return "GRN";
+            case "direct":
+                return "Direct Purchase";
+            case "grnReturn":
+                return "GRN Return";
+            case "directReturn":
+                return "Direct Purchase Return";
+            default:
+                return "All Types";
+        }
+    }
+
+    /**
+     * "Amount" column of the GRN Summary Report: the bill's net total, signed by
+     * {@link #grnSummarySign(Bill)}. See issues #23604 and #24108.
+     */
+    public double getGrnDisplayAmount(Bill bill) {
+        // "+ 0.0" normalises -0.0 so a zero value never renders as "-0.00".
+        return bill == null ? 0.0 : grnSummarySign(bill) * Math.abs(bill.getNetTotal()) + 0.0;
+    }
+
+    /**
+     * "Dis. Amount" column of the GRN Summary Report, signed the same way as
+     * {@link #getGrnDisplayAmount(Bill)} so the column totals net correctly.
+     */
+    public double getGrnDisplayDiscount(Bill bill) {
+        return bill == null ? 0.0 : grnSummarySign(bill) * Math.abs(bill.getDiscount()) + 0.0;
+    }
+
+    /**
+     * Footer totals of the GRN Summary Report: the sums of the displayed row
+     * values, so a footer always equals the rows above it. Issue #24107.
+     */
+    public double getGrnSummaryTotalAmount() {
+        double total = 0.0;
+        if (bills != null) {
+            for (Bill bill : bills) {
+                total += getGrnDisplayAmount(bill);
+            }
+        }
+        return total;
+    }
+
+    public double getGrnSummaryTotalDiscount() {
+        double total = 0.0;
+        if (bills != null) {
+            for (Bill bill : bills) {
+                total += getGrnDisplayDiscount(bill);
+            }
+        }
+        return total;
+    }
+
+    public BigDecimal getGrnSummaryTotalStockAmount() {
+        BigDecimal total = BigDecimal.ZERO;
+        if (bills != null) {
+            for (Bill bill : bills) {
+                total = total.add(getGrnStockAmount(bill));
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Display-only magnitude of the "PO Sub Total" column on the GRN Summary
+     * Report's Print view ({@code grn_summary_view.xhtml}) — mirrors
+     * {@link #calculateTotalPOAmount()}'s per-row branching so the logic stays
+     * identical, only the sign shown to the user changes. See issue #23604.
+     */
+    public double getGrnSummaryPrintPoSubTotal(Bill bill) {
+        if (bill == null) {
+            return 0.0;
+        }
+        BillTypeAtomic bta = bill.getBillTypeAtomic();
+        double value;
+        if (bta != null && (bta.equals(BillTypeAtomic.PHARMACY_GRN_CANCELLED) || bta.equals(BillTypeAtomic.PHARMACY_GRN_RETURN)
+                || bta.equals(BillTypeAtomic.PHARMACY_GRN_REFUND))) {
+            value = -1 * (bill.getReferenceBill() != null ? bill.getReferenceBill().getNetTotal() : 0);
+        } else if (bta != null && (bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED) || bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND))) {
+            value = -1 * bill.getNetTotal();
+        } else if (bta != null && bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE)) {
+            value = bill.getNetTotal();
+        } else {
+            value = bill.getReferenceBill() != null ? bill.getReferenceBill().getNetTotal() : 0;
+        }
+        return Math.abs(value);
+    }
+
+    /**
+     * Display-only sign-flip of the "GRN Sub Total" column on the GRN Summary
+     * Report's Print view ({@code grn_summary_view.xhtml}) — same field and
+     * same sign rule as {@link #getGrnDisplayAmount(Bill)}. See issue #23604.
+     */
+    public double getGrnSummaryPrintGrnSubTotal(Bill bill) {
+        return getGrnDisplayAmount(bill);
+    }
+
+    /**
+     * Display-only "PO Sub Total" footer total — the sum of each row's
+     * {@link #getGrnSummaryPrintPoSubTotal(Bill)}, so the footer always
+     * matches the values displayed above it. NOT {@code calculateTotalPOAmount()}
+     * — that method nets reversals against their own netTotal rather than
+     * their referenced bill's, a different (and, for a mixed purchase/refund
+     * batch, materially different) calculation. See issue #23604.
+     */
+    public double getGrnSummaryPrintTotalPOAmount() {
+        double total = 0.0;
+        for (Bill bill : bills) {
+            total += getGrnSummaryPrintPoSubTotal(bill);
+        }
+        return total;
+    }
+
+    /**
+     * Display-only sign-flip of the Print view's "GRN Sub Total" footer total
+     * — the sum of each row's {@link #getGrnSummaryPrintGrnSubTotal(Bill)}.
+     * See issues #23604 and #24108.
+     */
+    public double getGrnSummaryPrintTotalGrnAmount() {
+        return getGrnSummaryTotalAmount();
     }
 
     public Double calculateTotalGrnAmount() {
@@ -10414,161 +10714,210 @@ public class PharmacyController implements Serializable {
         double total = 0.0;
 
         for (Bill b : bills) {
-            if (b.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_CANCELLED) || b.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN)) {
+            BillTypeAtomic bta = b.getBillTypeAtomic();
+            if (bta != null && (bta.equals(BillTypeAtomic.PHARMACY_GRN_CANCELLED) || bta.equals(BillTypeAtomic.PHARMACY_GRN_RETURN))) {
                 total -= b.getNetTotal();
-            } else if (b.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED) || b.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND)) {
+            } else if (bta != null && (bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED) || bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND))) {
                 total -= b.getNetTotal();
-            } else if (b.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE)) {
+            } else if (bta != null && bta.equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE)) {
                 // Direct purchases have no separate PO, so use the bill's own net total
                 total += b.getNetTotal();
             } else {
-                total += b.getReferenceBill().getNetTotal();
+                total += (b.getReferenceBill() != null ? b.getReferenceBill().getNetTotal() : 0);
             }
         }
         return total;
     }
 
-    public void exportGRNDetailReportToExcel() {
-        FacesContext context = FacesContext.getCurrentInstance();
-        HttpServletResponse response = (HttpServletResponse) context.getExternalContext().getResponse();
-
-        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        response.setHeader("Content-Disposition", "attachment; filename=GRN_Report.xlsx");
-
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MM yyyy hh:mm:ss a");
-
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); OutputStream out = response.getOutputStream()) {
-
-            XSSFSheet sheet = workbook.createSheet("GRN Report");
-            int rowIndex = 0;
-
-            Row headerRow = sheet.createRow(rowIndex++);
-            headerRow.createCell(0).setCellValue("S. No");
-            headerRow.createCell(1).setCellValue("Bill No");
-            headerRow.createCell(2).setCellValue("PO No");
-            headerRow.createCell(3).setCellValue("Invoice No");
-            headerRow.createCell(4).setCellValue("Type");
-            headerRow.createCell(5).setCellValue("Store Name");
-            headerRow.createCell(6).setCellValue("Item Category");
-            headerRow.createCell(7).setCellValue("Code");
-            headerRow.createCell(8).setCellValue("Item");
-            headerRow.createCell(9).setCellValue("Receiving Time");
-            headerRow.createCell(10).setCellValue("Qty");
-            headerRow.createCell(11).setCellValue("UOM");
-            headerRow.createCell(12).setCellValue("Rate");
-            headerRow.createCell(13).setCellValue("Batch");
-            headerRow.createCell(14).setCellValue("Expiry Date");
-            headerRow.createCell(15).setCellValue("Supplier");
-            headerRow.createCell(16).setCellValue("MRP");
-            headerRow.createCell(17).setCellValue("Discount");
-            headerRow.createCell(18).setCellValue("Amount");
-            headerRow.createCell(19).setCellValue("Total Amount");
-            headerRow.createCell(20).setCellValue("PO Sub Total");
-            headerRow.createCell(21).setCellValue("GRN Sub Total");
-
-            int count = 0;
-
-            for (Bill bill : bills) {
-                Row emptyRow = sheet.createRow(rowIndex++);
-                emptyRow.createCell(0).setCellValue("-");
-                emptyRow.createCell(1).setCellValue(bill.getDeptId());
-                emptyRow.createCell(2).setCellValue(bill.getReferenceBill() != null ? bill.getReferenceBill().getDeptId() : "-");
-                emptyRow.createCell(3).setCellValue(
-                        bill.getInvoiceNumber() != null ? bill.getInvoiceNumber()
-                        : (bill.getReferenceBill() != null && bill.getReferenceBill().getInvoiceNumber() != null
-                        ? bill.getReferenceBill().getInvoiceNumber() : "-"));
-                emptyRow.createCell(4).setCellValue(bill.getBillTypeAtomic() != null ? bill.getBillTypeAtomic().getLabel() : "-");
-                emptyRow.createCell(5).setCellValue("-");
-                emptyRow.createCell(6).setCellValue("-");
-                emptyRow.createCell(7).setCellValue("-");
-                emptyRow.createCell(8).setCellValue("-");
-                emptyRow.createCell(9).setCellValue(sdf.format(bill.getReferenceBill() != null ? bill.getReferenceBill().getCreatedAt() : bill.getCreatedAt()));
-                emptyRow.createCell(10).setCellValue("-");
-                emptyRow.createCell(11).setCellValue("-");
-                emptyRow.createCell(12).setCellValue("-");
-                emptyRow.createCell(13).setCellValue("-");
-                emptyRow.createCell(14).setCellValue("-");
-                emptyRow.createCell(15).setCellValue(
-                        bill.getBillTypeAtomic() != null && (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN) || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND))
-                        ? (bill.getToInstitution() != null && bill.getToInstitution().getName() != null
-                        ? bill.getToInstitution().getName() : "-")
-                        : (bill.getFromInstitution() != null && bill.getFromInstitution().getName() != null
-                        ? bill.getFromInstitution().getName() : "-"));
-                emptyRow.createCell(16).setCellValue("-");
-                emptyRow.createCell(17).setCellValue("-");
-                emptyRow.createCell(18).setCellValue("-");
-                emptyRow.createCell(19).setCellValue("-");
-
-                double poSubTotal;
-                if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_CANCELLED)
-                        || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN)) {
-                    poSubTotal = -1 * bill.getReferenceBill().getNetTotal();
-                } else if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED)
-                        || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND)) {
-                    poSubTotal = -1 * bill.getNetTotal();
-                } else if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE)) {
-                    poSubTotal = bill.getNetTotal();
-                } else {
-                    poSubTotal = bill.getReferenceBill().getNetTotal();
-                }
-                emptyRow.createCell(20).setCellValue(poSubTotal);
-                emptyRow.createCell(21).setCellValue(bill.getNetTotal());
-
-                for (BillItem billItem : bill.getBillItems()) {
-                    Row emptyInnerRow = sheet.createRow(rowIndex++);
-                    count++;
-                    emptyInnerRow.createCell(0).setCellValue(count);
-                    emptyInnerRow.createCell(1).setCellValue("-");
-                    emptyInnerRow.createCell(2).setCellValue("-");
-                    emptyInnerRow.createCell(3).setCellValue("-");
-                    emptyInnerRow.createCell(4).setCellValue("-");
-                    emptyInnerRow.createCell(5).setCellValue(
-                            (billItem.getBill() != null && billItem.getBill().getToDepartment() != null && billItem.getBill().getToDepartment().getName() != null)
-                            ? billItem.getBill().getToDepartment().getName()
-                            : (billItem.getBill() != null && billItem.getBill().getReferenceBill() != null
-                            && billItem.getBill().getReferenceBill().getToDepartment() != null
-                            && billItem.getBill().getReferenceBill().getToDepartment().getName() != null)
-                            ? billItem.getBill().getReferenceBill().getToDepartment().getName()
-                            : "-");
-                    emptyInnerRow.createCell(6).setCellValue(
-                            (billItem.getItem() != null && billItem.getItem().getCategory() != null
-                            && billItem.getItem().getCategory().getName() != null)
-                            ? billItem.getItem().getCategory().getName() : "-");
-                    emptyInnerRow.createCell(7).setCellValue(
-                            (billItem.getItem() != null && billItem.getItem().getCode() != null)
-                            ? billItem.getItem().getCode() : "-");
-                    emptyInnerRow.createCell(8).setCellValue(
-                            (billItem.getItem() != null && billItem.getItem().getName() != null)
-                            ? billItem.getItem().getName() : "-");
-                    emptyInnerRow.createCell(9).setCellValue("-");
-                    emptyInnerRow.createCell(10).setCellValue(billItem.getQty());
-                    emptyInnerRow.createCell(11).setCellValue(
-                            (billItem.getItem() != null && billItem.getItem().getMeasurementUnit() != null
-                            && billItem.getItem().getMeasurementUnit().getName() != null)
-                            ? billItem.getItem().getMeasurementUnit().getName() : "-");
-                    emptyInnerRow.createCell(12).setCellValue(billItem.getPharmaceuticalBillItem().getPurchaseRate());
-                    emptyInnerRow.createCell(13).setCellValue(billItem.getPharmaceuticalBillItem().getItemBatch().getBatchNo());
-                    emptyInnerRow.createCell(14).setCellValue(sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire()));
-                    emptyInnerRow.createCell(15).setCellValue("-");
-                    emptyInnerRow.createCell(16).setCellValue(billItem.getPharmaceuticalBillItem().getRetailRate());
-                    emptyInnerRow.createCell(17).setCellValue(billItem.getDiscount());
-                    emptyInnerRow.createCell(18).setCellValue(billItem.getNetValue());
-                    emptyInnerRow.createCell(19).setCellValue(billItem.getBill().getNetTotal());
-                    emptyInnerRow.createCell(20).setCellValue("-");
-                    emptyInnerRow.createCell(21).setCellValue("-");
-                }
-            }
-
-            Row footerRow = sheet.createRow(rowIndex++);
-            footerRow.createCell(20).setCellValue(Math.round(calculateTotalPOAmount() * 100.0) / 100.0);
-            footerRow.createCell(21).setCellValue(Math.round(calculateTotalGrnAmount() * 100.0) / 100.0);
-
-            workbook.write(out);
-            context.responseComplete();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+   public void exportGRNAndDirectPurchaseDetailReportToExcel() {
+    if (bills == null || bills.isEmpty()) {
+        JsfUtil.addErrorMessage("No data available to export");
+        return;
     }
+
+    FacesContext context = FacesContext.getCurrentInstance();
+    HttpServletResponse response = (HttpServletResponse) context.getExternalContext().getResponse();
+
+    String fileName = "GRN_Detailed_report_" + fromDateFormatted() + "_to_" + toDateFormatted() + ".xlsx";
+    response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    response.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+
+    SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+
+    Map<String,Object> filters = getFiltersForGRNDetailReport();
+    
+    try (XSSFWorkbook workbook = new XSSFWorkbook(); OutputStream out = response.getOutputStream()) {
+
+        XSSFSheet sheet = workbook.createSheet("GRN Detail Report");
+        int rowIndex = 0;
+
+        if (filters != null && !filters.isEmpty()){
+            rowIndex = addMetaDataToExcelSheet(workbook, sheet, rowIndex, "GRN and Direct Purchase Report", filters);
+        }
+        
+        // Add "Generated On" row with current date and time
+        Row generatedOnRow = sheet.createRow(rowIndex++);
+        CellStyle generatedOnStyle = workbook.createCellStyle();
+        XSSFFont generatedOnFont = workbook.createFont();
+        generatedOnFont.setBold(true);
+        generatedOnStyle.setFont(generatedOnFont);
+
+        Cell generatedLabelCell = generatedOnRow.createCell(0);
+        generatedLabelCell.setCellValue("Generated On:");
+        generatedLabelCell.setCellStyle(generatedOnStyle);
+
+        Cell generatedValueCell = generatedOnRow.createCell(1);
+        generatedValueCell.setCellValue(sdf.format(new Date()));
+
+        // Add an empty row as spacing before the header
+        sheet.createRow(rowIndex++);
+
+        Row headerRow = sheet.createRow(rowIndex++);
+        headerRow.createCell(0).setCellValue("S. No");
+        headerRow.createCell(1).setCellValue("GRN No");
+        headerRow.createCell(2).setCellValue("PO No");
+        headerRow.createCell(3).setCellValue("Invoice No");
+        headerRow.createCell(4).setCellValue("Store Name");
+        headerRow.createCell(5).setCellValue("Item Category");
+        headerRow.createCell(6).setCellValue("Code");
+        headerRow.createCell(7).setCellValue("Item");
+        headerRow.createCell(8).setCellValue("Receiving Time");
+        headerRow.createCell(9).setCellValue("Qty");
+        headerRow.createCell(10).setCellValue("UOM");
+        headerRow.createCell(11).setCellValue("Rate");
+        headerRow.createCell(12).setCellValue("Batch");
+        headerRow.createCell(13).setCellValue("Expiry Date");
+        headerRow.createCell(14).setCellValue("Supplier");
+        headerRow.createCell(15).setCellValue("MRP");
+        headerRow.createCell(16).setCellValue("Discount");
+        headerRow.createCell(17).setCellValue("Amount");
+        headerRow.createCell(18).setCellValue("Total Amount");
+        headerRow.createCell(19).setCellValue("PO Sub Total");
+        headerRow.createCell(20).setCellValue("GRN Sub Total");
+
+        int count = 0;
+        for (Bill bill : bills) {
+            Row emptyRow = sheet.createRow(rowIndex++);
+            emptyRow.createCell(0).setCellValue("-");
+            emptyRow.createCell(1).setCellValue(bill.getDeptId());
+            emptyRow.createCell(2).setCellValue(bill.getReferenceBill()!= null ? bill.getReferenceBill().getDeptId():"-");
+            emptyRow.createCell(3).setCellValue(
+                    bill.getInvoiceNumber() != null ? bill.getInvoiceNumber()
+                    : (bill.getReferenceBill() != null && bill.getReferenceBill().getInvoiceNumber() != null
+                    ? bill.getReferenceBill().getInvoiceNumber() : "-"));
+            emptyRow.createCell(4).setCellValue("-");
+            emptyRow.createCell(5).setCellValue("-");
+            emptyRow.createCell(6).setCellValue("-");
+            emptyRow.createCell(7).setCellValue("-");
+            emptyRow.createCell(8).setCellValue(bill.getCreatedAt() != null ? sdf.format(bill.getCreatedAt()) : "-");
+            emptyRow.createCell(9).setCellValue("-");
+            emptyRow.createCell(10).setCellValue("-");
+            emptyRow.createCell(11).setCellValue("-");
+            emptyRow.createCell(12).setCellValue("-");
+            emptyRow.createCell(13).setCellValue("-");
+            emptyRow.createCell(14).setCellValue(
+                    bill.getBillTypeAtomic() != null && bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN)
+                    ? (bill.getToInstitution() != null && bill.getToInstitution().getName() != null
+                    ? bill.getToInstitution().getName() : "-")
+                    : (bill.getFromInstitution() != null && bill.getFromInstitution().getName() != null
+                    ? bill.getFromInstitution().getName() : "-"));
+            emptyRow.createCell(15).setCellValue("-");
+            emptyRow.createCell(16).setCellValue("-");
+            emptyRow.createCell(17).setCellValue("-");
+            emptyRow.createCell(18).setCellValue("-");
+            emptyRow.createCell(19).setCellValue(getGrnSummaryPrintPoSubTotal(bill));
+            emptyRow.createCell(20).setCellValue(getGrnSummaryPrintGrnSubTotal(bill));
+
+            for (BillItem billItem : bill.getBillItems()) {
+                Row emptyInnerRow = sheet.createRow(rowIndex++);
+                count++;
+                emptyInnerRow.createCell(0).setCellValue(count);
+                emptyInnerRow.createCell(1).setCellValue("-");
+                emptyInnerRow.createCell(2).setCellValue("-");
+                emptyInnerRow.createCell(3).setCellValue("-");
+                emptyInnerRow.createCell(4).setCellValue(
+                        (billItem.getBill() != null && billItem.getBill().getToDepartment() != null && billItem.getBill().getToDepartment().getName() != null)
+                        ? billItem.getBill().getToDepartment().getName()
+                        : (billItem.getBill() != null && billItem.getBill().getReferenceBill() != null
+                        && billItem.getBill().getReferenceBill().getToDepartment() != null
+                        && billItem.getBill().getReferenceBill().getToDepartment().getName() != null)
+                        ? billItem.getBill().getReferenceBill().getToDepartment().getName()
+                        : "-");
+                emptyInnerRow.createCell(5).setCellValue(
+                        (billItem.getItem() != null && billItem.getItem().getCategory() != null
+                        && billItem.getItem().getCategory().getName() != null)
+                        ? billItem.getItem().getCategory().getName() : "-");
+                emptyInnerRow.createCell(6).setCellValue(
+                        (billItem.getItem() != null && billItem.getItem().getCode() != null)
+                        ? billItem.getItem().getCode() : "-");
+                emptyInnerRow.createCell(7).setCellValue(
+                        (billItem.getItem() != null && billItem.getItem().getName() != null)
+                        ? billItem.getItem().getName() : "-");
+                emptyInnerRow.createCell(8).setCellValue("-");
+                emptyInnerRow.createCell(9).setCellValue(billItem.getQty());
+                emptyInnerRow.createCell(10).setCellValue(
+                        (billItem.getItem() != null && billItem.getItem().getMeasurementUnit() != null
+                        && billItem.getItem().getMeasurementUnit().getName() != null)
+                        ? billItem.getItem().getMeasurementUnit().getName() : "-");
+                if (billItem.getPharmaceuticalBillItem() != null) {
+                    emptyInnerRow.createCell(11).setCellValue(billItem.getPharmaceuticalBillItem().getPurchaseRate());
+                } else {
+                    emptyInnerRow.createCell(11).setCellValue("-");
+                }
+                emptyInnerRow.createCell(12).setCellValue(
+                        billItem.getPharmaceuticalBillItem() != null
+                        && billItem.getPharmaceuticalBillItem().getItemBatch() != null
+                        && billItem.getPharmaceuticalBillItem().getItemBatch().getBatchNo() != null
+                        ? billItem.getPharmaceuticalBillItem().getItemBatch().getBatchNo() : "-");
+                emptyInnerRow.createCell(13).setCellValue(
+                        billItem.getPharmaceuticalBillItem() != null
+                        && billItem.getPharmaceuticalBillItem().getItemBatch() != null
+                        && billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire() != null
+                        ? sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire()) : "-");
+                emptyInnerRow.createCell(14).setCellValue("-");
+                if (billItem.getPharmaceuticalBillItem() != null) {
+                    emptyInnerRow.createCell(15).setCellValue(billItem.getPharmaceuticalBillItem().getRetailRate());
+                } else {
+                    emptyInnerRow.createCell(15).setCellValue("-");
+                }
+                emptyInnerRow.createCell(16).setCellValue(billItem.getDiscount());
+                emptyInnerRow.createCell(17).setCellValue(billItem.getNetValue());
+                emptyInnerRow.createCell(18).setCellValue(getGrnSummaryPrintGrnSubTotal(billItem.getBill()));
+                emptyInnerRow.createCell(19).setCellValue("-");
+                emptyInnerRow.createCell(20).setCellValue("-");
+            }
+        }
+
+        // =====================
+        // 4️⃣ Footer Row
+        // =====================
+        Row footerRow = sheet.createRow(rowIndex++);
+
+        sheet.addMergedRegion(new CellRangeAddress(
+                footerRow.getRowNum(), footerRow.getRowNum(), 0, 18));
+
+        CellStyle footerStyle = workbook.createCellStyle();
+        footerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+        footerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        XSSFFont footerFont = workbook.createFont();
+        footerFont.setBold(true);
+        footerStyle.setFont(footerFont);
+
+        for (int i = 0; i <= 20; i++) {
+            footerRow.createCell(i).setCellStyle(footerStyle);
+        }
+
+        footerRow.getCell(0).setCellValue("TOTAL");
+        footerRow.createCell(19).setCellValue(Math.round(getGrnSummaryPrintTotalPOAmount() * 100.0) / 100.0);
+        footerRow.createCell(20).setCellValue(Math.round(getGrnSummaryPrintTotalGrnAmount() * 100.0) / 100.0);
+        workbook.write(out);
+        context.responseComplete();
+
+    } catch (Exception e) {
+        Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Error generating GRN/Direct Purchase detail Excel report", e);
+        context.responseComplete();
+    }
+}
 
     public double getLastPurchaseRate(Item item) {
         return pharmacyBean.getLastPurchaseRate(item, getSessionController().getDepartment());
@@ -10577,103 +10926,247 @@ public class PharmacyController implements Serializable {
     public double getLastRetailRate(Item item) {
         return pharmacyBean.getLastRetailRate(item, getSessionController().getDepartment());
     }
+    
+    public String fromDateFormatted(){
+        String format = sessionController.getApplicationPreference().getLongDateFormat();
+        return new SimpleDateFormat(format).format(fromDate).replaceAll("[: /]", "_");
+    }
 
-    public void exportGRNDetailReportToPDF() {
+    public String toDateFormatted(){
+        String format = sessionController.getApplicationPreference().getLongDateFormat();
+        return new SimpleDateFormat(format).format(toDate).replaceAll("[: /]", "_");
+    }
+    
+    public String GRNHeader(){
+        Map<String, Object> filters = getFiltersForGRNDetailReport();
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Object> entry : filters.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append("   |   ");
+            }
+            sb.append(entry.getKey()).append(": ").append(entry.getValue());
+        }
+        return sb.toString();
+    }
+
+        private PdfPCell textCell(String text, com.itextpdf.text.Font font) {
+        PdfPCell cell = new PdfPCell(new Phrase(text == null ? "-" : text, font));
+        cell.setPadding(2f); // smaller padding
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cell.setHorizontalAlignment(Element.ALIGN_LEFT);
+        return cell;
+    }
+
+    private PdfPCell numCell(Object val, com.itextpdf.text.Font font) {
+        String s;
+        if (val == null) {
+            s = "-";
+        } else if (val instanceof Double) {
+            s = new java.text.DecimalFormat("#,##0.00").format((Double) val);
+        } else if (val instanceof Float) {
+            s = new java.text.DecimalFormat("#,##0.00").format((Float) val);
+        } else if (val instanceof Long) {
+            s = new java.text.DecimalFormat("#,##0").format((Long) val);
+        } else if (val instanceof Integer) {
+            s = String.valueOf(val);
+        } else {
+            s = String.valueOf(val);
+        }
+        PdfPCell cell = new PdfPCell(new Phrase(s, font));
+        cell.setPadding(2f);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        return cell;
+    }
+
+    private PdfPCell headerCell(String text, com.itextpdf.text.Font font) {
+        PdfPCell cell = new PdfPCell(new Phrase(text == null ? "-" : text, font));
+        cell.setBackgroundColor(BaseColor.LIGHT_GRAY);
+        cell.setPadding(2f);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+        return cell;
+    }
+    public void exportGRNAndDirectPurchaseDetailReportToPDF() {
         FacesContext context = FacesContext.getCurrentInstance();
         ExternalContext externalContext = context.getExternalContext();
         HttpServletResponse response = (HttpServletResponse) externalContext.getResponse();
 
+        String fileName = "GRN_Detailed_report_" + fromDateFormatted() + "_to_" + toDateFormatted() + ".pdf";
         response.setContentType("application/pdf");
-        response.setHeader("Content-Disposition", "attachment; filename=GRN_Report.pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
 
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MM yyyy hh:mm:ss a");
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
 
+        // ✅ smaller fonts (like your pharmacy report)
+        com.itextpdf.text.Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8);
+        com.itextpdf.text.Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 7);
+        com.itextpdf.text.Font bodyFont   = FontFactory.getFont(FontFactory.HELVETICA, 6);
+        com.itextpdf.text.Font footerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8);
+        String institutionName = sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "";
+        
         try (OutputStream out = response.getOutputStream()) {
-            Document document = new Document(PageSize.A4.rotate());
+
+            // ✅ landscape + small margins (important for 21 columns)
+            Document document = new Document(PageSize.A4.rotate(), 10f, 10f, 12f, 12f);
             PdfWriter.getInstance(document, out);
             document.open();
 
-            document.add(new Paragraph("GRN and Direct Purchase Detail Report", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
-            document.add(new Paragraph("Date: " + sdf.format(new Date()), FontFactory.getFont(FontFactory.HELVETICA, 12)));
+            if (!institutionName.isEmpty()) {
+                document.add(new Paragraph(institutionName,
+                        FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
+            }
+            document.add(new Paragraph("GRN and Direct Purchase Report",
+                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            document.add(new Paragraph("Generated On: " + sdf.format(new Date()),
+                    FontFactory.getFont(FontFactory.HELVETICA, 12)));
             document.add(new Paragraph(" "));
+            
+            Map<String, Object> filters = getFiltersForGRNDetailReport();
+            PdfPTable infoTable = createInfoTablePdfExport(sdf, filters);
+            if (infoTable != null) {
+                document.add(infoTable);
+            }
 
-            PdfPTable table = new PdfPTable(22);
+            PdfPTable table = new PdfPTable(21);
             table.setWidthPercentage(100);
-            float[] columnWidths = {2f, 3f, 3f, 3f, 3f, 4f, 3f, 3f, 4f, 4f, 3f, 3f, 3f, 3f, 3f, 4f, 3f, 3f, 3f, 4f, 4f, 4f};
+            table.setHeaderRows(1); // ✅ repeat header if table goes to next page
+
+            float[] columnWidths = {2f, 3f, 3f, 3f, 4f, 3f, 3f, 4f, 4f, 3f, 3f, 3f, 3f, 3f, 4f, 3f, 3f, 3f, 4f, 4f, 4f};
             table.setWidths(columnWidths);
 
-            String[] headers = {"S. No", "Bill No", "PO No", "Invoice No", "Type", "Store Name", "Item Category", "Code", "Item", "Receiving Time", "Qty", "UOM", "Rate", "Batch", "Expiry Date", "Supplier", "MRP", "Discount", "Amount", "Total Amount", "PO Sub Total", "GRN Sub Total"};
+            String[] headers = {
+                "S. No", "GRN No", "PO No", "Invoice No", "Store Name", "Item Category", "Code", "Item",
+                "Receiving Time", "Qty", "UOM", "Rate", "Batch", "Expiry Date", "Supplier", "MRP",
+                "Discount", "Amount", "Total Amount", "PO Sub Total", "GRN Sub Total"
+            };
 
-            for (String header : headers) {
-                PdfPCell cell = new PdfPCell(new Phrase(header, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10)));
-                cell.setBackgroundColor(BaseColor.LIGHT_GRAY);
-                table.addCell(cell);
+            for (String h : headers) {
+                table.addCell(headerCell(h, headerFont));
             }
 
             int count = 0;
+
             for (Bill bill : bills) {
-                table.addCell("-");
-                table.addCell(bill.getDeptId());
-                table.addCell(bill.getReferenceBill() != null ? bill.getReferenceBill().getDeptId() : "-");
-                table.addCell(bill.getInvoiceNumber() != null ? bill.getInvoiceNumber() : (bill.getReferenceBill() != null ? bill.getReferenceBill().getInvoiceNumber() : "-"));
-                table.addCell(bill.getBillTypeAtomic() != null ? bill.getBillTypeAtomic().getLabel() : "-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell(sdf.format(bill.getReferenceBill() != null ? bill.getReferenceBill().getCreatedAt() : bill.getCreatedAt()));
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell(bill.getBillTypeAtomic() != null && (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN) || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND))
-                        ? (bill.getToInstitution() != null ? bill.getToInstitution().getName() : "-")
-                        : (bill.getFromInstitution() != null ? bill.getFromInstitution().getName() : "-"));
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
-                table.addCell("-");
 
-                double pdfPoSubTotal;
-                if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_CANCELLED)
-                        || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN)) {
-                    pdfPoSubTotal = -1 * bill.getReferenceBill().getNetTotal();
-                } else if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED)
-                        || bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND)) {
-                    pdfPoSubTotal = -1 * bill.getNetTotal();
-                } else if (bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_DIRECT_PURCHASE)) {
-                    pdfPoSubTotal = bill.getNetTotal();
-                } else {
-                    pdfPoSubTotal = bill.getReferenceBill().getNetTotal();
-                }
-                table.addCell(String.format("%.2f", pdfPoSubTotal));
-                table.addCell(String.valueOf(bill.getNetTotal()));
+                // bill-level row (use small fonts + helper cells)
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell(bill.getDeptId(), bodyFont));
+                table.addCell(textCell(bill.getReferenceBill() != null ? bill.getReferenceBill().getDeptId() : "-", bodyFont));
 
+                String inv = bill.getInvoiceNumber() != null ? bill.getInvoiceNumber()
+                        : (bill.getReferenceBill() != null ? bill.getReferenceBill().getInvoiceNumber() : "-");
+                table.addCell(textCell(inv, bodyFont));
+
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+
+                table.addCell(textCell(
+                        bill.getCreatedAt() != null
+                                ? sdf.format(bill.getCreatedAt())
+                                : "-",
+                        bodyFont
+                ));
+
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+
+                String supplier =
+                        (bill.getBillTypeAtomic() != null && bill.getBillTypeAtomic().equals(BillTypeAtomic.PHARMACY_GRN_RETURN))
+                                ? (bill.getToInstitution() != null ? bill.getToInstitution().getName() : "-")
+                                : (bill.getFromInstitution() != null ? bill.getFromInstitution().getName() : "-");
+                table.addCell(textCell(supplier, bodyFont));
+
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+                table.addCell(textCell("-", bodyFont));
+
+                table.addCell(numCell(getGrnSummaryPrintPoSubTotal(bill), bodyFont));
+                table.addCell(numCell(getGrnSummaryPrintGrnSubTotal(bill), bodyFont));
+
+                // item-level rows
                 for (BillItem billItem : bill.getBillItems()) {
                     count++;
-                    table.addCell(String.valueOf(count));
-                    table.addCell("-");
-                    table.addCell("-");
-                    table.addCell("-");
-                    table.addCell("-");
-                    table.addCell(billItem.getBill() != null && billItem.getBill().getToDepartment() != null ? billItem.getBill().getToDepartment().getName() : "-");
-                    table.addCell(billItem.getItem() != null && billItem.getItem().getCategory() != null ? billItem.getItem().getCategory().getName() : "-");
-                    table.addCell(billItem.getItem() != null ? billItem.getItem().getCode() : "-");
-                    table.addCell(billItem.getItem() != null ? billItem.getItem().getName() : "-");
-                    table.addCell("-");
-                    table.addCell(String.valueOf(billItem.getQty()));
-                    table.addCell(billItem.getItem() != null && billItem.getItem().getMeasurementUnit() != null ? billItem.getItem().getMeasurementUnit().getName() : "-");
-                    table.addCell(String.valueOf(billItem.getPharmaceuticalBillItem().getPurchaseRate()));
-                    table.addCell(billItem.getPharmaceuticalBillItem().getItemBatch().getBatchNo());
-                    table.addCell(sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire()));
-                    table.addCell("-");
-                    table.addCell(String.valueOf(billItem.getPharmaceuticalBillItem().getRetailRate()));
-                    table.addCell(String.format("%.2f", billItem.getDiscount()));
-                    table.addCell(String.format("%.2f", billItem.getNetValue()));
-                    table.addCell(String.format("%.2f", billItem.getBill().getNetTotal()));
-                    table.addCell("-");
-                    table.addCell("-");
+
+                    table.addCell(numCell(count, bodyFont));
+                    table.addCell(textCell("-", bodyFont));
+                    table.addCell(textCell("-", bodyFont));
+                    table.addCell(textCell("-", bodyFont));
+
+                    table.addCell(textCell(
+                            billItem.getBill() != null && billItem.getBill().getToDepartment() != null
+                                    ? billItem.getBill().getToDepartment().getName()
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell(
+                            billItem.getItem() != null && billItem.getItem().getCategory() != null
+                                    ? billItem.getItem().getCategory().getName()
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell(billItem.getItem() != null ? billItem.getItem().getCode() : "-", bodyFont));
+                    table.addCell(textCell(billItem.getItem() != null ? billItem.getItem().getName() : "-", bodyFont));
+
+                    table.addCell(textCell("-", bodyFont));
+                    table.addCell(numCell(billItem.getQty(), bodyFont));
+
+                    table.addCell(textCell(
+                            billItem.getItem() != null && billItem.getItem().getMeasurementUnit() != null
+                                    ? billItem.getItem().getMeasurementUnit().getName()
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(numCell(
+                            billItem.getPharmaceuticalBillItem() != null
+                                    ? billItem.getPharmaceuticalBillItem().getPurchaseRate()
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell(
+                            billItem.getPharmaceuticalBillItem() != null
+                                    && billItem.getPharmaceuticalBillItem().getItemBatch() != null
+                                    ? billItem.getPharmaceuticalBillItem().getItemBatch().getBatchNo()
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell(
+                            billItem.getPharmaceuticalBillItem() != null
+                                    && billItem.getPharmaceuticalBillItem().getItemBatch() != null
+                                    && billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire() != null
+                                    ? sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire())
+                                    : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell("-", bodyFont));
+
+                    table.addCell(numCell(
+                            billItem.getPharmaceuticalBillItem() != null ? billItem.getPharmaceuticalBillItem().getRetailRate() : "-",
+                            bodyFont
+                    ));
+
+                    table.addCell(numCell(billItem.getDiscount(), bodyFont));
+                    table.addCell(numCell(billItem.getNetValue(), bodyFont));
+
+                    table.addCell(numCell(
+                            billItem.getBill() != null ? getGrnSummaryPrintGrnSubTotal(billItem.getBill()) : null,
+                            bodyFont
+                    ));
+
+                    table.addCell(textCell("-", bodyFont));
+                    table.addCell(textCell("-", bodyFont));
                 }
             }
 
@@ -10683,17 +11176,352 @@ public class PharmacyController implements Serializable {
             PdfPTable footerTable = new PdfPTable(2);
             footerTable.setWidthPercentage(100);
             footerTable.setWidths(new float[]{1f, 1f});
-            footerTable.addCell(new PdfPCell(new Phrase("Total PO Amount: " + String.format("%.2f", calculateTotalPOAmount()), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12))));
-            footerTable.addCell(new PdfPCell(new Phrase("Total GRN Amount: " + String.format("%.2f", calculateTotalGrnAmount()), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12))));
+
+            java.text.DecimalFormat amtFmt = new java.text.DecimalFormat("#,##0.00");
+            footerTable.addCell(new PdfPCell(new Phrase(
+                    "Total PO Amount: " + amtFmt.format(getGrnSummaryPrintTotalPOAmount()),
+                    footerFont
+            )));
+            footerTable.addCell(new PdfPCell(new Phrase(
+                    "Total GRN Amount: " + amtFmt.format(getGrnSummaryPrintTotalGrnAmount()),
+                    footerFont
+            )));
+
             document.add(footerTable);
 
             document.close();
             context.responseComplete();
+
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
+    
+    public void exportGRNAndDirectPurchaseSummaryReportToPDF(){
+        FacesContext context = FacesContext.getCurrentInstance();
+        ExternalContext externalContext = context.getExternalContext();
 
+        List<Bill> rows = getBills();
+        if (rows == null || rows.isEmpty()) {
+            JsfUtil.addErrorMessage("No data available to export");
+            return;
+        }
+
+        String fileName = "GRN_Summary_report_" 
+                + fromDateFormatted() + "_to_" + toDateFormatted() + ".pdf";
+
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+        com.itextpdf.text.Font bodyFontSmall =
+                com.itextpdf.text.FontFactory.getFont(com.itextpdf.text.FontFactory.HELVETICA, 7);
+        String institutionName = sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "";
+        com.itextpdf.text.Document document = null;
+        OutputStream out = null;
+
+        try {
+            externalContext.responseReset();
+            externalContext.setResponseContentType("application/pdf");
+            externalContext.setResponseHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+
+            out = externalContext.getResponseOutputStream();
+
+            document = new com.itextpdf.text.Document(com.itextpdf.text.PageSize.A4.rotate(), 10f, 10f, 12f, 12f);
+            com.itextpdf.text.pdf.PdfWriter.getInstance(document, out);
+            document.open();
+
+           if (!institutionName.isEmpty()) {
+                document.add(new Paragraph(institutionName,
+                        FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
+            }
+            document.add(new Paragraph("GRN and Direct Purchase Summary report",
+                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            document.add(new Paragraph("Generated On: " + sdf.format(new Date()),
+                    FontFactory.getFont(FontFactory.HELVETICA, 12)));
+            document.add(new Paragraph(" "));
+            
+            Map<String, Object> filters = getFiltersForGRNDetailReport();
+            PdfPTable infoTable = createInfoTablePdfExport(sdf, filters);
+            if (infoTable != null) {
+                document.add(infoTable);
+            }
+
+            com.itextpdf.text.pdf.PdfPTable table = new com.itextpdf.text.pdf.PdfPTable(8);
+            table.setWidthPercentage(100);
+            table.setWidths(new float[]{1f, 3f, 3f, 2f, 3f, 3f, 2f, 2f});
+
+            String[] headers = {
+                "S.No", "GRN No.", "PO No.", "Invoice No.", "Receiving Time",
+                "Supplier", "PO Sub Total", "GRN Sub Total"
+            };
+
+            for (String header : headers) {
+                com.itextpdf.text.pdf.PdfPCell cell =
+                        new com.itextpdf.text.pdf.PdfPCell(
+                                new com.itextpdf.text.Phrase(header,
+                                        com.itextpdf.text.FontFactory.getFont(
+                                                com.itextpdf.text.FontFactory.HELVETICA_BOLD, 8)));
+                cell.setBackgroundColor(com.itextpdf.text.BaseColor.LIGHT_GRAY);
+                table.addCell(cell);
+            }
+            
+            int index = 1;
+            for (Bill f : rows) {
+                table.addCell(numCell(index++, bodyFontSmall));
+                table.addCell(textCell(f.getDeptId(), bodyFontSmall));
+                table.addCell(textCell(f.getReferenceBill() != null ? f.getReferenceBill().getDeptId() : "-", bodyFontSmall));
+                table.addCell(textCell(f.getInvoiceNumber() == null ? (f.getReferenceBill() != null ? f.getReferenceBill().getInvoiceNumber() : "-") : f.getInvoiceNumber() , bodyFontSmall));
+                table.addCell(textCell(
+                        f.getCreatedAt() != null ? sdf.format(f.getCreatedAt()) : "-",
+                        bodyFontSmall));
+                table.addCell(textCell(f.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_GRN_RETURN ? (f.getToInstitution()!= null ? f.getToInstitution().getName() : "-") : (f.getFromInstitution() != null ? f.getFromInstitution().getName() : "-"), bodyFontSmall));
+                table.addCell(numCell(getGrnSummaryPrintPoSubTotal(f), bodyFontSmall));
+                table.addCell(numCell(getGrnSummaryPrintGrnSubTotal(f), bodyFontSmall));
+            }
+
+            com.itextpdf.text.pdf.PdfPCell footerCell =
+                    new com.itextpdf.text.pdf.PdfPCell(
+                            new com.itextpdf.text.Phrase("Total",
+                                    com.itextpdf.text.FontFactory.getFont(
+                                            com.itextpdf.text.FontFactory.HELVETICA_BOLD, 10)));
+            footerCell.setColspan(6);
+            footerCell.setBackgroundColor(com.itextpdf.text.BaseColor.LIGHT_GRAY);
+            footerCell.setHorizontalAlignment(com.itextpdf.text.Element.ALIGN_CENTER);
+            table.addCell(footerCell);
+
+            table.addCell(numCell(getGrnSummaryPrintTotalPOAmount(), bodyFontSmall));
+            table.addCell(numCell(getGrnSummaryPrintTotalGrnAmount(), bodyFontSmall));
+
+            document.add(table);
+
+        } catch (Exception e) {
+            Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Error generating detailed PDF", e);
+        } finally {
+            if (document != null && document.isOpen()) {
+                document.close();
+            }
+            context.responseComplete();
+        }
+    }
+    
+    /**
+     * PDF export for the standalone GRN Summary Report page
+     * (reports/inventoryReports/grn_summary_report.xhtml). Columns mirror that
+     * page's on-screen table exactly and filters are scoped to just the inputs
+     * that page actually exposes. See issue #23170.
+     * <p>
+     * NOT used by the older combined GRN/Direct Purchase report (grn.xhtml) —
+     * that page keeps using {@link #exportGRNAndDirectPurchaseSummaryReportToPDF()}
+     * unchanged, since its own on-screen "summary" table has a different,
+     * narrower column set that method already matches.
+     */
+    public void exportGRNSummaryReportToPDF() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        ExternalContext externalContext = context.getExternalContext();
+
+        List<Bill> rows = getBills();
+        if (rows == null || rows.isEmpty()) {
+            JsfUtil.addErrorMessage("No data available to export");
+            return;
+        }
+
+        String fileName = "GRN_Summary_Report_"
+                + fromDateFormatted() + "_to_" + toDateFormatted() + ".pdf";
+
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+        SimpleDateFormat sdfDateOnly = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateFormat());
+        com.itextpdf.text.Font bodyFontSmall =
+                com.itextpdf.text.FontFactory.getFont(com.itextpdf.text.FontFactory.HELVETICA, 6);
+        String institutionName = sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "";
+        com.itextpdf.text.Document document = null;
+        OutputStream out = null;
+
+        try {
+            externalContext.responseReset();
+            externalContext.setResponseContentType("application/pdf");
+            externalContext.setResponseHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+
+            out = externalContext.getResponseOutputStream();
+
+            document = new com.itextpdf.text.Document(com.itextpdf.text.PageSize.A4.rotate(), 10f, 10f, 12f, 12f);
+            com.itextpdf.text.pdf.PdfWriter.getInstance(document, out);
+            document.open();
+
+            if (!institutionName.isEmpty()) {
+                document.add(new Paragraph(institutionName,
+                        FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
+            }
+            document.add(new Paragraph("GRN Summary Report",
+                    FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            document.add(new Paragraph("Generated On: " + sdf.format(new Date()),
+                    FontFactory.getFont(FontFactory.HELVETICA, 12)));
+            document.add(new Paragraph(" "));
+
+            Map<String, Object> filters = getFiltersForGRNSummaryReport();
+            PdfPTable infoTable = createInfoTablePdfExport(sdf, filters);
+            if (infoTable != null) {
+                document.add(infoTable);
+            }
+
+            com.itextpdf.text.pdf.PdfPTable table = new com.itextpdf.text.pdf.PdfPTable(12);
+            table.setWidthPercentage(100);
+            table.setWidths(new float[]{0.6f, 1.3f, 1.2f, 1.2f, 1.1f, 1.2f, 1.8f, 1.1f, 1f, 1f, 1f, 1.1f});
+
+            String[] headers = {
+                "S.No", "GRN No", "Purchase Type", "GRN Date", "Invoice No", "Invoice Date",
+                "Vendor Name", "Payment Mode", "Amount", "Dis. Amount", "Stock Amount", "Status"
+            };
+
+            for (String header : headers) {
+                com.itextpdf.text.pdf.PdfPCell cell =
+                        new com.itextpdf.text.pdf.PdfPCell(
+                                new com.itextpdf.text.Phrase(header,
+                                        com.itextpdf.text.FontFactory.getFont(
+                                                com.itextpdf.text.FontFactory.HELVETICA_BOLD, 7)));
+                cell.setBackgroundColor(com.itextpdf.text.BaseColor.LIGHT_GRAY);
+                table.addCell(cell);
+            }
+
+            int index = 1;
+            for (Bill f : rows) {
+                BigDecimal stockAmount = getGrnStockAmount(f);
+
+                table.addCell(numCell(index++, bodyFontSmall));
+                table.addCell(textCell(f.getDeptId(), bodyFontSmall));
+                table.addCell(textCell(f.getBillTypeAtomic() != null ? f.getBillTypeAtomic().getLabel() : "-", bodyFontSmall));
+                table.addCell(textCell(f.getCreatedAt() != null ? sdfDateOnly.format(f.getCreatedAt()) : "-", bodyFontSmall));
+                table.addCell(textCell(f.getInvoiceNumber(), bodyFontSmall));
+                table.addCell(textCell(f.getInvoiceDate() != null ? sdfDateOnly.format(f.getInvoiceDate()) : "-", bodyFontSmall));
+                table.addCell(textCell((f.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_GRN_RETURN || f.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_GRN_REFUND
+                        || f.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND)
+                        ? (f.getToInstitution() != null ? f.getToInstitution().getName() : "-")
+                        : (f.getFromInstitution() != null ? f.getFromInstitution().getName() : "-"), bodyFontSmall));
+                table.addCell(textCell(f.getPaymentMethod() != null ? f.getPaymentMethod().getLabel() : "-", bodyFontSmall));
+                table.addCell(numCell(getGrnDisplayAmount(f), bodyFontSmall));
+                table.addCell(numCell(getGrnDisplayDiscount(f), bodyFontSmall));
+                table.addCell(numCell(stockAmount.doubleValue(), bodyFontSmall));
+                table.addCell(textCell(grnSummaryStatusLabel(f), bodyFontSmall));
+            }
+
+            com.itextpdf.text.pdf.PdfPCell footerCell =
+                    new com.itextpdf.text.pdf.PdfPCell(
+                            new com.itextpdf.text.Phrase("Total",
+                                    com.itextpdf.text.FontFactory.getFont(
+                                            com.itextpdf.text.FontFactory.HELVETICA_BOLD, 8)));
+            footerCell.setColspan(8);
+            footerCell.setBackgroundColor(com.itextpdf.text.BaseColor.LIGHT_GRAY);
+            footerCell.setHorizontalAlignment(com.itextpdf.text.Element.ALIGN_CENTER);
+            table.addCell(footerCell);
+
+            table.addCell(numCell(getGrnSummaryTotalAmount(), bodyFontSmall));
+            table.addCell(numCell(getGrnSummaryTotalDiscount(), bodyFontSmall));
+            table.addCell(numCell(getGrnSummaryTotalStockAmount().doubleValue(), bodyFontSmall));
+            com.itextpdf.text.pdf.PdfPCell blankStatusFooterCell = new com.itextpdf.text.pdf.PdfPCell(new com.itextpdf.text.Phrase(""));
+            blankStatusFooterCell.setBackgroundColor(com.itextpdf.text.BaseColor.LIGHT_GRAY);
+            table.addCell(blankStatusFooterCell);
+
+            document.add(table);
+
+        } catch (Exception e) {
+            Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Error generating GRN Summary Report PDF", e);
+        } finally {
+            if (document != null && document.isOpen()) {
+                document.close();
+            }
+            context.responseComplete();
+        }
+    }
+
+    /**
+     * "Status" column of the GRN Summary Report, shared by the on-screen table
+     * (grn_summary_report.xhtml) and the PDF export so both always match.
+     */
+    public String grnSummaryStatusLabel(Bill bill) {
+        if (bill == null || bill.getBillTypeAtomic() == null) {
+            return "-";
+        }
+        BillTypeAtomic bta = bill.getBillTypeAtomic();
+        if (bta == BillTypeAtomic.PHARMACY_GRN_CANCELLED || bta == BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED) {
+            return "Cancelled";
+        }
+        if (bta == BillTypeAtomic.PHARMACY_GRN_RETURN || bta == BillTypeAtomic.PHARMACY_GRN_REFUND
+                || bta == BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND) {
+            return "Returned";
+        }
+        if (bta == BillTypeAtomic.PHARMACY_GRN || bta == BillTypeAtomic.PHARMACY_DIRECT_PURCHASE) {
+            // Only numbered (received) GRNs / Direct Purchases reach this report, see
+            // generateGrnReport(). A later cancellation is listed as its own negative
+            // row, so the original and its cancellation net to zero. Issue #24107.
+            return bill.isCancelled() ? "Approved (Cancelled)" : "Approved";
+        }
+        return "-";
+    }
+
+    // PostProcessor for grn and direct purchase summary report excel export
+    public void postProcessGRNAndDirectPurchaseReportExcel(Object document) {
+        postProcessGRNAndDirectPurchaseReportExcel(document, "GRN and Direct Purchase Report", getFiltersForGRNDetailReport());
+    }
+
+    public void postProcessGRNSummaryReportExcel(Object document) {
+        postProcessGRNAndDirectPurchaseReportExcel(document, "GRN Summary Report", getFiltersForGRNSummaryReport());
+    }
+
+    private void postProcessGRNAndDirectPurchaseReportExcel(Object document, String reportTitle, Map<String, Object> filters) {
+        if (document == null) {
+            Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Document is null in postProcessBillWiseItemMovementReportExcel");
+            return;
+        }
+        if (!(document instanceof XSSFWorkbook)) {
+            Logger.getLogger(PharmacyController.class.getName()).log(Level.SEVERE, "Expected document to be an instance of XSSFWorkbook, but got: {0}", document.getClass().getName());
+            return;
+        }
+        XSSFWorkbook workbook = (XSSFWorkbook) document;
+        XSSFSheet sheet = workbook.getSheetAt(0);
+        if (sheet == null) {
+            return;
+        }
+
+        workbook.setSheetName(0, reportTitle);
+
+        // Reserve exactly enough rows for the metadata block below: institution row +
+        // title row + ceil(filterCount / 3) filter rows (addMetaDataToExcelSheet packs
+        // 3 label/value pairs per row) + 1 blank spacer row (reused as the "Generated
+        // On" row) + 1 trailing blank spacer before the report's own header row.
+        // This used to be a hardcoded 7, tuned for exactly the GRN Summary Report's 7
+        // filters — with the GRN/Direct Purchase Report's 11 filters (one more filter
+        // row), the fixed rowIndex=5 for "Generated On" silently overwrote the last
+        // filter row's Supplier/report-type values instead of landing on the blank
+        // spacer. Computing both from the actual filter count keeps this correct for
+        // either caller. See issue #23170 (CodeRabbit review on PR #23195).
+        int filterCount = (filters != null) ? filters.size() : 0;
+        int filterRows = (int) Math.ceil(filterCount / 3.0);
+        int metadataContentRows = 2 + filterRows; // institution + title + filter rows
+        int shiftAmount = metadataContentRows + 2; // + blank spacer (Generated On) + trailing blank
+        sheet.shiftRows(0, sheet.getLastRowNum(), shiftAmount);
+
+        int rowIndex = 0;
+        if (filters != null && !filters.isEmpty()) {
+            // addMetaDataToExcelSheet() returns the row index just past its own
+            // trailing blank spacer row; back up one row to write "Generated On" into
+            // that spacer row instead of appending a whole extra row after it.
+            rowIndex = addMetaDataToExcelSheet(workbook, sheet, 0, reportTitle, filters) - 1;
+        }
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+        // Add "Generated On" row with current date and time
+        Row generatedOnRow = sheet.createRow(rowIndex++);
+        CellStyle generatedOnStyle = workbook.createCellStyle();
+        XSSFFont generatedOnFont = workbook.createFont();
+        generatedOnFont.setBold(true);
+        generatedOnStyle.setFont(generatedOnFont);
+
+        Cell generatedLabelCell = generatedOnRow.createCell(0);
+        generatedLabelCell.setCellValue("Generated On:");
+        generatedLabelCell.setCellStyle(generatedOnStyle);
+
+        Cell generatedValueCell = generatedOnRow.createCell(1);
+        generatedValueCell.setCellValue(sdf.format(new Date()));
+
+        // Add an empty row as spacing before the header
+        sheet.createRow(rowIndex++);
+    }
     public SessionController getSessionController() {
         return sessionController;
     }
@@ -11667,6 +12495,14 @@ public class PharmacyController implements Serializable {
         this.paymentMethod = paymentMethod;
     }
 
+    public String getPurchaseType() {
+        return purchaseType;
+    }
+
+    public void setPurchaseType(String purchaseType) {
+        this.purchaseType = purchaseType;
+    }
+
     public Department getDept() {
         return dept;
     }
@@ -12311,7 +13147,7 @@ public class PharmacyController implements Serializable {
         response.setContentType("application/pdf");
         response.setHeader("Content-Disposition", "attachment; filename=" + fileName);
 
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MM yyyy hh:mm:ss a");
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
         String institutionName = sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "";
 
         try (OutputStream out = response.getOutputStream()) {
