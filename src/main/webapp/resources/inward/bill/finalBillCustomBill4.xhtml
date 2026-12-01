@@ -41,6 +41,10 @@
                         </h:panelGroup>
                     </h:panelGroup>
 
+                    <div style="font-size: 13px; width: 90%; margin-left: 5%; margin-right: 5%;" class="mb-2 text-end">
+                        <h:outputLabel style="font-size: 12px;" value=" VAT Reg. No. : #{configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}"/>
+                    </div>
+
                     <table class="headingPrinting" style="line-height: 1.1;">
 
                         <tr>
@@ -117,15 +121,6 @@
                                 </span>
                             </h:panelGroup>
 
-                            <!-- Phone No -->
-                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1">
-                                <span style="width: 130px;">Phone No</span>
-                                <span style="width: 12px; text-align: center;">:</span>
-                                <span class="flex-fill ps-2">
-                                    <h:outputLabel value="#{cc.attrs.bill.patientEncounter.patient.person.mobile ne null and !cc.attrs.bill.patientEncounter.patient.person.mobile.equals('') ? cc.attrs.bill.patientEncounter.patient.person.mobile : 'N/A'}"/>
-                                </span>
-                            </h:panelGroup>
-
                             <!-- Guardian -->
                             <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1" rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Guardian', true)}">
                                 <span style="width: 130px;">Guardian</span>
@@ -145,6 +140,15 @@
                                     </h:outputLabel>
                                 </span>
                             </div>
+
+                            <!-- Phone No -->
+                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1">
+                                <span style="width: 130px;">Phone No</span>
+                                <span style="width: 12px; text-align: center;">:</span>
+                                <span class="flex-fill ps-2">
+                                    <h:outputLabel value="#{cc.attrs.bill.patientEncounter.patient.person.mobile ne null and !cc.attrs.bill.patientEncounter.patient.person.mobile.equals('') ? cc.attrs.bill.patientEncounter.patient.person.mobile : 'N/A'}"/>
+                                </span>
+                            </h:panelGroup>
 
                             <!-- Discharged At -->
                             <div class="col-6 d-flex mb-1">
@@ -1314,7 +1318,7 @@
                         </div>
                     </div>
 
-                    <div class="row" style="font-size: 11px;">
+                    <div style="font-size: 13px; width: 90%; margin-left: 5%; margin-right: 5%;" class="mb-2 text-end">
                         <div class="col-12">
                             <bi:generatedApprovedStamp bill="#{cc.attrs.bill}"/>
                         </div>
