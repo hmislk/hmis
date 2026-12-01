@@ -3870,6 +3870,26 @@ public class BhtSummeryController implements Serializable {
     }
 
     /**
+     * Payment Type line on the final bill print. For a credit admission it
+     * shows the credit company names; for any other admission it shows the
+     * payment method label. Returns an empty string when the bill has no
+     * admission or no payment method, which the template uses to hide the line.
+     */
+    public String findThePaymentTypeForFinalBillPrint(Bill bill) {
+        if (bill == null
+                || bill.getPatientEncounter() == null
+                || bill.getPatientEncounter().getPaymentMethod() == null) {
+            return "";
+        }
+
+        PaymentMethod paymentMethod = bill.getPatientEncounter().getPaymentMethod();
+        if (paymentMethod == PaymentMethod.Credit) {
+            return creditCompanyNamesForPrint(bill);
+        }
+        return paymentMethod.getLabel();
+    }
+
+    /**
      * Comma-separated names of every credit company registered against the
      * bill's admission, for printing on a final bill.
      *
