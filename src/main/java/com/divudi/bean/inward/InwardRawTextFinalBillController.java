@@ -7,6 +7,7 @@ import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.PatientEncounter;
+import com.divudi.core.facade.BillFacade;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.CreditCompanyAllocation;
 import com.divudi.core.data.dto.FinalBillPrintRowDTO;
@@ -22,11 +23,13 @@ import java.nio.charset.Charset;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import javax.ejb.EJB;
 import javax.enterprise.context.RequestScoped;
 import javax.faces.context.FacesContext;
 import javax.inject.Inject;
@@ -66,13 +69,26 @@ public class InwardRawTextFinalBillController implements Serializable {
     private InwardBalanceDisplay inwardBalanceDisplay;
     @Inject
     private BhtSummeryController bhtSummeryController;
+    @EJB
+    private BillFacade billFacade;
 
     public void streamFinalBill(Bill bill) {
-        if (bill != null && bill.isCancelled()) {
+        // The page copy can be stale: another user may have cancelled the bill after the page loaded.
+        if (bill != null && (bill.isCancelled() || isCancelledInDatabase(bill))) {
             JsfUtil.addErrorMessage("This final bill is cancelled. It cannot be printed.");
             return;
         }
         stream(bill, false, "inward-final-bill-");
+    }
+
+    private boolean isCancelledInDatabase(Bill bill) {
+        if (bill.getId() == null) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", bill.getId());
+        String jpql = "select count(b) from Bill b where b.id = :id and b.cancelled = true";
+        return billFacade.findLongByJpql(jpql, params) > 0;
     }
 
     public void streamInterimBill(Bill bill) {
