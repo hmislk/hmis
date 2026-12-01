@@ -59,6 +59,8 @@ public class PatientTransferController implements Serializable {
     private PatientRoomFacade patientRoomFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
 
     private Admission current;
     private Institution institution;
@@ -349,6 +351,23 @@ public class PatientTransferController implements Serializable {
         notes = null;
     }
 
+    /**
+     * Refuses a step that adds room charges when the latest database state of
+     * the admission is discharged or has a saved final bill (issue #26407).
+     * After a refusal the page shows the fresh admission.
+     */
+    private boolean refuseNewRoomCharges(Admission admission) {
+        if (admission == null || !inwardBean.refuseChargesOnLatestState(admission)) {
+            return false;
+        }
+        PatientEncounter fresh = inwardBean.reloadAdmission(admission);
+        if (fresh instanceof Admission && current != null && current.getId() != null
+                && current.getId().equals(fresh.getId())) {
+            current = (Admission) fresh;
+        }
+        return true;
+    }
+
     public void acceptTransfer(PatientTransferRequest req) {
         if (req == null || req.getId() == null) {
             return;
@@ -364,6 +383,10 @@ public class PatientTransferController implements Serializable {
         }
         if (persisted.getTheatreTransferType() == TheatreTransferType.SEND_TO_THEATRE) {
             JsfUtil.addErrorMessage("This is a theatre transfer request. Use \"Accept Theatre Patient\" instead.");
+            loadPendingForDepartment();
+            return;
+        }
+        if (refuseNewRoomCharges(persisted.getAdmission())) {
             loadPendingForDepartment();
             return;
         }
@@ -771,6 +794,10 @@ public class PatientTransferController implements Serializable {
             loadPendingForTheatre();
             return;
         }
+        if (refuseNewRoomCharges(persisted.getAdmission())) {
+            loadPendingForTheatre();
+            return;
+        }
         java.util.Map<String, Object> beforeTheatreAccept = transferAuditMap(persisted);
         persisted.setStatus(TransferRequestStatus.ACCEPTED);
         persisted.setAcceptedAt(new Date());
@@ -880,6 +907,11 @@ public class PatientTransferController implements Serializable {
         }
         if (persisted.getFromPatientRoom() == null || persisted.getFromPatientRoom().getRoomFacilityCharge() == null) {
             JsfUtil.addErrorMessage("Cannot determine the ward room to return patient to.");
+            return;
+        }
+        if (admissionFinalBillCheck.refuseAfterFinalBill(persisted.getAdmission(), "return the patient from theatre")) {
+            loadPendingForTheatre();
+            loadInTheatreRequests();
             return;
         }
         PatientTransferRequest returnReq = new PatientTransferRequest();
