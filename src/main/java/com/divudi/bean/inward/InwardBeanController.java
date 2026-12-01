@@ -2696,6 +2696,36 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
+     * Refuses a step that changes charges when the latest database state of the
+     * admission has a saved final bill. Discharge alone does not refuse, so a
+     * return from an inpatient stays allowed (issue #26407).
+     *
+     * @return true, after showing the error, when the final bill is saved
+     */
+    public boolean refuseChangesAfterFinalBill(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", encounter.getId());
+        List<Object[]> rows = patientEncounterFacade.findRawResultsByJpql(
+                "select pe.paymentFinalized, fb.createdAt, p.name, u.name"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " where pe.id = :id", params, TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object[] r = rows.get(0);
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = r[2] != null ? (String) r[2] : (String) r[3];
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[1], "change charges"));
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * Reads the admission again from the database, so a page shows the latest state.
      */
     public PatientEncounter reloadAdmission(PatientEncounter encounter) {

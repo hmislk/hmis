@@ -27,4 +27,10 @@ public class AdmissionStateMessagesTest {
                 AdmissionStateMessages.discharged(null));
         assertTrue(AdmissionStateMessages.discharged(new Date(0)).contains(" at "));
     }
+
+    @Test
+    void finalBillMessageForChangeAction() {
+        assertEquals("The final bill for this patient was saved by bob. You cannot change charges.",
+                AdmissionStateMessages.finalBillSaved("bob", null, "change charges"));
+    }
 }

@@ -513,8 +513,8 @@ public class BhtIssueReturnController implements Serializable {
             JsfUtil.addErrorMessage("Sorry, patient is discharged.");
             return;
         }
-        if (getBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("This Bill Already Discharged");
+        if (inwardBean.refuseChangesAfterFinalBill(getBill().getPatientEncounter())) {
+            getBill().setPatientEncounter(inwardBean.reloadAdmission(getBill().getPatientEncounter()));
             return;
         }
 
