@@ -62,6 +62,8 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
@@ -3254,13 +3256,15 @@ public class PatientReportController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         params.put("rid", currentPatientReport.getId());
         List<Object[]> rows = getPirivFacade().findObjectsArrayByJpql(jpql, params, null);
-        if (rows == null || rows.isEmpty()) {
-            return false;
+        if (rows == null) {
+            rows = new ArrayList<>();
         }
         Map<Long, String> held = currentValueSignatures();
+        Set<Long> idsInDatabase = new HashSet<>();
         boolean changedElsewhere = false;
         for (Object[] row : rows) {
             Long valueId = (Long) row[0];
+            idsInDatabase.add(valueId);
             String loaded = loadedValues.get(valueId);
             if (loaded == null) {
                 continue;
@@ -3269,6 +3273,18 @@ public class PatientReportController implements Serializable {
             if (!inDatabase.equals(loaded) && !inDatabase.equals(held.get(valueId))) {
                 changedElsewhere = true;
                 break;
+            }
+        }
+        // A value this session loaded and still holds, but which is no longer in
+        // the database, was deleted by another session (for example an organism
+        // removed). Saving it would write it back. A value this session removed
+        // itself is no longer in its list, so it is not counted.
+        if (!changedElsewhere) {
+            for (Long loadedId : loadedValues.keySet()) {
+                if (held.containsKey(loadedId) && !idsInDatabase.contains(loadedId)) {
+                    changedElsewhere = true;
+                    break;
+                }
             }
         }
         if (!changedElsewhere) {
