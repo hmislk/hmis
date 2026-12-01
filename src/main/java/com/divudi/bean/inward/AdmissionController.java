@@ -3254,6 +3254,11 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             JsfUtil.addErrorMessage("No Admission");
             return;
         }
+        if (current.getId() != null) {
+            // Do not write back an old final bill or discharge state (#26407).
+            com.divudi.service.inward.AdmissionLatestState.copyBillingState(
+                    getFacade().findWithoutCache(current.getId()), current);
+        }
         getFacade().edit(current);
         JsfUtil.addSuccessMessage("Updated");
     }

@@ -15,6 +15,7 @@ import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.service.inward.AdmissionCancellationRules;
+import com.divudi.service.inward.AdmissionLatestState;
 import com.divudi.service.inward.AdmissionGuardianRules;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.PaymentMethod;
@@ -574,6 +575,51 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         return reversed;
     }
 
+    /**
+     * Reads the final bill and discharge state from the database, because the
+     * page's copy of the admission can predate them (#26407).
+     *
+     * @return true, after showing the error, when the admission has a saved
+     * final bill or is discharged
+     */
+    private boolean refuseCancelOnLatestState() {
+        if (current == null || current.getId() == null) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", current.getId());
+        List<Object[]> rows = getEjbFacade().findRawResultsByJpql(
+                "select pe.paymentFinalized, fb.createdAt, p.name, u.name,"
+                + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " where pe.id = :id", params, javax.persistence.TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object[] r = rows.get(0);
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = r[2] != null ? (String) r[2] : (String) r[3];
+            JsfUtil.addErrorMessage(AdmissionLatestState.cancelRefusedFinalBill(who, (Date) r[1]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[4])) {
+            JsfUtil.addErrorMessage(AdmissionLatestState.cancelRefusedDischarged(
+                    r[5] != null ? (Date) r[5] : (Date) r[6]));
+            return true;
+        }
+        return false;
+    }
+
+    private void reloadCurrent() {
+        if (current != null && current.getId() != null) {
+            Admission fresh = getEjbFacade().findWithoutCache(current.getId());
+            if (fresh != null) {
+                current = fresh;
+            }
+        }
+    }
+
     public String cancelBht() {
         if (current == null) {
             return "";
@@ -587,6 +633,11 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("This BHT has one or more active (non-cancelled) bills. "
                     + "Please cancel all bills associated with BHT " + current.getBhtNo()
                     + " before cancelling the admission.");
+            return "";
+        }
+
+        if (refuseCancelOnLatestState()) {
+            reloadCurrent();
             return "";
         }
 
@@ -907,6 +958,12 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         }
 
         current.setPaymentScheme(paymentScheme);
+
+        if (current.getId() != null) {
+            // The page's copy can predate a final bill or discharge saved from another
+            // session; saving it must not write those old values back (#26407).
+            AdmissionLatestState.copyBillingState(getEjbFacade().findWithoutCache(current.getId()), current);
+        }
 
         // Save Admission with immediate flush (flushes ALL entities without clear)
         if (current.getId() == null) {
