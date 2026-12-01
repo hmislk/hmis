@@ -1,0 +1,29 @@
+package com.divudi.bean.inward;
+
+import java.util.Date;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+public class AdmissionStateMessagesTest {
+
+    @Test
+    void finalBillMessageNamesUserAndTime() {
+        String m = AdmissionStateMessages.finalBillSaved("alice", new Date(0));
+        assertTrue(m.startsWith("The final bill for this patient was saved by alice at "));
+        assertTrue(m.endsWith(". You cannot add charges."));
+    }
+
+    @Test
+    void finalBillMessageDropsMissingParts() {
+        assertEquals("The final bill for this patient was saved. You cannot add charges.",
+                AdmissionStateMessages.finalBillSaved(" ", null));
+    }
+
+    @Test
+    void dischargedMessage() {
+        assertEquals("This patient was already discharged. You cannot add charges.",
+                AdmissionStateMessages.discharged(null));
+        assertTrue(AdmissionStateMessages.discharged(new Date(0)).contains(" at "));
+    }
+}

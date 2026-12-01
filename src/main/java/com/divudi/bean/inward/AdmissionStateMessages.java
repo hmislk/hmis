@@ -1,0 +1,36 @@
+package com.divudi.bean.inward;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+
+/**
+ * Builds the refusal messages shown when a step tries to add charges to an
+ * admission whose latest database state is discharged or has a saved final bill
+ * (issue #26407).
+ */
+public final class AdmissionStateMessages {
+
+    private static final String TIME_FORMAT = "dd MMM yyyy HH:mm";
+
+    private AdmissionStateMessages() {
+    }
+
+    public static String finalBillSaved(String userName, Date savedAt) {
+        StringBuilder sb = new StringBuilder("The final bill for this patient was saved");
+        if (userName != null && !userName.trim().isEmpty()) {
+            sb.append(" by ").append(userName.trim());
+        }
+        if (savedAt != null) {
+            sb.append(" at ").append(new SimpleDateFormat(TIME_FORMAT).format(savedAt));
+        }
+        return sb.append(". You cannot add charges.").toString();
+    }
+
+    public static String discharged(Date dischargedAt) {
+        StringBuilder sb = new StringBuilder("This patient was already discharged");
+        if (dischargedAt != null) {
+            sb.append(" at ").append(new SimpleDateFormat(TIME_FORMAT).format(dischargedAt));
+        }
+        return sb.append(". You cannot add charges.").toString();
+    }
+}

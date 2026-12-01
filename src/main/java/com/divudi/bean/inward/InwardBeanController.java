@@ -2652,6 +2652,61 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
+     * Refuses a step that adds charges when the latest database state of the
+     * admission has a saved final bill or is discharged. The session's copy of
+     * the admission can predate both, so it is not used (issue #26407). No
+     * config option allows adding charges after discharge today.
+     * After a refusal the caller reloads the admission with
+     * {@link #reloadAdmission(PatientEncounter)}.
+     *
+     * @return true, after showing the error, when charges are refused
+     */
+    public boolean refuseChargesOnLatestState(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", encounter.getId());
+        List<Object[]> rows = patientEncounterFacade.findRawResultsByJpql(
+                "select pe.paymentFinalized, fb.id, fb.createdAt, p.name, u.name,"
+                + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge,"
+                + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " where pe.id = :id", params, TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object[] r = rows.get(0);
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = r[3] != null ? (String) r[3] : (String) r[4];
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[2]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[5])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[6] != null ? (Date) r[6] : (Date) r[7]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[8])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[9] != null ? (Date) r[9] : (Date) r[10]));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Reads the admission again from the database, so a page shows the latest state.
+     */
+    public PatientEncounter reloadAdmission(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return encounter;
+        }
+        PatientEncounter fresh = patientEncounterFacade.findWithoutCache(encounter.getId());
+        return fresh != null ? fresh : encounter;
+    }
+
+    /**
      * Nothing can be added to an admission after administrative discharge. The
      * discharge is read from the database, because the session's copy of the
      * admission can predate it. A baby's charges go on the mother's bill, so her

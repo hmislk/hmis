@@ -129,6 +129,10 @@ public class InwardAdditionalChargeController implements Serializable {
             JsfUtil.addErrorMessage("Add at least one charge before settling");
             return;
         }
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
+            return;
+        }
         // saveBill() overwrites total/netTotal with the last single entry on every
         // Add, so recompute the settled amount from all accumulated charges before
         // showing the preview (otherwise a multi-charge bill prints only the last value).
@@ -150,7 +154,8 @@ public class InwardAdditionalChargeController implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 
