@@ -55,6 +55,7 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.BillService;
+import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.opd.OpdPreSettleCredit;
 import com.divudi.service.opd.OpdPreSettleAmounts;
 import com.divudi.service.opd.OpdPreSettleException;
@@ -187,6 +188,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     private List<Payment> payments;
     private PaymentScheme paymentScheme;
     private boolean foreigner;
+    // True when the pre-bill gross is below the scheme minimum bill value: no discount at the cashier settle (#26449).
+    private boolean schemeDiscountWithheld;
 
     public void makeNull() {
         selectedAlternative = null;
@@ -249,8 +252,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                 Category category = null;
                 PriceMatrix priceMatrix;
 
-                priceMatrix = priceMatrixController.getPaymentSchemeDiscount(getPreBill().getPaymentMethod(), paymentScheme, department, item);
-                getBillBean().setBillFees(bff, isForeigner(), paymentMethod, paymentScheme, getCreditCompany(), priceMatrix);
+                priceMatrix = schemeDiscountWithheld ? null
+                        : priceMatrixController.getPaymentSchemeDiscount(getPreBill().getPaymentMethod(), paymentScheme, department, item);
+                getBillBean().setBillFees(bff, isForeigner(), paymentMethod, paymentScheme,
+                        schemeDiscountWithheld ? null : getCreditCompany(), priceMatrix);
 
                 bff.setFeeVatPlusValue(bff.getFeeValue() + bff.getFeeVat());
                 entryGross += bff.getFeeGrossValue();
@@ -951,6 +956,93 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         return false;
     }
 
+    /**
+     * Minimum bill value of the discount scheme (#26449). If the pre-bill gross (before discount) is
+     * below the minimum of the scheme, the scheme discount is withheld and the totals are worked out
+     * again. Returns the notice to show after a successful settle, or null when the discount stays.
+     */
+    private String applySchemeMinimumBillValue() {
+        schemeDiscountWithheld = false;
+        PaymentScheme effectiveScheme = (paymentScheme != null && paymentScheme.getId() != null)
+                ? paymentScheme : getPreBill().getPaymentScheme();
+        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(effectiveScheme, getPreBill().getTotal())) {
+            return null;
+        }
+        schemeDiscountWithheld = true;
+        foreigner = getPreBill().getPatient() != null && getPreBill().getPatient().getPerson() != null
+                && getPreBill().getPatient().getPerson().isForeigner();
+        calculateDiscount();
+        netTotal = getPreBill().getNetTotal();
+        return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
+                + String.format("%.2f", getPreBill().getNetTotal()) + ".";
+    }
+
+    // True when the payment already entered still covers the net total after the discount is removed.
+    private boolean paymentCoversNewNetTotal() {
+        if (paymentMethod == PaymentMethod.Cash) {
+            return getCashPaid() >= getPreBill().getNetTotal();
+        }
+        if (paymentMethod == PaymentMethod.MultiplePaymentMethods
+                && getPaymentMethodData() != null
+                && getPaymentMethodData().getPaymentMethodMultiple() != null
+                && getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
+            double sum = 0.0;
+            for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                sum += cd.getPaymentMethodData().getCash().getTotalValue();
+                sum += cd.getPaymentMethodData().getCreditCard().getTotalValue();
+                sum += cd.getPaymentMethodData().getCheque().getTotalValue();
+                sum += cd.getPaymentMethodData().getEwallet().getTotalValue();
+                sum += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
+                sum += cd.getPaymentMethodData().getSlip().getTotalValue();
+                sum += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
+            }
+            return Math.abs(getPreBill().getNetTotal() - sum) <= 1.0;
+        }
+        return true;
+    }
+
+    // Saves the fees, items and bills of the pre-bill with the discount removed, so the settle copies zero discounts.
+    private void saveWithheldDiscountOfPreBills() {
+        for (Bill b : billsOfBatchBillPre) {
+            double billGross = 0.0;
+            double billDiscount = 0.0;
+            double billNet = 0.0;
+            if (b.getBillFees() != null) {
+                for (BillFee bff : b.getBillFees()) {
+                    getBillFeeFacade().edit(bff);
+                }
+            }
+            if (b.getBillItems() != null) {
+                for (BillItem bi : b.getBillItems()) {
+                    double gross = 0.0;
+                    double discount = 0.0;
+                    double net = 0.0;
+                    if (b.getBillFees() != null) {
+                        for (BillFee bff : b.getBillFees()) {
+                            if (bff.getBillItem() != null && bi.equals(bff.getBillItem())) {
+                                gross += bff.getFeeGrossValue();
+                                discount += bff.getFeeDiscount();
+                                net += bff.getFeeValue();
+                            }
+                        }
+                    }
+                    bi.setGrossValue(gross);
+                    bi.setDiscount(discount);
+                    bi.setNetValue(net);
+                    getBillItemFacade().edit(bi);
+                    billGross += gross;
+                    billDiscount += discount;
+                    billNet += net;
+                }
+            }
+            b.setTotal(billGross);
+            b.setDiscount(billDiscount);
+            b.setNetTotal(billNet);
+            getBillFacade().edit(b);
+        }
+        getBillFacade().edit(getPreBill());
+    }
+
     public void settleOpdBatchBill() {
         editingQty = null;
         if (getPreBill().getPaymentMethod() == null) {
@@ -959,6 +1051,12 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         }
         // The page binds the method to the pre-bill; the change event may not have run, so read it here (#26324).
         paymentMethod = getPreBill().getPaymentMethod();
+        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
+            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+                    + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
+            return;
+        }
         if (paymentMethod != PaymentMethod.Cash
                 && !sessionController.getDepartmentPreference().isPartialPaymentOfOpdBillsAllowed()) {
             setCashPaid(getPreBill().getNetTotal());
@@ -974,6 +1072,11 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
         }
 
+        if (minimumBillValueNotice != null) {
+            // Save the bills, items and fees without the scheme discount; the settle copies them.
+            saveWithheldDiscountOfPreBills();
+        }
+
         if (!saveSettlingBatchBill()) {
             return;
         }
@@ -982,6 +1085,9 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         setBill(getBillFacade().find(getSaleBill().getId()));
 
         billPreview = true;
+        if (minimumBillValueNotice != null) {
+            JsfUtil.addSuccessMessage(minimumBillValueNotice);
+        }
         completeTokenAfterAcceptPayment();
     }
 
@@ -1246,6 +1352,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         paymentMethod = null;
         cashPaid = 0;
         paymentScheme = new PaymentScheme();
+        schemeDiscountWithheld = false;
         creditCompany = null;
         toStaff = null;
         //fillPaymentMethodDetails();

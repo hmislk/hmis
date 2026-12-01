@@ -31,6 +31,72 @@ public class DiscountSchemeValidationService {
     @EJB
     RestrictedPaymentMethodFacade restrictedPaymentMethodFacade;
 
+    /**
+     * True when the scheme has a minimum bill value and the bill gross total (before discount)
+     * is below it. A null scheme, or a null, zero or negative minimum, means no minimum.
+     * A gross total equal to the minimum qualifies.
+     */
+    public static boolean isBelowMinimumBillValue(PaymentScheme scheme, double grossTotal) {
+        if (scheme == null || scheme.getMinimumBillValue() == null) {
+            return false;
+        }
+        double minimum = scheme.getMinimumBillValue();
+        if (minimum <= 0) {
+            return false;
+        }
+        return grossTotal < minimum;
+    }
+
+    /**
+     * Sum of the amounts of every row of a multiple payment, counting only the amount of the method
+     * chosen for that row.
+     */
+    public static double sumOfMultiplePayments(PaymentMethodData pmd) {
+        double sum = 0.0;
+        if (pmd == null || pmd.getPaymentMethodMultiple() == null
+                || pmd.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() == null) {
+            return sum;
+        }
+        for (ComponentDetail cd : pmd.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+            if (cd == null || cd.getPaymentMethod() == null || cd.getPaymentMethodData() == null) {
+                continue;
+            }
+            PaymentMethodData d = cd.getPaymentMethodData();
+            switch (cd.getPaymentMethod()) {
+                case Cash:
+                    sum += d.getCash().getTotalValue();
+                    break;
+                case Card:
+                    sum += d.getCreditCard().getTotalValue();
+                    break;
+                case Cheque:
+                    sum += d.getCheque().getTotalValue();
+                    break;
+                case ewallet:
+                    sum += d.getEwallet().getTotalValue();
+                    break;
+                case PatientDeposit:
+                    sum += d.getPatient_deposit().getTotalValue();
+                    break;
+                case Slip:
+                    sum += d.getSlip().getTotalValue();
+                    break;
+                case Staff:
+                    sum += d.getStaffCredit().getTotalValue();
+                    break;
+                case Staff_Welfare:
+                    sum += d.getStaffWelfare().getTotalValue();
+                    break;
+                case OnlineSettlement:
+                    sum += d.getOnlineSettlement().getTotalValue();
+                    break;
+                default:
+                    break;
+            }
+        }
+        return sum;
+    }
+
     public BooleanMessage validateDiscountScheme(Bill bill, PaymentMethodData pmd) {
         BooleanMessage validated = new BooleanMessage();
         if (bill == null) {

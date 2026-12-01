@@ -98,6 +98,8 @@
                                                 <p:inputText autocomplete="off" id="txtPrintingName" value="#{paymentSchemeController.current.printingName}" class="w-100 my-1" />
                                                 <h:outputText id="lblOrder" value="Order No" />
                                                 <p:inputText autocomplete="off" id="txtOrder" value="#{paymentSchemeController.current.orderNo}" class="w-100 my-1" />
+                                                <h:outputText id="lblMinimumBillValue" value="Minimum Bill Value to Qualify" />
+                                                <p:inputNumber id="txtMinimumBillValue" value="#{paymentSchemeController.current.minimumBillValue}" minValue="0" decimalPlaces="2" class="w-100 my-1" inputStyleClass="w-100" />
                                                 
                                                 <h:outputText value="Expiray date" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Allowing the use of expired payment schemes', true)}"/>
                                                 <p:calendar 

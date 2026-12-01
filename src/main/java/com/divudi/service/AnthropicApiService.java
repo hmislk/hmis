@@ -2306,7 +2306,8 @@ public class AnthropicApiService implements Serializable {
                         + "Supply only the fields to change (name, printingName, validForInpatientBills, "
                         + "validForPharmacy, validForBilledBills, validForChanneling, staffMemberRequired, "
                         + "membershipRequired, staffRequired, staffOrFamilyRequired, memberRequired, "
-                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo). "
+                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo, minimumBillValue). "
+                        + "minimumBillValue is the minimum bill gross total to qualify for the scheme discount (0 or empty = no minimum; below 0 is refused). "
                         + "Always confirm with the user before UPDATE.")
                 .add("input_schema", Json.createObjectBuilder()
                         .add("type", "object")
@@ -2367,7 +2368,10 @@ public class AnthropicApiService implements Serializable {
                                         .add("description", "true or false (UPDATE)"))
                                 .add("orderNo", Json.createObjectBuilder()
                                         .add("type", "string")
-                                        .add("description", "Integer sort order (UPDATE)")))
+                                        .add("description", "Integer sort order (UPDATE)"))
+                                .add("minimumBillValue", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Minimum bill gross total to qualify for the scheme discount; 0 = no minimum (UPDATE)")))
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
@@ -6200,6 +6204,7 @@ public class AnthropicApiService implements Serializable {
                             .add("supplierId", parseLongRequired(jsonString(input, "supplierId"), "supplierId"))
                             .add("itemId", parseLongRequired(jsonString(input, "itemId"), "itemId"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
+                    addDouble(b, "minimumBillValue", jsonString(input, "minimumBillValue"));
                     body = b.build().toString();
                     break;
                 }
