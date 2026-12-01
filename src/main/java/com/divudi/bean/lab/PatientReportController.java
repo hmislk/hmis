@@ -2237,6 +2237,10 @@ public class PatientReportController implements Serializable {
             }
         }
 
+        // Check before the rename is saved, so a refused save renames nothing.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
         getPrBean().renameOrganismGroup(currentPatientReport, organismToRename, newName);
         savePatientReport();
         organismToRename = null;
