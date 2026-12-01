@@ -3384,6 +3384,11 @@ public class BhtSummeryController implements Serializable {
         if (reloadIfChangedElsewhere()) {
             return;
         }
+        // Same rule as Create Final Bill: after a reload the discharge can be cancelled (#26394).
+        if (getPatientEncounter() != null && !getPatientEncounter().isDischarged()) {
+            JsfUtil.addErrorMessage(" Please Discharge This Patient ");
+            return;
+        }
         // A bill-level discount typed but not yet blurred is already bound; apply it to the VAT first.
         recalculateAfterBillLevelDiscountChange();
         if (errorCheck() || discountCommentMissing("settling")) {
