@@ -1005,11 +1005,12 @@ public class PatientReportController implements Serializable {
             }
             try {
                 getPirivFacade().edit(priv);
+                // Only a saved row moves forward; a failed row keeps its loaded value.
+                rememberSavedValue(priv);
             } catch (Exception e) {
                 System.err.println("e = " + e.getMessage());
             }
         }
-        rememberLoadedValues();
         if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
             labTestHistoryController.addCalculateHistory(currentPtIx, currentPatientReport);
         }
@@ -1215,8 +1216,10 @@ public class PatientReportController implements Serializable {
             for (PatientReportItemValue v : currentPatientReport.getPatientReportItemValues()) {
                 preserveMultipleSpacesInRichTextMemo(v);
                 pirivFacade.edit(v);
+                // Record each row as soon as it is saved, so a later row that fails
+                // does not leave saved rows looking changed by another session.
+                rememberSavedValue(v);
             }
-            rememberLoadedValues();
         }
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
@@ -3190,6 +3193,18 @@ public class PatientReportController implements Serializable {
         }
         loadedValuesReportId = currentPatientReport.getId();
         loadedValues = currentValueSignatures();
+    }
+
+    /**
+     * Records one value row as saved by this session. Call it only after the
+     * row was written to the database.
+     */
+    private void rememberSavedValue(PatientReportItemValue v) {
+        if (v == null || v.getId() == null || loadedValues == null || currentPatientReport == null
+                || currentPatientReport.getId() == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            return;
+        }
+        loadedValues.put(v.getId(), valueSignature(v.getStrValue(), v.getDoubleValue(), v.getLobValue()));
     }
 
     private Map<Long, String> currentValueSignatures() {
