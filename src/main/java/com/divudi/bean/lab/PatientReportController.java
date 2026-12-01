@@ -2053,6 +2053,10 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Check before the group is saved, so a refused save leaves no new group.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
 
         // Persist the group first (so it gets a real id), then create a fresh
         // antibiotic sensitivity list assigned to that group.
