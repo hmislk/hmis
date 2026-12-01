@@ -781,7 +781,7 @@ public class BillBhtController implements Serializable {
         return hasAnyCancellableBill(getBills());
     }
 
-    static boolean hasAnyCancellableBill(List<Bill> candidateBills) {
+    boolean hasAnyCancellableBill(List<Bill> candidateBills) {
         if (candidateBills == null || candidateBills.isEmpty()) {
             return false;
         }
@@ -793,7 +793,7 @@ public class BillBhtController implements Serializable {
         return false;
     }
 
-    private static boolean isBillCancellable(Bill b) {
+    private boolean isBillCancellable(Bill b) {
         if (b == null || b.getId() == null || b.getId() == 0) {
             return false;
         }
@@ -803,6 +803,14 @@ public class BillBhtController implements Serializable {
         if (b instanceof CancelledBill
                 || (b.getBillTypeAtomic() != null && b.getBillTypeAtomic().getBillCategory() == BillCategory.CANCELLATION)) {
             return false;
+        }
+        if (inwardSearch != null) {
+            InwardSearch.CancelApprovalGate gate = inwardSearch.cancelApprovalGateOf(b);
+            if (gate == null
+                    || (gate.state != InwardSearch.CancelApprovalState.NOT_REQUIRED
+                    && gate.state != InwardSearch.CancelApprovalState.APPROVED)) {
+                return false;
+            }
         }
         return true;
     }
