@@ -247,20 +247,20 @@
 
                         <!-- Action Buttons -->
                         <h:panelGroup layout="block" styleClass="row mt-3">
-                            <h:panelGroup layout="block" styleClass="col-12">
+                            <h:panelGroup layout="block" styleClass="col-12 d-flex flex-wrap gap-2">
                                 <p:commandButton value="Process"
                                                  icon="fas fa-cogs"
                                                  action="#{patientDepositHistoryController.searchPatientDepositHistory()}"
                                                  update="tblResults"
-                                                 styleClass="ui-button-warning mr-2"/>
+                                                 styleClass="ui-button-warning"/>
                                 <p:commandButton value="Clear"
                                                  icon="fas fa-eraser"
                                                  action="#{patientDepositHistoryController.clearSearch()}"
                                                  update="@form"
-                                                 styleClass="ui-button-secondary mr-2"/>
+                                                 styleClass="ui-button-secondary"/>
                                 <p:commandButton value="Print"
                                                  icon="fas fa-print"
-                                                 styleClass="ui-button-info mr-2">
+                                                 styleClass="ui-button-info">
                                     <p:printer target="tblResults"/>
                                 </p:commandButton>
                                 <p:commandButton value="Excel"
