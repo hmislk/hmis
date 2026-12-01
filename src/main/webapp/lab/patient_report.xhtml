@@ -14,6 +14,9 @@
 
             <ui:define name="content" rendered="#{webUserController.hasPrivilege('LabAutherizing') eq true or webUserController.hasPrivilege('LabDataentry') eq true or webUserController.hasPrivilege('LabPrinting') eq true   }" >
                 <h:form>
+                    <!-- Stale-tab guard: posts the id of the report this page shows (#26433) -->
+                    <f:phaseListener type="com.divudi.bean.lab.PatientReportPageGuard"/>
+                    <input type="hidden" name="patientReportPageId" value="#{patientReportController.pageReportId}"/>
                     <h:outputStylesheet library="css" name="lab.css" ></h:outputStylesheet>
 
                     <style>
@@ -1279,6 +1282,7 @@
                     width="450"
                     >
                     <h:form id="formEmailForApprovedReport">
+                        <input type="hidden" name="patientReportPageId" value="#{patientReportController.pageReportId}"/>
                         <h:panelGrid columns="2" styleClass="w-100" columnClasses="w-30,w-70">
                             <p:outputLabel for="inpEmailForApprovedReport" value="Email" />
                             <p:inputText id="inpEmailForApprovedReport" value="#{patientReportController.receipientEmail}" styleClass="w-100" />
