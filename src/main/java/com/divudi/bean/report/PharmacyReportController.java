@@ -12679,6 +12679,8 @@ public class PharmacyReportController implements Serializable {
     }
 
     @Deprecated // Use retrieveValuesAtRates
+    // Movement lines are valued at the retail rate saved on the line (rate at the time of the movement),
+    // falling back to the batch rate when the line has none. See #26434.
     public Map<String, Double> retrievePurchaseAndCostValues(String billTypeField, Object billTypeValue) {
         try {
 
@@ -12688,7 +12690,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND " + billTypeField + " IN :billTypes ")
@@ -12746,7 +12748,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND " + billTypeField + " IN :billTypes ")
@@ -12811,7 +12813,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -12875,7 +12877,7 @@ public class PharmacyReportController implements Serializable {
             preAddQuery.append("SELECT ")
                     .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate)), ") // Absolute value for purchase
                     .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate)), ") // Absolute value for cost
-                    .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ") // Absolute value for retail
+                    .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate))) ") // Absolute value for retail
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic = :preAddToStockType ")
@@ -12938,7 +12940,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("LEFT JOIN bi.bill.referenceBill rb ")
                     .append("WHERE bi.retired = :ret ")
@@ -13010,7 +13012,7 @@ public class PharmacyReportController implements Serializable {
             negativeQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("JOIN bi.bill.referenceBill rb ") // INNER JOIN since we need referenceBill
                     .append("WHERE bi.retired = :ret ")
@@ -13067,7 +13069,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -13535,7 +13537,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -14187,7 +14189,8 @@ public class PharmacyReportController implements Serializable {
             for (BillItem item : billItems) {
                 double itemPurchaseValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getPurcahseRate();
                 double itemCostValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getCostRate();
-                double itemRetailValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate();
+                double lineRetailRate = item.getPharmaceuticalBillItem().getRetailRate();
+                double itemRetailValue = item.getPharmaceuticalBillItem().getQty() * (lineRetailRate != 0 ? lineRetailRate : item.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate());
 
                 if (item.getBill().getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE) {
                     // Disposal Issue - stock reduces - negative values
@@ -14251,7 +14254,7 @@ public class PharmacyReportController implements Serializable {
             jpqlIssue.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * (CASE WHEN bi.bill.billType = :batchChangeType THEN COALESCE(bi.pharmaceuticalBillItem.itemBatch.costRate, bi.pharmaceuticalBillItem.itemBatch.purcahseRate) ELSE bi.pharmaceuticalBillItem.itemBatch.costRate END)), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billType IN :btas ")
@@ -14279,7 +14282,7 @@ public class PharmacyReportController implements Serializable {
             jpqlReceive.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * (CASE WHEN bi.bill.billType = :batchChangeType THEN COALESCE(bi.pharmaceuticalBillItem.itemBatch.costRate, bi.pharmaceuticalBillItem.itemBatch.purcahseRate) ELSE bi.pharmaceuticalBillItem.itemBatch.costRate END)), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billType IN :btas ")
