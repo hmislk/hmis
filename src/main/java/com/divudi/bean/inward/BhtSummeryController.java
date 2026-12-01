@@ -2554,28 +2554,42 @@ public class BhtSummeryController implements Serializable {
         return dis;
     }
 
+    private static final String TIMED_SERVICE_FINAL_BILL_MESSAGE = "A final bill is already saved for this admission,"
+            + " possibly in another session. Timed services cannot be changed. Nothing was changed.";
+
     /**
-     * Timed services change the charges, so they stay fixed once a final bill
-     * is saved, also when it was saved from another session after this page
-     * was opened (#26394). Read from the database, not the page's copy.
+     * Runs a timed-service change only when no final bill is saved for the
+     * admission. Timed services change the charges, so they stay fixed once a
+     * final bill is saved, also when it was saved from another session after
+     * this page was opened (#26394). The check reads the database, and the
+     * check and the change run under the final-bill lock, so a final bill
+     * cannot be saved between them.
+     *
+     * @return false when the change was refused
      */
-    private boolean timedServiceLockedByFinalBill() {
+    private boolean changeTimedServiceUnlessFinalized(Runnable change) {
         if (getPatientEncounter() == null || getPatientEncounter().getId() == null) {
-            return false;
-        }
-        if (isFinalizedInDatabase()) {
-            JsfUtil.addErrorMessage("A final bill is already saved for this admission, possibly in another session."
-                    + " Timed services cannot be changed. Nothing was changed.");
+            change.run();
             return true;
         }
-        return false;
+        Boolean changed = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+            if (isFinalizedInDatabase()) {
+                return false;
+            }
+            change.run();
+            return true;
+        });
+        if (!Boolean.TRUE.equals(changed)) {
+            JsfUtil.addErrorMessage(TIMED_SERVICE_FINAL_BILL_MESSAGE);
+            return false;
+        }
+        return true;
     }
 
     public void updatePatientItem(PatientItem patientItem) {
-        if (timedServiceLockedByFinalBill()) {
+        if (!changeTimedServiceUnlessFinalized(() -> getInwardTimedItemController().finalizeService(patientItem))) {
             return;
         }
-        getInwardTimedItemController().finalizeService(patientItem);
         createPatientItems();
         createChargeItemTotals();
         updateTotal();
@@ -2586,16 +2600,21 @@ public class BhtSummeryController implements Serializable {
      * Stops a running timed service now: records the current time as its
      * Stopped Time and re-prices it. The service stays on the bill. This is
      * what staff mean to do when a service has ended - not Delete (#23940).
+     * A refused stop leaves the service, and the page, unchanged.
      */
     public void stopTimedService(PatientItem patientItem) {
         if (patientItem == null || patientItem.getToTime() != null) {
             return;
         }
-        if (timedServiceLockedByFinalBill()) {
+        if (!changeTimedServiceUnlessFinalized(() -> {
+            patientItem.setToTime(new Date());
+            getInwardTimedItemController().finalizeService(patientItem);
+        })) {
             return;
         }
-        patientItem.setToTime(new Date());
-        updatePatientItem(patientItem);
+        createPatientItems();
+        createChargeItemTotals();
+        updateTotal();
     }
 
     /**
@@ -2609,10 +2628,9 @@ public class BhtSummeryController implements Serializable {
         if (patientItem == null) {
             return;
         }
-        if (timedServiceLockedByFinalBill()) {
+        if (!changeTimedServiceUnlessFinalized(() -> surgeryBillController.removeTimeService(patientItem))) {
             return;
         }
-        surgeryBillController.removeTimeService(patientItem);
         createPatientItems();
         createChargeItemTotals();
         updateTotal();
@@ -3484,10 +3502,6 @@ public class BhtSummeryController implements Serializable {
     }
 
     /**
-     * Must run under the final bill version lock, so that the check and the
-     * confirmation cannot interleave with another final bill save.
-     */
-    /**
      * Links the saved final bill to the admission. The fields are set on the
      * page's copy (so the page and a rollback restore see them) and saved on a
      * fresh copy read from the database, never on the page's copy: that copy can
@@ -3519,6 +3533,10 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
+    /**
+     * Must run under the final bill version lock, so that the check and the
+     * confirmation cannot interleave with another final bill save.
+     */
     private boolean convertProvisionalToFinalBill(Bill b) {
         if (isFinalizedInDatabase()) {
             return false;
