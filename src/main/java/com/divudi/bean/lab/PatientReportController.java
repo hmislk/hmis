@@ -63,6 +63,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -445,8 +446,8 @@ public class PatientReportController implements Serializable {
                 return; // link expired
             }
             currentPatientReport = getFacade().find(decoded[0]);
-        }
             rememberLoadedValues();
+        }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
         // accepted. Their 1-month TTL lapsed after 2026-07-09, so none remain
         // valid, and the fixed key is public in the repository. A non-HMAC token
@@ -760,8 +761,8 @@ public class PatientReportController implements Serializable {
             getCommonReportItemController().setCategory(currentReportInvestigation.getReportFormat());
         }
         currentPatientReport = r;
-        if (currentPatientReport != null && currentPatientReport.getApproveUser() != null) {
         rememberLoadedValues();
+        if (currentPatientReport != null && currentPatientReport.getApproveUser() != null) {
             getStaffController().setCurrent(currentPatientReport.getApproveUser().getStaff());
         } else {
             getStaffController().setCurrent(null);
@@ -2856,9 +2857,9 @@ public class PatientReportController implements Serializable {
         freshReport.setPrintingUser(sessionController.getLoggedUser());
         getFacade().edit(freshReport);
         currentPatientReport = freshReport;
-        return true;
         // Same report, fresh copy: its values are the database values now.
         rememberLoadedValues();
+        return true;
     }
 
     public void reportExport() {
@@ -3417,13 +3418,15 @@ public class PatientReportController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         params.put("rid", currentPatientReport.getId());
         List<Object[]> rows = getPirivFacade().findObjectsArrayByJpql(jpql, params, null);
-        if (rows == null || rows.isEmpty()) {
-            return false;
+        if (rows == null) {
+            rows = new ArrayList<>();
         }
         Map<Long, String> held = currentValueSignatures();
+        Set<Long> idsInDatabase = new HashSet<>();
         boolean changedElsewhere = false;
         for (Object[] row : rows) {
             Long valueId = (Long) row[0];
+            idsInDatabase.add(valueId);
             String loaded = loadedValues.get(valueId);
             if (loaded == null) {
                 continue;
@@ -3432,6 +3435,18 @@ public class PatientReportController implements Serializable {
             if (!inDatabase.equals(loaded) && !inDatabase.equals(held.get(valueId))) {
                 changedElsewhere = true;
                 break;
+            }
+        }
+        // A value this session loaded and still holds, but which is no longer in
+        // the database, was deleted by another session (for example an organism
+        // removed). Saving it would write it back. A value this session removed
+        // itself is no longer in its list, so it is not counted.
+        if (!changedElsewhere) {
+            for (Long loadedId : loadedValues.keySet()) {
+                if (held.containsKey(loadedId) && !idsInDatabase.contains(loadedId)) {
+                    changedElsewhere = true;
+                    break;
+                }
             }
         }
         if (!changedElsewhere) {
@@ -3718,6 +3733,7 @@ public class PatientReportController implements Serializable {
             return null;
         }
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
 
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
@@ -3733,7 +3749,6 @@ public class PatientReportController implements Serializable {
      * faces-redirect suffix). Microbiology reports open in their own page; all
      * other reports open in the general patient report page.
      */
-        rememberLoadedValues();
     public String patientReportPageFor(PatientReport patientReport) {
         if (patientReport != null
                 && patientReport.getTransInvestigation() != null
@@ -3784,6 +3799,7 @@ public class PatientReportController implements Serializable {
         }
 
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
         fillReportFormats(currentPatientReport);
@@ -3799,7 +3815,6 @@ public class PatientReportController implements Serializable {
             if (configOptionApplicationController.getBooleanValueByKey("Obtaining the report format related to the logged-in department's site.", false)) {
                 avalilableReportFormats = reportFormatController.fillReportFormatsForLoggedDepartmentSite(patientReport);
 
-        rememberLoadedValues();
                 if (!avalilableReportFormats.isEmpty()) {
                     if (avalilableReportFormats.size() >= 1) {
                         patientReport.setReportFormat(avalilableReportFormats.get(0));
