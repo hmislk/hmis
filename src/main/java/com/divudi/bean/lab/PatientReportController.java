@@ -2131,6 +2131,10 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Check before the group is saved, so a refused save leaves no new group.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
 
         // Persist the group first (so it gets a real id), then create a fresh
         // antibiotic sensitivity list assigned to that group.
@@ -2163,6 +2167,10 @@ public class PatientReportController implements Serializable {
         }
         if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
             JsfUtil.addErrorMessage("Cannot delete an organism from an approved report");
+            return;
+        }
+        // Check before the organism is deleted, so a refused save deletes nothing.
+        if (refuseIfValuesChangedElsewhere()) {
             return;
         }
 
