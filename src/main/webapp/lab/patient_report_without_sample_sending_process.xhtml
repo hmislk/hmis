@@ -14,6 +14,9 @@
 
             <ui:define name="content" rendered="#{webUserController.hasPrivilege('LabDataentry') eq true or webUserController.hasPrivilege('LabPrinting') eq true}" >
                 <h:form>
+                    <!-- Stale-tab guard: posts the id of the report this page shows (#26433) -->
+                    <f:phaseListener type="com.divudi.bean.lab.PatientReportPageGuard"/>
+                    <input type="hidden" name="patientReportPageId" value="#{patientReportController.pageReportId}"/>
                     <h:outputStylesheet library="css" name="lab.css" ></h:outputStylesheet>
 
                     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.2/html2pdf.bundle.min.js"></script>
@@ -238,21 +241,21 @@
                                                     <td >
                                                         <p:inputText class="mx-2" autocomplete="off" value="#{pvv.strValue}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                      rendered="#{pvv.investigationItem.ixItemValueType eq 'Varchar' and empty pvv.investigationItem.investigationItemValues}" >
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:inputText>
                                                         <p:selectOneMenu class="mx-2" value="#{pvv.strValue}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                          rendered="#{pvv.investigationItem.ixItemValueType eq 'Varchar' and !empty pvv.investigationItem.investigationItemValues}" 
                                                                          editable="true"  style="min-width: 300px!important;" >
                                                             <f:selectItems value="#{pvv.investigationItem.investigationItemValues}" var="iiv" itemLabel="#{iiv.name}" itemValue="#{iiv.name}" ></f:selectItems>
-                                                            <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                            <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:selectOneMenu>
                                                         <p:inputText class="mx-2" id="txtValDbl" autocomplete="off" value="#{pvv.doubleValue}" validatorMessage="Entered value not valid. Please recheck." converterMessage="Entered value not valid. Please recheck."
                                                                      rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" disabled="#{patientReportController.currentPatientReport.approved}">
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:inputText>
                                                         <p:inputTextarea class="mx-2" value="#{pvv.lobValue}" queryDelay="0" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                          rendered="#{pvv.investigationItem.ixItemValueType eq 'Memo'}" >
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:inputTextarea>
                                                     </td>
                                                 </tr>
@@ -278,11 +281,11 @@
                                                         <td >
                                                             <p:inputText autocomplete="off" value="#{pvcal.strValue}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                          rendered="#{pvcal.investigationItem.ixItemValueType eq 'Varchar'}" >
-                                                                <f:ajax execute="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></f:ajax>
+                                                                <f:ajax execute="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></f:ajax>
                                                             </p:inputText>
                                                             <p:inputText autocomplete="off" value="#{pvcal.doubleValue}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                          rendered="#{pvcal.investigationItem.ixItemValueType eq 'Double'}" >
-                                                                <f:ajax execute="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></f:ajax>
+                                                                <f:ajax execute="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></f:ajax>
                                                             </p:inputText>
                                                         </td>
                                                     </tr>
@@ -347,7 +350,7 @@
                                                                 itemLabel="#{iivd.flagMessage}" 
                                                                 itemValue="#{iivd.flagMessage}" ></f:selectItems>
 
-                                                            <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                            <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:selectOneMenu>
                                                     </td>
                                                 </tr>
@@ -379,7 +382,7 @@
                                                                         rendered="true" id="txtMicMemoVal" queryDelay="0" class="w-100 mt-1"  minQueryLength="1" 
                                                                         completeMethod="#{investigationItemValueController.completeValues}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                         value="#{pvm.lobValue}" >
-                                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                                     </p:inputTextarea>
                                                                 </h:panelGroup>
                                                             </td>
@@ -432,7 +435,7 @@
                                                                     <p:inputTextarea rendered="true" id="txtMicMemoVal" queryDelay="0" class="w-100 mt-1"  minQueryLength="1" 
                                                                                      completeMethod="#{investigationItemValueController.completeValues}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                                      value="#{pvm.lobValue}" >
-                                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                                     </p:inputTextarea>
                                                                 </h:panelGroup>
                                                                 <h:panelGroup rendered="#{pvm.investigationItem.ixItemValueType eq 'Varchar'}">
@@ -441,7 +444,7 @@
                                                                         <f:selectItem itemLabel="RESISTANT" itemValue="Resistant" ></f:selectItem>
                                                                         <f:selectItem itemLabel="INTERMEDIATE" itemValue="Intermediate" ></f:selectItem>
                                                                         <f:ajax event="change"  execute="@this" 
-                                                                                listener="#{patientReportController.savePatientReportItemValues()}" ></f:ajax>
+                                                                                listener="#{patientReportController.savePatientReportItemValues()}" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}" ></f:ajax>
                                                                     </p:selectOneMenu>
                                                                 </h:panelGroup>
 
@@ -491,7 +494,7 @@
                                                                                 id="txtMicMemoValGrouped" queryDelay="0" class="w-100 mt-1"  minQueryLength="1" 
                                                                                 completeMethod="#{investigationItemValueController.completeValues}" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                                 value="#{pvm.lobValue}" >
-                                                                                <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                                                <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                                             </p:inputTextarea>
                                                                         </h:panelGroup>
                                                                         <h:panelGroup rendered="#{pvm.investigationItem.ixItemValueType eq 'Varchar'}">
@@ -501,7 +504,7 @@
                                                                                 <f:selectItem itemLabel="RESISTANT" itemValue="Resistant" ></f:selectItem>
                                                                                 <f:selectItem itemLabel="INTERMEDIATE" itemValue="Intermediate" ></f:selectItem>
                                                                                 <f:ajax event="change"  execute="@this" 
-                                                                                        listener="#{patientReportController.savePatientReportItemValues()}" ></f:ajax>
+                                                                                        listener="#{patientReportController.savePatientReportItemValues()}" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}" ></f:ajax>
                                                                             </p:selectOneMenu>
                                                                         </h:panelGroup>
 
@@ -1045,6 +1048,7 @@
                     width="450"
                     >
                     <h:form id="formEmailForApprovedReport">
+                        <input type="hidden" name="patientReportPageId" value="#{patientReportController.pageReportId}"/>
                         <h:panelGrid columns="2" styleClass="w-100" columnClasses="w-30,w-70">
                             <p:outputLabel for="inpEmailForApprovedReport" value="Email" />
                             <p:inputText id="inpEmailForApprovedReport" value="#{patientReportController.receipientEmail}" styleClass="w-100" />
