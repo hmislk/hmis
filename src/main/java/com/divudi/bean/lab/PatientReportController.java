@@ -167,6 +167,15 @@ public class PatientReportController implements Serializable {
     private String groupName;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
+    /**
+     * Report whose values {@link #loadedValues} holds.
+     */
+    private Long loadedValuesReportId;
+    /**
+     * Value id to value, as this session loaded or last saved the current
+     * report. Used to detect values another session changed.
+     */
+    private Map<Long, String> loadedValues;
     private String receipientEmail;
     private PatientSample currentPatientSample;
     Investigation currentReportInvestigation;
@@ -263,6 +272,9 @@ public class PatientReportController implements Serializable {
     public void reloadPatientDetailsInReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("No Select Patient Report");
+            return;
+        }
+        if (refuseIfValuesChangedElsewhere()) {
             return;
         }
 
@@ -864,6 +876,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Report Items values is empty");
             return;
         }
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
         String calString = "";
         for (PatientReportItemValue priv : currentPatientReport.getPatientReportItemValues()) {
 
@@ -994,6 +1009,7 @@ public class PatientReportController implements Serializable {
                 System.err.println("e = " + e.getMessage());
             }
         }
+        rememberLoadedValues();
         if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
             labTestHistoryController.addCalculateHistory(currentPtIx, currentPatientReport);
         }
@@ -1188,11 +1204,19 @@ public class PatientReportController implements Serializable {
     }
 
     public void savePatientReportItemValues() {
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+        saveItemValuesOfCurrentReport();
+    }
+
+    private void saveItemValuesOfCurrentReport() {
         if (currentPatientReport != null && currentPatientReport.getPatientReportItemValues() != null) {
             for (PatientReportItemValue v : currentPatientReport.getPatientReportItemValues()) {
                 preserveMultipleSpacesInRichTextMemo(v);
                 pirivFacade.edit(v);
             }
+            rememberLoadedValues();
         }
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
@@ -1243,6 +1267,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
 
         getCurrentPtIx().setDataEntered(true);
         currentPtIx.setDataEntryAt(Calendar.getInstance().getTime());
@@ -1261,7 +1288,7 @@ public class PatientReportController implements Serializable {
 
         updateTemplate();
 
-        savePatientReportItemValues();
+        saveItemValuesOfCurrentReport();
 
         getFacade().edit(currentPatientReport);
         getPiFacade().edit(currentPtIx);
@@ -2115,6 +2142,10 @@ public class PatientReportController implements Serializable {
             }
         }
 
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+
         getCurrentPtIx().setApproved(true);
         currentPtIx.setApproveAt(Calendar.getInstance().getTime());
         currentPtIx.setApproveUser(getSessionController().getLoggedUser());
@@ -2138,6 +2169,7 @@ public class PatientReportController implements Serializable {
         currentPatientReport.setPrintingUser(null);
 
         getFacade().edit(currentPatientReport);
+        rememberLoadedValues();
         getStaffController().setCurrent(getSessionController().getLoggedUser().getStaff());
         getTransferController().setStaff(getSessionController().getLoggedUser().getStaff());
 
@@ -2503,6 +2535,9 @@ public class PatientReportController implements Serializable {
         }
         if (currentPatientReport.getApproved() == false) {
             JsfUtil.addErrorMessage("First Approve report");
+            return;
+        }
+        if (refuseIfValuesChangedElsewhere()) {
             return;
         }
         getCurrentPtIx().setApproved(false);
@@ -3111,14 +3146,141 @@ public class PatientReportController implements Serializable {
     }
 
     public PatientReport getCurrentPatientReport() {
-//        PatientReport cpt;
-//        if (currentPatientReport != null && currentPatientReport.getId() != null && currentPatientReport.getId() != 0) {
-//            cpt = getFacade().find(currentPatientReport.getId());
-//            currentPatientReport = cpt;
-//        }
-//        //System.out.println("currentPatientReport = " + currentPatientReport.toString());
+        if (currentPatientReport != null && currentPatientReport.getId() != null
+                && !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            rememberLoadedValues();
+        }
         return currentPatientReport;
     }
+
+    /**
+     * Id of the report this session holds, as the report pages post it in
+     * {@link PatientReportPageGuard#PARAM}. Empty when there is no report.
+     */
+    public String getPageReportId() {
+        if (currentPatientReport == null || currentPatientReport.getId() == null) {
+            return "";
+        }
+        return currentPatientReport.getId().toString();
+    }
+
+    /**
+     * Whether the report id a page posted is the report this session holds.
+     * False means the post comes from a stale tab that shows another report.
+     */
+    public boolean isPageReportCurrent(String postedReportId) {
+        String posted = postedReportId == null ? "" : postedReportId.trim();
+        return getPageReportId().equals(posted);
+    }
+
+    /**
+     * Records the values of the current report as this session loaded or last
+     * saved them, so a later save can see values another session changed in
+     * the meantime (see {@link #refuseIfValuesChangedElsewhere()}).
+     */
+    private void rememberLoadedValues() {
+        loadedValues = new HashMap<>();
+        loadedValuesReportId = null;
+        if (currentPatientReport == null || currentPatientReport.getId() == null) {
+            return;
+        }
+        loadedValuesReportId = currentPatientReport.getId();
+        loadedValues = currentValueSignatures();
+    }
+
+    private Map<Long, String> currentValueSignatures() {
+        Map<Long, String> signatures = new HashMap<>();
+        if (currentPatientReport == null || currentPatientReport.getPatientReportItemValues() == null) {
+            return signatures;
+        }
+        for (PatientReportItemValue v : currentPatientReport.getPatientReportItemValues()) {
+            if (v != null && v.getId() != null) {
+                signatures.put(v.getId(), valueSignature(v.getStrValue(), v.getDoubleValue(), v.getLobValue()));
+            }
+        }
+        return signatures;
+    }
+
+    private static String valueSignature(String strValue, Double doubleValue, String lobValue) {
+        return (strValue == null ? "" : strValue)
+                + "\u0001" + (doubleValue == null ? "" : doubleValue.toString())
+                + "\u0001" + (lobValue == null ? "" : lobValue);
+    }
+
+    /**
+     * Stops a save that would overwrite values another session saved after
+     * this session loaded the report.
+     * <p>
+     * Saving merges the whole report with all its values (cascade), so a
+     * session that holds an old copy would write its old (often empty) values
+     * over newer results. A value conflicts when the database copy differs
+     * both from what this session loaded and from what this session now holds.
+     * On a conflict nothing is saved, the report is reloaded from the database
+     * and the user sees a message.
+     *
+     * @return true when the save must stop.
+     */
+    private boolean refuseIfValuesChangedElsewhere() {
+        if (currentPatientReport == null || currentPatientReport.getId() == null
+                || loadedValues == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            return false;
+        }
+        String jpql = "select v.id, v.strValue, v.doubleValue, v.lobValue "
+                + " from PatientReportItemValue v "
+                + " where v.patientReport.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", currentPatientReport.getId());
+        List<Object[]> rows = getPirivFacade().findObjectsArrayByJpql(jpql, params, null);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Map<Long, String> held = currentValueSignatures();
+        boolean changedElsewhere = false;
+        for (Object[] row : rows) {
+            Long valueId = (Long) row[0];
+            String loaded = loadedValues.get(valueId);
+            if (loaded == null) {
+                continue;
+            }
+            String inDatabase = valueSignature((String) row[1], (Double) row[2], (String) row[3]);
+            if (!inDatabase.equals(loaded) && !inDatabase.equals(held.get(valueId))) {
+                changedElsewhere = true;
+                break;
+            }
+        }
+        if (!changedElsewhere) {
+            return false;
+        }
+        PatientReport fresh = getFacade().findWithoutCache(currentPatientReport.getId());
+        if (fresh != null) {
+            setCurrentPatientReport(fresh);
+        }
+        JsfUtil.addErrorMessage("Nothing was saved. Another user changed this report after you opened it. "
+                + "The report now shows the newest values. Check them and enter your changes again.");
+        reloadCurrentPage();
+        return true;
+    }
+
+    /**
+     * Reloads the whole page after a refused save, so the input boxes show the
+     * reloaded values (an AJAX auto-save updates only the report view) and the
+     * message is shown. Messages are kept across the redirect.
+     */
+    private void reloadCurrentPage() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || !context.isPostback() || context.getViewRoot() == null) {
+            return;
+        }
+        try {
+            context.getExternalContext().getFlash().setKeepMessages(true);
+            context.getExternalContext().redirect(context.getApplication().getViewHandler()
+                    .getRedirectURL(context, context.getViewRoot().getViewId(), Collections.emptyMap(), false));
+            context.responseComplete();
+        } catch (IOException e) {
+            System.err.println("Reload of the patient report page failed: " + e.getMessage());
+        }
+    }
+
 
     public PatientReport getLastPatientReport(Investigation ix) {
         String j;
@@ -3379,6 +3541,7 @@ public class PatientReportController implements Serializable {
 
     public void setCurrentPatientReport(PatientReport currentPatientReport) {
         this.currentPatientReport = currentPatientReport;
+        rememberLoadedValues();
         if (currentPatientReport != null) {
             getCommonReportItemController().setCategory(currentPatientReport.getItem().getReportFormat());
             currentPtIx = currentPatientReport.getPatientInvestigation();
