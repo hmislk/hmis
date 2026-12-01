@@ -26,7 +26,8 @@
                     </p:panel>
                     <h:panelGroup rendered="#{!storeBillSearch.printPreview}" styleClass="alignTop" >
                         <p:panel  header="Cancellation">                          
-                            <h:commandButton value="Cancel" action="#{storeBillSearch.pharmacyReturnBhtCancel()}" >
+                            <h:commandButton value="Cancel" action="#{storeBillSearch.pharmacyReturnBhtCancel()}"
+                                             disabled="#{storeBillSearch.billACancellationBill or storeBillSearch.bill.cancelled}">
                             </h:commandButton>                            
                         </p:panel>
                         <p:panelGrid columns="2" style="width: 100%;">

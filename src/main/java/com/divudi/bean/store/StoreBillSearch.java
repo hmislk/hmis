@@ -33,6 +33,7 @@ import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.ItemBatchFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
+import com.divudi.core.util.CancellationBillCheck;
 import com.divudi.core.util.CommonFunctions;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -41,6 +42,9 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -57,6 +61,8 @@ import org.primefaces.model.LazyDataModel;
 @Named
 @SessionScoped
 public class StoreBillSearch implements Serializable {
+
+    private static final Logger LOGGER = Logger.getLogger(StoreBillSearch.class.getName());
 
     private boolean printPreview = false;
     private double refundAmount;
@@ -1173,18 +1179,28 @@ public class StoreBillSearch implements Serializable {
         }
     }
 
+    void addErrorMessage(String message) {
+        JsfUtil.addErrorMessage(message);
+    }
+
+    void addSuccessMessage(String message) {
+        JsfUtil.addSuccessMessage(message);
+    }
+
     private boolean checkDepartment(Bill bill) {
         if (bill == null) {
             return true;
 
         }
 
-        if (bill.getDepartment() == null) {
+        if (bill.getDepartment() == null
+                || getSessionController() == null
+                || getSessionController().getDepartment() == null) {
             return true;
         }
 
-        if (bill.getDepartment().getId() != getSessionController().getDepartment().getId()) {
-            JsfUtil.addErrorMessage("Billed Department Is Defferent than Logged Department");
+        if (!Objects.equals(bill.getDepartment().getId(), getSessionController().getDepartment().getId())) {
+            addErrorMessage("Billed Department Is Defferent than Logged Department");
             return true;
         }
 
@@ -1428,39 +1444,115 @@ public class StoreBillSearch implements Serializable {
         getBillFacade().edit(bill);
     }
 
+    // Atomically claims the "cancel this return" slot so overlapping requests (double-click,
+    // retry, duplicate tab) cannot pass a stale in-memory check and deduct stock twice (#26305).
+    private boolean claimReturnCancellationOrReportError() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", getBill().getId());
+        int updated = getBillFacade().updateByJpql(
+                "UPDATE Bill b SET b.cancelled = true WHERE b.id = :id AND b.cancelled = false AND b.retired = false",
+                params);
+        if (updated != 1) {
+            addErrorMessage("Already Cancelled. Can not cancel again");
+            return false;
+        }
+        getBill().setCancelled(true);
+        return true;
+    }
+
+    private void releaseReturnCancellationClaimAfterFailure(RefundBill cancelBill, boolean reversalStarted, RuntimeException failure) {
+        Long billId = getBill() == null ? null : getBill().getId();
+        if (reversalStarted) {
+            LOGGER.log(Level.SEVERE, "Store return cancellation failed part-way; return bill id " + billId + " stays marked cancelled and needs a manual check", failure);
+            addErrorMessage("The cancellation failed part-way. Please contact system support before trying again.");
+            return;
+        }
+        LOGGER.log(Level.SEVERE, "Store return cancellation failed before any reversal; releasing the claim on return bill id " + billId, failure);
+        try {
+            try {
+                if (cancelBill != null && cancelBill.getId() != null) {
+                    // Keep an empty cancel bill out of reports when releasing the claim.
+                    cancelBill.setRetired(true);
+                    getBillFacade().edit(cancelBill);
+                }
+            } catch (RuntimeException retireError) {
+                LOGGER.log(Level.SEVERE, "Store return cancellation could not retire the empty cancel bill for return bill id " + billId, retireError);
+            }
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", billId);
+            int released = getBillFacade().updateByJpql(
+                    "UPDATE Bill b SET b.cancelled = false WHERE b.id = :id AND b.cancelled = true AND b.cancelledBill IS NULL",
+                    params);
+            if (released == 1) {
+                getBill().setCancelled(false);
+                addErrorMessage("The cancellation could not be completed. Nothing was changed. Please try again.");
+            } else {
+                LOGGER.log(Level.SEVERE, "Store return cancellation claim on return bill id {0} could not be released", billId);
+                addErrorMessage("The cancellation could not be completed, and the return could not be reopened. Please contact system support.");
+            }
+        } catch (RuntimeException releaseError) {
+            LOGGER.log(Level.SEVERE, "Store return cancellation could not release the claim on return bill id " + billId, releaseError);
+            addErrorMessage("The cancellation could not be completed, and the return could not be reopened. Please contact system support.");
+        }
+    }
+
     public void pharmacyReturnBhtCancel() {
+        if (CancellationBillCheck.isCancellationBill(getBill())) {
+            addErrorMessage(CancellationBillCheck.MESSAGE);
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             if (checkDepartment(getBill())) {
                 return;
             }
 
-            if (getBill().getCheckedBy() != null) {
-                JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
+            if (getBill().getCheckedBy() != null || getBill().getCheckeAt() != null) {
+                addErrorMessage("Checked Bill. Can not cancel");
                 return;
             }
 
-            RefundBill cb = pharmacyCreateRefundCancelBill();
-            cb.setDeptId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getDepartment(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
-            cb.setInsId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getInstitution(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
-
-            if (cb.getId() == null) {
-                getBillFacade().create(cb);
+            if (getBill().getPatientEncounter() != null && getBill().getPatientEncounter().isPaymentFinalized()) {
+                addErrorMessage("This BHT Already Discharge..");
+                return;
             }
 
-            pharmacyCancelReturnBillItemsWithReducingStock(cb);
+            if (getBill().isRetired()) {
+                addErrorMessage("Retired bill cannot be cancelled.");
+                return;
+            }
 
-            // cancelPreBillFees(cb.getBillItems());
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit(getBill());
-            billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
-            JsfUtil.addSuccessMessage("Cancelled");
+            if (!claimReturnCancellationOrReportError()) {
+                return;
+            }
 
-            printPreview = true;
+            RefundBill cb = null;
+            boolean reversalStarted = false;
+            try {
+                cb = pharmacyCreateRefundCancelBill();
+                cb.setDeptId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getDepartment(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
+                cb.setInsId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getInstitution(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
+
+                if (cb.getId() == null) {
+                    getBillFacade().create(cb);
+                }
+
+                reversalStarted = true;
+                pharmacyCancelReturnBillItemsWithReducingStock(cb);
+
+                // cancelPreBillFees(cb.getBillItems());
+                getBill().setCancelledBill(cb);
+                getBillFacade().edit(getBill());
+                billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
+                addSuccessMessage("Cancelled");
+
+                printPreview = true;
+            } catch (RuntimeException e) {
+                releaseReturnCancellationClaimAfterFailure(cb, reversalStarted, e);
+            }
 
         } else {
-            JsfUtil.addErrorMessage("No Bill to cancel");
+            addErrorMessage("No Bill to cancel");
         }
     }
 
@@ -2049,11 +2141,27 @@ public class StoreBillSearch implements Serializable {
 
     public String navigateToCancelStoreReturnDirectIssueToInpatients() {
         if (bill == null) {
-            JsfUtil.addErrorMessage("No Bill Selected");
+            addErrorMessage("No Bill Selected");
             return null;
         }
-        if (bill.getCheckeAt() != null) {
-            JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
+        if (CancellationBillCheck.isCancellationBill(bill)) {
+            addErrorMessage(CancellationBillCheck.MESSAGE);
+            return null;
+        }
+        if (bill.isCancelled()) {
+            addErrorMessage("Already Cancelled. Can not cancel again");
+            return null;
+        }
+        if (bill.isRetired()) {
+            addErrorMessage("Retired bill cannot be cancelled.");
+            return null;
+        }
+        if (bill.getCheckeAt() != null || bill.getCheckedBy() != null) {
+            addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
+            return null;
+        }
+        if (bill.getPatientEncounter() != null && bill.getPatientEncounter().isPaymentFinalized()) {
+            addErrorMessage("This BHT Already Discharge..");
             return null;
         }
         return "/store/store_cancel_bill_return_bht?faces-redirect=true";

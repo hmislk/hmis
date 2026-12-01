@@ -22,7 +22,7 @@
                             </p:commandButton>
                             <p:commandButton ajax="false" value="Cancel"
                                             action="#{storeBillSearch.navigateToCancelStoreReturnDirectIssueToInpatients()}"
-                                             disabled="#{storeBillSearch.bill.cancelled}"  >                         
+                                             disabled="#{storeBillSearch.bill.cancelled or storeBillSearch.billACancellationBill}"  >                         
                             </p:commandButton>
                             
                         </f:facet>
