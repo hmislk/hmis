@@ -12,4 +12,12 @@ Scope: databases on the developer's own machine only. Production rules do not ch
 7. After a local database restore or refresh, check that the QA user and the developer's login both work before you say the work is done.
 8. Never scan the credentials files, never loop over or mask their lines, and never print a password.
 
+## Old deploy-branch wars: empty menu
+
+An old deploy branch has an older `Privileges` enum. If the QA user has a privilege name that the old enum does not know, the old war cannot load the privileges. The menu is then empty.
+
+Before an old-branch e2e, run `scripts/qa-branch-privs.sh <git-ref> <QA WEBUSER id> <QA login name>`. It writes an apply SQL file and a restore SQL file. Run the apply file with your db-guard wrapper, run the e2e, then run the restore file.
+
+The files change only rows of the QA user, after a login name check. Never use the script on production or on the developer's own login. It also lists enum names that only the old branch has. Grant those in the old war if a test needs them.
+
 Related: [security rules](../rules/security.md), [Playwright workflow, section 1](playwright-e2e-workflow.md#1-login-and-department-selection).
