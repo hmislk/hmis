@@ -42,6 +42,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.persistence.TemporalType;
 import java.util.stream.Collectors;
@@ -3885,6 +3886,24 @@ public class BillNumberGenerator {
         return result.toString();
     }
 
+    /**
+     * Returns the department code for a bill number. When the code is null or
+     * blank, returns "D" + the department id and logs one warning, so billing
+     * never stops because of a missing code.
+     */
+    private String departmentCodeOrIdFallback(Department department) {
+        if (department == null) {
+            LOGGER.log(Level.WARNING, "Bill number: department is null; using D0 as its code part.");
+            return "D0";
+        }
+        String code = department.getDepartmentCode();
+        if (code != null && !code.trim().isEmpty()) {
+            return code;
+        }
+        LOGGER.log(Level.WARNING, "Bill number: department id {0} has an empty department code; using D{0} instead.", department.getId());
+        return "D" + department.getId();
+    }
+
     public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(Department dep, Department billingDepartment, BillTypeAtomic billType) {
         if (dep == null) {
             return "";
@@ -3919,13 +3938,12 @@ public class BillNumberGenerator {
             result.append(dep.getInstitution().getInstitutionCode());
         }
 
-        if (billingDepartment.getDepartmentCode() != null) {
-            result.append(billingDepartment.getDepartmentCode());
-            result.append(getBillNumberDelimiter());
-        }
+        // Billing department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(billingDepartment));
+        result.append(getBillNumberDelimiter());
 
-        // Append department code
-        result.append(dep.getDepartmentCode());
+        // Append department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(dep));
         result.append(getBillNumberDelimiter());
 
         if (!billSuffix.isEmpty()) {
