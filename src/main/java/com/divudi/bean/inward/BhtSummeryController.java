@@ -106,6 +106,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.ejb.EJB;
@@ -334,6 +335,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String navigateToPatientRoomDetails() {
+        if (reloadIfChangedElsewhere()) {
+            return null;
+        }
         if (patientEncounter == null) {
             JsfUtil.addErrorMessage("No Admission Selected");
             return "";
@@ -922,6 +926,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListener(ChargeItemTotal cit) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = new LinkedHashMap<>();
         before.put("chargeType", cit.getInwardChargeType());
         before.put("total", cit.getTotal());
@@ -950,6 +957,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomRoomCharge(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -967,6 +977,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMaintain(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -984,6 +997,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomLinen(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -1001,6 +1017,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMedicalCare(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -1018,6 +1037,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomAdministration(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -1034,6 +1056,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomNursing(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -1051,6 +1076,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMo(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Map<String, Object> before = roomDiscountAuditMap(getPatientRoomFacade().findWithoutCache(pR.getId()));
         getPatientRoomFacade().edit(pR);
         double disCountPercent = 0;
@@ -1127,6 +1155,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedProValue(BillFee billFee) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getBillFeeFacade().edit(billFee);
         refreshProfessionalChargeAdjustedTotal();
         updateTotal();
@@ -1233,6 +1264,9 @@ public class BhtSummeryController implements Serializable {
      * any rounding remainder so the parts always sum to the entered total.
      */
     public void changeGroupedAdjustedValue(DoctorFeeGroup group) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (group == null || group.getFees().isEmpty()) {
             return;
         }
@@ -1303,6 +1337,9 @@ public class BhtSummeryController implements Serializable {
      * and grouped row) and the professional charge totals.
      */
     public void changeFeeAdjustedInBreakdown(BillFee billFee) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getBillFeeFacade().edit(billFee);
         if (selectedDoctorFeeGroup != null) {
             double sum = 0;
@@ -1466,6 +1503,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueRoomCharge(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1484,6 +1524,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueLinen(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1504,6 +1547,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueMedicalCare(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1524,6 +1570,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueAdministration(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1544,6 +1593,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueNursing(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1564,6 +1616,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueMo(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -1583,6 +1638,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueMaintain(PatientRoom pR) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getPatientRoomFacade().edit(pR);
         double value = 0;
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
@@ -2596,6 +2654,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientItem(PatientItem patientItem) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (!changeTimedServiceUnlessFinalized(patientItem, () -> getInwardTimedItemController().finalizeService(patientItem))) {
             return;
         }
@@ -2612,6 +2673,9 @@ public class BhtSummeryController implements Serializable {
      * A refused stop leaves the service, and the page, unchanged.
      */
     public void stopTimedService(PatientItem patientItem) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (patientItem == null || patientItem.getToTime() != null) {
             return;
         }
@@ -2634,6 +2698,9 @@ public class BhtSummeryController implements Serializable {
      * this page as "Deleted By" until the page was reopened (#23940).
      */
     public void deleteTimedService(PatientItem patientItem) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (patientItem == null) {
             return;
         }
@@ -3029,6 +3096,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientRoom(PatientRoom patientRoom) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (patientRoom == null) {
             return;
         }
@@ -3064,6 +3134,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (pr == null || pr.getRoomFacilityCharge() == null) {
             JsfUtil.addErrorMessage("Room facility charge not set");
             return;
@@ -3308,6 +3381,14 @@ public class BhtSummeryController implements Serializable {
     private int committedFinalBillSaves;
 
     public void settle() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
+        // Same rule as Create Final Bill: after a reload the discharge can be cancelled (#26394).
+        if (getPatientEncounter() != null && !getPatientEncounter().isDischarged()) {
+            JsfUtil.addErrorMessage(" Please Discharge This Patient ");
+            return;
+        }
         // A bill-level discount typed but not yet blurred is already bound; apply it to the VAT first.
         recalculateAfterBillLevelDiscountChange();
         if (errorCheck() || discountCommentMissing("settling")) {
@@ -3981,6 +4062,9 @@ public class BhtSummeryController implements Serializable {
      * recalculated net due.
      */
     public void processFinalBill() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         updateTotal();
         rebuildCreditCompanyAllocations();
     }
@@ -4128,6 +4212,9 @@ public class BhtSummeryController implements Serializable {
      * validation check rejected the input.
      */
     private boolean addNewCreditCompanyInternal() {
+        if (reloadIfChangedElsewhere()) {
+            return false;
+        }
         if (patientEncounter == null) {
             JsfUtil.addErrorMessage("No admission selected");
             return false;
@@ -4371,6 +4458,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void dischargeCancel() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
 
         if (getPatientEncounter().isDischarged() == false) {
             JsfUtil.addErrorMessage("There is no discharge to cancel");
@@ -4449,6 +4539,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void discharge() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         if (getPatientEncounter() == null) {
             return;
         }
@@ -4571,6 +4664,49 @@ public class BhtSummeryController implements Serializable {
     }
 
     /**
+     * Compares the page's admission with the database so a page opened before
+     * a change in another session stops instead of acting on old values
+     * (#26394 item 3). A New Version page has the same values as the database,
+     * so it is not stopped. Returns true when the page was out of date; the
+     * admission is then reloaded and the caller must stop.
+     */
+    private boolean reloadIfChangedElsewhere() {
+        if (patientEncounter == null || patientEncounter.getId() == null) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        List<Object[]> rows = getPatientEncounterFacade().findRawResultsByJpql(
+                "select pe.paymentFinalized, fb.id, pe.discharged"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " where pe.id = :id", params, TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object[] row = rows.get(0);
+        boolean dbFinalized = Boolean.TRUE.equals(row[0]);
+        Long dbFinalBillId = (Long) row[1];
+        boolean dbDischarged = Boolean.TRUE.equals(row[2]);
+        Long pageFinalBillId = patientEncounter.getFinalBill() == null ? null : patientEncounter.getFinalBill().getId();
+        boolean finalBillChanged = dbFinalized != patientEncounter.isPaymentFinalized()
+                || !Objects.equals(dbFinalBillId, pageFinalBillId);
+        boolean dischargeChanged = dbDischarged != patientEncounter.isDischarged();
+        if (!finalBillChanged && !dischargeChanged) {
+            return false;
+        }
+        patientEncounter = freshAdmission(patientEncounter);
+        // Rebuild the tables from the reloaded admission, so no old totals stay on the page.
+        childPatientEncouters = null;
+        recalculateTables();
+        if (finalBillChanged) {
+            JsfUtil.addErrorMessage("The final bill for this admission was saved in another session. The page is reloaded.");
+        } else {
+            JsfUtil.addErrorMessage("This admission was discharged or the discharge was cancelled in another session. The page is reloaded.");
+        }
+        return true;
+    }
+
+    /**
      * Whether the admission already has a final bill, read from the database.
      * The session's copy of the admission can predate a final bill saved from
      * another session, and trusting it let a second confirmed final bill
@@ -4672,6 +4808,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String toPrintItrim() {
+        if (reloadIfChangedElsewhere()) {
+            return null;
+        }
         Date startTime = new Date();
         Date fromDate = null;
         Date toDate = null;
@@ -4848,6 +4987,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String toSettle() {
+        if (reloadIfChangedElsewhere()) {
+            return null;
+        }
 
         if (getPatientEncounter() == null) {
             return "";
@@ -5505,6 +5647,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void createTables() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         recalculateTables();
         if (patientEncounter != null) {
             JsfUtil.addSuccessMessage("Recalculated Successfully");
@@ -5594,6 +5739,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void createTablesWithEstimatedProfessionalFees() {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         Date startTime = new Date();
         Date fromDate = null;
         Date toDate = null;
@@ -6104,6 +6252,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateAdmissionFee(AdmissionType at) {
+        if (reloadIfChangedElsewhere()) {
+            return;
+        }
         getAdmissionTypeFacade().edit(at);
         createTables();
     }
