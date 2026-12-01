@@ -448,6 +448,7 @@ public class PatientReportController implements Serializable {
                 return; // link expired
             }
             currentPatientReport = getFacade().find(decoded[0]);
+            rememberLoadedValues();
         }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
         // accepted. Their 1-month TTL lapsed after 2026-07-09, so none remain
@@ -783,6 +784,7 @@ public class PatientReportController implements Serializable {
             getCommonReportItemController().setCategory(currentReportInvestigation.getReportFormat());
         }
         currentPatientReport = r;
+        rememberLoadedValues();
         if (currentPatientReport != null && currentPatientReport.getApproveUser() != null) {
             getStaffController().setCurrent(currentPatientReport.getApproveUser().getStaff());
         } else {
@@ -2691,6 +2693,8 @@ public class PatientReportController implements Serializable {
         freshReport.setPrintingUser(sessionController.getLoggedUser());
         getFacade().edit(freshReport);
         currentPatientReport = freshReport;
+        // Same report, fresh copy: its values are the database values now.
+        rememberLoadedValues();
         return true;
     }
 
@@ -3411,6 +3415,7 @@ public class PatientReportController implements Serializable {
             return null;
         }
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
 
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
@@ -3462,6 +3467,7 @@ public class PatientReportController implements Serializable {
         }
 
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
         fillReportFormats(currentPatientReport);
