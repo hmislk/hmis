@@ -1194,8 +1194,11 @@ public class StoreBillSearch implements Serializable {
         }
 
         if (bill.getDepartment() == null
+                || bill.getDepartment().getId() == null
                 || getSessionController() == null
-                || getSessionController().getDepartment() == null) {
+                || getSessionController().getDepartment() == null
+                || getSessionController().getDepartment().getId() == null) {
+            addErrorMessage("Billed or logged department is not available. Can not cancel");
             return true;
         }
 

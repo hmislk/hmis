@@ -296,4 +296,41 @@ public class StoreBillSearchReturnBhtCancelTest {
         assertEquals(1, facade.updateQueries.size());
         assertTrue(search.errors.get(0).contains("failed part-way"));
     }
+
+    @Test
+    public void reportsErrorWhenDepartmentContextMissingOrMismatched() throws Exception {
+        RecordingBillFacade facade = new RecordingBillFacade();
+
+        Bill missingBillDept = activeStoreReturnBill();
+        missingBillDept.setDepartment(null);
+        TestStoreBillSearch s1 = newHarness(facade, missingBillDept);
+        s1.pharmacyReturnBhtCancel();
+        assertEquals(
+                Collections.singletonList("Billed or logged department is not available. Can not cancel"),
+                s1.errors);
+
+        Bill missingSessionDept = activeStoreReturnBill();
+        TestStoreBillSearch s2 = newHarness(facade, missingSessionDept);
+        setField(s2, "sessionController", new SessionController() {
+            @Override
+            public Department getDepartment() {
+                return null;
+            }
+        });
+        s2.pharmacyReturnBhtCancel();
+        assertEquals(
+                Collections.singletonList("Billed or logged department is not available. Can not cancel"),
+                s2.errors);
+
+        Bill mismatchedDept = activeStoreReturnBill();
+        mismatchedDept.setDepartment(dept(99L));
+        TestStoreBillSearch s3 = newHarness(facade, mismatchedDept);
+        s3.pharmacyReturnBhtCancel();
+        assertEquals(
+                Collections.singletonList("Billed Department Is Defferent than Logged Department"),
+                s3.errors);
+
+        assertTrue(facade.updateQueries.isEmpty());
+        assertTrue(facade.createdBills.isEmpty());
+    }
 }
