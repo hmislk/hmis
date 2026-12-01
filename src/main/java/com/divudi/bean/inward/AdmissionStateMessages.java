@@ -31,6 +31,7 @@ public final class AdmissionStateMessages {
         if (dischargedAt != null) {
             sb.append(" at ").append(new SimpleDateFormat(TIME_FORMAT).format(dischargedAt));
         }
-        return sb.append(". You cannot add charges.").toString();
+        return sb.append(". You cannot add charges. To add anything, first cancel all final bills,"
+                + " then cancel the discharge on the Interim Bill page.").toString();
     }
 }

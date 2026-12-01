@@ -22,7 +22,8 @@ public class AdmissionStateMessagesTest {
 
     @Test
     void dischargedMessage() {
-        assertEquals("This patient was already discharged. You cannot add charges.",
+        assertEquals("This patient was already discharged. You cannot add charges."
+                + " To add anything, first cancel all final bills, then cancel the discharge on the Interim Bill page.",
                 AdmissionStateMessages.discharged(null));
         assertTrue(AdmissionStateMessages.discharged(new Date(0)).contains(" at "));
     }
