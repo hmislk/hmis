@@ -2567,13 +2567,22 @@ public class BhtSummeryController implements Serializable {
      *
      * @return false when the change was refused
      */
-    private boolean changeTimedServiceUnlessFinalized(Runnable change) {
-        if (getPatientEncounter() == null || getPatientEncounter().getId() == null) {
+    private boolean changeTimedServiceUnlessFinalized(PatientItem patientItem, Runnable change) {
+        // The lock and the check use the admission that owns the item (the
+        // mother's for a baby's service, as her final bill covers it), not the
+        // page's current admission, which another request could change.
+        PatientEncounter owner = patientItem != null && patientItem.getPatientEncounter() != null
+                ? patientItem.getPatientEncounter() : getPatientEncounter();
+        if (owner != null && owner.getParentEncounter() != null) {
+            owner = owner.getParentEncounter();
+        }
+        if (owner == null || owner.getId() == null) {
             change.run();
             return true;
         }
-        Boolean changed = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
-            if (isFinalizedInDatabase()) {
+        final Long ownerId = owner.getId();
+        Boolean changed = getFinalBillLockBean().withFinalBillVersionLock(owner, () -> {
+            if (isFinalizedInDatabase(ownerId)) {
                 return false;
             }
             change.run();
@@ -2587,7 +2596,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientItem(PatientItem patientItem) {
-        if (!changeTimedServiceUnlessFinalized(() -> getInwardTimedItemController().finalizeService(patientItem))) {
+        if (!changeTimedServiceUnlessFinalized(patientItem, () -> getInwardTimedItemController().finalizeService(patientItem))) {
             return;
         }
         createPatientItems();
@@ -2606,7 +2615,7 @@ public class BhtSummeryController implements Serializable {
         if (patientItem == null || patientItem.getToTime() != null) {
             return;
         }
-        if (!changeTimedServiceUnlessFinalized(() -> {
+        if (!changeTimedServiceUnlessFinalized(patientItem, () -> {
             patientItem.setToTime(new Date());
             getInwardTimedItemController().finalizeService(patientItem);
         })) {
@@ -2628,7 +2637,7 @@ public class BhtSummeryController implements Serializable {
         if (patientItem == null) {
             return;
         }
-        if (!changeTimedServiceUnlessFinalized(() -> surgeryBillController.removeTimeService(patientItem))) {
+        if (!changeTimedServiceUnlessFinalized(patientItem, () -> surgeryBillController.removeTimeService(patientItem))) {
             return;
         }
         createPatientItems();
@@ -4568,8 +4577,12 @@ public class BhtSummeryController implements Serializable {
      * through (issue #24966).
      */
     private boolean isFinalizedInDatabase() {
+        return isFinalizedInDatabase(getPatientEncounter().getId());
+    }
+
+    private boolean isFinalizedInDatabase(Long encounterId) {
         Map<String, Object> params = new HashMap<>();
-        params.put("id", getPatientEncounter().getId());
+        params.put("id", encounterId);
         long finalized = getPatientEncounterFacade().findLongByJpql(
                 "select count(pe) from PatientEncounter pe where pe.id = :id and pe.paymentFinalized = true", params);
         if (finalized > 0) {
