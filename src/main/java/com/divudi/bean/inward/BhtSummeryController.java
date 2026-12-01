@@ -4690,6 +4690,9 @@ public class BhtSummeryController implements Serializable {
             return false;
         }
         patientEncounter = freshAdmission(patientEncounter);
+        // Rebuild the tables from the reloaded admission, so no old totals stay on the page.
+        childPatientEncouters = null;
+        recalculateTables();
         if (finalBillChanged) {
             JsfUtil.addErrorMessage("The final bill for this admission was saved in another session. The page is reloaded.");
         } else {
