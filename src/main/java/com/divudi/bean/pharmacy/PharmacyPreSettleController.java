@@ -1607,10 +1607,7 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         if (getPreBill().getPaymentMethod() == PaymentMethod.Cash) {
             return getCashPaid() >= newNet;
         }
-        if (getPreBill().getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
-            return Math.abs(newNet - DiscountSchemeValidationService.sumOfMultiplePayments(getPaymentMethodData())) <= 1.0;
-        }
-        return true;
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(getPreBill().getPaymentMethod(), getPaymentMethodData(), newNet);
     }
 
     public String settlePaymentAndNavigateToPrint() {

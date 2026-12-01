@@ -982,23 +982,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         if (paymentMethod == PaymentMethod.Cash) {
             return getCashPaid() >= getPreBill().getNetTotal();
         }
-        if (paymentMethod == PaymentMethod.MultiplePaymentMethods
-                && getPaymentMethodData() != null
-                && getPaymentMethodData().getPaymentMethodMultiple() != null
-                && getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
-            double sum = 0.0;
-            for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                sum += cd.getPaymentMethodData().getCash().getTotalValue();
-                sum += cd.getPaymentMethodData().getCreditCard().getTotalValue();
-                sum += cd.getPaymentMethodData().getCheque().getTotalValue();
-                sum += cd.getPaymentMethodData().getEwallet().getTotalValue();
-                sum += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
-                sum += cd.getPaymentMethodData().getSlip().getTotalValue();
-                sum += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
-            }
-            return Math.abs(getPreBill().getNetTotal() - sum) <= 1.0;
-        }
-        return true;
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), getPreBill().getNetTotal());
     }
 
     // Saves the fees, items and bills of the pre-bill with the discount removed, so the settle copies zero discounts.
@@ -1322,6 +1306,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     public String toSettle(Bill preBatchBill) {
+        schemeDiscountWithheld = false;
         String sql = "Select b from BilledBill b"
                 + " where b.referenceBill=:bil"
                 + " and b.retired=false "

@@ -2606,21 +2606,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     // True when the payment already entered still covers the net total after the discount is removed.
     private boolean paymentCoversNewNetTotal() {
-        if (paymentMethod == PaymentMethod.Cash
-                && !sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()) {
-            return cashPaid >= (vat + netTotal);
+        double newNet = netTotal + vat;
+        if (paymentMethod == PaymentMethod.Cash) {
+            return sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()
+                    || cashPaid >= newNet;
         }
-        if (paymentMethod == PaymentMethod.MultiplePaymentMethods
-                && getPaymentMethodData() != null
-                && getPaymentMethodData().getPaymentMethodMultiple() != null
-                && getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
-            double sum = 0.0;
-            for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                sum += calculateSelectedPaymentTotal(cd);
-            }
-            return Math.abs(netTotal - sum) < 0.005;
-        }
-        return true;
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
     }
 
     // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),
@@ -3949,6 +3940,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void addToBill() {
+        schemeDiscountWithheld = false;
         if (getCurrentBillItem() == null) {
             JsfUtil.addErrorMessage("Nothing to add");
             return;
@@ -4778,6 +4770,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void removeBillItem() {
+        schemeDiscountWithheld = false;
         if (getIndex() != null) {
             BillEntry temp = getLstBillEntries().get(getIndex());
             recreateList(temp);

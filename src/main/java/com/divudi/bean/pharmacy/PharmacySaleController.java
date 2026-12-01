@@ -1678,6 +1678,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItem() {
+        schemeDiscountWithheld = false;
         if (configOptionApplicationController.getBooleanValueByKey("Add quantity from multiple batches in pharmacy retail billing")) {
             addBillItemMultipleBatches();
         } else {
@@ -1919,6 +1920,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
      * @param encounterMedicines visit medicines of the OPD encounter
      */
     public void addBillItemsFromEncounterMedicines(List<ClinicalFindingValue> encounterMedicines) {
+        schemeDiscountWithheld = false;
         if (encounterMedicines == null || encounterMedicines.isEmpty()) {
             return;
         }
@@ -2031,6 +2033,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItemMultipleBatches() {
+        schemeDiscountWithheld = false;
         editingQty = null;
         errorMessage = null;
 
@@ -3961,10 +3964,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return !configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)
                     || cashPaid >= newNet;
         }
-        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
-            return Math.abs(newNet - DiscountSchemeValidationService.sumOfMultiplePayments(getPaymentMethodData())) <= 1.0;
-        }
-        return true;
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
     }
 
     /**
@@ -4146,6 +4146,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItemOld() {
+        schemeDiscountWithheld = false;
         editingQty = null;
 
         if (billItem == null) {
@@ -4205,6 +4206,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void removeBillItem(BillItem b) {
+        schemeDiscountWithheld = false;
         userStockController.removeUserStock(b.getTransUserStock(), getSessionController().getLoggedUser());
         getPreBill().getBillItems().remove(b.getSearialNo());
 
@@ -4212,6 +4214,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void removeSelectedBillItems() {
+        schemeDiscountWithheld = false;
         if (selectedBillItems == null || selectedBillItems.isEmpty()) {
             JsfUtil.addErrorMessage("Please select items to delete");
             return;

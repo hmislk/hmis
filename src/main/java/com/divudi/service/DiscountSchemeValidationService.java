@@ -97,6 +97,67 @@ public class DiscountSchemeValidationService {
         return sum;
     }
 
+    /**
+     * One tolerance for every "payment equals the new net total" check of the minimum bill value
+     * rule (#26449). The same value as the existing multiple payment check in pharmacy retail sale.
+     */
+    public static final double PAYMENT_MATCH_TOLERANCE = 1.0;
+
+    /**
+     * The amount the cashier entered for a single non-cash payment method. Returns 0 when the
+     * method has no entered amount (for example Cash, OnCall) or when nothing was entered.
+     */
+    public static double enteredSinglePaymentAmount(PaymentMethod pm, PaymentMethodData pmd) {
+        if (pm == null || pmd == null) {
+            return 0.0;
+        }
+        switch (pm) {
+            case Card:
+                return pmd.getCreditCard().getTotalValue();
+            case Cheque:
+                return pmd.getCheque().getTotalValue();
+            case ewallet:
+                return pmd.getEwallet().getTotalValue();
+            case Slip:
+                return pmd.getSlip().getTotalValue();
+            case OnlineSettlement:
+                return pmd.getOnlineSettlement().getTotalValue();
+            case Agent:
+            case PatientDeposit:
+                return pmd.getPatient_deposit().getTotalValue();
+            case Staff:
+                return pmd.getStaffCredit().getTotalValue();
+            case Staff_Welfare:
+                return pmd.getStaffWelfare().getTotalValue();
+            case Credit:
+                return pmd.getCredit().getTotalValue();
+            case IOU:
+                return pmd.getIou().getTotalValue();
+            default:
+                return 0.0;
+        }
+    }
+
+    /**
+     * After the scheme discount is withheld: true when the entered non-cash payment still matches the
+     * new net total. Multiple Payment Methods: the sum of the rows must match. Any single non-cash
+     * method: the entered amount must match; a method with no entered amount settles at the new total.
+     * Cash is not checked here, because each screen has its own cash-tendered rule.
+     */
+    public static boolean nonCashPaymentMatchesNewNetTotal(PaymentMethod pm, PaymentMethodData pmd, double newNetTotal) {
+        if (pm == null || pm == PaymentMethod.Cash) {
+            return true;
+        }
+        if (pm == PaymentMethod.MultiplePaymentMethods) {
+            return Math.abs(newNetTotal - sumOfMultiplePayments(pmd)) <= PAYMENT_MATCH_TOLERANCE;
+        }
+        double entered = enteredSinglePaymentAmount(pm, pmd);
+        if (entered <= 0.0) {
+            return true;
+        }
+        return Math.abs(newNetTotal - entered) <= PAYMENT_MATCH_TOLERANCE;
+    }
+
     public BooleanMessage validateDiscountScheme(Bill bill, PaymentMethodData pmd) {
         BooleanMessage validated = new BooleanMessage();
         if (bill == null) {

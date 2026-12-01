@@ -1,5 +1,7 @@
 package com.divudi.service;
 
+import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.PaymentScheme;
 import org.junit.jupiter.api.Test;
 
@@ -38,5 +40,51 @@ class DiscountSchemeMinimumBillValueTest {
     @Test
     void aboveMinimumQualifies() {
         assertFalse(DiscountSchemeValidationService.isBelowMinimumBillValue(scheme(1000.0), 1200));
+    }
+
+    private PaymentMethodData withCard(double v) {
+        PaymentMethodData d = new PaymentMethodData();
+        d.getCreditCard().setTotalValue(v);
+        return d;
+    }
+
+    @Test
+    void singleCardWithOldAmountDoesNotMatchNewNet() {
+        assertFalse(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Card, withCard(900), 1000));
+    }
+
+    @Test
+    void singleCardWithNewAmountMatches() {
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Card, withCard(1000), 1000));
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Card, withCard(1000.5), 1000));
+    }
+
+    @Test
+    void everySingleNonCashMethodIsChecked() {
+        PaymentMethodData d = new PaymentMethodData();
+        d.getCheque().setTotalValue(900);
+        d.getSlip().setTotalValue(900);
+        d.getEwallet().setTotalValue(900);
+        d.getOnlineSettlement().setTotalValue(900);
+        d.getStaffCredit().setTotalValue(900);
+        d.getPatient_deposit().setTotalValue(900);
+        for (PaymentMethod pm : new PaymentMethod[]{PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.ewallet,
+            PaymentMethod.OnlineSettlement, PaymentMethod.Staff, PaymentMethod.PatientDeposit}) {
+            assertFalse(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(pm, d, 1000), pm.name());
+        }
+    }
+
+    @Test
+    void methodWithNoEnteredAmountSettlesAtNewTotal() {
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Card, new PaymentMethodData(), 1000));
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.OnCall, new PaymentMethodData(), 1000));
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Cash, new PaymentMethodData(), 1000));
+        assertTrue(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.Card, null, 1000));
+    }
+
+    @Test
+    void multipleWithNoRowsDoesNotMatch() {
+        PaymentMethodData d = new PaymentMethodData();
+        assertFalse(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.MultiplePaymentMethods, d, 1000));
     }
 }
