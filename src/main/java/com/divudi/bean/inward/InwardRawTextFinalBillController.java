@@ -68,6 +68,10 @@ public class InwardRawTextFinalBillController implements Serializable {
     private BhtSummeryController bhtSummeryController;
 
     public void streamFinalBill(Bill bill) {
+        if (bill != null && bill.isCancelled()) {
+            JsfUtil.addErrorMessage("This final bill is cancelled. It cannot be printed.");
+            return;
+        }
         stream(bill, false, "inward-final-bill-");
     }
 
