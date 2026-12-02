@@ -131,6 +131,22 @@ class OpdPreSettleRecalculationTest {
         request.setPayments(new ArrayList<>(List.of(payment)));
         List<Bill> pres = List.of(preA, preB);
         OpdPreSettleRecalculation.queue(pres, request);
+        // The controller copies the recalculated batch totals to the batch bills and the payment.
+        double batchGross = 0;
+        double batchDiscount = 0;
+        double batchNet = 0;
+        for (Bill p : pres) {
+            batchGross += p.getTotal();
+            batchDiscount += p.getDiscount();
+            batchNet += p.getNetTotal();
+        }
+        batchPre.setTotal(batchGross);
+        batchPre.setDiscount(batchDiscount);
+        batchPre.setNetTotal(batchNet);
+        sale.setTotal(batchGross);
+        sale.setDiscount(batchDiscount);
+        sale.setNetTotal(batchNet);
+        payment.setPaidValue(batchNet);
         request.setPreIndividualBills(pres);
         WebUser user = new WebUser();
         Department department = new Department();
@@ -227,5 +243,11 @@ class OpdPreSettleRecalculationTest {
         assertEquals(2500.0, gross, 0.001);
         assertEquals(250.0, discount, 0.001);
         assertEquals(2250.0, net, 0.001);
+        // The writer keeps the batch values it was given; they must equal the individual sums.
+        assertEquals(gross, sale.getTotal(), 0.001);
+        assertEquals(discount, sale.getDiscount(), 0.001);
+        assertEquals(net, sale.getNetTotal(), 0.001);
+        assertEquals(sale.getNetTotal(), payment.getPaidValue(), 0.001);
+        assertEquals(sale, payment.getBill());
     }
 }
