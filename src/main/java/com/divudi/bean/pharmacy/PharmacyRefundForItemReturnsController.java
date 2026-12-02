@@ -2369,8 +2369,8 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     public void settleRefundForReturnItems() {
         editingQty = null;
 
-        // \p{Z} also catches non-breaking spaces, which isBlank() accepts as text.
-        if (refundComment == null || refundComment.replaceAll("[\\s\\p{Z}]", "").isEmpty()) {
+        // (?U) makes \s match all Unicode whitespace (e.g. U+0085); \p{Z} adds the separators (e.g. non-breaking space).
+        if (refundComment == null || refundComment.replaceAll("(?U)[\\s\\p{Z}]", "").isEmpty()) {
             JsfUtil.addErrorMessage("Enter Refund Comment");
             return;
         }
