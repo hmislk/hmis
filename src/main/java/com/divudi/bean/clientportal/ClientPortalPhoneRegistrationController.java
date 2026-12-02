@@ -1,19 +1,25 @@
 package com.divudi.bean.clientportal;
 
+import com.divudi.bean.common.ApplicationController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SecurityController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.ClientAccountCreationChannel;
 import com.divudi.core.data.MessageType;
+import com.divudi.core.data.PatientRegistrationSource;
+import com.divudi.core.data.Sex;
+import com.divudi.core.data.Title;
 import com.divudi.core.entity.ClientAccount;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.Sms;
 import com.divudi.core.facade.ClientAccountFacade;
+import com.divudi.core.facade.InstitutionFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.ClientPortalMatcher;
 import com.divudi.core.util.ClientPortalOtpGenerator;
+import com.divudi.core.util.ClientPortalRegistrationRules;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.SmsManagerEjb;
@@ -40,6 +46,8 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
     private PatientFacade patientFacade;
     @EJB
     private ClientAccountFacade clientAccountFacade;
+    @EJB
+    private InstitutionFacade institutionFacade;
 
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
@@ -47,6 +55,8 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
     private SessionController sessionController;
     @Inject
     private SecurityController securityController;
+    @Inject
+    private ApplicationController applicationController;
 
     private String phoneNumber;
     private String enteredOtp;
@@ -58,11 +68,13 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
     private List<Patient> matchedPatients;
     private ClientPortalMatcher.MatchResult matchResult;
     private Patient selectedPatient;
-    private boolean noMatchRejected;
+    private boolean creatingNewPatient;
+    private Patient newPatient;
 
     private String password;
     private String passwordConfirm;
     private boolean registrationComplete;
+    private boolean registrationApprovalPending;
     private boolean duplicateAccountBlocked;
 
     private void clearMessages() {
@@ -173,8 +185,9 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
         matchResult = ClientPortalMatcher.classify(matchedPatients);
         switch (matchResult) {
             case NO_MATCH:
-                noMatchRejected = true;
-                JsfUtil.addErrorMessage("No existing patient record matches this phone number. Please use the kiosk or ask staff to create your portal account.");
+                // Remote new-patient path (#25849): no record under this phone, so the
+                // patient enters their details here and gets a PHN at once.
+                startNewPatient();
                 break;
             case SINGLE_MATCH:
                 selectPatientProfile(matchedPatients.get(0));
@@ -185,6 +198,126 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
             default:
                 break;
         }
+    }
+
+    private void startNewPatient() {
+        creatingNewPatient = true;
+        selectedPatient = null;
+        duplicateAccountBlocked = false;
+        newPatient = new Patient();
+        newPatient.setPerson(new Person());
+        newPatient.getPerson().setPhone(phoneNumber);
+        newPatient.getPerson().setMobile(phoneNumber);
+    }
+
+    /** Lets a patient who is not in the list (for example a family member) register under the same phone. */
+    public void registerDifferentPerson() {
+        clearMessages();
+        if (!otpVerified) {
+            return;
+        }
+        startNewPatient();
+    }
+
+    public void updateSexByTitle() {
+        if (newPatient == null || newPatient.getPerson() == null || newPatient.getPerson().getTitle() == null) {
+            return;
+        }
+        Title title = newPatient.getPerson().getTitle();
+        switch (title) {
+            case Mrs:
+            case Ms:
+            case Miss:
+            case DrMrs:
+            case DrMs:
+            case DrMiss:
+            case ProfMrs:
+                newPatient.getPerson().setSex(Sex.Female);
+                break;
+            case Mr:
+            case Master:
+                newPatient.getPerson().setSex(Sex.Male);
+                break;
+            default:
+                break;
+        }
+    }
+
+    public void saveNewPatient() {
+        clearMessages();
+        if (!otpVerified || newPatient == null || newPatient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Unexpected error. Please start over.");
+            return;
+        }
+        Person person = newPatient.getPerson();
+        if (person.getTitle() == null) {
+            JsfUtil.addErrorMessage("Title is required.");
+            return;
+        }
+        if (person.getName() == null || person.getName().trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Full name is required.");
+            return;
+        }
+        if (person.getSex() == null) {
+            JsfUtil.addErrorMessage("Gender is required.");
+            return;
+        }
+        if (person.getDob() == null) {
+            JsfUtil.addErrorMessage("Date of birth is required.");
+            return;
+        }
+        if (!Person.checkAgeSex(person.getDob(), person.getSex(), person.getTitle())) {
+            JsfUtil.addErrorMessage("Title and Gender do not match. Please check Title, Age and Sex.");
+            return;
+        }
+
+        Long phone = CommonFunctions.convertStringToLongOrZero(phoneNumber);
+
+        // Duplicate rule: same phone + name + date of birth. Link to that patient, do not create another.
+        String jpql = "select p from Patient p where p.retired=false and p.patientPhoneNumber=:pp";
+        Map<String, Object> params = new HashMap<>();
+        params.put("pp", phone);
+        Patient duplicate = ClientPortalRegistrationRules.findDuplicate(
+                patientFacade.findByJpql(jpql, params), person.getName(), person.getDob());
+        if (duplicate != null) {
+            creatingNewPatient = false;
+            newPatient = null;
+            JsfUtil.addSuccessMessage("We found your existing patient record. We linked it to your account.");
+            selectPatientProfile(duplicate);
+            return;
+        }
+
+        newPatient.setPatientPhoneNumber(phone);
+        newPatient.setPatientMobileNumber(phone);
+        person.setName(person.getName().trim());
+        person.setCreatedAt(new Date());
+        // No separate person persist: Patient.person is cascade = ALL (see the kiosk controller, #23900).
+        newPatient.setRegistrationSource(PatientRegistrationSource.ONLINE_SELF);
+        newPatient.setCreatedAt(new Date());
+        String phn = applicationController.createNewPersonalHealthNumberQuietly(institutionFacade.findDefaultInstitution());
+        if (phn != null) {
+            newPatient.setPhn(phn);
+        }
+        patientFacade.createAndFlush(newPatient);
+
+        creatingNewPatient = false;
+        selectPatientProfile(newPatient);
+    }
+
+    public boolean isShowNic() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "nic");
+    }
+
+    public boolean isShowAddress() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "address");
+    }
+
+    public boolean isShowEmail() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "email");
+    }
+
+    private String getExtraFields() {
+        return configOptionApplicationController.getLongTextValueByKey("Client Portal - Registration Form Extra Fields", "");
     }
 
     public void selectPatientProfile(Patient patient) {
@@ -225,6 +358,9 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
         account.setCreatedVia(ClientAccountCreationChannel.SELF_PHONE);
         account.setCreatedAt(new Date());
         account.setRetired(false);
+        ClientPortalRegistrationRules.applyInitialApproval(account,
+                configOptionApplicationController.getBooleanValueByKey("Client Portal - Require Staff Approval of New Registrations", false),
+                new Date());
 
         ClientAccount created = clientAccountFacade.createIfNoActiveAccount(person.getId(), account);
         if (created == null) {
@@ -233,6 +369,7 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
             return;
         }
 
+        registrationApprovalPending = !created.isApproved();
         registrationComplete = true;
     }
 
@@ -310,12 +447,33 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
         return matchResult == ClientPortalMatcher.MatchResult.MULTIPLE_MATCH;
     }
 
-    public boolean isNoMatchRejected() {
-        return noMatchRejected;
+    public boolean isCreatingNewPatient() {
+        return creatingNewPatient;
     }
 
-    public void setNoMatchRejected(boolean noMatchRejected) {
-        this.noMatchRejected = noMatchRejected;
+    public Patient getNewPatient() {
+        return newPatient;
+    }
+
+    public void setNewPatient(Patient newPatient) {
+        this.newPatient = newPatient;
+    }
+
+    public Title[] getTitles() {
+        return Title.values();
+    }
+
+    public Sex[] getSexValues() {
+        return Sex.values();
+    }
+
+    public boolean isRegistrationApprovalPending() {
+        return registrationApprovalPending;
+    }
+
+    /** The PHN of the patient the account was made for, for the confirmation screen. */
+    public String getSelectedPatientPhn() {
+        return selectedPatient == null ? null : selectedPatient.getPhn();
     }
 
     public Patient getSelectedPatient() {

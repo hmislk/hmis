@@ -955,9 +955,10 @@
                                         Welcome!
                                     </h:panelGroup>
                                     <p class="welcome-subtitle">
-                                        Your Client Portal account has been created
-                                        successfully. You can now use your email
-                                        address and password to log in.
+                                        <h:outputText rendered="#{clientPortalEmailRegistrationController.registrationApprovalPending}"
+                                                      value="Your registration was received. Staff must approve it before you can use the portal. You can log in with your email address and password to see the status."/>
+                                        <h:outputText rendered="#{!clientPortalEmailRegistrationController.registrationApprovalPending}"
+                                                      value="Your Client Portal account has been created successfully. You can now use your email address and password to log in."/>
                                     </p>
                                 </div>
                             </h:panelGroup>
