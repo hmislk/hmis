@@ -400,7 +400,8 @@ public class StaffPaymentBillController implements Serializable {
             BillFee bf = new BillFee();
             bf.getBill();
         }
-        dueBillFees = getBillFeeFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        dueBillFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "bf.bill.patient");
 
         if (configOptionApplicationController.getBooleanValueByKey("Remove Refunded Bill From OPD Staff Payment")) {
             List<BillFee> removeingBillFees = new ArrayList<>();
@@ -497,7 +498,8 @@ public class StaffPaymentBillController implements Serializable {
             params.put("td", toDate);
             params.put("staff", currentStaff);
 
-            dueBillFees = getBillFeeFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+            // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+            dueBillFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "bf.bill.patient");
 
             if (configOptionApplicationController.getBooleanValueByKey("Remove Refunded Bill From OPD Staff Payment")) {
                 List<BillFee> removeingBillFees = new ArrayList<>();
