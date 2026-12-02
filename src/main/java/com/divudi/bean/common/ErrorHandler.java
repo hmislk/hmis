@@ -77,6 +77,28 @@ public class ErrorHandler implements Serializable {
         return t != null ? t.toString() : "N/A";
     }
 
+    /**
+     * True when the error page is shown because the server could not restore
+     * the view (the session ended). The container may pass a wrapper exception
+     * to the error page, so the cause chain is checked too.
+     */
+    public boolean isViewExpired() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return false;
+        }
+        Object o = fc.getExternalContext().getRequestMap().get("javax.servlet.error.exception");
+        int depth = 0;
+        Throwable t = o instanceof Throwable ? (Throwable) o : null;
+        while (t != null && depth++ < 20) {
+            if (t instanceof javax.faces.application.ViewExpiredException) {
+                return true;
+            }
+            t = t.getCause() == t ? null : t.getCause();
+        }
+        return false;
+    }
+
     public String getStackTrace() {
         Throwable t = (Throwable) FacesContext.getCurrentInstance().getExternalContext()
                 .getRequestMap().get("javax.servlet.error.exception");
