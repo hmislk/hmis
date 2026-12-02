@@ -6470,8 +6470,15 @@ public class AnthropicApiService implements Serializable {
         if (!input.containsKey("minimumBillValue") || input.isNull("minimumBillValue")) {
             return null;
         }
-        String value = input.getString("minimumBillValue", "").trim();
-        return value.isEmpty() ? "0" : value;
+        javax.json.JsonValue raw = input.get("minimumBillValue");
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.STRING) {
+            String value = ((javax.json.JsonString) raw).getString().trim();
+            return value.isEmpty() ? "0" : value;
+        }
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.NUMBER) {
+            return raw.toString();
+        }
+        return null;
     }
 
     private String defaultString(String value, String defaultValue) {

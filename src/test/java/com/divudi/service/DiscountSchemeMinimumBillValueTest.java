@@ -36,6 +36,16 @@ class DiscountSchemeMinimumBillValueTest {
     }
 
     @Test
+    void minimumBillValueTextKeepsNumberAndOmitsOtherTypes() {
+        javax.json.JsonObject number = javax.json.Json.createObjectBuilder().add("minimumBillValue", 1000).build();
+        javax.json.JsonObject jsonNull = javax.json.Json.createObjectBuilder().addNull("minimumBillValue").build();
+        javax.json.JsonObject bool = javax.json.Json.createObjectBuilder().add("minimumBillValue", true).build();
+        assertEquals("1000", AnthropicApiService.minimumBillValueText(number));
+        assertEquals(null, AnthropicApiService.minimumBillValueText(jsonNull));
+        assertEquals(null, AnthropicApiService.minimumBillValueText(bool));
+    }
+
+    @Test
     void nullSchemeIsNeverBelow() {
         assertFalse(DiscountSchemeValidationService.isBelowMinimumBillValue(null, 10));
     }
