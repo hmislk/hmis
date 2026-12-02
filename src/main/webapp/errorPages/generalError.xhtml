@@ -44,7 +44,7 @@
                     <h:outputText value="What should you do next?" styleClass="d-block font-weight-bold mb-1" />
                     <ul class="text-left mb-0">
                         <li><strong>Try again:</strong> Click the "Go to Home Page" button below and retry your action</li>
-                        <li><strong>If the error persists:</strong> Copy the technical details below and contact your system administrator</li>
+                        <li><strong>If the error persists:</strong> Click "Report Error" and give the reference number to your system administrator</li>
                         <li><strong>Report the time:</strong> Include the error time when reporting this issue</li>
                     </ul>
                 </div>
@@ -61,45 +61,43 @@
                 </h:form>
                 <p:separator/>
 
-                <div class="alert alert-info mt-4">
-                    <h:outputText value="Technical Details for System Administrator" styleClass="d-block text-info font-weight-bold mb-2" style="font-size: 1.1rem;" />
-                    <p class="text-info"><strong>Important:</strong> Please copy ALL the information below (not just a screenshot) when reporting this error to technical support.</p>
-                </div>
+                <h:panelGroup layout="block" rendered="#{webUserController.hasPrivilege('ErrorLog')}">
+                    <div class="alert alert-info mt-4">
+                        <h:outputText value="Technical Details for System Administrator" styleClass="d-block text-info font-weight-bold mb-2" style="font-size: 1.1rem;" />
+                        <p class="text-info"><strong>Important:</strong> Please copy ALL the information below (not just a screenshot) when reporting this error to technical support.</p>
+                    </div>
                 
-                <div class="card mt-3">
-                    <div class="card-header bg-light">
-                        <h:outputText value="Error Information" styleClass="font-weight-bold" />
+                    <div class="card mt-3">
+                        <div class="card-header bg-light">
+                            <h:outputText value="Error Information" styleClass="font-weight-bold" />
+                        </div>
+                        <div class="card-body">
+                            <!-- Details are shown to admins only (#26462). The full record is in Administration > Error Log. -->
+                            <h:panelGrid columns="2" styleClass="table table-sm table-borderless w-100"
+                                         columnClasses="font-weight-bold text-right pr-3,text-left">
+                                <h:outputText value="Error Time:" />
+                                <h:outputText value="#{errorHandler.errorTimeWithTimezone}" styleClass="text-danger font-weight-bold" />
+
+                                <h:outputText value="Status Code:" />
+                                <h:outputText value="#{errorHandler.statusCode}" />
+
+                                <h:outputText value="Exception Type:" />
+                                <h:outputText value="#{errorHandler.exceptionType}" />
+
+                                <h:outputText value="Error Message:" />
+                                <h:outputText value="#{errorHandler.message}" />
+
+                                <h:outputText value="Request URI:" />
+                                <h:outputText value="#{errorHandler.requestURI}" />
+                            </h:panelGrid>
+
+                            <h:panelGroup layout="block" styleClass="mt-3 text-left" rendered="#{errorHandler.stackTrace != 'N/A'}">
+                                <h:outputText value="Stack Trace:" styleClass="d-block font-weight-bold mb-1" />
+                                <pre style="white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 10px; border: 1px solid #dee2e6; font-size: 12px; max-height: 400px; overflow-y: auto;">#{errorHandler.stackTrace}</pre>
+                            </h:panelGroup>
+                        </div>
                     </div>
-                    <div class="card-body">
-                        <!-- Full error details are intentionally shown here.
-                             This is an internal HMIS used only by authenticated hospital staff.
-                             Showing the full exception is necessary for supportability and debugging.
-                             Do NOT remove these fields — see issue #20087. -->
-                        <h:panelGrid columns="2" styleClass="table table-sm table-borderless w-100"
-                                     columnClasses="font-weight-bold text-right pr-3,text-left">
-                            <h:outputText value="Error Time:" />
-                            <h:outputText value="#{errorHandler.errorTimeWithTimezone}" styleClass="text-danger font-weight-bold" />
-
-                            <h:outputText value="Status Code:" />
-                            <h:outputText value="#{errorHandler.statusCode}" />
-
-                            <h:outputText value="Exception Type:" />
-                            <h:outputText value="#{errorHandler.exceptionType}" />
-
-                            <h:outputText value="Error Message:" />
-                            <h:outputText value="#{errorHandler.message}" />
-
-                            <h:outputText value="Request URI:" />
-                            <h:outputText value="#{errorHandler.requestURI}" />
-                        </h:panelGrid>
-
-                        <h:panelGroup layout="block" styleClass="mt-3 text-left" rendered="#{errorHandler.stackTrace != 'N/A'}">
-                            <h:outputText value="Stack Trace:" styleClass="d-block font-weight-bold mb-1" />
-                            <pre style="white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 10px; border: 1px solid #dee2e6; font-size: 12px; max-height: 400px; overflow-y: auto;">#{errorHandler.stackTrace}</pre>
-                        </h:panelGroup>
-                    </div>
-                </div>
-
+                </h:panelGroup>
 
             </div>
         </ui:define>
