@@ -61,6 +61,7 @@ import com.divudi.service.opd.OpdPreSettleAmounts;
 import com.divudi.service.opd.OpdPreSettleException;
 import com.divudi.service.opd.OpdPreSettlePaymentRows;
 import com.divudi.service.opd.OpdPreSettleRequest;
+import com.divudi.service.opd.OpdPreSettleRecalculation;
 import com.divudi.service.opd.OpdPreSettleWriter;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -542,10 +543,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     private boolean saveSettlingBatchBill() {
-        return saveSettlingBatchBill(false);
-    }
-
-    private boolean saveSettlingBatchBill(boolean withholdDiscount) {
         getSaleBill().copy(getPreBill());
         getSaleBill().copyValue(getPreBill());
         // Same as the normal OPD bill: balance 0 when paid in full (Credit and Staff keep the total), cash paid and change stored (#26324).
@@ -577,13 +574,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         OpdPreSettleRequest request = new OpdPreSettleRequest();
         request.setSaleBill(getSaleBill());
         request.setPreBill(getPreBill());
-        if (withholdDiscount) {
-            // The settle copies these bills, so they must carry the zero discounts; the writer saves them in its transaction.
-            queueWithheldDiscountOfPreBills(request);
-            request.setPreIndividualBills(billsOfBatchBillPre);
-        } else {
-            request.setPreIndividualBills(billController.billsOfBatchBill(getPreBill()));
-        }
+        // Every settle: the recalculated fees, items and individual pre-bills (scheme discount, price basis, withheld
+        // discount) are saved by the writer in its transaction, and the individual settled bills copy them (#26481).
+        OpdPreSettleRecalculation.queue(billsOfBatchBillPre, request);
+        request.setPreIndividualBills(billsOfBatchBillPre);
         request.setLoggedUser(getSessionController().getLoggedUser());
         // The scheme the cashier chose is kept on the settle bills, also when its discount was removed (#26449).
         request.setPaymentScheme(paymentScheme != null && paymentScheme.getId() != null ? paymentScheme : null);
@@ -1000,48 +994,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), getPreBill().getNetTotal());
     }
 
-    // Works out the fees, items and bills of the pre-bill with the discount removed and queues them on the
-    // request. The writer saves them in the settle transaction, so a failed settle leaves nothing written.
-    private void queueWithheldDiscountOfPreBills(OpdPreSettleRequest request) {
-        for (Bill b : billsOfBatchBillPre) {
-            double billGross = 0.0;
-            double billDiscount = 0.0;
-            double billNet = 0.0;
-            if (b.getBillFees() != null) {
-                for (BillFee bff : b.getBillFees()) {
-                    request.getFeesToSave().add(bff);
-                }
-            }
-            if (b.getBillItems() != null) {
-                for (BillItem bi : b.getBillItems()) {
-                    double gross = 0.0;
-                    double discount = 0.0;
-                    double net = 0.0;
-                    if (b.getBillFees() != null) {
-                        for (BillFee bff : b.getBillFees()) {
-                            if (bff.getBillItem() != null && bi.equals(bff.getBillItem())) {
-                                gross += bff.getFeeGrossValue();
-                                discount += bff.getFeeDiscount();
-                                net += bff.getFeeValue();
-                            }
-                        }
-                    }
-                    bi.setGrossValue(gross);
-                    bi.setDiscount(discount);
-                    bi.setNetValue(net);
-                    request.getItemsToSave().add(bi);
-                    billGross += gross;
-                    billDiscount += discount;
-                    billNet += net;
-                }
-            }
-            b.setTotal(billGross);
-            b.setDiscount(billDiscount);
-            b.setNetTotal(billNet);
-            request.getBillsToSave().add(b);
-        }
-    }
-
     public void settleOpdBatchBill() {
         editingQty = null;
         if (getPreBill().getPaymentMethod() == null) {
@@ -1071,7 +1023,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
         }
 
-        if (!saveSettlingBatchBill(minimumBillValueNotice != null)) {
+        if (!saveSettlingBatchBill()) {
             return;
         }
 
