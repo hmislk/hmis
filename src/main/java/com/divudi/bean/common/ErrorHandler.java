@@ -12,7 +12,9 @@ import javax.servlet.http.HttpServletRequest;
 import java.util.Date;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import com.divudi.core.entity.AppEmail;
 import com.divudi.core.entity.ApplicationError;
+import com.divudi.ejb.EmailManagerEjb;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.ApplicationErrorService;
@@ -29,6 +31,8 @@ public class ErrorHandler implements Serializable {
 
     @EJB
     private ApplicationErrorService applicationErrorService;
+    @EJB
+    private EmailManagerEjb emailManagerEjb;
     @Inject
     private SessionController sessionController;
 
@@ -192,7 +196,10 @@ public class ErrorHandler implements Serializable {
                 reported = true;
                 reportMessage = "Thank you. Your report for " + ref + " was sent to support.";
                 try {
-                    applicationErrorService.queueSupportEmail(ref);
+                    AppEmail email = applicationErrorService.queueSupportEmail(ref);
+                    if (email != null) {
+                        emailManagerEjb.sendAppEmailAsync(email);
+                    }
                 } catch (Throwable emailFailure) {
                     // the report is already saved; an email failure must not change its result
                     LOGGER.log(Level.WARNING, "Support email for an error report failed", emailFailure);

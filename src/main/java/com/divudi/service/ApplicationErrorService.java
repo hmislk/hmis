@@ -6,7 +6,6 @@ import com.divudi.core.entity.ApplicationError;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.ApplicationErrorFacade;
 import com.divudi.core.facade.EmailFacade;
-import com.divudi.ejb.EmailManagerEjb;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -37,8 +36,6 @@ public class ApplicationErrorService {
     private ApplicationErrorFacade applicationErrorFacade;
     @EJB
     private EmailFacade emailFacade;
-    @EJB
-    private EmailManagerEjb emailManagerEjb;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
 
@@ -153,16 +150,18 @@ public class ApplicationErrorService {
     }
 
     /**
-     * Queues one email to the support address that names the reference number
-     * only. Does nothing when the config key is blank or not an address. Never
+     * Saves (in its own transaction) one pending email to the support address
+     * that names the reference number only. The caller sends it after this
+     * method returns, so the row is committed before the async send runs.
+     * Returns the email, or null when none was saved. Does nothing when the config key is blank or not an address. Never
      * throws: a failed email must not break the error page or the report.
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public void queueSupportEmail(String referenceNo) {
+    public AppEmail queueSupportEmail(String referenceNo) {
         try {
             String to = configOptionApplicationController.getShortTextValueByKeyReadOnly(SUPPORT_EMAIL_KEY, "");
             if (!isUsableAddress(to) || referenceNo == null || referenceNo.trim().isEmpty()) {
-                return;
+                return null;
             }
             AppEmail email = new AppEmail();
             email.setCreatedAt(new Date());
@@ -172,13 +171,14 @@ public class ApplicationErrorService {
             email.setSentSuccessfully(false);
             email.setPending(true);
             emailFacade.create(email);
-            emailManagerEjb.sendAppEmailAsync(email);
+            return email;
         } catch (Throwable t) {
             try {
                 LOGGER.log(Level.WARNING, "Could not queue the support email for an error report", t);
             } catch (Throwable ignored) {
                 // nothing more can be done
             }
+            return null;
         }
     }
 
