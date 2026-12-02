@@ -3231,7 +3231,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         String deptId;
         if (configOptionApplicationController.getBooleanValueByKey("OPD Bill Number Generation Strategy - Separate Bill Number for fromDepartment, toDepartment and BillTypes", false)) {
-            deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(newBill.getToDepartment(), sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+            deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(newBill.getToDepartment(), sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         } else {
             deptId = getBillNumberGenerator().departmentBillNumberGenerator(newBill.getDepartment(), newBill.getToDepartment(), newBill.getBillType(), BillClassType.BilledBill);
         }
