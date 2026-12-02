@@ -1351,7 +1351,8 @@ public class InwardStaffPaymentBillController implements Serializable {
         h.put("stf", currentStaff);
         h.put("btp", BillType.InwardBill);
         h.put("btp2", BillType.InwardProfessional);
-        dueBillFees = getBillFeeFacade().findByJpql(sql, h, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        dueBillFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, h, TemporalType.TIMESTAMP, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : dueBillFees) {
             h = new HashMap();

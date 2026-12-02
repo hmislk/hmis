@@ -302,6 +302,7 @@ Read in `resources/inward/bill/finalBillCustomBill4.xhtml`, so it applies wherev
 | `Inward Final Bill - Custom Bill 4 - Show Payments On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows Paid By Patient, Paid By Company and Total Paid. The Due lines (Due from company, Due Amount) stay hidden. When `false` these copies show no payments. Copies with professional fees are not affected. |
 | `Inward Final Bill - Custom Bill 4 - Show Payments And Due Amounts On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows the paid lines and the Due lines (Due from company, Due Amount). The amounts are for the whole bill, as on copies with professional fees, so they do not match the totals on these copies. Switch it on only for a hospital that asks for this. It works with or without the option above. Copies with professional fees are not affected. |
 | `Inward Final Bill - Custom Bill 4 - Calculate Totals And Due From Hospital Charges On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees: Total is the sum of the saved charge lines other than professional charges, Net Total is that Total less the bill discount, and Due Amount is that Net Total less Total Paid (it can be negative). The Due Amount line shows only with the option above on. When off, Due Amount is for the whole bill. A "Due from Patient" line on its own (the whole-bill due) is replaced by the Due Amount line on these copies. Copies with professional fees, and bills with a company due line, do not change. |
+| `Inward - Show Balance Below This Amount As Zero` | Double (application scope) | `1.0` | An inward balance (due or refund due) whose absolute value is below this amount is shown as 0.00. Used on the Interim Bill and Final Bill pages, the Inward Payment page Due Amount box, Custom Bill 3 and the raw-text final bill print. Display only: saved totals, bills and payment limits keep the exact value. Set `0` to show every balance as it is. |
 
 ## Inward VAT per charge type
 
@@ -317,6 +318,12 @@ Set the rate at: Administration → Manage Inpatient Services → tab Charge Typ
 ## From CLAUDE.md (moved detail)
 
 never change the meaning of an existing config key (no added/removed `!`, no new default). Hospitals store a value per key; create a new key whose name says what `true` does. CI `config-semantics-guard` fails PRs that do this.
+
+## Error page
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Error Report - Support Email Address` | Short text (application scope) | blank | One email address. When a user clicks Report Error on the error page, the system queues one email to this address. The email holds only the reference number (for example `ERR-2026-000123`) and tells support to open Administration > Error Log. It never holds the error message, stack trace, the user's note or patient data. Blank, or a value that is not one plain address, sends no email. A failed email never affects the error page or the report. The row is not created until an administrator adds it on the application options page. |
 
 ## Two-factor login
 

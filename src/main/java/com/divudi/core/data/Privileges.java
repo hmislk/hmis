@@ -1298,6 +1298,7 @@ public enum Privileges {
     ReportsSpecialityWiseDemograhicData("Reports Page - 3. Speciality Wise Demographic Data"),
     ReportsVisitHistory("Reports Page - 4. Visit History"),
     ManageMaintenanceWindows("Manage Maintenance Windows"),
+    ErrorLog("Error Log"),
     //</editor-fold>
     //<editor-fold defaultstate="collapsed" desc="OPD Credit Company Claims (#25847)">
     OpdCreditClaimCreate("OPD Credit Claim - Create"),
