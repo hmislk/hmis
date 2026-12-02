@@ -5,6 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class ApplicationErrorServiceTest {
@@ -96,7 +103,7 @@ class ApplicationErrorServiceTest {
 
     @Test
     void supportEmailLimitIsOnePerMinute() {
-        java.util.concurrent.atomic.AtomicLong last = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
         assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L));
         assertFalse(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 59_999L));
         assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 60_000L));
@@ -105,10 +112,10 @@ class ApplicationErrorServiceTest {
 
     @Test
     void supportEmailLimitHoldsAcrossThreads() throws Exception {
-        java.util.concurrent.atomic.AtomicLong last = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
-        java.util.concurrent.atomic.AtomicInteger wins = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
-        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
+        AtomicInteger wins = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Future<?>> fs = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
             fs.add(pool.submit(() -> {
                 if (ApplicationErrorService.tryClaimEmailSlot(last, 2_000_000L)) {
@@ -116,10 +123,21 @@ class ApplicationErrorServiceTest {
                 }
             }));
         }
-        for (java.util.concurrent.Future<?> f : fs) {
+        for (Future<?> f : fs) {
             f.get();
         }
         pool.shutdown();
         assertEquals(1, wins.get());
+    }
+
+    @Test
+    void releaseRestoresPreviousValueOnlyForSameClaim() {
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 5_000L));
+        ApplicationErrorService.releaseEmailSlot(last, 5_000L, Long.MIN_VALUE);
+        assertEquals(Long.MIN_VALUE, last.get());
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 6_000L));
+        ApplicationErrorService.releaseEmailSlot(last, 5_000L, Long.MIN_VALUE);
+        assertEquals(6_000L, last.get());
     }
 }
