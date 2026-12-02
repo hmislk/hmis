@@ -349,7 +349,10 @@
                                 </div>
                             </div>
 
-                            <p:tabView rendered="#{inwardSearch.bill.approveAt eq null}">
+                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
+                                <h:outputText value="This final bill is cancelled. It cannot be printed."/>
+                            </h:panelGroup>
+                            <p:tabView rendered="#{inwardSearch.bill.approveAt eq null and not inwardSearch.bill.cancelled}">
                                 <p:tab title="Final Bill"  >
 
                                     <div class="row">
@@ -1105,7 +1108,7 @@
                                 </p:tab>
                             </p:tabView>
 
-                            <p:panel rendered="#{inwardSearch.bill.approveAt ne null and inwardSearch.finalBillPdfSnapshotStream ne null}" header="Final Bill (Approved - Frozen Copy)">
+                            <p:panel rendered="#{inwardSearch.bill.approveAt ne null and not inwardSearch.bill.cancelled and inwardSearch.finalBillPdfSnapshotStream ne null}" header="Final Bill (Approved - Frozen Copy)">
                             <p:commandButton styleClass="ui-button-info mb-2" id="btnFinalRawTextApproved"
                                 rendered="#{inwardRawTextReceiptController.rawTextPaper}"
                                 value="Print (Raw Text)" ajax="false" icon="fa fa-file-lines"
@@ -1116,7 +1119,7 @@
                                 </p:media>
                             </p:panel>
 
-                            <p:panel rendered="#{inwardSearch.bill.approveAt ne null and inwardSearch.finalBillPdfSnapshotStream eq null}" header="Final Bill (Approved - Frozen Copy)">
+                            <p:panel rendered="#{inwardSearch.bill.approveAt ne null and not inwardSearch.bill.cancelled and inwardSearch.finalBillPdfSnapshotStream eq null}" header="Final Bill (Approved - Frozen Copy)">
                                 <p:commandButton styleClass="ui-button-info mb-2" id="btnFinalRawTextApprovedNoPdf"
                                     rendered="#{inwardRawTextReceiptController.rawTextPaper}"
                                     value="Print (Raw Text)" ajax="false" icon="fa fa-file-lines"

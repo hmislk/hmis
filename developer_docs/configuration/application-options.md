@@ -319,6 +319,12 @@ Set the rate at: Administration → Manage Inpatient Services → tab Charge Typ
 
 never change the meaning of an existing config key (no added/removed `!`, no new default). Hospitals store a value per key; create a new key whose name says what `true` does. CI `config-semantics-guard` fails PRs that do this.
 
+## Error page
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Error Report - Support Email Address` | Short text (application scope) | blank | One email address. When a user clicks Report Error on the error page, the system queues one email to this address. The email holds only the reference number (for example `ERR-2026-000123`) and tells support to open Administration > Error Log. It never holds the error message, stack trace, the user's note or patient data. Blank, or a value that is not one plain address, sends no email. A failed email never affects the error page or the report. The row is not created until an administrator adds it on the application options page. |
+
 ## Two-factor login
 
 | Key | Type | Default | Description |
