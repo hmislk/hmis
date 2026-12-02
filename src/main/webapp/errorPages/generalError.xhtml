@@ -15,6 +15,7 @@
                               rendered="#{errorHandler.referenceNo != null}">
                     <h:outputText value="Reference number" styleClass="d-block font-weight-bold mb-1" />
                     <h:outputText value="#{errorHandler.referenceNo}" styleClass="d-block font-weight-bold mb-1" style="font-size: 1.6rem;" />
+                    <h:outputText value="Error time: #{errorHandler.errorTimeWithTimezone}" styleClass="d-block mb-1" />
                     <p class="mb-0">Please give this number to support when you report this error.</p>
                 </h:panelGroup>
                 <h:form id="frmReportError" rendered="#{errorHandler.referenceNo != null}">
