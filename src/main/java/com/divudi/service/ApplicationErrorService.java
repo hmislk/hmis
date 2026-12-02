@@ -163,6 +163,11 @@ public class ApplicationErrorService {
             if (!isUsableAddress(to) || referenceNo == null || referenceNo.trim().isEmpty()) {
                 return null;
             }
+            long nowMillis = System.currentTimeMillis();
+            if (!tryClaimEmailSlot(LAST_EMAIL_QUEUED_AT, nowMillis)) {
+                LOGGER.log(Level.INFO, "Support email not queued: the limit of one per {0} seconds is reached", EMAIL_INTERVAL_MILLIS / 1000);
+                return null;
+            }
             AppEmail email = new AppEmail();
             email.setCreatedAt(new Date());
             email.setReceipientEmail(to.trim());
@@ -180,6 +185,24 @@ public class ApplicationErrorService {
             }
             return null;
         }
+    }
+
+    /** At most one support email in this time, for the whole application. */
+    public static final long EMAIL_INTERVAL_MILLIS = 60_000L;
+
+    /** Shared by all bean instances of this server. */
+    private static final java.util.concurrent.atomic.AtomicLong LAST_EMAIL_QUEUED_AT
+            = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+
+    /** True when an email may be queued at nowMillis, given the time of the last one. */
+    static boolean isEmailAllowed(long nowMillis, long lastMillis) {
+        return lastMillis == Long.MIN_VALUE || nowMillis - lastMillis >= EMAIL_INTERVAL_MILLIS || nowMillis < lastMillis;
+    }
+
+    /** Takes the slot with compareAndSet; only one of many concurrent callers wins. */
+    static boolean tryClaimEmailSlot(java.util.concurrent.atomic.AtomicLong last, long nowMillis) {
+        long prev = last.get();
+        return isEmailAllowed(nowMillis, prev) && last.compareAndSet(prev, nowMillis);
     }
 
     /** One address, no spaces, no line breaks or separators (blocks header injection). */

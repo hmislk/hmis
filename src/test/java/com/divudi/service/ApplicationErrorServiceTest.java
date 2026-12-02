@@ -93,4 +93,33 @@ class ApplicationErrorServiceTest {
         assertFalse(ApplicationErrorService.isUsableAddress("a@b.org\nBcc: x@y.org"));
         assertFalse(ApplicationErrorService.isUsableAddress("not-an-address"));
     }
+
+    @Test
+    void supportEmailLimitIsOnePerMinute() {
+        java.util.concurrent.atomic.AtomicLong last = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L));
+        assertFalse(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 59_999L));
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 60_000L));
+        assertTrue(ApplicationErrorService.isEmailAllowed(5L, 1_000_000L));
+    }
+
+    @Test
+    void supportEmailLimitHoldsAcrossThreads() throws Exception {
+        java.util.concurrent.atomic.AtomicLong last = new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+        java.util.concurrent.atomic.AtomicInteger wins = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            fs.add(pool.submit(() -> {
+                if (ApplicationErrorService.tryClaimEmailSlot(last, 2_000_000L)) {
+                    wins.incrementAndGet();
+                }
+            }));
+        }
+        for (java.util.concurrent.Future<?> f : fs) {
+            f.get();
+        }
+        pool.shutdown();
+        assertEquals(1, wins.get());
+    }
 }
