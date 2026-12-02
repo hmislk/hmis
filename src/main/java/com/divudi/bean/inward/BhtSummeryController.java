@@ -79,7 +79,6 @@ import com.divudi.core.util.FinalBillPdfSnapshotCacheEntry;
 import com.divudi.core.util.InpatientPackagePricing;
 import com.divudi.core.util.InwardVatCalculator;
 import com.divudi.core.util.JsfUtil;
-import com.divudi.service.inward.PatientDueWarning;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.dataStructure.CreditCompanyAllocation;
 import com.divudi.core.entity.EncounterCreditCompany;
@@ -3381,38 +3380,6 @@ public class BhtSummeryController implements Serializable {
     /** Counts Saves of a final bill that reached commit on this page; read and written under the admission lock. */
     private int committedFinalBillSaves;
 
-    /**
-     * Warns, without stopping anything, when the patient has paid less than the
-     * patient's own share of the bill (#26403). The patient's share is the net
-     * total less the credit company share; what the patient paid is read from
-     * the database now. Off unless the config key is true. Shared check and
-     * wording: {@link PatientDueWarning}.
-     */
-    private void warnIfPatientStillOwes() {
-        if (!configOptionApplicationController.getBooleanValueByKey(PatientDueWarning.CONFIG_KEY, false)
-                || patientEncounter == null || patientEncounter.getId() == null) {
-            return;
-        }
-        double companyShare;
-        if (patientEncounter.getPaymentMethod() == PaymentMethod.Credit) {
-            if (creditCompanyAllocations == null || creditCompanyAllocations.isEmpty()) {
-                // The company share is not known yet, so the patient's share cannot be told.
-                return;
-            }
-            companyShare = 0.0;
-            for (CreditCompanyAllocation alloc : creditCompanyAllocations) {
-                if (!alloc.isPatientPortion()) {
-                    companyShare += alloc.getAllocatedAmount();
-                }
-            }
-        } else {
-            companyShare = getInwardBean().getPaidByCompanyValue(patientEncounter);
-        }
-        double patientShare = Math.max(0.0, (grantTotal - discount) - companyShare);
-        double paidByPatientNow = getInwardBean().getPaidByPatientValue(patientEncounter);
-        PatientDueWarning.show(paidByPatientNow, patientShare);
-    }
-
     public void settle() {
         if (reloadIfChangedElsewhere()) {
             return;
@@ -3551,7 +3518,6 @@ public class BhtSummeryController implements Serializable {
         notificationController.createInwardFinalBillNotification(getCurrent(), "FinalBillCreated");
 
         JsfUtil.addSuccessMessage("Bill Saved");
-        warnIfPatientStillOwes();
 
         showOrginalBill = false;
         printPreview = true;
@@ -4712,7 +4678,6 @@ public class BhtSummeryController implements Serializable {
         }
 
         JsfUtil.addSuccessMessage("Patient  Discharged");
-        warnIfPatientStillOwes();
 
         setPatientEncounter((PatientEncounter) outcome);
         createTables();

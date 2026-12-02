@@ -165,6 +165,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     }
     
     public void paymentListener(){
+        belowDueWarning = null;
         due = getFinalBillDue();
         finalBillTotal = getFinalBillNetTotal();
         patient = current.getPatientEncounter().getPatient();
@@ -1071,6 +1072,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     }
     
     public void updatePaymentData() {
+        belowDueWarning = null;
         if (current == null) {
             JsfUtil.addErrorMessage("No current bill available");
             return;
