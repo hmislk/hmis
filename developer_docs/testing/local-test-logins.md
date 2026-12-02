@@ -19,5 +19,17 @@ An old deploy branch has an older `Privileges` enum. If the QA user has a privil
 Before an old-branch e2e, run `scripts/qa-branch-privs.sh <git-ref> <QA WEBUSER id> <QA login name>`. It writes an apply SQL file and a restore SQL file. Run the apply file with your db-guard wrapper, run the e2e, then run the restore file.
 
 The files change only rows of the QA user, after a login name check. Never use the script on production or on the developer's own login. It also lists enum names that only the old branch has. Grant those in the old war if a test needs them.
+8. Run the QA password script `~/bin/hmis-local-qa-cred.sh` as the `buddhika` account. The `carecode` account cannot read `/home/buddhika`, so the script writes no file there. The script writes the files for both accounts. It worked when it prints two `done:` lines.
+
+## Privileges for admin-side tests
+
+An admin-side e2e (payment schemes, discounts, cashier checks, pharmacy sales) fails one missing privilege at a time. Grant all of them before the test starts.
+
+1. To set up payment schemes and discounts, the QA user needs `Admin`, `AdminPrices` (Manage Pricing) and `MembershipSchemes` (Discount Schemes button) in its login department.
+2. A cashier check needs `AcceptPaymentForOpdBatchBills` for OPD, or `AcceptPaymentForPharmacyBills` for pharmacy.
+3. A pharmacy sale needs a pharmacy department with stock. Add a `WEBUSERDEPARTMENT` row for the QA user and grant the privileges in that department.
+4. Before the e2e, grep the menu XHTML for the `hasPrivilege` checks on the click path. Grant every privilege you find, all at once.
+5. Grant and retire the privileges through `db-guard` on the local database only. Retire them when the test ends. Post one line on the team hub (rule 5).
+6. Brief test agents to reuse the existing test patients and to do one sale per check. Long sale forms use many turns, and an agent can reach its turn limit.
 
 Related: [security rules](../rules/security.md), [Playwright workflow, section 1](playwright-e2e-workflow.md#1-login-and-department-selection).
