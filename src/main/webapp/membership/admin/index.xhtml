@@ -53,6 +53,9 @@
                                         <div class="d-grid gap-2">
                                             <p:commandButton action="/admin/pricing/membership/membership_scheme" actionListener="#{membershipSchemeController.prepareAdd()}"  value="Membership Schemes" ajax="false" rendered="#{webUserController.hasPrivilege('MembershipSchemes')}"/>
                                             <p:commandButton action="/admin/pricing/membership/membership_scheme_payment_method_allowed" actionListener="#{membershipSchemeController.fillItems}" value="Allowed Payment Methods" ajax="false" rendered="#{webUserController.hasPrivilege('MembershipSchemes')}"/>
+                                            <p:commandButton ajax="false" value="Loyalty Point Rates"
+                                                             action="#{loyaltyRateController.navigateToLoyaltyRates()}"
+                                                             rendered="#{webUserController.hasPrivilege('LoyaltyRatesManage')}"></p:commandButton>
                                             <p:commandButton ajax="false" value="Channelling Discounts"
                                                              action="#{opdMemberShipDiscountController.toManageDiscountMatrixForChannellingByDepartment()}"></p:commandButton>
                                             <p:commandButton  action="/admin/pricing/membership/membership_scheme_discount_inward" value="Inward Discounts for Memberships"  ajax="false" rendered="#{webUserController.hasPrivilege('MemberShipInwardMemberShipSchemesDicounts')}"/>

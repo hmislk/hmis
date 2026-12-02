@@ -597,6 +597,9 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         return patientInvestigationFacade.findFirstByJpql(j, m);
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public String settleOpdReturnBill() {
         if (paymentMethodData != null && paymentMethod == PaymentMethod.ewallet) {
             ComponentDetail ewalletDetail = paymentMethodData.getEwallet();
@@ -729,6 +732,13 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         }
 
         calculateRefundingAmount();
+
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(originalBillToReturn, refundingTotalAmount);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            returningStarted.set(false);
+            return null;
+        }
 
         if (!configOptionApplicationController.getBooleanValueByKey("OPD Refund - Bypass the Drawer to Refund", false)) {
 
@@ -879,6 +889,13 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
 //        paymentController.save(returningPayment);
 //        returningBillPayments.add(returningPayment);
         paymentService.updateBalances(returningBillPayments);
+
+        String loyaltyMessage = loyaltyPointService.reverseOnReturn(originalBillToReturn, newlyReturnedBill,
+                returningNetTotal, sessionController.getLoggedUser(), sessionController.getDepartment(),
+                sessionController.getInstitution());
+        if (loyaltyMessage != null) {
+            JsfUtil.addErrorMessage(loyaltyMessage);
+        }
 
 //        if (paymentMethod == PaymentMethod.PatientDeposit) {
 //            PatientDeposit pd = patientDepositController.getDepositOfThePatient(newlyReturnedBill.getPatient(), sessionController.getDepartment());

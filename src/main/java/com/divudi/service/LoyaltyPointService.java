@@ -1,0 +1,456 @@
+package com.divudi.service;
+
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.LoyaltyEntryType;
+import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.PaymentType;
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
+import com.divudi.core.entity.membership.LoyaltyRate;
+import com.divudi.core.entity.membership.MembershipScheme;
+import com.divudi.core.facade.LoyaltyPointEntryFacade;
+import com.divudi.core.facade.LoyaltyRateFacade;
+import com.divudi.core.facade.PatientFacade;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.ejb.EJB;
+import javax.ejb.Stateless;
+import javax.inject.Inject;
+
+/**
+ * Loyalty points (issue #25848). Points earned are a percent of the bill, by
+ * membership scheme and bill type. Points are spent as the payment method
+ * Patient Points. Every movement is a ledger row; the balance is the sum of
+ * the rows of the patient. 1 point is 1 currency unit when spent.
+ */
+@Stateless
+public class LoyaltyPointService {
+
+    public static final String ENABLED_KEY = "Loyalty Points - Enabled";
+
+    private static final List<LoyaltyEntryType> EARN_TYPES = Arrays.asList(
+            LoyaltyEntryType.EARN, LoyaltyEntryType.EARN_CANCEL, LoyaltyEntryType.EARN_RETURN);
+    private static final List<LoyaltyEntryType> REDEEM_TYPES = Arrays.asList(
+            LoyaltyEntryType.REDEEM, LoyaltyEntryType.REDEEM_CANCEL, LoyaltyEntryType.REDEEM_RETURN);
+
+    @EJB
+    private LoyaltyPointEntryFacade entryFacade;
+    @EJB
+    private LoyaltyRateFacade rateFacade;
+    @EJB
+    private PatientFacade patientFacade;
+    @Inject
+    private ConfigOptionApplicationController configOptionApplicationController;
+
+    public boolean isEnabled() {
+        return configOptionApplicationController.getBooleanValueByKey(ENABLED_KEY, false);
+    }
+
+    /**
+     * Whole points that pay an amount: 1 point is 1 currency unit, rounded up so
+     * that the points never pay less than the amount.
+     */
+    public static long pointsForAmount(double amount) {
+        if (amount <= 0) {
+            return 0L;
+        }
+        return new BigDecimal(Double.toString(amount)).setScale(0, RoundingMode.CEILING).longValueExact();
+    }
+
+    /**
+     * Whole points earned: bill value times the percent rate, rounded down.
+     */
+    public static long pointsEarned(double billValue, double ratePercent) {
+        if (billValue <= 0 || ratePercent <= 0) {
+            return 0L;
+        }
+        return new BigDecimal(Double.toString(billValue))
+                .multiply(new BigDecimal(Double.toString(ratePercent)))
+                .divide(new BigDecimal(100), 0, RoundingMode.FLOOR)
+                .longValueExact();
+    }
+
+    public long balanceOf(Patient patient) {
+        if (patient == null || patient.getId() == null) {
+            return 0L;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("pid", patient.getId());
+        return entryFacade.findLongByJpqlStrict(
+                "select sum(e.points) from LoyaltyPointEntry e where e.patient.id=:pid", m);
+    }
+
+    /** Percent rate for the scheme and bill type; 0 when none is set. */
+    public double rateFor(MembershipScheme scheme, BillTypeAtomic billTypeAtomic) {
+        if (scheme == null || scheme.getId() == null || billTypeAtomic == null) {
+            return 0.0;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("ms", scheme.getId());
+        m.put("bta", billTypeAtomic);
+        m.put("ret", false);
+        LoyaltyRate r = rateFacade.findFirstByJpql(
+                "select r from LoyaltyRate r where r.retired=:ret and r.membershipScheme.id=:ms"
+                + " and r.billTypeAtomic=:bta order by r.id desc", m);
+        return r == null ? 0.0 : r.getRatePercent();
+    }
+
+    /** Points still held by the bill: earned minus taken back. */
+    public long earnedNetOfBill(Bill bill) {
+        return sumForBill(bill, EARN_TYPES);
+    }
+
+    /** Points still spent on the bill (positive number): redeemed minus returned. */
+    public long redeemedNetOfBill(Bill bill) {
+        return 0 - sumForBill(bill, REDEEM_TYPES);
+    }
+
+    private long sumForBill(Bill bill, List<LoyaltyEntryType> types) {
+        if (bill == null || bill.getId() == null) {
+            return 0L;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("bid", bill.getId());
+        m.put("types", types);
+        return entryFacade.findLongByJpqlStrict(
+                "select sum(e.points) from LoyaltyPointEntry e where e.bill.id=:bid and e.entryType in :types", m);
+    }
+
+    private long grossEarnedOfBill(Bill bill) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("bid", bill.getId());
+        m.put("type", LoyaltyEntryType.EARN);
+        return entryFacade.findLongByJpqlStrict(
+                "select sum(e.points) from LoyaltyPointEntry e where e.bill.id=:bid and e.entryType=:type", m);
+    }
+
+    /**
+     * Earns points for a settled bill. Does nothing when loyalty is off, the
+     * patient has no membership scheme, no rate is set, the payment is not a
+     * non-credit method, or the bill already earned points. The earn base is the
+     * full bill value, also when points pay for the bill.
+     *
+     * @return points earned
+     */
+    public long earnForBill(Bill bill, Patient patient, PaymentMethod paymentMethod,
+            WebUser creater, Department department, Institution institution) {
+        if (!isEnabled() || bill == null || bill.getId() == null || patient == null || patient.getId() == null) {
+            return 0L;
+        }
+        if (paymentMethod == null || paymentMethod.getPaymentType() != PaymentType.NON_CREDIT) {
+            return 0L;
+        }
+        if (patient.getPerson() == null || patient.getPerson().getMembershipScheme() == null) {
+            return 0L;
+        }
+        double rate = rateFor(patient.getPerson().getMembershipScheme(), bill.getBillTypeAtomic());
+        long points = pointsEarned(bill.getNetTotal(), rate);
+        if (points <= 0) {
+            return 0L;
+        }
+        lockPatient(patient);
+        if (grossEarnedOfBill(bill) > 0) {
+            return 0L;
+        }
+        writeRow(patient, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
+        return points;
+    }
+
+    /**
+     * Returns a message when taking back the points of a cancel or a return
+     * would take the balance below zero; null when it is fine.
+     *
+     * @param fractionOfBill 1.0 for a cancellation; returned value divided by
+     * the bill value for a return
+     */
+    public String takeBackRefusal(Bill original, double fractionOfBill) {
+        if (!isEnabled() || original == null || original.getPatient() == null) {
+            return null;
+        }
+        long takeBack = takeBackPoints(original, fractionOfBill);
+        if (takeBack <= 0) {
+            return null;
+        }
+        long balance = balanceOf(original.getPatient());
+        if (balance < takeBack) {
+            return "This bill earned loyalty points that the patient has already used. It needs "
+                    + takeBack + " points to be taken back, and the balance is " + balance
+                    + ". The patient must have enough points first.";
+        }
+        return null;
+    }
+
+    /**
+     * Same as takeBackRefusal for several bills of one patient (a batch bill
+     * cancel): the points of all bills must be covered together.
+     */
+    public String takeBackRefusalForBills(List<Bill> originals) {
+        if (!isEnabled() || originals == null || originals.isEmpty()) {
+            return null;
+        }
+        long needed = 0L;
+        Patient patient = null;
+        for (Bill b : originals) {
+            if (b == null || b.getPatient() == null) {
+                continue;
+            }
+            patient = b.getPatient();
+            needed += takeBackPoints(b, 1.0);
+        }
+        if (needed <= 0 || patient == null) {
+            return null;
+        }
+        long balance = balanceOf(patient);
+        if (balance < needed) {
+            return "These bills earned loyalty points that the patient has already used. It needs "
+                    + needed + " points to be taken back, and the balance is " + balance
+                    + ". The patient must have enough points first.";
+        }
+        return null;
+    }
+
+    /**
+     * Loyalty step of a bill cancellation, after the bill is cancelled: takes
+     * back the points the bill earned and, when the refund is paid in points,
+     * gives back the points the bill spent. Never throws; returns a message for
+     * the cashier when a step failed, else null.
+     */
+    public String reverseOnCancel(Bill original, Bill cancellationBill, WebUser creater,
+            Department department, Institution institution) {
+        String earnMessage = reverseEarnedOnCancel(original, cancellationBill, creater, department, institution);
+        String redeemMessage = reverseRedeemedOnCancel(original, cancellationBill, creater, department, institution);
+        return earnMessage != null ? earnMessage : redeemMessage;
+    }
+
+    /** Takes back the points the cancelled bill earned. Never throws. */
+    public String reverseEarnedOnCancel(Bill original, Bill cancellationBill, WebUser creater,
+            Department department, Institution institution) {
+        if (!isEnabled() || original == null || cancellationBill == null) {
+            return null;
+        }
+        try {
+            takeBackOnCancel(original, cancellationBill, creater, department, institution);
+            return null;
+        } catch (RuntimeException e) {
+            return "The bill is cancelled, but the loyalty points need a check: " + e.getMessage()
+                    + " Please inform the administrator.";
+        }
+    }
+
+    /**
+     * Gives back the points the cancelled bill spent, when the refund is paid
+     * in points. Pay by another method gives no points back. Never throws.
+     */
+    public String reverseRedeemedOnCancel(Bill original, Bill cancellationBill, WebUser creater,
+            Department department, Institution institution) {
+        if (!isEnabled() || original == null || cancellationBill == null
+                || cancellationBill.getPaymentMethod() != PaymentMethod.PatientPoints) {
+            return null;
+        }
+        try {
+            returnRedeemed(original, cancellationBill, cancellationBill.getNetTotal(), true,
+                    creater, department, institution);
+            return null;
+        } catch (RuntimeException e) {
+            return "The bill is cancelled, but the loyalty points need a check: " + e.getMessage()
+                    + " Please inform the administrator.";
+        }
+    }
+
+    /** Refusal message for a return of part of a bill; null when it is fine. */
+    public String takeBackRefusalForReturn(Bill original, double returnedValue) {
+        if (original == null) {
+            return null;
+        }
+        double billValue = Math.abs(original.getNetTotal());
+        return takeBackRefusal(original, billValue <= 0 ? 0.0 : Math.abs(returnedValue) / billValue);
+    }
+
+    /**
+     * Loyalty step of a return or refund, after the refund bill is saved: takes
+     * back earned points in proportion and, when the refund is paid in points,
+     * gives back the points. A refund paid by another method gives no points
+     * back. Never throws; returns a message when a step failed, else null.
+     */
+    public String reverseOnReturn(Bill original, Bill refundBill, double returnedValue, WebUser creater,
+            Department department, Institution institution) {
+        if (!isEnabled() || original == null || refundBill == null) {
+            return null;
+        }
+        String message = null;
+        try {
+            takeBackOnReturn(original, refundBill, returnedValue, creater, department, institution);
+        } catch (RuntimeException e) {
+            message = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
+                    + " Please inform the administrator.";
+        }
+        if (refundBill.getPaymentMethod() == PaymentMethod.PatientPoints) {
+            try {
+                returnRedeemed(original, refundBill, returnedValue, false, creater, department, institution);
+            } catch (RuntimeException e) {
+                message = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
+                        + " Please inform the administrator.";
+            }
+        }
+        return message;
+    }
+
+    private long takeBackPoints(Bill original, double fractionOfBill) {
+        if (original.getId() == null) {
+            return 0L;
+        }
+        long remaining = earnedNetOfBill(original);
+        if (remaining <= 0) {
+            return 0L;
+        }
+        if (fractionOfBill >= 1.0) {
+            return remaining;
+        }
+        long gross = grossEarnedOfBill(original);
+        long part = new BigDecimal(gross).multiply(new BigDecimal(Double.toString(Math.max(0.0, fractionOfBill))))
+                .setScale(0, RoundingMode.FLOOR).longValue();
+        return Math.min(part, remaining);
+    }
+
+    /**
+     * Takes back the points that the cancelled bill earned.
+     *
+     * @throws LoyaltyPointException when the balance is too low
+     */
+    public long takeBackOnCancel(Bill original, Bill cancellationBill, WebUser creater,
+            Department department, Institution institution) {
+        return takeBack(original, cancellationBill, 1.0, LoyaltyEntryType.EARN_CANCEL, creater, department, institution);
+    }
+
+    /**
+     * Takes back points in proportion to a return or refund of part of a bill.
+     *
+     * @throws LoyaltyPointException when the balance is too low
+     */
+    public long takeBackOnReturn(Bill original, Bill refundBill, double returnedValue, WebUser creater,
+            Department department, Institution institution) {
+        double billValue = Math.abs(original.getNetTotal());
+        double fraction = billValue <= 0 ? 0.0 : Math.abs(returnedValue) / billValue;
+        return takeBack(original, refundBill, fraction, LoyaltyEntryType.EARN_RETURN, creater, department, institution);
+    }
+
+    private long takeBack(Bill original, Bill referenceBill, double fraction, LoyaltyEntryType type,
+            WebUser creater, Department department, Institution institution) {
+        if (!isEnabled() || original == null || original.getPatient() == null) {
+            return 0L;
+        }
+        lockPatient(original.getPatient());
+        long takeBack = takeBackPoints(original, fraction);
+        if (takeBack <= 0) {
+            return 0L;
+        }
+        long balance = balanceOf(original.getPatient());
+        if (balance < takeBack) {
+            throw new LoyaltyPointException("The patient has not enough loyalty points to take back. Needed "
+                    + takeBack + ", balance " + balance + ".");
+        }
+        writeRow(original.getPatient(), original, referenceBill, type, 0 - takeBack, creater, department, institution, null);
+        return takeBack;
+    }
+
+    /**
+     * Spends points as payment. Writes the row before the bill is saved; link
+     * the row to the bill after the save, or call undoRedeem when the save
+     * fails.
+     *
+     * @throws LoyaltyPointException when the balance is too low
+     */
+    public LoyaltyPointEntry redeem(Patient patient, double amount, WebUser creater,
+            Department department, Institution institution) {
+        if (patient == null || patient.getId() == null) {
+            throw new LoyaltyPointException("Select a saved patient to pay with Patient Points.");
+        }
+        long points = pointsForAmount(amount);
+        if (points <= 0) {
+            throw new LoyaltyPointException("Nothing to pay with Patient Points.");
+        }
+        lockPatient(patient);
+        long balance = balanceOf(patient);
+        if (balance < points) {
+            throw new LoyaltyPointException("Not enough Patient Points. Needed " + points + ", balance " + balance + ".");
+        }
+        return writeRow(patient, null, null, LoyaltyEntryType.REDEEM, 0 - points, creater, department, institution, null);
+    }
+
+    public void linkRedeemToBill(LoyaltyPointEntry entry, Bill bill) {
+        if (entry == null || bill == null || bill.getId() == null) {
+            return;
+        }
+        entry.setBill(bill);
+        entryFacade.edit(entry);
+    }
+
+    /** Gives back points that were taken for a bill that was not saved. */
+    public void undoRedeem(LoyaltyPointEntry entry) {
+        if (entry == null || entry.getPoints() >= 0) {
+            return;
+        }
+        lockPatient(entry.getPatient());
+        writeRow(entry.getPatient(), entry.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - entry.getPoints(),
+                entry.getCreater(), entry.getDepartment(), entry.getInstitution(), "Bill was not saved");
+    }
+
+    /**
+     * Gives points back for a cancelled bill, or a bill refunded in points. The
+     * points never exceed what is still spent on the bill.
+     *
+     * @param original the bill that was paid (an individual bill of a batch is
+     * mapped to its batch bill, which holds the redeem row)
+     * @return points returned
+     */
+    public long returnRedeemed(Bill original, Bill referenceBill, double amount, boolean onCancel,
+            WebUser creater, Department department, Institution institution) {
+        if (!isEnabled() || original == null || original.getPatient() == null) {
+            return 0L;
+        }
+        Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
+        lockPatient(original.getPatient());
+        long stillSpent = redeemedNetOfBill(paidBill);
+        long points = Math.min(pointsForAmount(Math.abs(amount)), stillSpent);
+        if (points <= 0) {
+            return 0L;
+        }
+        writeRow(original.getPatient(), paidBill, referenceBill,
+                onCancel ? LoyaltyEntryType.REDEEM_CANCEL : LoyaltyEntryType.REDEEM_RETURN,
+                points, creater, department, institution, null);
+        return points;
+    }
+
+    private void lockPatient(Patient patient) {
+        if (patient != null && patient.getId() != null) {
+            patientFacade.findWithLock(patient.getId());
+        }
+    }
+
+    private LoyaltyPointEntry writeRow(Patient patient, Bill bill, Bill referenceBill, LoyaltyEntryType type,
+            long points, WebUser creater, Department department, Institution institution, String comments) {
+        LoyaltyPointEntry e = new LoyaltyPointEntry();
+        e.setPatient(patient);
+        e.setBill(bill);
+        e.setReferenceBill(referenceBill);
+        e.setEntryType(type);
+        e.setPoints(points);
+        e.setCreatedAt(new Date());
+        e.setCreater(creater);
+        e.setDepartment(department);
+        e.setInstitution(institution);
+        e.setComments(comments);
+        entryFacade.create(e);
+        return e;
+    }
+}
