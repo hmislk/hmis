@@ -268,6 +268,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private Bill batchBill;
     private Bill billPrint;
     private boolean billSettlingStarted;
+    // True when the bill gross is below the scheme minimum bill value: the scheme discount is withheld (#26449).
+    private boolean schemeDiscountWithheld;
 
     private List<Bill> bills;
     private List<Bill> selectedBills;
@@ -2535,6 +2537,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return null;
         }
         billSettlingStarted = true;
+        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
+            auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action stopped because the scheme discount was removed (below minimum bill value).");
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+                    + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
+            return null;
+        }
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;
@@ -2561,6 +2571,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         auditEventController.completeAuditEvent(audirEvent);
         billSettlingStarted = false;
+        if (minimumBillValueNotice != null) {
+            JsfUtil.addSuccessMessage(minimumBillValueNotice);
+        }
 
         if (patientEncounter != null) {
             return "/inward/inward_service_batch_bill_print?faces-redirect=true";
@@ -2568,6 +2581,42 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             billSearch.fetchPatientInvestigationsAllowBypassSampleProcess(getBatchBill());
             return "/opd/opd_batch_bill_print?faces-redirect=true";
         }
+    }
+
+    /**
+     * Minimum bill value of the discount scheme (#26449). Works out again, at Settle, whether the bill
+     * gross (before discount) is below the scheme minimum. If it is, the scheme discount is withheld
+     * and the totals are recalculated. Returns the notice to show after a successful settle, or null
+     * when the discount stays.
+     */
+    private String applySchemeMinimumBillValue() {
+        schemeDiscountWithheld = false;
+        // Inpatient service bills share this controller; the minimum rule is for OPD and pharmacy only (#26449).
+        if (patientEncounter != null) {
+            return null;
+        }
+        if (paymentScheme == null || paymentMethod == null || patient == null) {
+            return null;
+        }
+        calTotals();
+        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(paymentScheme, total)) {
+            return null;
+        }
+        schemeDiscountWithheld = true;
+        calTotals();
+        return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
+                + String.format("%.2f", netTotal + vat) + ".";
+    }
+
+    // True when the payment already entered still covers the net total after the discount is removed.
+    private boolean paymentCoversNewNetTotal() {
+        double newNet = netTotal + vat;
+        if (paymentMethod == PaymentMethod.Cash) {
+            return sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()
+                    || cashPaid >= newNet;
+        }
+        // validatePaymentMethodData() checks non-cash payments against netTotal, so use the same total here.
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), netTotal);
     }
 
     // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),
@@ -3918,6 +3967,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void addToBill() {
+        schemeDiscountWithheld = false;
         if (getCurrentBillItem() == null) {
             JsfUtil.addErrorMessage("Nothing to add");
             return;
@@ -4154,6 +4204,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         patientSearchTab = 0;
         token = null;
         billSettlingStarted = false;
+        schemeDiscountWithheld = false;
     }
 
     private void clearBillValuesForMember() {
@@ -4244,7 +4295,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         priceMatrix = getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
                     }
                         
-                    getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, getCreditCompany(), priceMatrix);
+                    if (schemeDiscountWithheld) {
+                        // Bill gross is below the scheme minimum bill value: no discount at all, also no credit company discount (#26449).
+                        priceMatrix = null;
+                    }
+
+                    getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme,
+                            schemeDiscountWithheld ? null : getCreditCompany(), priceMatrix);
 
                     if (bf.getBillItem().getItem().isVatable()) {
                         if (!(bf.getFee().getFeeType() == FeeType.CollectingCentre && collectingCentreBillController.getCollectingCentre() != null)) {
@@ -4740,6 +4797,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void removeBillItem() {
+        schemeDiscountWithheld = false;
         if (getIndex() != null) {
             BillEntry temp = getLstBillEntries().get(getIndex());
             recreateList(temp);
