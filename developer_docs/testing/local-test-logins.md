@@ -19,7 +19,7 @@ An old deploy branch has an older `Privileges` enum. If the QA user has a privil
 Before an old-branch e2e, run `scripts/qa-branch-privs.sh <git-ref> <QA WEBUSER id> <QA login name>`. It writes an apply SQL file and a restore SQL file. Run the apply file with your db-guard wrapper, run the e2e, then run the restore file.
 
 The files change only rows of the QA user, after a login name check. Never use the script on production or on the developer's own login. It also lists enum names that only the old branch has. Grant those in the old war if a test needs them.
-8. Run the QA password script `~/bin/hmis-local-qa-cred.sh` as the `buddhika` account. The `carecode` account cannot read `/home/buddhika`, so the script writes no file there. The script writes the files for both accounts. It worked when it prints two `done:` lines.
+8. Run the QA password helper as the developer's own OS login. It writes the file for every local account that runs tests. A different OS login cannot read the developer's home folder, so the helper writes no file. The helper worked when it prints two `done:` lines.
 
 ## Privileges for admin-side tests
 
