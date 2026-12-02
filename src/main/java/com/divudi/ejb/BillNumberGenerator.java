@@ -42,6 +42,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.persistence.TemporalType;
 import java.util.stream.Collectors;
@@ -2968,6 +2969,15 @@ public class BillNumberGenerator {
      * always wins.
      */
     public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank) {
+        return departmentBillNumberGeneratorYearly(dep, billType, suffixWhenBlank, false);
+    }
+
+    /**
+     * @param delimiterAfterInstitutionCode when true, the delimiter goes between the
+     * institution code and the department code (RO/OPD/OBB/26/serial). The old format
+     * (false) joins them without a delimiter.
+     */
+    public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank, boolean delimiterAfterInstitutionCode) {
         if (dep == null) {
             return "";
         }
@@ -3021,16 +3031,26 @@ public class BillNumberGenerator {
         // Append institution code
         if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
             result.append(dep.getInstitution().getInstitutionCode());
+            if (delimiterAfterInstitutionCode) {
+                result.append(getBillNumberDelimiter());
+            }
         }
 
         // Append department code
-        result.append(dep.getDepartmentCode());
+        result.append(delimiterAfterInstitutionCode ? departmentCodeOrIdFallback(dep) : dep.getDepartmentCode());
         result.append(getBillNumberDelimiter());
-        result.append(billSuffix);
+        if (!delimiterAfterInstitutionCode) {
+            result.append(billSuffix);
+        } else if (!billSuffix.isEmpty()) {
+            result.append(billSuffix);
+            result.append(getBillNumberDelimiter());
+        }
 
         // Append current year (last two digits)
         int year = Calendar.getInstance().get(Calendar.YEAR) % 100; // Get last two digits of year
-        result.append(getBillNumberDelimiter());
+        if (!delimiterAfterInstitutionCode) {
+            result.append(getBillNumberDelimiter());
+        }
         result.append(String.format("%02d", year)); // Ensure year is always two digits
 
         // Append formatted 6-digit bill number
@@ -3885,6 +3905,24 @@ public class BillNumberGenerator {
         return result.toString();
     }
 
+    /**
+     * Returns the department code for a bill number. When the code is null or
+     * blank, returns "D" + the department id and logs a warning on each call, so billing
+     * never stops because of a missing code.
+     */
+    private String departmentCodeOrIdFallback(Department department) {
+        if (department == null) {
+            LOGGER.log(Level.WARNING, "Bill number: department is null; using D0 as its code part.");
+            return "D0";
+        }
+        String code = department.getDepartmentCode();
+        if (code != null && !code.trim().isEmpty()) {
+            return code;
+        }
+        LOGGER.log(Level.WARNING, "Bill number: department id {0} has an empty department code; using D{0} instead.", String.valueOf(department.getId()));
+        return "D" + department.getId();
+    }
+
     public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(Department dep, Department billingDepartment, BillTypeAtomic billType) {
         if (dep == null) {
             return "";
@@ -3926,6 +3964,72 @@ public class BillNumberGenerator {
 
         // Append department code
         result.append(dep.getDepartmentCode());
+        result.append(getBillNumberDelimiter());
+
+        if (!billSuffix.isEmpty()) {
+            result.append(billSuffix);
+            result.append(getBillNumberDelimiter());
+        }
+
+        // Append current year (last two digits)
+        int year = Calendar.getInstance().get(Calendar.YEAR) % 100; // Get last two digits of year
+
+        result.append(String.format("%02d", year)); // Ensure year is always two digits
+
+        // Append formatted 6-digit bill number
+        result.append(getBillNumberDelimiter());
+        result.append(formatSerialNumber(dd)); // Ensure bill number is always six digits
+
+        // Return the formatted bill number
+        return result.toString();
+    }
+
+    /**
+     * OPD format: delimiter after the institution code, and "D" + id when a
+     * department code is empty. Used only by the OPD bill paths. Other callers use
+     * departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment, whose output is unchanged.
+     */
+    public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(Department dep, Department billingDepartment, BillTypeAtomic billType) {
+        if (dep == null) {
+            return "";
+        }
+        if (dep.getInstitution() == null) {
+            return "";
+        }
+        BillNumber billNumber;
+        String billSuffix = configOptionApplicationController.getLongTextValueByKey("Bill Number Suffix for " + billType, "");
+        if (billSuffix == null || billSuffix.trim().isEmpty()) {
+            billSuffix = "";
+        }
+
+        billNumber = fetchLastBillNumberForYear(null, billingDepartment, dep, billType);
+
+        // Get the last bill number
+        Long dd = billNumber.getLastBillNumber();
+        // Increment the bill number
+        dd = dd + 1;
+
+        // Set the updated bill number in the BillNumber entity
+        billNumber.setLastBillNumber(dd);
+
+        // Update the BillNumber entity in the database
+        billNumberFacade.edit(billNumber);
+
+        // Generate the bill number string
+        StringBuilder result = new StringBuilder();
+
+        // Append institution code
+        if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
+            result.append(dep.getInstitution().getInstitutionCode());
+            result.append(getBillNumberDelimiter());
+        }
+
+        // Billing department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(billingDepartment));
+        result.append(getBillNumberDelimiter());
+
+        // Append department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(dep));
         result.append(getBillNumberDelimiter());
 
         if (!billSuffix.isEmpty()) {
