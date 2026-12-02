@@ -2969,6 +2969,15 @@ public class BillNumberGenerator {
      * always wins.
      */
     public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank) {
+        return departmentBillNumberGeneratorYearly(dep, billType, suffixWhenBlank, false);
+    }
+
+    /**
+     * @param delimiterAfterInstitutionCode when true, the delimiter goes between the
+     * institution code and the department code (RO/OPD/OBB/26/serial). The old format
+     * (false) joins them without a delimiter.
+     */
+    public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank, boolean delimiterAfterInstitutionCode) {
         if (dep == null) {
             return "";
         }
@@ -3022,12 +3031,17 @@ public class BillNumberGenerator {
         // Append institution code
         if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
             result.append(dep.getInstitution().getInstitutionCode());
+            if (delimiterAfterInstitutionCode) {
+                result.append(getBillNumberDelimiter());
+            }
         }
 
         // Append department code
-        result.append(dep.getDepartmentCode());
+        result.append(delimiterAfterInstitutionCode ? departmentCodeOrIdFallback(dep) : dep.getDepartmentCode());
         result.append(getBillNumberDelimiter());
-        result.append(billSuffix);
+        if (!billSuffix.isEmpty() || !delimiterAfterInstitutionCode) {
+            result.append(billSuffix);
+        }
 
         // Append current year (last two digits)
         int year = Calendar.getInstance().get(Calendar.YEAR) % 100; // Get last two digits of year
@@ -3936,6 +3950,7 @@ public class BillNumberGenerator {
         // Append institution code
         if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
             result.append(dep.getInstitution().getInstitutionCode());
+            result.append(getBillNumberDelimiter());
         }
 
         // Billing department code (falls back to "D" + id when empty)
