@@ -12,6 +12,23 @@
     <cc:implementation>
         <h:outputStylesheet library="css" name="login.css" ></h:outputStylesheet>
 
+        <!-- The server forgets the login form when the session ends. Reload the page a few minutes before that,
+             so the form is always fresh. The time comes from the real session timeout of the server. -->
+        <script type="text/javascript">
+            //<![CDATA[
+            (function () {
+                var timeoutSeconds = #{sessionController.sessionTimeoutSeconds};
+                var marginSeconds = Math.min(600, Math.floor(timeoutSeconds / 2));
+                var delayMs = (timeoutSeconds - marginSeconds) * 1000;
+                if (delayMs > 0) {
+                    setTimeout(function () {
+                        window.location.replace(window.location.href.split('#')[0]);
+                    }, Math.min(delayMs, 2147483647));
+                }
+            })();
+            //]]>
+        </script>
+
         <div style="background-color: lightgray; height: 100vh;">
             <section class="h-100 gradient-form">
                 <div class="container py-5 h-100" >
@@ -37,6 +54,9 @@
                                                     />
 
                                             </div>
+                                            <h:panelGroup layout="block" id="pnlSessionExpired" class="alert alert-warning" rendered="#{errorHandler.viewExpired}">
+                                                <h:outputText value="Your session expired. Please log in again." />
+                                            </h:panelGroup>
                                             <h:form>
                                                 <div class="form-outline mb-4">
                                                     <label class="form-label m-1" for="txtUserName">User Name</label>
