@@ -416,7 +416,6 @@
                                         icon="fas fa-money-bill"
                                         id="btnPay"
                                         value="Pay"
-                                        style="width:250px;"
                                         ajax="false"
                                         onclick="if (!confirm('Are you sure?'))
                                                     return false"
@@ -424,11 +423,10 @@
                                     </p:commandButton>
 
                                     <p:commandButton 
-                                        class="ui-button-danger mx-2" 
-                                        icon="fas fa-ban" 
-                                        value="Clear" 
-                                        ajax="false" 
-                                        style="width:250px;"
+                                        class="ui-button-danger ui-button-outlined mx-2"
+                                        icon="fas fa-ban"
+                                        value="Clear"
+                                        ajax="false"
                                         action="#{inwardPaymentController.makeNull}" >
                                     </p:commandButton>
 
