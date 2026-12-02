@@ -157,6 +157,7 @@ public class ApplicationErrorService {
      * only. Does nothing when the config key is blank or not an address. Never
      * throws: a failed email must not break the error page or the report.
      */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public void queueSupportEmail(String referenceNo) {
         try {
             String to = configOptionApplicationController.getShortTextValueByKeyReadOnly(SUPPORT_EMAIL_KEY, "");
