@@ -839,6 +839,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         netTotal = 0;
         balance = 0;
         editingQty = null;
+        refundComment = null;
 
     }
 
@@ -2368,7 +2369,8 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     public void settleRefundForReturnItems() {
         editingQty = null;
 
-        if (refundComment == null || refundComment.isBlank()) {
+        // \p{Z} also catches non-breaking spaces, which isBlank() accepts as text.
+        if (refundComment == null || refundComment.replaceAll("[\\s\\p{Z}]", "").isEmpty()) {
             JsfUtil.addErrorMessage("Enter Refund Comment");
             return;
         }
