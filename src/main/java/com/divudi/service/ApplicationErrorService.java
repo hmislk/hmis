@@ -1,8 +1,12 @@
 package com.divudi.service;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.core.entity.AppEmail;
 import com.divudi.core.entity.ApplicationError;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.ApplicationErrorFacade;
+import com.divudi.core.facade.EmailFacade;
+import com.divudi.ejb.EmailManagerEjb;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -14,6 +18,7 @@ import javax.ejb.Schedule;
 import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
+import javax.inject.Inject;
 import javax.persistence.TemporalType;
 
 /**
@@ -30,6 +35,15 @@ public class ApplicationErrorService {
 
     @EJB
     private ApplicationErrorFacade applicationErrorFacade;
+    @EJB
+    private EmailFacade emailFacade;
+    @EJB
+    private EmailManagerEjb emailManagerEjb;
+    @Inject
+    private ConfigOptionApplicationController configOptionApplicationController;
+
+    /** Config key (short text, application scope) for the support address. Blank means no email. */
+    public static final String SUPPORT_EMAIL_KEY = "Error Report - Support Email Address";
 
     /**
      * Saves the error, or counts it on an existing row when the same user, page
@@ -136,6 +150,58 @@ public class ApplicationErrorService {
             }
             return ReportResult.FAILED;
         }
+    }
+
+    /**
+     * Queues one email to the support address that names the reference number
+     * only. Does nothing when the config key is blank or not an address. Never
+     * throws: a failed email must not break the error page or the report.
+     */
+    public void queueSupportEmail(String referenceNo) {
+        try {
+            String to = configOptionApplicationController.getShortTextValueByKeyReadOnly(SUPPORT_EMAIL_KEY, "");
+            if (!isUsableAddress(to) || referenceNo == null || referenceNo.trim().isEmpty()) {
+                return;
+            }
+            AppEmail email = new AppEmail();
+            email.setCreatedAt(new Date());
+            email.setReceipientEmail(to.trim());
+            email.setMessageSubject(supportEmailSubject(referenceNo));
+            email.setMessageBody(supportEmailBody(referenceNo));
+            email.setSentSuccessfully(false);
+            email.setPending(true);
+            emailFacade.create(email);
+            emailManagerEjb.sendAppEmailAsync(email);
+        } catch (Throwable t) {
+            try {
+                LOGGER.log(Level.WARNING, "Could not queue the support email for an error report", t);
+            } catch (Throwable ignored) {
+                // nothing more can be done
+            }
+        }
+    }
+
+    /** One address, no spaces, no line breaks or separators (blocks header injection). */
+    public static boolean isUsableAddress(String address) {
+        if (address == null) {
+            return false;
+        }
+        String a = address.trim();
+        return a.matches("[^\\s@,;<>\"]+@[^\\s@,;<>\"]+\\.[^\\s@,;<>\"]+");
+    }
+
+    public static String supportEmailSubject(String referenceNo) {
+        return "HMIS error report " + referenceNo;
+    }
+
+    public static String supportEmailBody(String referenceNo) {
+        return "<p>A user reported an error in the HMIS.</p>"
+                + "<p>Reference number: <b>" + escapeHtml(referenceNo.trim()) + "</b></p>"
+                + "<p>Open Administration &gt; Error Log and search for this reference number.</p>";
+    }
+
+    private static String escapeHtml(String v) {
+        return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     public enum ReportResult { REPORTED, ALREADY_REPORTED, FAILED }

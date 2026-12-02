@@ -190,6 +190,7 @@ public class ErrorHandler implements Serializable {
             ApplicationErrorService.ReportResult result = applicationErrorService.reportError(ref, userNote, user);
             if (result == ApplicationErrorService.ReportResult.REPORTED) {
                 reported = true;
+                applicationErrorService.queueSupportEmail(ref);
                 reportMessage = "Thank you. Your report for " + ref + " was sent to support.";
             } else if (result == ApplicationErrorService.ReportResult.ALREADY_REPORTED) {
                 reportMessage = "This error was already reported.";

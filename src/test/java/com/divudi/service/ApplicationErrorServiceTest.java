@@ -1,7 +1,9 @@
 package com.divudi.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -71,5 +73,24 @@ class ApplicationErrorServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(ApplicationErrorService.sessionHasRef(session, "ERR-2026-000001"));
         org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.sessionHasRef(session, "ERR-2026-000002"));
         org.junit.jupiter.api.Assertions.assertFalse(ApplicationErrorService.sessionHasRef(null, "ERR-2026-000001"));
+    }
+
+    @Test
+    void supportEmailHoldsOnlyTheReferenceNumber() {
+        String body = ApplicationErrorService.supportEmailBody("ERR-2026-000007");
+        assertTrue(body.contains("ERR-2026-000007"));
+        assertTrue(body.contains("Administration"));
+        assertEquals("HMIS error report ERR-2026-000007", ApplicationErrorService.supportEmailSubject("ERR-2026-000007"));
+        assertFalse(ApplicationErrorService.supportEmailBody("a<b").contains("a<b"));
+    }
+
+    @Test
+    void supportAddressMustBeOneSimpleAddress() {
+        assertTrue(ApplicationErrorService.isUsableAddress(" support@example.org "));
+        assertFalse(ApplicationErrorService.isUsableAddress(null));
+        assertFalse(ApplicationErrorService.isUsableAddress("  "));
+        assertFalse(ApplicationErrorService.isUsableAddress("a@b.org,c@d.org"));
+        assertFalse(ApplicationErrorService.isUsableAddress("a@b.org\nBcc: x@y.org"));
+        assertFalse(ApplicationErrorService.isUsableAddress("not-an-address"));
     }
 }
