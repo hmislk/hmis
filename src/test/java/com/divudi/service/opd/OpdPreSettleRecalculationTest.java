@@ -76,6 +76,31 @@ class OpdPreSettleRecalculationTest {
     }
 
     @Test
+    void retiredFeesAndItemsAreIgnored() {
+        Bill pre = discountedPreBill(1, 1000.0, 500.0);
+        BillItem retiredItem = new BillItem();
+        retiredItem.setId(99L);
+        retiredItem.setGrossValue(700.0);
+        retiredItem.setNetValue(700.0);
+        retiredItem.setRetired(true);
+        pre.getBillItems().add(retiredItem);
+        BillFee retiredFee = fee(998, pre.getBillItems().get(0), 300.0, 30.0);
+        retiredFee.setRetired(true);
+        pre.getBillFees().add(retiredFee);
+        OpdPreSettleRequest request = new OpdPreSettleRequest();
+
+        OpdPreSettleRecalculation.queue(List.of(pre), request);
+
+        assertEquals(1500.0, pre.getTotal(), 0.001);
+        assertEquals(150.0, pre.getDiscount(), 0.001);
+        assertEquals(1350.0, pre.getNetTotal(), 0.001);
+        assertEquals(2, request.getFeesToSave().size());
+        assertEquals(1, request.getItemsToSave().size());
+        assertTrue(!request.getItemsToSave().contains(retiredItem));
+        assertTrue(!request.getFeesToSave().contains(retiredFee));
+    }
+
+    @Test
     void itemWithoutFeesKeepsItsStoredValuesAndStaysInTheBillTotal() {
         Bill pre = discountedPreBill(1, 1000.0, 500.0);
         BillItem lone = new BillItem();

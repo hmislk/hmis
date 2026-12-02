@@ -28,19 +28,25 @@ public final class OpdPreSettleRecalculation {
             boolean anyFee = false;
             if (b.getBillFees() != null) {
                 for (BillFee bff : b.getBillFees()) {
+                    if (bff.isRetired()) {
+                        continue;
+                    }
                     request.getFeesToSave().add(bff);
                     anyFee = true;
                 }
             }
             if (b.getBillItems() != null) {
                 for (BillItem bi : b.getBillItems()) {
+                    if (bi.isRetired()) {
+                        continue;
+                    }
                     double gross = 0.0;
                     double discount = 0.0;
                     double net = 0.0;
                     boolean matched = false;
                     if (b.getBillFees() != null) {
                         for (BillFee bff : b.getBillFees()) {
-                            if (bff.getBillItem() != null && bi.equals(bff.getBillItem())) {
+                            if (!bff.isRetired() && bff.getBillItem() != null && bi.equals(bff.getBillItem())) {
                                 gross += bff.getFeeGrossValue();
                                 discount += bff.getFeeDiscount();
                                 net += bff.getFeeValue();
