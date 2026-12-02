@@ -6,6 +6,10 @@ import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.Payment;
+import com.divudi.core.entity.PaymentScheme;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.facade.BillFacade;
@@ -191,6 +195,57 @@ class OpdPreSettleWriterTest {
         assertNull(sale.getId());
         assertNull(pre.getReferenceBill());
         assertSame(earlier, individual.getReferenceBill());
+    }
+
+    private List<Bill> settleWithScheme(PaymentScheme scheme, Bill sale, Bill individualPre) {
+        Bill pre = new PreBill();
+        OpdPreSettleRequest request = request(sale, pre, null);
+        request.getPreIndividualBills().add(individualPre);
+        request.setPaymentScheme(scheme);
+        WebUser user = new WebUser();
+        Department department = new Department();
+        department.setInstitution(new Institution());
+        user.setDepartment(department);
+        request.setLoggedUser(user);
+        OpdPreSettleWriter writer = new OpdPreSettleWriter() {
+            @Override
+            void applyPaymentMethodData(Bill bill, OpdPreSettleRequest r) {
+            }
+        };
+        writer.billFacade = new RecordingBillFacade();
+        writer.paymentFacade = new PaymentFacade() {
+            @Override
+            public void create(Payment p) {
+            }
+        };
+        writer.patientFacade = new RecordingPatientFacade();
+        return writer.settle(request);
+    }
+
+    @Test
+    void chosenSchemeIsSavedOnTheSettleBillAndOnEachIndividualBilledBill() {
+        PaymentScheme scheme = new PaymentScheme();
+        scheme.setId(9L);
+        Bill sale = new BilledBill();
+        List<Bill> created = settleWithScheme(scheme, sale, new PreBill());
+
+        assertSame(scheme, sale.getPaymentScheme());
+        assertEquals(1, created.size());
+        assertSame(scheme, created.get(0).getPaymentScheme());
+    }
+
+    @Test
+    void noChosenSchemeLeavesTheSchemeOfThePreBillAsItWas() {
+        PaymentScheme onPre = new PaymentScheme();
+        onPre.setId(4L);
+        Bill sale = new BilledBill();
+        sale.setPaymentScheme(onPre);
+        Bill individualPre = new PreBill();
+        individualPre.setPaymentScheme(onPre);
+        List<Bill> created = settleWithScheme(null, sale, individualPre);
+
+        assertSame(onPre, sale.getPaymentScheme());
+        assertSame(onPre, created.get(0).getPaymentScheme());
     }
 
     @Test

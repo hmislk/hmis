@@ -575,6 +575,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         request.setPreBill(getPreBill());
         request.setPreIndividualBills(billController.billsOfBatchBill(getPreBill()));
         request.setLoggedUser(getSessionController().getLoggedUser());
+        // The scheme the cashier chose is kept on the settle bills, also when its discount was removed (#26449).
+        request.setPaymentScheme(paymentScheme != null && paymentScheme.getId() != null ? paymentScheme : null);
         request.setPreBillPaymentMethod(getPreBill().getPaymentMethod());
         request.setPaymentMethodData(getPaymentMethodData());
         request.captureBillState();
