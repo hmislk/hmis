@@ -2349,7 +2349,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         for (Department d : billDepts) {
             Bill myBill = new BilledBill();
-            myBill = saveBill(d, myBill);
+            myBill = saveBill(d, myBill, true);
             if (myBill == null) {
                 retireAllPartialBillsOnSettlementFailure(null, null);
                 return false;
@@ -2932,8 +2932,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
             // A batch bill has no single performed (to) department, so its number uses the billing department only.
-            // The delimiter after the institution code appears only when "One OPD Bill For Each Department" is on.
-            boolean delimiterAfterInstitutionCode = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
+            // The delimiter after the institution code appears only in the per-department modes
+            // (Each Department, Each Department and Category), as for the individual bills.
+            boolean delimiterAfterInstitutionCode
+                    = !configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true)
+                    && (configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false)
+                    || configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department and Category Combination", false));
             batchBillId = getBillNumberGenerator().departmentBillNumberGeneratorYearly(getSessionController().getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, "OBB", delimiterAfterInstitutionCode);
         } else if (opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices) {
             List<BillTypeAtomic> opdAndInpatientBills = BillTypeAtomic.findOpdAndInpatientServiceAndInvestigationBatchBillTypes();
@@ -3053,6 +3057,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private Bill saveBill(Department bt, Bill newBill) {
+        return saveBill(bt, newBill, false);
+    }
+
+    /**
+     * @param perDepartmentNumber true only for the "One OPD Bill For Each Department" mode.
+     * It selects the number format with a delimiter after the institution code.
+     */
+    private Bill saveBill(Department bt, Bill newBill, boolean perDepartmentNumber) {
         newBill.setBillType(BillType.OpdBill);
         newBill.setBillTypeAtomic(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         newBill.setDepartment(getSessionController().getDepartment());
@@ -3110,7 +3122,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         boolean opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices
                 = configOptionApplicationController.getBooleanValueByKey("OPD Bill Number Generation Strategy - Single Number for OPD and Inpatient Investigations and Services", false);
 
-        if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
+        if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination && perDepartmentNumber) {
+            deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(bt, sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+        } else if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
             deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(bt, sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         } else if (opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices) {
             List<BillTypeAtomic> opdAndInpatientBills = BillTypeAtomic.findOpdAndInpatientServiceAndInvestigationIndividualBillTypes();
