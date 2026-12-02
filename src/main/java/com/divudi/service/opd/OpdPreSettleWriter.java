@@ -77,6 +77,16 @@ public class OpdPreSettleWriter {
         if (request.getPaymentScheme() != null) {
             saleBill.setPaymentScheme(request.getPaymentScheme());
         }
+        // Pre-bill fees, items and bills with a withheld scheme discount: saved here so they roll back with the settle.
+        for (BillFee fee : request.getFeesToSave()) {
+            billFeeFacade.edit(fee);
+        }
+        for (BillItem item : request.getItemsToSave()) {
+            billItemFacade.edit(item);
+        }
+        for (Bill b : request.getBillsToSave()) {
+            billFacade.edit(b);
+        }
         if (saleBill.getId() == null) {
             billFacade.create(saleBill);
         }

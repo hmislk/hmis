@@ -2591,6 +2591,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
      */
     private String applySchemeMinimumBillValue() {
         schemeDiscountWithheld = false;
+        // Inpatient service bills share this controller; the minimum rule is for OPD and pharmacy only (#26449).
+        if (patientEncounter != null) {
+            return null;
+        }
         if (paymentScheme == null || paymentMethod == null || patient == null) {
             return null;
         }
@@ -2611,7 +2615,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()
                     || cashPaid >= newNet;
         }
-        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
+        // validatePaymentMethodData() checks non-cash payments against netTotal, so use the same total here.
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), netTotal);
     }
 
     // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),

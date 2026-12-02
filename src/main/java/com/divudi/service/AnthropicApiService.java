@@ -6204,7 +6204,6 @@ public class AnthropicApiService implements Serializable {
                             .add("supplierId", parseLongRequired(jsonString(input, "supplierId"), "supplierId"))
                             .add("itemId", parseLongRequired(jsonString(input, "itemId"), "itemId"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
-                    addDouble(b, "minimumBillValue", jsonString(input, "minimumBillValue"));
                     body = b.build().toString();
                     break;
                 }
@@ -6405,6 +6404,7 @@ public class AnthropicApiService implements Serializable {
                     addBoolean(b, "seniorCitizenRequired", jsonString(input, "seniorCitizenRequired"));
                     addBoolean(b, "pregnantMotherRequired", jsonString(input, "pregnantMotherRequired"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
+                    addDouble(b, "minimumBillValue", jsonString(input, "minimumBillValue"));
                     body = b.build().toString();
                     break;
                 }

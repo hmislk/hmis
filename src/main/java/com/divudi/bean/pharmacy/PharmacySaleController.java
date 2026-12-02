@@ -983,6 +983,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void onEdit(RowEditEvent event) {
+        schemeDiscountWithheld = false;
         BillItem tmp = (BillItem) event.getObject();
         if (tmp == null) {
             return;
@@ -1069,6 +1070,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void quantityInTableChangeEvent(BillItem tmp) {
+        schemeDiscountWithheld = false;
         if (tmp == null) {
             return;
         }
@@ -3943,8 +3945,12 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
      * null when the discount stays.
      */
     private String applySchemeMinimumBillValue() {
+        boolean withheldBefore = schemeDiscountWithheld;
         schemeDiscountWithheld = false;
         if (getPaymentScheme() == null) {
+            if (withheldBefore) {
+                calculateRatesForAllBillItemsInPreBill();
+            }
             return null;
         }
         calculateRatesForAllBillItemsInPreBill();
@@ -4307,11 +4313,13 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void paymentSchemeChanged(AjaxBehaviorEvent ajaxBehavior) {
+        schemeDiscountWithheld = false;
         calculateRatesForAllBillItemsInPreBill();
     }
 
     @Deprecated // Use listnerForPaymentMethodChange
     public void changeListener() {
+        schemeDiscountWithheld = false;
         if (paymentMethod == PaymentMethod.PatientDeposit) {
             getPaymentMethodData().getPatient_deposit().setPatient(patient);
         }
@@ -5045,6 +5053,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
     @Override
     public void listnerForPaymentMethodChange() {
+        schemeDiscountWithheld = false;
         if (paymentMethod == PaymentMethod.PatientDeposit) {
             if (patient == null || patient.getId() == null) {
                 return; // Patient not selected yet, ignore

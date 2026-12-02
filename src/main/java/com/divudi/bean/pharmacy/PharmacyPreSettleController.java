@@ -45,6 +45,7 @@ import com.divudi.core.entity.PriceMatrix;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.Token;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.pharmacy.ItemBatch;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.entity.pharmacy.Stock;
@@ -178,6 +179,8 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     double netTotal;
     // True when the bill gross is below the scheme minimum bill value: the bill has no discount at all (#26449).
     private boolean schemeDiscountWithheld;
+    // The scheme the withheld flag was set for; a different scheme on the bill clears the flag (#26449).
+    private PaymentScheme schemeWithheldFor;
     double balance;
     double total;
     Double editingQty;
@@ -382,6 +385,10 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     }
 
     public void updateTotals() {
+        // The cashier changed or cleared the scheme after a rejected settle: the old withhold no longer applies.
+        if (schemeDiscountWithheld && getPreBill().getPaymentScheme() != schemeWithheldFor) {
+            schemeDiscountWithheld = false;
+        }
         calculateAllRates();
     }
 
@@ -1588,14 +1595,18 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
      * null when the discount stays.
      */
     private String applySchemeMinimumBillValue() {
+        boolean withheldBefore = schemeDiscountWithheld;
         schemeDiscountWithheld = false;
-        if (getPreBill().getPaymentScheme() == null) {
-            return null;
-        }
-        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(getPreBill().getPaymentScheme(), getPreBill().getTotal())) {
+        if (getPreBill().getPaymentScheme() == null
+                || !DiscountSchemeValidationService.isBelowMinimumBillValue(getPreBill().getPaymentScheme(), getPreBill().getTotal())) {
+            if (withheldBefore) {
+                // A rejected settle left the discounts at zero; give them back before this settle goes on.
+                calculateAllRates();
+            }
             return null;
         }
         schemeDiscountWithheld = true;
+        schemeWithheldFor = getPreBill().getPaymentScheme();
         calculateAllRates();
         return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
                 + String.format("%.2f", getPreBill().getNetTotal()) + ".";

@@ -44,7 +44,8 @@ public class DiscountSchemeValidationService {
         if (minimum <= 0) {
             return false;
         }
-        return grossTotal < minimum;
+        double roundedGross = Math.round(grossTotal * 100.0) / 100.0;
+        return roundedGross < minimum;
     }
 
     /**
@@ -89,6 +90,10 @@ public class DiscountSchemeValidationService {
                     break;
                 case OnlineSettlement:
                     sum += d.getOnlineSettlement().getTotalValue();
+                    break;
+                case IOU:
+                case YouOweMe:
+                    sum += d.getIou().getTotalValue();
                     break;
                 default:
                     break;

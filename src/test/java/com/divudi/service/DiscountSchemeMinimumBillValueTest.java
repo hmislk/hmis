@@ -1,10 +1,12 @@
 package com.divudi.service;
 
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.PaymentScheme;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -86,5 +88,27 @@ class DiscountSchemeMinimumBillValueTest {
     void multipleWithNoRowsDoesNotMatch() {
         PaymentMethodData d = new PaymentMethodData();
         assertFalse(DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(PaymentMethod.MultiplePaymentMethods, d, 1000));
+    }
+
+    @Test
+    void grossIsRoundedToTwoDecimalsBeforeComparing() {
+        assertFalse(DiscountSchemeValidationService.isBelowMinimumBillValue(scheme(1000.0), 999.996));
+        assertTrue(DiscountSchemeValidationService.isBelowMinimumBillValue(scheme(1000.0), 999.994));
+    }
+
+    @Test
+    void multiplePaymentSumCountsIouRows() {
+        PaymentMethodData iou = new PaymentMethodData();
+        iou.getIou().setTotalValue(300);
+        ComponentDetail row1 = new ComponentDetail();
+        row1.setPaymentMethod(PaymentMethod.IOU);
+        row1.setPaymentMethodData(iou);
+        ComponentDetail row2 = new ComponentDetail();
+        row2.setPaymentMethod(PaymentMethod.YouOweMe);
+        row2.setPaymentMethodData(iou);
+        PaymentMethodData d = new PaymentMethodData();
+        d.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().add(row1);
+        d.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().add(row2);
+        assertEquals(600.0, DiscountSchemeValidationService.sumOfMultiplePayments(d), 0.001);
     }
 }

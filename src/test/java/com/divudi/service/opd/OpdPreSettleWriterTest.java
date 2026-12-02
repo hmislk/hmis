@@ -2,7 +2,11 @@ package com.divudi.service.opd;
 
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillFee;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.core.facade.BillFeeFacade;
+import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.Payment;
@@ -366,5 +370,46 @@ class OpdPreSettleWriterTest {
         OpdPreSettleRequest request = new OpdPreSettleRequest();
         request.addDepositUse(new Patient(), 0.0);
         assertTrue(request.getDepositUses().isEmpty());
+    }
+
+    @Test
+    void withheldDiscountOfThePreBillIsSavedByTheWriterInsideTheSettle() {
+        BillFee fee = new BillFee();
+        BillItem item = new BillItem();
+        Bill individual = new PreBill();
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), null);
+        request.getFeesToSave().add(fee);
+        request.getItemsToSave().add(item);
+        request.getBillsToSave().add(individual);
+
+        final List<Object> saved = new ArrayList<>();
+        RecordingBillFacade billFacade = new RecordingBillFacade() {
+            @Override
+            public void edit(Bill b) {
+                saved.add(b);
+                super.edit(b);
+            }
+        };
+        OpdPreSettleWriter writer = new OpdPreSettleWriter();
+        writer.billFacade = billFacade;
+        writer.billFeeFacade = new BillFeeFacade() {
+            @Override
+            public void edit(BillFee f) {
+                saved.add(f);
+            }
+        };
+        writer.billItemFacade = new BillItemFacade() {
+            @Override
+            public void edit(BillItem i) {
+                saved.add(i);
+            }
+        };
+        writer.paymentFacade = new FailingPaymentFacade();
+        writer.patientFacade = new RecordingPatientFacade();
+
+        assertThrows(IllegalStateException.class, () -> writer.settle(request));
+
+        // Saved by the writer, before the failed payment, so the database rolls them back with the settle.
+        assertEquals(List.of(fee, item, individual), saved);
     }
 }

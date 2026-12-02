@@ -3,6 +3,8 @@ package com.divudi.service.opd;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillFee;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.PaymentScheme;
@@ -70,6 +72,9 @@ public class OpdPreSettleRequest {
     private PaymentMethod preBillPaymentMethod;
     private PaymentMethodData paymentMethodData;
     private final List<DepositUse> depositUses = new ArrayList<>();
+    private final List<BillFee> feesToSave = new ArrayList<>();
+    private final List<BillItem> itemsToSave = new ArrayList<>();
+    private final List<Bill> billsToSave = new ArrayList<>();
     private final List<Runnable> undo = new ArrayList<>();
 
     /** Adds a step to run, in reverse order, when the settle is rolled back. */
@@ -96,6 +101,19 @@ public class OpdPreSettleRequest {
             return;
         }
         depositUses.add(new DepositUse(patient, amount));
+    }
+
+    /** Pre-bill fees, items and bills the writer saves first, in the same transaction (#26449 withheld discount). */
+    public List<BillFee> getFeesToSave() {
+        return feesToSave;
+    }
+
+    public List<BillItem> getItemsToSave() {
+        return itemsToSave;
+    }
+
+    public List<Bill> getBillsToSave() {
+        return billsToSave;
     }
 
     public List<DepositUse> getDepositUses() {

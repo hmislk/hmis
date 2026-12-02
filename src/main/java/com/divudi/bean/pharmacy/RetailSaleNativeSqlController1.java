@@ -1373,6 +1373,7 @@ public class RetailSaleNativeSqlController1 implements Serializable, ControllerW
         if (schemeDiscountWithheld) {
             schemeDiscountWithheld = false;
             recalculateDiscountsForAll();
+            calTotal();
         }
     }
 
@@ -1521,6 +1522,16 @@ public class RetailSaleNativeSqlController1 implements Serializable, ControllerW
             return;
         }
         for (BillItemData bid : billItemDataList) {
+            if (schemeDiscountWithheld) {
+                // The bill has no discount: set it without the item lookup, also for a line with no item id.
+                double withheldGross = Math.abs(bid.getGrossValue());
+                double withheldQty = Math.abs(bid.getQty());
+                bid.setDiscountPercent(0.0);
+                bid.setDiscountValue(0.0);
+                bid.setNetValue(-withheldGross);
+                bid.setNetRate(withheldQty > 0 ? withheldGross / withheldQty : bid.getRate());
+                continue;
+            }
             if (bid.getItemId() == null) continue;
             try {
                 Item itemRef = itemFacade.find(bid.getItemId());
@@ -1528,7 +1539,7 @@ public class RetailSaleNativeSqlController1 implements Serializable, ControllerW
                 double grossValue = Math.abs(bid.getGrossValue());
                 double discountPct = 0.0;
                 double discountValue = 0.0;
-                if (!schemeDiscountWithheld && Boolean.TRUE.equals(itemRef.isDiscountAllowed())) {
+                if (Boolean.TRUE.equals(itemRef.isDiscountAllowed())) {
                     Double pct = priceMatrixController.getPaymentSchemeDiscountPercent(
                             paymentMethod, paymentScheme, sessionController.getDepartment(), itemRef);
                     discountPct = pct != null ? pct : 0.0;

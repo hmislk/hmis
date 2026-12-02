@@ -542,6 +542,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     private boolean saveSettlingBatchBill() {
+        return saveSettlingBatchBill(false);
+    }
+
+    private boolean saveSettlingBatchBill(boolean withholdDiscount) {
         getSaleBill().copy(getPreBill());
         getSaleBill().copyValue(getPreBill());
         // Same as the normal OPD bill: balance 0 when paid in full (Credit and Staff keep the total), cash paid and change stored (#26324).
@@ -573,7 +577,13 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         OpdPreSettleRequest request = new OpdPreSettleRequest();
         request.setSaleBill(getSaleBill());
         request.setPreBill(getPreBill());
-        request.setPreIndividualBills(billController.billsOfBatchBill(getPreBill()));
+        if (withholdDiscount) {
+            // The settle copies these bills, so they must carry the zero discounts; the writer saves them in its transaction.
+            queueWithheldDiscountOfPreBills(request);
+            request.setPreIndividualBills(billsOfBatchBillPre);
+        } else {
+            request.setPreIndividualBills(billController.billsOfBatchBill(getPreBill()));
+        }
         request.setLoggedUser(getSessionController().getLoggedUser());
         // The scheme the cashier chose is kept on the settle bills, also when its discount was removed (#26449).
         request.setPaymentScheme(paymentScheme != null && paymentScheme.getId() != null ? paymentScheme : null);
@@ -987,15 +997,16 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), getPreBill().getNetTotal());
     }
 
-    // Saves the fees, items and bills of the pre-bill with the discount removed, so the settle copies zero discounts.
-    private void saveWithheldDiscountOfPreBills() {
+    // Works out the fees, items and bills of the pre-bill with the discount removed and queues them on the
+    // request. The writer saves them in the settle transaction, so a failed settle leaves nothing written.
+    private void queueWithheldDiscountOfPreBills(OpdPreSettleRequest request) {
         for (Bill b : billsOfBatchBillPre) {
             double billGross = 0.0;
             double billDiscount = 0.0;
             double billNet = 0.0;
             if (b.getBillFees() != null) {
                 for (BillFee bff : b.getBillFees()) {
-                    getBillFeeFacade().edit(bff);
+                    request.getFeesToSave().add(bff);
                 }
             }
             if (b.getBillItems() != null) {
@@ -1015,7 +1026,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                     bi.setGrossValue(gross);
                     bi.setDiscount(discount);
                     bi.setNetValue(net);
-                    getBillItemFacade().edit(bi);
+                    request.getItemsToSave().add(bi);
                     billGross += gross;
                     billDiscount += discount;
                     billNet += net;
@@ -1024,9 +1035,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             b.setTotal(billGross);
             b.setDiscount(billDiscount);
             b.setNetTotal(billNet);
-            getBillFacade().edit(b);
+            request.getBillsToSave().add(b);
         }
-        getBillFacade().edit(getPreBill());
     }
 
     public void settleOpdBatchBill() {
@@ -1058,12 +1068,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             }
         }
 
-        if (minimumBillValueNotice != null) {
-            // Save the bills, items and fees without the scheme discount; the settle copies them.
-            saveWithheldDiscountOfPreBills();
-        }
-
-        if (!saveSettlingBatchBill()) {
+        if (!saveSettlingBatchBill(minimumBillValueNotice != null)) {
             return;
         }
 
