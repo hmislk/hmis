@@ -299,7 +299,17 @@
                                                     <div class="col-md-3">
                                                         <p:inputText class=" w-100" autocomplete="off" value="#{inwardPaymentController.current.total}">
                                                             <f:convertNumber pattern="#,##0.00" />
+                                                            <p:ajax event="change"
+                                                                    listener="#{inwardPaymentController.paymentAmountListener}"
+                                                                    update="belowDueWarning"/>
                                                         </p:inputText>
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <h:panelGroup id="belowDueWarning">
+                                                            <h:outputText value="#{inwardPaymentController.belowDueWarning}"
+                                                                          rendered="#{not empty inwardPaymentController.belowDueWarning}"
+                                                                          styleClass="text-warning fw-bold"/>
+                                                        </h:panelGroup>
                                                     </div>
                                                 </div>
                                             </h:panelGroup>

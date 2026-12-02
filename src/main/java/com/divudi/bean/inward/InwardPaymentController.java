@@ -16,6 +16,7 @@ import com.divudi.bean.common.ControllerWithMultiplePayments;
 import com.divudi.bean.common.PatientDepositController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.service.inward.PatientDueWarning;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
@@ -150,6 +151,8 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     public PaymentMethod[] getPaymentMethods() {
         return PaymentMethod.values();
     }
+
+    private String belowDueWarning;
 
     public void bhtListener() {
         if (current.getPatientEncounter() == null) {
@@ -354,6 +357,61 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     }
 
     /**
+     * Sets {@link #due} to the patient's due read fresh from the database (credit
+     * company share not counted): the live final-bill due once a final bill is
+     * confirmed, else the due of the last Process net of payments since. Returns
+     * false when there is no due basis (deposit entry, or never processed).
+     */
+    private boolean refreshDueFromDatabase() {
+        Bill finalBill = fetchConfirmedFinalBill();
+        if (finalBill != null) {
+            due = calculateFinalBillDue(finalBill);
+            return true;
+        }
+        if (advanceDepositEntry) {
+            return false;
+        }
+        PatientEncounter pe = patientEncounterFacade.find(getCurrent().getPatientEncounter().getId());
+        if (pe == null || pe.getLastProcessAt() == null) {
+            return false;
+        }
+        double paidSinceProcessing = getPaymentsSince(pe, pe.getLastProcessAt());
+        due = Math.max(0.0, pe.getAmountDueAtFinalProcessing() - paidSinceProcessing);
+        return true;
+    }
+
+    private boolean belowDueWarningOn() {
+        return !advanceDepositEntry
+                && getCurrent().getPatientEncounter() != null
+                && getCurrent().getPatientEncounter().getId() != null
+                && configOptionApplicationController.getBooleanValueByKey(PatientDueWarning.CONFIG_KEY, false);
+    }
+
+    /**
+     * Ajax listener on the paying amount field (#26403). Sets the warning text
+     * for the entered amount against the due read fresh from the database. It
+     * never stops the payment. Off unless the config key is true.
+     */
+    public void paymentAmountListener() {
+        belowDueWarning = null;
+        if (belowDueWarningOn() && refreshDueFromDatabase()) {
+            belowDueWarning = PatientDueWarning.message(getCurrent().getTotal(), due);
+        }
+    }
+
+    /** After a saved payment: warn when the patient still owes. The saved payment is already in the due. */
+    private void showBelowDueWarningAfterSave() {
+        belowDueWarning = null;
+        if (belowDueWarningOn() && refreshDueFromDatabase()) {
+            PatientDueWarning.show(getCurrent().getTotal(), due + getCurrent().getTotal());
+        }
+    }
+
+    public String getBelowDueWarning() {
+        return belowDueWarning;
+    }
+
+    /**
      * Rejects a paying amount above the due. Once a confirmed final bill
      * exists, the due is the live final-bill due ({@link #calculateFinalBillDue}).
      * Before that, there is no single running bill to compute a live due
@@ -374,17 +432,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
      * there is a Deposit, with any excess refunded at finalization.
      */
     private boolean payingAmountExceedsDue() {
-        Bill finalBill = fetchConfirmedFinalBill();
-        if (finalBill != null) {
-            due = calculateFinalBillDue(finalBill);
-        } else if (!advanceDepositEntry) {
-            PatientEncounter pe = patientEncounterFacade.find(getCurrent().getPatientEncounter().getId());
-            if (pe == null || pe.getLastProcessAt() == null) {
-                return false;
-            }
-            double paidSinceProcessing = getPaymentsSince(pe, pe.getLastProcessAt());
-            due = Math.max(0.0, pe.getAmountDueAtFinalProcessing() - paidSinceProcessing);
-        } else {
+        if (!refreshDueFromDatabase()) {
             return false;
         }
         double payingAmount = getCurrent().getTotal();
@@ -993,6 +1041,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         getCurrent().setPatientEncounter(link.getEncounter());
         boolean linked = link.isLinked();
         JsfUtil.addSuccessMessage("Payment Bill Saved");
+        showBelowDueWarningAfterSave();
         if (!linked) {
             JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this payment was not added to it. Please check the admission's final bill.");
         }
@@ -1143,6 +1192,7 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         total = 0.0;
         finalBillTotal = 0.0;
         due = 0.0;
+        belowDueWarning = null;
         paymentInProgress = false;
         advanceDepositEntry = false;
     }
