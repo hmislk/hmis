@@ -6404,7 +6404,7 @@ public class AnthropicApiService implements Serializable {
                     addBoolean(b, "seniorCitizenRequired", jsonString(input, "seniorCitizenRequired"));
                     addBoolean(b, "pregnantMotherRequired", jsonString(input, "pregnantMotherRequired"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
-                    addDouble(b, "minimumBillValue", jsonString(input, "minimumBillValue"));
+                    addDouble(b, "minimumBillValue", minimumBillValueText(input));
                     body = b.build().toString();
                     break;
                 }
@@ -6463,6 +6463,15 @@ public class AnthropicApiService implements Serializable {
 
     private String jsonString(JsonObject input, String key) {
         return input.containsKey(key) && !input.isNull(key) ? input.getString(key, "").trim() : "";
+    }
+
+    // Absent field: null, so the field is not sent. Present but empty: "0", which means no minimum.
+    static String minimumBillValueText(JsonObject input) {
+        if (!input.containsKey("minimumBillValue") || input.isNull("minimumBillValue")) {
+            return null;
+        }
+        String value = input.getString("minimumBillValue", "").trim();
+        return value.isEmpty() ? "0" : value;
     }
 
     private String defaultString(String value, String defaultValue) {

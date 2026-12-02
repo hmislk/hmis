@@ -19,6 +19,23 @@ class DiscountSchemeMinimumBillValueTest {
     }
 
     @Test
+    void decimalTieOfGrossRoundsUp() {
+        assertFalse(DiscountSchemeValidationService.isBelowMinimumBillValue(scheme(1.01), 1.005));
+    }
+
+    @Test
+    void minimumBillValueTextSendsZeroForEmptyAndOmitsAbsent() {
+        javax.json.JsonObject absent = javax.json.Json.createObjectBuilder().build();
+        javax.json.JsonObject empty = javax.json.Json.createObjectBuilder().add("minimumBillValue", " ").build();
+        javax.json.JsonObject zero = javax.json.Json.createObjectBuilder().add("minimumBillValue", "0").build();
+        javax.json.JsonObject value = javax.json.Json.createObjectBuilder().add("minimumBillValue", "1000").build();
+        assertEquals(null, AnthropicApiService.minimumBillValueText(absent));
+        assertEquals("0", AnthropicApiService.minimumBillValueText(empty));
+        assertEquals("0", AnthropicApiService.minimumBillValueText(zero));
+        assertEquals("1000", AnthropicApiService.minimumBillValueText(value));
+    }
+
+    @Test
     void nullSchemeIsNeverBelow() {
         assertFalse(DiscountSchemeValidationService.isBelowMinimumBillValue(null, 10));
     }

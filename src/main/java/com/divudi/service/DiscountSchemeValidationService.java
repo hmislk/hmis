@@ -10,6 +10,8 @@ import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.membership.RestrictedPaymentMethod;
 import com.divudi.core.facade.RestrictedPaymentMethodFacade;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +46,8 @@ public class DiscountSchemeValidationService {
         if (minimum <= 0) {
             return false;
         }
-        double roundedGross = Math.round(grossTotal * 100.0) / 100.0;
-        return roundedGross < minimum;
+        BigDecimal roundedGross = BigDecimal.valueOf(grossTotal).setScale(2, RoundingMode.HALF_UP);
+        return roundedGross.doubleValue() < minimum;
     }
 
     /**

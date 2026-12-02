@@ -974,15 +974,18 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
      * again. Returns the notice to show after a successful settle, or null when the discount stays.
      */
     private String applySchemeMinimumBillValue() {
+        boolean wasWithheld = schemeDiscountWithheld;
         schemeDiscountWithheld = false;
+        if (wasWithheld) {
+            // A retry: the totals still have no discount. Work them out again, as the cashier may have changed the prices.
+            calculateDiscount();
+        }
         PaymentScheme effectiveScheme = (paymentScheme != null && paymentScheme.getId() != null)
                 ? paymentScheme : getPreBill().getPaymentScheme();
         if (!DiscountSchemeValidationService.isBelowMinimumBillValue(effectiveScheme, getPreBill().getTotal())) {
             return null;
         }
         schemeDiscountWithheld = true;
-        foreigner = getPreBill().getPatient() != null && getPreBill().getPatient().getPerson() != null
-                && getPreBill().getPatient().getPerson().isForeigner();
         calculateDiscount();
         netTotal = getPreBill().getNetTotal();
         return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
@@ -1326,6 +1329,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             return "";
         }
         setPreBill(preBatchBill);
+        foreigner = preBatchBill.getPatient() != null && preBatchBill.getPatient().getPerson() != null
+                && preBatchBill.getPatient().getPerson().isForeigner();
         billsOfBatchBillPre = billController.billsOfBatchBill(preBatchBill);
         for (Bill billOfBatchBillPre : billsOfBatchBillPre) {
             if (billOfBatchBillPre.getBillItems() == null) {
