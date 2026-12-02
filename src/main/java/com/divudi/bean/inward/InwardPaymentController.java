@@ -45,6 +45,8 @@ import java.text.DecimalFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -381,11 +383,23 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
         return true;
     }
 
+    private static final Logger LOGGER = Logger.getLogger(InwardPaymentController.class.getName());
+
+    /**
+     * A credit admission before its final bill is confirmed: the processed due still
+     * holds the credit company share, so a below-due warning would show it as patient debt.
+     */
+    private boolean creditAdmissionBeforeFinalBill() {
+        return getCurrent().getPatientEncounter().getCreditCompany() != null
+                && fetchConfirmedFinalBill() == null;
+    }
+
     private boolean belowDueWarningOn() {
         return !advanceDepositEntry
                 && getCurrent().getPatientEncounter() != null
                 && getCurrent().getPatientEncounter().getId() != null
-                && configOptionApplicationController.getBooleanValueByKey(PatientDueWarning.CONFIG_KEY, false);
+                && configOptionApplicationController.getBooleanValueByKey(PatientDueWarning.CONFIG_KEY, false)
+                && !creditAdmissionBeforeFinalBill();
     }
 
     /**
@@ -403,8 +417,13 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     /** After a saved payment: warn when the patient still owes. The saved payment is already in the due. */
     private void showBelowDueWarningAfterSave() {
         belowDueWarning = null;
-        if (belowDueWarningOn() && refreshDueFromDatabase()) {
-            PatientDueWarning.show(getCurrent().getTotal(), due + getCurrent().getTotal());
+        // The payment is already saved: a failure here must never block the post-save steps.
+        try {
+            if (belowDueWarningOn() && refreshDueFromDatabase()) {
+                PatientDueWarning.show(getCurrent().getTotal(), due + getCurrent().getTotal());
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Below-due warning check failed after the payment was saved", e);
         }
     }
 
