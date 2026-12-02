@@ -2932,7 +2932,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
             // A batch bill has no single performed (to) department, so its number uses the billing department only.
-            batchBillId = getBillNumberGenerator().departmentBillNumberGeneratorYearly(getSessionController().getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, "OBB", true);
+            // The delimiter after the institution code appears only when "One OPD Bill For Each Department" is on.
+            boolean delimiterAfterInstitutionCode = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
+            batchBillId = getBillNumberGenerator().departmentBillNumberGeneratorYearly(getSessionController().getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, "OBB", delimiterAfterInstitutionCode);
         } else if (opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices) {
             List<BillTypeAtomic> opdAndInpatientBills = BillTypeAtomic.findOpdAndInpatientServiceAndInvestigationBatchBillTypes();
             batchBillId = getBillNumberGenerator().departmentBatchBillNumberGeneratorYearlyForInpatientAndOpdServices(getSessionController().getDepartment(), opdAndInpatientBills);
