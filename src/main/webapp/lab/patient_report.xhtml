@@ -392,7 +392,7 @@
                                                                 </span>
 
                                                             </f:facet>
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
+                                                            <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:textEditor>
 
                                                     </td>
@@ -583,7 +583,7 @@
                                                                         </span>
 
                                                                     </f:facet>
-                                                                    <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
+                                                                    <p:ajax process="@this" event="change" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                                 </p:textEditor>
                                                             </h:panelGroup>
                                                         </td>
