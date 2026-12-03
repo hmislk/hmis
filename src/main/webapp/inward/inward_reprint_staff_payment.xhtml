@@ -31,7 +31,7 @@
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false) and webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
                                         type="button"
                                         onclick="PF('inwardDoctorPaymentReprintConfigDialog').show();" />
-                                    <p:commandButton
+                                    <p:commandButton title="Open the cancellation page for this payment"
                                         ajax="false" 
                                         class="ui-button-danger" 
                                         icon="fas fa-ban" 
@@ -161,7 +161,7 @@
                     <p:tabView id="tvBillFormats" dynamic="false">
 
                         <p:tab title="Detailed">
-                            <p:commandButton
+                            <p:commandButton title="Print the detailed voucher"
                                 id="btnPrintDetailed"
                                 value="Print Detailed"
                                 class="ui-button-info mb-3"
@@ -191,7 +191,7 @@
                         </p:tab>
 
                         <p:tab title="Summarised">
-                            <p:commandButton
+                            <p:commandButton title="Print the summarised voucher"
                                 id="btnPrintSummarised"
                                 value="Print Summarised"
                                 class="ui-button-warning mb-3"
@@ -221,7 +221,7 @@
                         </p:tab>
 
                         <p:tab title="Summary">
-                            <p:commandButton
+                            <p:commandButton title="Print the summary voucher"
                                 id="btnPrintSummary"
                                 value="Print Summary"
                                 class="ui-button-help mb-3"
@@ -251,10 +251,10 @@
                         </p:tab>
 
                         <p:tab title="Individual">
-                            <p:commandButton
+                            <p:commandButton title="Print one voucher for each BHT"
                                 id="btnPrintIndividual"
                                 value="Print Individual"
-                                class="ui-button-danger mb-3"
+                                class="ui-button-secondary mb-3"
                                 icon="fas fa-print"
                                 ajax="false"
                                 action="#" >
@@ -362,7 +362,7 @@
                         </h:panelGroup>
                         <p:messages id="inwardDoctorPaymentReprintConfigMessages" showDetail="true" closable="true" />
                         <div class="d-flex gap-2">
-                            <p:commandButton
+                            <p:commandButton title="Save the paper settings"
                                 value="Apply &amp; Close"
                                 icon="fas fa-save"
                                 class="ui-button-success"

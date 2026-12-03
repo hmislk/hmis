@@ -79,7 +79,7 @@
                             </h:panelGrid>
 
 
-                            <p:commandButton 
+                            <p:commandButton title="Find the due professional fees for the period" 
                                 value="Find Due Payments" 
                                 action="#{inwardStaffPaymentBillController.calculateDueFeesForInwardForSelectedPeriod()}" 
                                 ajax="false" 
@@ -225,7 +225,7 @@
                                 <f:facet name="header">
                                     <div class="d-flex justify-content-between align-items-center w-100">
                                         <h:outputLabel value="Payment Details" />
-                                        <p:commandButton
+                                        <p:commandButton title="Settle the selected professional payments"
                                             id="btnPay"
                                             ajax="false"
                                             value="Settle Professional Payment"
@@ -336,7 +336,7 @@
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false) and webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
                                         type="button"
                                         onclick="PF('inwardDoctorPaymentConfigDialog').show();" />
-                                    <p:commandButton
+                                    <p:commandButton title="Print the payment voucher"
                                         id="btnPrint"
                                         value="Print"
                                         icon="fa fa-print"
@@ -345,17 +345,17 @@
                                         ajax="false" action="#" >
                                         <p:printer target="gpBillPreview" ></p:printer>
                                     </p:commandButton>
-                                    <p:commandButton
+                                    <p:commandButton title="Print one voucher for each BHT"
                                         id="btnPrintIndividual"
                                         value="Print Individual"
                                         icon="fa fa-print"
-                                        class="ui-button-danger"
+                                        class="ui-button-secondary"
                                         rendered="#{!configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false)}"
                                         ajax="false" action="#"
                                         onclick="var done = false; var reset = function () { if (done) { return; } done = true; document.getElementById('frmPaymentPreview:btnClearAfterIndividualPrint').click(); }; window.addEventListener('afterprint', function () { setTimeout(reset, 300); }, {once: true}); setTimeout(reset, 2500);" >
                                         <p:printer target="gpIndividualPreview" ></p:printer>
                                     </p:commandButton>
-                                    <p:commandButton
+                                    <p:commandButton title="Start a new professional payment"
                                         ajax="false"
                                         value="New Bill"
                                         icon="fa fa-plus"
@@ -379,7 +379,7 @@
                                    rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false)}">
 
                             <p:tab title="Detailed">
-                                <p:commandButton
+                                <p:commandButton title="Print the detailed voucher"
                                     id="btnPrintDetailed"
                                     value="Print Detailed"
                                     class="ui-button-info mb-3"
@@ -409,7 +409,7 @@
                             </p:tab>
 
                             <p:tab title="Summarised">
-                                <p:commandButton
+                                <p:commandButton title="Print the summarised voucher"
                                     id="btnPrintSummarised"
                                     value="Print Summarised"
                                     class="ui-button-warning mb-3"
@@ -439,7 +439,7 @@
                             </p:tab>
 
                             <p:tab title="Summary">
-                                <p:commandButton
+                                <p:commandButton title="Print the summary voucher"
                                     id="btnPrintSummary"
                                     value="Print Summary"
                                     class="ui-button-help mb-3"
@@ -470,10 +470,10 @@
 
                             <p:tab title="Individual">
                                 <!-- Clears the page after the print dialog closes, as Print Individual does without tabs (#25695). -->
-                                <p:commandButton
+                                <p:commandButton title="Print one voucher for each BHT"
                                     id="btnPrintIndividualTab"
                                     value="Print Individual"
-                                    class="ui-button-danger mb-3"
+                                    class="ui-button-secondary mb-3"
                                     icon="fas fa-print"
                                     ajax="false"
                                     action="#"
@@ -623,7 +623,7 @@
                         </h:panelGroup>
                         <p:messages id="inwardDoctorPaymentConfigMessages" showDetail="true" closable="true" />
                         <div class="d-flex gap-2">
-                            <p:commandButton
+                            <p:commandButton title="Save the paper settings"
                                 value="Apply &amp; Close"
                                 icon="fas fa-save"
                                 class="ui-button-success"
