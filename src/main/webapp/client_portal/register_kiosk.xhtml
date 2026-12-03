@@ -1121,6 +1121,18 @@
                                     </div>
                                 </h:panelGroup>
 
+                                <!-- Register a different person: reachable even when the matched patient already has an account (family member on a shared phone) -->
+                                <h:panelGroup rendered="#{clientPortalKioskRegistrationController.otpVerified and clientPortalKioskRegistrationController.selectedPatient ne null and !clientPortalKioskRegistrationController.creatingNewPatient and !clientPortalKioskRegistrationController.registrationComplete}" layout="block">
+                                    <div class="resend-wrap">
+                                        Not you?&#160;
+                                        <p:commandLink id="differentPersonLink"
+                                                        value="Register a different person"
+                                                        action="#{clientPortalKioskRegistrationController.registerDifferentPerson}"
+                                                        update="globalMessages portalContentPanel"
+                                                        title="Register another person under this contact"/>
+                                    </div>
+                                </h:panelGroup>
+
                                 <!-- STEP 6: Password set -->
                                 <h:panelGroup rendered="#{clientPortalKioskRegistrationController.otpVerified and clientPortalKioskRegistrationController.selectedPatient ne null and !clientPortalKioskRegistrationController.duplicateAccountBlocked and !clientPortalKioskRegistrationController.registrationComplete}" layout="block">
                                     <div class="otp-card">
@@ -1185,14 +1197,6 @@
                                                               title="Create Client Portal account"/>
                                         </div>
 
-                                        <div class="resend-wrap">
-                                            Not you?&#160;
-                                            <p:commandLink id="differentPersonLink"
-                                                            value="Register a different person"
-                                                            action="#{clientPortalKioskRegistrationController.registerDifferentPerson}"
-                                                            update="globalMessages portalContentPanel"
-                                                            title="Register another person under this contact"/>
-                                        </div>
                                     </div>
                                 </h:panelGroup>
 

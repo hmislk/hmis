@@ -82,4 +82,27 @@ public class ClientPortalRegistrationRulesTest {
     public void accountWithoutStatusCountsAsApproved() {
         assertTrue(new ClientAccount().isApproved());
     }
+
+    @Test
+    void newbornBornTodayIsAccepted() {
+        Date now = new Date();
+        assertTrue(ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(now,
+                com.divudi.core.data.Sex.Male, com.divudi.core.data.Title.Baby));
+    }
+
+    @Test
+    void futureDateOfBirthIsRefused() {
+        Date tomorrow = new Date(System.currentTimeMillis() + 36L * 60 * 60 * 1000);
+        Date nextYear = new Date(System.currentTimeMillis() + 400L * 24 * 60 * 60 * 1000);
+        assertFalse(ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(tomorrow,
+                com.divudi.core.data.Sex.Male, com.divudi.core.data.Title.Baby));
+        assertFalse(ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(nextYear,
+                com.divudi.core.data.Sex.Male, com.divudi.core.data.Title.Baby));
+    }
+
+    @Test
+    void titleAndSexChecksStayForNewborn() {
+        assertFalse(ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(new Date(),
+                com.divudi.core.data.Sex.Male, com.divudi.core.data.Title.Mrs));
+    }
 }

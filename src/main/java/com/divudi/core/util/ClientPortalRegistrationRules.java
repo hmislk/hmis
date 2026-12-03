@@ -1,8 +1,11 @@
 package com.divudi.core.util;
 
 import com.divudi.core.data.ClientAccountApprovalStatus;
+import com.divudi.core.data.Sex;
+import com.divudi.core.data.Title;
 import com.divudi.core.entity.ClientAccount;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.Person;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Date;
@@ -84,5 +87,27 @@ public class ClientPortalRegistrationRules {
         account.setApprovalStatus(ClientAccountApprovalStatus.APPROVED);
         account.setApprovedAt(now);
         account.setApprovalComments("Automatic: staff approval is not required");
+    }
+
+    /**
+     * Title, age and sex check for a portal registration. Same as
+     * {@link Person#checkAgeSex}, except a date of birth of today (a newborn) is
+     * accepted. A future date of birth is refused. Person.checkAgeSex is shared, so it is not changed.
+     */
+    public static boolean checkAgeSexAllowingNewborn(Date dob, Sex sex, Title title) {
+        if (dob == null) {
+            return false;
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate birth = toLocalDate(dob);
+        if (birth.isAfter(today)) {
+            return false;
+        }
+        Date checkDob = dob;
+        if (!birth.isBefore(today.minusDays(1))) {
+            // Younger than two days: Person.checkAgeSex refuses age 0, so test as a two-day-old.
+            checkDob = new Date(System.currentTimeMillis() - 2L * 24 * 60 * 60 * 1000);
+        }
+        return Person.checkAgeSex(checkDob, sex, title);
     }
 }

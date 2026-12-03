@@ -14,6 +14,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.faces.view.ViewScoped;
 import javax.inject.Inject;
@@ -28,6 +30,7 @@ import javax.inject.Named;
 @ViewScoped
 public class ClientPortalApprovalController implements Serializable {
 
+    private static final Logger LOGGER = Logger.getLogger(ClientPortalApprovalController.class.getName());
     private static final String PRIVILEGE = "ClientPortalApproveRegistrations";
 
     @EJB
@@ -109,16 +112,10 @@ public class ClientPortalApprovalController implements Serializable {
     }
 
     public void approve(ClientAccount account) {
-        ClientAccount fresh = loadPendingForDecision(account);
-        if (fresh == null) {
+        if (!decide(account, ClientAccountApprovalStatus.APPROVED, null)) {
             return;
         }
-        fresh.setApprovalStatus(ClientAccountApprovalStatus.APPROVED);
-        fresh.setApprovedBy(sessionController.getLoggedUser());
-        fresh.setApprovedAt(new Date());
-        fresh.setApprovalComments(null);
-        clientAccountFacade.edit(fresh);
-        pending = null;
+        // Approving only sets the status; the account is active when the status is approved.
         JsfUtil.addSuccessMessage("Registration approved. The portal account is active.");
     }
 
@@ -141,49 +138,50 @@ public class ClientPortalApprovalController implements Serializable {
             JsfUtil.addErrorMessage("Enter the reason. The patient will see it.");
             return;
         }
-        ClientAccount fresh = loadPendingForDecision(rejecting);
-        if (fresh == null) {
-            rejecting = null;
-            return;
-        }
-        fresh.setApprovalStatus(ClientAccountApprovalStatus.REJECTED);
-        fresh.setApprovedBy(sessionController.getLoggedUser());
-        fresh.setApprovedAt(new Date());
-        fresh.setApprovalComments(rejectReason.trim());
-        clientAccountFacade.edit(fresh);
+        boolean decided = decide(rejecting, ClientAccountApprovalStatus.REJECTED, rejectReason.trim());
         rejecting = null;
         rejectReason = null;
-        pending = null;
-        JsfUtil.addSuccessMessage("Registration rejected.");
+        if (decided) {
+            JsfUtil.addSuccessMessage("Registration rejected.");
+        }
     }
 
-    /** Checks the privilege on the server and re-reads the account, so a second user's decision is not overwritten. */
-    private ClientAccount loadPendingForDecision(ClientAccount account) {
+    /**
+     * Records the decision with one conditional UPDATE (only while still pending), so two staff
+     * deciding the same registration cannot overwrite each other. Returns true when this call
+     * made the decision.
+     */
+    private boolean decide(ClientAccount account, ClientAccountApprovalStatus status, String comments) {
         if (!webUserController.hasPrivilege(PRIVILEGE)) {
             JsfUtil.addErrorMessage("You do not have permission to approve client portal registrations.");
-            return null;
+            return false;
         }
         if (account == null || account.getId() == null) {
-            return null;
+            return false;
         }
-        ClientAccount fresh = clientAccountFacade.find(account.getId());
-        if (fresh == null || fresh.isRetired() || !fresh.isApprovalPending()) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", account.getId());
+        params.put("status", status);
+        params.put("by", sessionController.getLoggedUser());
+        params.put("at", new Date());
+        params.put("comments", comments);
+        params.put("pendingStatus", ClientAccountApprovalStatus.PENDING);
+        int updated;
+        try {
+            updated = clientAccountFacade.updateByJpql(
+                    "UPDATE ClientAccount c SET c.approvalStatus = :status, c.approvedBy = :by, "
+                    + "c.approvedAt = :at, c.approvalComments = :comments "
+                    + "WHERE c.id = :id AND c.retired = false AND c.approvalStatus = :pendingStatus", params);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Client portal registration decision failed for account id " + account.getId(), e);
+            JsfUtil.addErrorMessage("The decision could not be saved. Please try again.");
+            return false;
+        }
+        pending = null;
+        if (updated != 1) {
             JsfUtil.addErrorMessage("This registration was already decided. The list is refreshed.");
-            pending = null;
-            return null;
+            return false;
         }
-        return fresh;
-    }
-
-    public ClientAccount getRejecting() {
-        return rejecting;
-    }
-
-    public String getRejectReason() {
-        return rejectReason;
-    }
-
-    public void setRejectReason(String rejectReason) {
-        this.rejectReason = rejectReason;
+        return true;
     }
 }

@@ -29,6 +29,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.faces.view.ViewScoped;
 import javax.inject.Inject;
@@ -37,6 +39,7 @@ import javax.inject.Named;
 @Named
 @ViewScoped
 public class ClientPortalPhoneRegistrationController implements Serializable {
+    private static final Logger LOGGER = Logger.getLogger(ClientPortalPhoneRegistrationController.class.getName());
 
     @EJB
     private SmsFacade smsFacade;
@@ -266,7 +269,7 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
             JsfUtil.addErrorMessage("Date of birth is required.");
             return;
         }
-        if (!Person.checkAgeSex(person.getDob(), person.getSex(), person.getTitle())) {
+        if (!ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(person.getDob(), person.getSex(), person.getTitle())) {
             JsfUtil.addErrorMessage("Title and Gender do not match. Please check Title, Age and Sex.");
             return;
         }
@@ -295,9 +298,13 @@ public class ClientPortalPhoneRegistrationController implements Serializable {
         newPatient.setRegistrationSource(PatientRegistrationSource.ONLINE_SELF);
         newPatient.setCreatedAt(new Date());
         String phn = applicationController.createNewPersonalHealthNumberQuietly(institutionFacade.findDefaultInstitution());
-        if (phn != null) {
-            newPatient.setPhn(phn);
+        if (phn == null) {
+            // PHN numbering is None or External: do not save a patient without a PHN. The form stays open for a retry.
+            LOGGER.log(Level.WARNING, "Client portal registration stopped: no PHN could be generated (PHN numbering is not set up).");
+            JsfUtil.addErrorMessage("Registration cannot finish because this hospital has no PHN numbering set up. Please contact the hospital.");
+            return;
         }
+        newPatient.setPhn(phn);
         patientFacade.createAndFlush(newPatient);
 
         creatingNewPatient = false;
