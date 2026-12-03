@@ -142,6 +142,22 @@ class AdmissionPatientChangeControllerAllergyTest {
     }
 
     @Test
+    void removingTheSecondUnsavedAllergyKeepsTheFirst() {
+        Patient p = patient(3L);
+        controller.setPatient(p);
+        ClinicalFindingValue first = allergy(null, "Prawns");
+        ClinicalFindingValue second = allergy(null, "Dust");
+        controller.getPatientAllergies().add(first);
+        controller.getPatientAllergies().add(second);
+
+        controller.removePatientAllergy(second);
+        controller.saveAllergyChanges(p);
+
+        assertEquals(1, facade.created.size());
+        assertSame(first, facade.created.get(0));
+    }
+
+    @Test
     void removedSavedAllergyIsRetiredOnlyAtConfirm() {
         Patient p = patient(3L);
         facade.stored.add(allergy(9L, "Nuts"));

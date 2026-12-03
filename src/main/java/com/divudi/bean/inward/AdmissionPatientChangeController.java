@@ -419,7 +419,8 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
         if (pa == null || patientAllergies == null) {
             return;
         }
-        patientAllergies.remove(pa);
+        // equals() is true for two entries with a null id, so match the clicked object itself.
+        patientAllergies.removeIf(a -> a == pa || (pa.getId() != null && pa.getId().equals(a.getId())));
         // A saved allergy is retired only at confirm. An unsaved one is just dropped.
         if (pa.getId() != null && !removedPatientAllergies.contains(pa)) {
             removedPatientAllergies.add(pa);
