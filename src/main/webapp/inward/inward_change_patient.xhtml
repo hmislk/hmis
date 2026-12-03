@@ -248,7 +248,7 @@
 
                                         <common:patient_details_for_addmission
                                             controller="#{admissionPatientChangeController}"
-                                            editable="false"
+                                            editable="#{admissionPatientChangeController.patient.id eq null}"
                                             searchable="true">
                                         </common:patient_details_for_addmission>
 
