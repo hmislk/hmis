@@ -363,58 +363,56 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     }
 
     public void updateChangesReservation() {
-        if (reservation == null) {
-            JsfUtil.addErrorMessage("No Reservation Found");
-            return;
-        }
-
         if (currentAppointment == null) {
             JsfUtil.addErrorMessage("No Appointment Found");
             return;
         }
 
-        if (reservedRoom == null) {
-            JsfUtil.addErrorMessage("No Reserved Room Found");
+        // Only a room appointment has a reservation. Procedure, consultant and
+        // department appointments have none and save without room checks.
+        boolean roomAppointment = reservation != null;
+
+        boolean reservationChanged = roomAppointment
+                && InwardAppointmentUpdateRules.reservationChanged(
+                        reservation.getRoom(), reservedRoom,
+                        reservation.getReservedFrom(), reservedFromDate,
+                        reservation.getReservedTo(), reservedToDate);
+
+        String error = InwardAppointmentUpdateRules.validate(
+                roomAppointment,
+                reservedRoom != null,
+                reservedFromDate,
+                reservedToDate,
+                reservationChanged,
+                new Date(),
+                currentAppointment.getAppointmentDate() != null,
+                currentBill != null && currentBill.getReferredBy() != null,
+                isReferringDoctorOptional());
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
             return;
         }
 
-        if (reservedFromDate.before(new Date())) {
-            JsfUtil.addErrorMessage("Reserved From Date not Valid");
-            return;
-        }
+        if (roomAppointment && reservationChanged) {
+            Reservation res = checkRoomAvailability();
 
-        // reservedToDate is optional (#23618) - only validate it when set.
-        if (reservedToDate != null && reservedToDate.before(reservedFromDate)) {
-            JsfUtil.addErrorMessage("Reserved To Date not Valid");
-            return;
-        }
-
-        if (currentAppointment.getAppointmentDate() == null) {
-            JsfUtil.addErrorMessage("Appointment Date is Missing.");
-            return;
-        }
-
-        if (currentBill.getReferredBy() == null) {
-            JsfUtil.addErrorMessage("Referring Doctor is Missing.");
-            return;
-        }
-
-        Reservation res = checkRoomAvailability();
-
-        if (res != null) {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
-            String fDate = sdf.format(res.getReservedFrom());
-            // A conflicting reservation may itself have a null reservedTo (#23618).
-            Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
-            String tDate = sdf.format(resTo);
-            JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
-            return;
+            if (res != null) {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
+                String fDate = sdf.format(res.getReservedFrom());
+                // A conflicting reservation may itself have a null reservedTo (#23618).
+                Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
+                String tDate = sdf.format(resTo);
+                JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
+                return;
+            }
         }
 
         savePatient(patient);
         updateBill();
         updateAppointment();
-        updateReservation();
+        if (roomAppointment) {
+            updateReservation();
+        }
         JsfUtil.addSuccessMessage("Successfully Updated.");
     }
 

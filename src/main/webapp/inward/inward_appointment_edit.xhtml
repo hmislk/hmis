@@ -527,7 +527,7 @@
                                 </p:panel>
 
 
-                                <p:panel class="my-2">
+                                <p:panel class="my-2" rendered="#{appointmentController.reservation ne null}">
                                     <f:facet name="header" >
                                         <h:outputLabel value="Reservation Details" />
                                     </f:facet>
