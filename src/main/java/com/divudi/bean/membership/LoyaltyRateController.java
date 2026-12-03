@@ -93,6 +93,10 @@ public class LoyaltyRateController implements Serializable {
             JsfUtil.addErrorMessage("Select a membership scheme.");
             return;
         }
+        if (rows == null || rows.isEmpty()) {
+            JsfUtil.addErrorMessage("The page is out of date. Select the membership scheme again.");
+            return;
+        }
         for (RateRow r : rows) {
             double v = r.getRatePercent() == null ? 0.0 : r.getRatePercent();
             if (v < 0 || v > 100) {
@@ -115,10 +119,13 @@ public class LoyaltyRateController implements Serializable {
                 existing.setRatePercent(v);
                 rateFacade.edit(existing);
             } else if (existing != null) {
-                existing.setRetired(true);
-                existing.setRetiredAt(new Date());
-                existing.setRetirer(sessionController.getLoggedUser());
-                rateFacade.edit(existing);
+                // Retire every active row, not only the newest one.
+                for (LoyaltyRate active : findAllActive(scheme, r.getBillTypeAtomic())) {
+                    active.setRetired(true);
+                    active.setRetiredAt(new Date());
+                    active.setRetirer(sessionController.getLoggedUser());
+                    rateFacade.edit(active);
+                }
             }
         }
         JsfUtil.addSuccessMessage("Loyalty point rates saved.");
@@ -132,6 +139,16 @@ public class LoyaltyRateController implements Serializable {
         m.put("ret", false);
         return rateFacade.findFirstByJpql("select r from LoyaltyRate r where r.retired=:ret"
                 + " and r.membershipScheme.id=:ms and r.billTypeAtomic=:bta order by r.id desc", m);
+    }
+
+    private List<LoyaltyRate> findAllActive(MembershipScheme ms, BillTypeAtomic bta) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("ms", ms.getId());
+        m.put("bta", bta);
+        m.put("ret", false);
+        List<LoyaltyRate> list = rateFacade.findByJpql("select r from LoyaltyRate r where r.retired=:ret"
+                + " and r.membershipScheme.id=:ms and r.billTypeAtomic=:bta order by r.id desc", m);
+        return list == null ? new ArrayList<>() : list;
     }
 
     public MembershipScheme getScheme() {

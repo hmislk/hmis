@@ -2626,6 +2626,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 return false;
             }
         }
+        if (pointsTake != null) {
+            // Clear an older bill, so a saved batch bill below means this settle saved it.
+            setBatchBill(null);
+        }
         boolean settled = false;
         try {
             settled = settleBillAfterDeposit(depositTake);
@@ -2692,9 +2696,11 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return;
         }
         try {
-            if (settled && getBatchBill() != null && getBatchBill().getId() != null) {
+            // The batch bill was cleared before settle, so an id means this settle saved it.
+            // A saved bill keeps the points spent, even if a later step failed.
+            if (getBatchBill() != null && getBatchBill().getId() != null) {
                 loyaltyPointService.linkRedeemToBill(pointsTake, getBatchBill());
-            } else if (!settled) {
+            } else {
                 loyaltyPointService.undoRedeem(pointsTake);
             }
         } catch (RuntimeException e) {

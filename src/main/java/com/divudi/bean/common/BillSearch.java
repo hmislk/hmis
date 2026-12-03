@@ -3206,10 +3206,16 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         // double-deduct from the drawer balance. See issue #19796.
         JsfUtil.addSuccessMessage("Cancelled");
 
-        String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
-                sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
-        if (loyaltyMessage != null) {
-            JsfUtil.addErrorMessage(loyaltyMessage);
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on cancel. Bill " + (getBill() == null ? null : getBill().getId()), e);
+            JsfUtil.addErrorMessage("The bill is cancelled, but the loyalty points were not updated. Please inform the administrator.");
         }
 
         if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit

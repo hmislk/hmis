@@ -890,11 +890,17 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
 //        returningBillPayments.add(returningPayment);
         paymentService.updateBalances(returningBillPayments);
 
-        String loyaltyMessage = loyaltyPointService.reverseOnReturn(originalBillToReturn, newlyReturnedBill,
-                returningNetTotal, sessionController.getLoggedUser(), sessionController.getDepartment(),
-                sessionController.getInstitution());
-        if (loyaltyMessage != null) {
-            JsfUtil.addErrorMessage(loyaltyMessage);
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnReturn(originalBillToReturn, newlyReturnedBill,
+                    returningNetTotal, sessionController.getLoggedUser(), sessionController.getDepartment(),
+                    sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on return. Bill " + (originalBillToReturn == null ? null : originalBillToReturn.getId()), e);
+            JsfUtil.addErrorMessage("The refund is saved, but the loyalty points were not updated. Please inform the administrator.");
         }
 
 //        if (paymentMethod == PaymentMethod.PatientDeposit) {

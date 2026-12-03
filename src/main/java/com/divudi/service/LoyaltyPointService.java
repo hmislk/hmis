@@ -23,6 +23,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.inject.Inject;
@@ -35,6 +37,8 @@ import javax.inject.Inject;
  */
 @Stateless
 public class LoyaltyPointService {
+
+    private static final Logger LOGGER = Logger.getLogger(LoyaltyPointService.class.getName());
 
     public static final String ENABLED_KEY = "Loyalty Points - Enabled";
 
@@ -245,6 +249,7 @@ public class LoyaltyPointService {
             takeBackOnCancel(original, cancellationBill, creater, department, institution);
             return null;
         } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Loyalty points step failed on cancel. Bill " + original.getId(), e);
             return "The bill is cancelled, but the loyalty points need a check: " + e.getMessage()
                     + " Please inform the administrator.";
         }
@@ -265,6 +270,7 @@ public class LoyaltyPointService {
                     creater, department, institution);
             return null;
         } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Loyalty points step failed on cancel. Bill " + original.getId(), e);
             return "The bill is cancelled, but the loyalty points need a check: " + e.getMessage()
                     + " Please inform the administrator.";
         }
@@ -297,6 +303,7 @@ public class LoyaltyPointService {
         try {
             takeBackOnReturn(original, refundBill, returnedValue, creater, department, institution);
         } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Loyalty take-back failed on return. Bill " + original.getId(), e);
             message = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
                     + " Please inform the administrator.";
         }
@@ -304,8 +311,10 @@ public class LoyaltyPointService {
             try {
                 returnRedeemed(original, refundBill, returnedValue, false, creater, department, institution);
             } catch (RuntimeException e) {
-                message = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
+                LOGGER.log(Level.SEVERE, "Loyalty give-back failed on return. Bill " + original.getId(), e);
+                String second = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
                         + " Please inform the administrator.";
+                message = message == null ? second : message + " " + second;
             }
         }
         return message;
