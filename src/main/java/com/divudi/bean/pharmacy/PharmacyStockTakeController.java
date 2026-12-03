@@ -278,6 +278,13 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
 
+        // A new stock take starts here. Drop all state of any earlier stock take
+        // so the sheet downloads and the print page never show the old one.
+        snapshotBillDisplay = null;
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        viewBillId = null;
+
         // Initialize snapshot bill
         snapshotBill = new Bill();
         snapshotBill.setBillType(BillType.PharmacySnapshotBill);
@@ -613,8 +620,10 @@ public class PharmacyStockTakeController implements Serializable {
                 return null;
             }
         } else {
-            // Existing bill: update only
-            billFacade.edit(snapshotBill);
+            // This bill is already saved (for example an older stock take was opened
+            // in another tab after the failed save). Never re-save it as the new one.
+            JsfUtil.addErrorMessage("This stock count is already saved. Please generate a new stock count.");
+            return null;
         }
         JsfUtil.addSuccessMessage("Stock count bill saved");
         // Populate snapshotBillDisplay so the print page can show the Complete button
@@ -629,6 +638,9 @@ public class PharmacyStockTakeController implements Serializable {
                 Boolean.FALSE
         );
         snapshotBillDisplay.setDepartmentType(snapshotBill.getDepartmentType());
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        viewBillId = snapshotBill.getId();
         return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true&billId=" + snapshotBill.getId();
     }
 
@@ -3986,8 +3998,10 @@ public class PharmacyStockTakeController implements Serializable {
      * of the large billItems collection.
      */
     public void completeStockTaking() {
-        Long billId = snapshotBill != null ? snapshotBill.getId()
-                : snapshotBillDisplay != null ? snapshotBillDisplay.getId() : null;
+        // The print page shows snapshotBillDisplay, so complete that one.
+        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? snapshotBillDisplay.getId()
+                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] completeStockTaking() called. billId={0}", billId);
 
         if (billId == null) {
@@ -4011,7 +4025,7 @@ public class PharmacyStockTakeController implements Serializable {
                 params);
 
         // Keep in-memory state consistent without re-loading entity
-        if (snapshotBill != null) {
+        if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
             snapshotBill.setCompleted(true);
         }
         if (snapshotBillDisplay != null) {
