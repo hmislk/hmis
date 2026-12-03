@@ -11,7 +11,8 @@ Scope: databases on the developer's own machine only. Production rules do not ch
 6. Post every change to a local account (created user, privileges, QA password) on the team hub in one line, so the developer knows.
 7. After a local database restore or refresh, check that the QA user and the developer's login both work before you say the work is done.
 8. Never scan the credentials files, never loop over or mask their lines, and never print a password.
-9. Run the QA password helper as the developer's own OS login. It writes the file for every local account that runs tests. A different OS login cannot read the developer's home folder, so the helper writes no file. The helper worked when it prints two `done:` lines.
+9. Set other variables before the cred-run helper. Put the program itself right after `--`, for example `HUSER=<QA login> cred-run.sh <file> <key> HPW -- node /abs/path/login.js`. The local credentials guard refuses `env`, `sh -c`, `export` and similar commands after `--`, because they can print the loaded value. The Playwright MCP tools cannot read an environment variable, so an e2e that logs in with the QA password uses a Node Playwright script.
+10. Run the QA password helper as the developer's own OS login. It writes the file for every local account that runs tests. A different OS login cannot read the developer's home folder, so the helper writes no file. The helper worked when it prints two `done:` lines.
 
 ## Old deploy-branch wars: empty menu
 
