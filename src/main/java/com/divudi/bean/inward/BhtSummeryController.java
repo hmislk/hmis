@@ -4848,6 +4848,8 @@ public class BhtSummeryController implements Serializable {
         getIntrimPrintController().getCurrentBill().setTotal(grantTotal);
         getIntrimPrintController().getCurrentBill().setPaidAmount(paid);
         getIntrimPrintController().getCurrentBill().setAdjustedTotal(grantTotal);
+        // Interim discount (#26526): createTables() has just read it fresh from the admission.
+        getIntrimPrintController().setInterimDiscount(isInterimDiscountEntryAllowed() ? billLevelDiscount : 0);
 
         for (ChargeItemTotal cit : chargeItemTotals) {
             // Outside Charge items folded into this category's total are
