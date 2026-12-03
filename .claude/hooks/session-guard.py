@@ -36,6 +36,9 @@ import time
 import urllib.parse
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
+# The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
+DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
                     "nice": {"-n"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s"}}
@@ -229,6 +232,26 @@ def git_opts(tokens):
     return out
 
 
+ENV_TAINT = re.compile(r"(?<![\w-])[A-Za-z_]\w*=|(?<![\w-])(?:env|export)(?![\w-])|GH_REPO|GH_HOST|GH_CONFIG_DIR|HOME=|XDG_CONFIG_HOME", re.I)
+RAW_CMD = [""]
+
+
+def devhub_merge_target(repo, pr):
+    """True only for an explicit -R/--repo buddhika75/dev-hub, or a full dev-hub PR URL, and only when the
+    command line has no env assignment, env wrapper, export or gh/home config variable."""
+    if ENV_TAINT.search(RAW_CMD[0]):
+        return False
+    m = PR_URL.match(pr or "")
+    url_repo = m.group(1) if m else None
+    if pr and "/" in pr and not url_repo:
+        return False
+    if repo and url_repo:
+        return bool(DEVHUB_REPO.match(repo)) and bool(DEVHUB_REPO.match(url_repo))
+    if repo or url_repo:
+        return bool(DEVHUB_REPO.match(repo or url_repo))
+    return False
+
+
 def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
@@ -348,6 +371,8 @@ def check_pr_merge(rest, env, cwd, repo=None):
         else:
             pr = pr or a
             i += 1
+    if devhub_merge_target(repo, pr):
+        return
     args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
     if repo:
         args += ["-R", repo]
@@ -1297,6 +1322,7 @@ def _main():
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
     command = re.sub(r"\\\r?\n", "", command)
+    RAW_CMD[0] = command
     if tool == "PowerShell":
         command = re.sub(r"`\r?\n", "", command)
     bodies = [m.group(4) for m in HEREDOC.finditer(command)]
