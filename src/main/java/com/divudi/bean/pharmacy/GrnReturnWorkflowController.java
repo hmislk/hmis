@@ -878,15 +878,20 @@ public class GrnReturnWorkflowController implements Serializable {
     private Date approvalValidatedCheckedAt;
     private boolean stockReversalFailed;
 
-    /** Returns true when the release UPDATE ran without error (claim confirmed released). */
+    /** Returns true only when the release UPDATE changed exactly one row (claim confirmed released). */
     private boolean releaseApprovalClaim() {
         try {
             Map<String, Object> params = new HashMap<>();
             params.put("id", currentBill.getId());
-            billFacade.updateByJpql(
+            int updated = billFacade.updateByJpql(
                     "UPDATE Bill b SET b.completed = false, b.completedBy = null, b.completedAt = null,"
                     + " b.approveUser = null, b.approveAt = null WHERE b.id = :id AND b.completed = true",
                     params);
+            if (updated != 1) {
+                LOGGER.log(Level.SEVERE, "Approval claim release changed {0} rows on GRN return bill {1}",
+                        new Object[]{updated, currentBill.getId()});
+                return false;
+            }
             return true;
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Could not release approval claim on GRN return bill " + currentBill.getId(), e);
@@ -1027,16 +1032,20 @@ public class GrnReturnWorkflowController implements Serializable {
             }
             stockDone = true;
         } finally {
-            if (!stockDone && !stockReversalFailed && releaseApprovalClaim()) {
-                // The in-memory bill still shows the claim; reload so a retry is not
-                // refused as "already approved".
-                try {
-                    Bill reloaded = billFacade.findWithoutCache(currentBill.getId());
-                    if (reloaded != null) {
-                        currentBill = reloaded;
+            if (!stockDone && !stockReversalFailed) {
+                if (releaseApprovalClaim()) {
+                    // The in-memory bill still shows the claim; reload so a retry is not
+                    // refused as "already approved".
+                    try {
+                        Bill reloaded = billFacade.findWithoutCache(currentBill.getId());
+                        if (reloaded != null) {
+                            currentBill = reloaded;
+                        }
+                    } catch (RuntimeException reloadError) {
+                        LOGGER.log(Level.SEVERE, "Could not reload GRN return bill " + currentBill.getId() + " after claim release", reloadError);
                     }
-                } catch (RuntimeException reloadError) {
-                    LOGGER.log(Level.SEVERE, "Could not reload GRN return bill " + currentBill.getId() + " after claim release", reloadError);
+                } else {
+                    JsfUtil.addErrorMessage("The approval lock on this return could not be released. Contact the system administrator before you approve or send it back.");
                 }
             }
         }
