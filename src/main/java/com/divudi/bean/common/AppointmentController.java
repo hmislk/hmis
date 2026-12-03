@@ -370,7 +370,7 @@ public class AppointmentController implements Serializable, ControllerWithPatien
 
         // Only a room appointment has a reservation. Procedure, consultant and
         // department appointments have none and save without room checks.
-        boolean roomAppointment = reservation != null;
+        boolean roomAppointment = reservation != null && reservation.getId() != null;
 
         boolean reservationChanged = roomAppointment
                 && InwardAppointmentUpdateRules.reservationChanged(
@@ -2063,6 +2063,14 @@ public class AppointmentController implements Serializable, ControllerWithPatien
             reservation = new Reservation();
         }
         return reservation;
+    }
+
+    /**
+     * True when a saved room reservation is loaded. Unlike getReservation(),
+     * this never creates a Reservation, so pages can use it in rendered checks.
+     */
+    public boolean isRoomAppointment() {
+        return reservation != null && reservation.getId() != null;
     }
 
     public void setReservation(Reservation reservation) {

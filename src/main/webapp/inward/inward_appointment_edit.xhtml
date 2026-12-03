@@ -531,7 +531,7 @@
                                 </p:panel>
 
 
-                                <p:panel class="my-2" rendered="#{appointmentController.reservation ne null}">
+                                <p:panel class="my-2" rendered="#{appointmentController.roomAppointment}">
                                     <f:facet name="header" >
                                         <h:outputLabel value="Reservation Details" />
                                     </f:facet>
@@ -699,7 +699,7 @@
                                     </f:facet>
 
                                     <h:panelGroup id="gpBillPreview">
-                                        <ez:inward_appointment_print reservation="#{appointmentController.reservation}" appointment="#{appointmentController.currentAppointment}"/>
+                                        <ez:inward_appointment_print reservation="#{appointmentController.roomAppointment ? appointmentController.reservation : null}" appointment="#{appointmentController.currentAppointment}"/>
                                     </h:panelGroup>
 
                                 </p:panel>
