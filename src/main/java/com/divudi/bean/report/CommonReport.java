@@ -14,6 +14,8 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.FeeType;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.BillsTotals;
+import com.divudi.core.entity.Payment;
+import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.data.reports.FinancialReport;
 import com.divudi.core.data.reports.PharmacyReports;
 import com.divudi.core.data.table.String1Value1;
@@ -77,6 +79,8 @@ public class CommonReport implements Serializable {
      */
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private PaymentFacade paymentFacade;
     @Inject
     private ReportTimerController reportTimerController;
 
@@ -2751,6 +2755,35 @@ public class CommonReport implements Serializable {
 
     }
 
+    /**
+     * Adds the Payment rows of the bills of the list that have no single
+     * method (Multiple Payment Methods or empty) to the method columns and to
+     * the totals. One query for the whole list (#26378).
+     */
+    private void addPaymentSplit(BillsTotals totals) {
+        if (totals == null || totals.getBills() == null) {
+            return;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (Bill b : totals.getBills()) {
+            if (b.getId() != null && (b.getPaymentMethod() == null || b.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods)) {
+                ids.add(b.getId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("ids", ids);
+        List<Payment> payments = paymentFacade.findByJpql("select p from Payment p where p.retired=false and p.bill.id in :ids", m);
+        if (payments == null) {
+            return;
+        }
+        for (Payment p : payments) {
+            totals.addSplit(p.getBill().getId(), p.getPaymentMethod(), p.getPaidValue());
+        }
+    }
+
     private double calValue(Bill billClass, BillType billType, PaymentMethod paymentMethod,
             Department fd, Department td) {
         String sql = "SELECT sum(b.netTotal+b.vat) "
@@ -3963,6 +3996,11 @@ public class CommonReport implements Serializable {
             getChannelRefundsAgent().setBills(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelRefundsAgent().setCredit(calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
 
+            // Bills with Multiple Payment Methods (or no method) show their Payment rows in the method columns (#26378)
+            addPaymentSplit(getChannelBilled());
+            addPaymentSplit(getChannelCancells());
+            addPaymentSplit(getChannelRefunds());
+
             //channel professional payment
             getChannelBilledProPayment().setBills(userBillsOwn(new BilledBill(), BillType.ChannelProPayment, getWebUser(), getDepartment()));
             getChannelBilledProPayment().setCard(calValue(new BilledBill(), BillType.ChannelProPayment, PaymentMethod.Card, getWebUser(), getDepartment()));
@@ -4633,6 +4671,11 @@ public class CommonReport implements Serializable {
 
             getChannelRefundsAgent().setBills(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelRefundsAgent().setCredit(calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
+
+            // Bills with Multiple Payment Methods (or no method) show their Payment rows in the method columns (#26378)
+            addPaymentSplit(getChannelBilled());
+            addPaymentSplit(getChannelCancells());
+            addPaymentSplit(getChannelRefunds());
 
             //channel professional payment
             getChannelBilledProPayment().setBills(userBillsOwn(new BilledBill(), BillType.ChannelProPayment, getWebUser(), getDepartment()));

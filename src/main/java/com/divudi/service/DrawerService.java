@@ -964,6 +964,10 @@ public class DrawerService {
             case OnlineSettlement:
                 canReturn = true;
                 break;
+            case PatientPoints:
+                // Points go back to the patient; no drawer money is needed.
+                canReturn = true;
+                break;
             case PatientDeposit:
                 canReturn = true;
                 break;

@@ -14,6 +14,7 @@
         <cc:attribute name="duplicate" type="java.lang.Boolean"/>
         <cc:attribute name="hosCopy" />
         <cc:attribute name="showProfessional"  type="java.lang.Boolean" default="true"/>
+        <cc:attribute name="headerText" />
     </cc:interface>
 
     <!-- IMPLEMENTATION -->
@@ -41,6 +42,20 @@
                         </h:panelGroup>
                     </h:panelGroup>
 
+                    <div style="font-size: 13px; width: 90%; margin-left: 5%; margin-right: 5%;" class="mb-2 text-end">
+                        <h:outputLabel style="font-size: 12px;" value=" VAT Reg. No. : #{configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}"/>
+                    </div>
+                    
+                    <h:panelGroup rendered="#{not empty cc.attrs.headerText}">
+                    <table class="headingPrinting" style="line-height: 1.1;">
+                        <tr>
+                            <td colspan="4">
+                                <h:outputLabel style="font-size: 16px!important;" value="#{cc.attrs.headerText}"/>
+                            </td>
+                        </tr>
+                    </table>
+                    </h:panelGroup>
+
                     <table class="headingPrinting" style="line-height: 1.1;">
 
                         <tr>
@@ -51,8 +66,8 @@
 
                         <tr>
                             <td colspan="4">
-                                <h:outputLabel class="mark" style="font-size: 18px;" value="**Hospital Bill**" rendered="#{cc.attrs.hosCopy eq true }"/>
-                                <h:outputLabel class="mark" style="font-size: 18px;" value="**Duplicate Bill**" rendered="#{cc.attrs.duplicate eq true}"/>
+                                <h:outputLabel class="mark" style="font-size: 16px!important;" value="**Hospital Bill**" rendered="#{cc.attrs.hosCopy eq true }"/>
+                                <h:outputLabel class="mark" style="font-size: 16px!important;" value="**Duplicate Bill**" rendered="#{cc.attrs.duplicate eq true}"/>
                             </td>
                         </tr>
                     </table>
@@ -117,15 +132,6 @@
                                 </span>
                             </h:panelGroup>
 
-                            <!-- Phone No -->
-                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1">
-                                <span style="width: 130px;">Phone No</span>
-                                <span style="width: 12px; text-align: center;">:</span>
-                                <span class="flex-fill ps-2">
-                                    <h:outputLabel value="#{cc.attrs.bill.patientEncounter.patient.person.mobile ne null and !cc.attrs.bill.patientEncounter.patient.person.mobile.equals('') ? cc.attrs.bill.patientEncounter.patient.person.mobile : 'N/A'}"/>
-                                </span>
-                            </h:panelGroup>
-
                             <!-- Guardian -->
                             <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1" rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Guardian', true)}">
                                 <span style="width: 130px;">Guardian</span>
@@ -146,6 +152,15 @@
                                 </span>
                             </div>
 
+                            <!-- Phone No -->
+                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1">
+                                <span style="width: 130px;">Phone No</span>
+                                <span style="width: 12px; text-align: center;">:</span>
+                                <span class="flex-fill ps-2">
+                                    <h:outputLabel value="#{cc.attrs.bill.patientEncounter.patient.person.mobile ne null and !cc.attrs.bill.patientEncounter.patient.person.mobile.equals('') ? cc.attrs.bill.patientEncounter.patient.person.mobile : 'N/A'}"/>
+                                </span>
+                            </h:panelGroup>
+
                             <!-- Discharged At -->
                             <div class="col-6 d-flex mb-1">
                                 <span style="width: 130px;">Discharged At</span>
@@ -161,24 +176,22 @@
 
                             <!-- Room -->
                             <div class="col-6 d-flex mb-1">
-                                <span style="width: 130px;">Room</span>
+                                <span style="width: 130px;">Room / Bed</span>
                                 <span style="width: 12px; text-align: center;">:</span>
                                 <span class="flex-fill ps-2">
                                     <h:outputLabel value="#{cc.attrs.bill.patientEncounter.currentPatientRoom.roomFacilityCharge.name}" />
                                 </span>
                             </div>
 
-                            <!-- Credit Company (Corporate Sponsor). An admission can have several
-                                 sponsors; they live in the EncounterCreditCompany collection, not in
-                                 the single Bill.creditCompany field, so all of them are listed here.
-                                 Rendered whenever the admission has a sponsor - the bill's own
-                                 payment method does not decide whether a sponsor exists. -->
+                            <!-- Payment Type. A credit admission shows all its credit companies
+                                 (from the EncounterCreditCompany collection); any other admission
+                                 shows its payment method. Hidden when there is nothing to show. -->
                             <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1"
-                                          rendered="#{not empty bhtSummeryController.creditCompanyNamesForPrint(cc.attrs.bill)}">
-                                <span style="width: 130px;">Credit Company</span>
+                                          rendered="#{not empty bhtSummeryController.findThePaymentTypeForFinalBillPrint(cc.attrs.bill)}">
+                                <span style="width: 130px;">Payment Type</span>
                                 <span style="width: 12px; text-align: center;">:</span>
                                 <span class="flex-fill ps-2" style="min-width: 0; white-space: normal; word-break: break-word;">
-                                    <h:outputLabel value="#{bhtSummeryController.creditCompanyNamesForPrint(cc.attrs.bill)}" />
+                                    <h:outputLabel value="#{bhtSummeryController.findThePaymentTypeForFinalBillPrint(cc.attrs.bill)}" />
                                 </span>
                             </h:panelGroup>
 
@@ -1106,7 +1119,7 @@
                             <h:panelGroup rendered="#{cc.attrs.bill.discount ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
                                 <tr>
                                     <td colspan="3" style="text-align: left;font-size: 12px;">
-                                        <h:outputLabel value="Discount Comment: "/><h:outputText value="#{cc.attrs.bill.discountCommentText}"/>
+                                        <h:outputText value="#{cc.attrs.bill.discountCommentText}"/>
                                     </td>
                                 </tr>
                             </h:panelGroup>
@@ -1297,7 +1310,7 @@
                         </h:panelGroup>
                     </div>
 
-                    <div class="row mt-4 #{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Prepared By Signature On Left', false) ? 'flex-row-reverse' : ''}" style="font-size: 11px;">
+                    <div class="row mt-5 #{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Prepared By Signature On Left', false) ? 'flex-row-reverse' : ''}" style="font-size: 11px; margin-top: 80px!important;">
                         <div class="col-5">
                             <div class="d-grid justify-content-center">
                                 <h:outputLabel value="-----------------------------" />
@@ -1314,7 +1327,7 @@
                         </div>
                     </div>
 
-                    <div class="row" style="font-size: 11px;">
+                    <div style="font-size: 13px; width: 90%; margin-left: 5%; margin-right: 5%;" class="mb-2 text-end">
                         <div class="col-12">
                             <bi:generatedApprovedStamp bill="#{cc.attrs.bill}"/>
                         </div>

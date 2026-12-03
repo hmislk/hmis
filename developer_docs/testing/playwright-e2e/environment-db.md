@@ -284,7 +284,7 @@ Logging into the local app with a production login fails with "Invalid User! Log
 
 Never change the password of the developer's own account to fix this. Use the shared local QA user instead. See [Local test logins](../local-test-logins.md).
 
-If the QA user cannot log in, check its stored hash first. Then clear the app cache: disable and enable the app. The app keeps `WebUser` in its EclipseLink L2 cache, and a direct SQL write does not clear that cache. If it still fails, create or fix the QA user yourself and post the change on the team hub.
+If the QA user cannot log in, check its stored hash first. Then clear the app cache: restart the domain (`stop-domain`, then `start-domain`), never `disable` + `enable` ([why](privileges-config.md#97-dont-disable--enable-the-app-to-clear-the-l2-cache--restart-the-domain)). The app keeps `WebUser` in its EclipseLink L2 cache, and a direct SQL write does not clear that cache. If it still fails, create or fix the QA user yourself and post the change on the team hub.
 
 
 ## 102. A local "Unknown column" 500 is schema drift — use the app's own migration page

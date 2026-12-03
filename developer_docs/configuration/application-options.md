@@ -80,7 +80,8 @@ A print or settings dialog must use the **same** controller as the page or templ
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `OPD Billing - Clear Referring Doctor on New Bill`              | Boolean   | `true`  | When true, clears the referring doctor and referring institution when starting a new OPD bill. When false, the values are preserved across consecutive bills. |
-| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status` (which only controls the read-only status badge/toggle shown during patient registration). See issue #22311. |
+| `Save the Patient with Patient Status`                           | Boolean   | `false` | Shows the "Patient is Local / Patient is Foreigner" toggle in the patient details of OPD billing. It does not decide where the Local/Foreigner state is read or saved: on the OPD billing pages (pre-bill, tab pre-bill, OPD bill, OPD order, cashier settle) the state always comes from the patient record, and a change is saved on the patient (#26493). |
+| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status`. See issue #22311. |
 | `OPD Bill Display Fee Breakdown - Five Five Custom 4`           | Boolean   | `false` | When `true`, the OPD 5x5 Custom 4 bill (`ezcomp/prints/five_five_opd_bill_custom_4.xhtml`) prints each item's fees as sub-rows under the item (fee name and amount; a staff fee shows the staff name; fees collected by the doctor show the collected-by-the-doctor note). When `false`, the item row only. Independent of `OPD Bill Display Fee Breakdown`, which is read by the 5x5 with-headings bill. |
 | `OPD Bill Print - Show Doctor Name on Fee Lines`                | Boolean   | `true`  | Applies only to bills whose `billTypeAtomic.serviceType` is `OPD` (OPD, batch, package, cancel and refund bills). Inward, collecting centre, agency, channelling and any bill with no `billTypeAtomic` always show the name, even when the same print component is used. When `true`, the fee breakdown line of a doctor fee and the "Collected by the Doctor" line show the doctor name. When `false`, both lines show the fee name instead ("Fee" or "Doctor fee" if the fee has no name): `<fee name> — Collected by the Doctor` and `<fee name>: collected by the doctor`. Amounts, totals and the Ref. Doctor line do not change. The OPD test is in each of `five_five_opd_bill_custom_4`, `five_five_paper_with_headings` (staff fee sub-row) and the shared `opd_fee_collected_by_doctor_note`. |
 
@@ -89,6 +90,12 @@ A print or settings dialog must use the **same** controller as the page or templ
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `Inward Administrative Discharge - Require Nursing Discharge`   | Boolean   | `true`  | Controls whether `BhtSummeryController.checkDischargeTime()` requires `PatientEncounter.isNursingDischarged()` before allowing administrative discharge (the "Discharge" action on the Interim Bill) for room-charged admissions. Some hospitals do not use the nursing discharge workflow; setting this to `false` for those institutions lets administrative discharge proceed without it. See issue #22607. |
+
+## Inpatient Payment Warning
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inpatient Payment - Warn When Payment Is Less Than Patient Due` | Boolean | `false` | When `true`, a warning (never a stop) shows when the payment is less than the patient's due amount by 1.00 or more. It shows on Make a Payment only: under the Cash paying amount as it is changed, and after any payment is saved. The due is the final bill due that Make a Payment uses (the credit company share is never counted); it is read from the database. The warning clears when the BHT or the payment method changes. The action always completes. Shared check: `PatientDueWarning`. See issue #26403. |
 
 ## Inward Professional Fees
 
@@ -302,6 +309,7 @@ Read in `resources/inward/bill/finalBillCustomBill4.xhtml`, so it applies wherev
 | `Inward Final Bill - Custom Bill 4 - Show Payments On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows Paid By Patient, Paid By Company and Total Paid. The Due lines (Due from company, Due Amount) stay hidden. When `false` these copies show no payments. Copies with professional fees are not affected. |
 | `Inward Final Bill - Custom Bill 4 - Show Payments And Due Amounts On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows the paid lines and the Due lines (Due from company, Due Amount). The amounts are for the whole bill, as on copies with professional fees, so they do not match the totals on these copies. Switch it on only for a hospital that asks for this. It works with or without the option above. Copies with professional fees are not affected. |
 | `Inward Final Bill - Custom Bill 4 - Calculate Totals And Due From Hospital Charges On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees: Total is the sum of the saved charge lines other than professional charges, Net Total is that Total less the bill discount, and Due Amount is that Net Total less Total Paid (it can be negative). The Due Amount line shows only with the option above on. When off, Due Amount is for the whole bill. A "Due from Patient" line on its own (the whole-bill due) is replaced by the Due Amount line on these copies. Copies with professional fees, and bills with a company due line, do not change. |
+| `Inward - Show Balance Below This Amount As Zero` | Double (application scope) | `1.0` | An inward balance (due or refund due) whose absolute value is below this amount is shown as 0.00. Used on the Interim Bill and Final Bill pages, the Inward Payment page Due Amount box, Custom Bill 3 and the raw-text final bill print. Display only: saved totals, bills and payment limits keep the exact value. Set `0` to show every balance as it is. |
 
 ## Inward VAT per charge type
 
@@ -318,8 +326,20 @@ Set the rate at: Administration → Manage Inpatient Services → tab Charge Typ
 
 never change the meaning of an existing config key (no added/removed `!`, no new default). Hospitals store a value per key; create a new key whose name says what `true` does. CI `config-semantics-guard` fails PRs that do this.
 
+## Error page
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Error Report - Support Email Address` | Short text (application scope) | blank | One email address. When a user clicks Report Error on the error page, the system queues one email to this address. The email holds only the reference number (for example `ERR-2026-000123`) and tells support to open Administration > Error Log. It never holds the error message, stack trace, the user's note or patient data. Blank, or a value that is not one plain address, sends no email. A failed email never affects the error page or the report. The row is not created until an administrator adds it on the application options page. |
+
 ## Two-factor login
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users` | Boolean | `false` | When `true`, and both `Enable authenticator app two-factor login` and `Require authenticator app two-factor login for all users` are on, name-and-password logins (lab analysers, middleware, channelling API) are accepted only for accounts ticked as Service account on Manage User. When `false`, the "all users" switch does not affect those logins. See `developer_docs/deployment/two-factor-login-server-setup.md`. |
+
+## Loyalty Points
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Loyalty Points - Enabled` | Boolean | `false` | When `true`, OPD bills settled with a non-credit payment earn loyalty points for a patient who has a membership scheme with a rate set (Membership Administration, Loyalty Point Rates). The payment method Patient Points then spends points on OPD billing, and OPD cancel and return take back or return points. When `false`, nothing changes. See `developer_docs/billing/loyalty-points.md` and issue #25848. |

@@ -1298,6 +1298,7 @@ public enum Privileges {
     ReportsSpecialityWiseDemograhicData("Reports Page - 3. Speciality Wise Demographic Data"),
     ReportsVisitHistory("Reports Page - 4. Visit History"),
     ManageMaintenanceWindows("Manage Maintenance Windows"),
+    ErrorLog("Error Log"),
     //</editor-fold>
     //<editor-fold defaultstate="collapsed" desc="OPD Credit Company Claims (#25847)">
     OpdCreditClaimCreate("OPD Credit Claim - Create"),
@@ -1315,6 +1316,9 @@ public enum Privileges {
     //<editor-fold defaultstate="collapsed" desc="Patient Complaints (#25886)">
     PatientComplaintHandle("Patient Complaints - Handle (view register, assign, respond, change status, close)"),
     PatientComplaintCreate("Patient Complaints - Record On-site Complaint"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
+    LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
     //</editor-fold>
     ;
 
