@@ -250,6 +250,10 @@ class HelperTests(unittest.TestCase):
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
 
+    def test_subst_bodies_reads_ansi_c_quotes(self):
+        self.assertEqual(self.m.subst_bodies("echo $'\\'' $(id) '"), ["id"])
+        self.assertEqual(self.m.subst_bodies("echo $'a $(id) b'"), [])
+
     def test_path_is_normalised(self):
         self.assertEqual(self.m.norm_path("a//b/"), "a/b")
         self.assertEqual(self.m.norm_path("a%2Fb"), "a/b")
@@ -560,6 +564,89 @@ class GeneralTests(Base):
     def test_other_commands_pass(self):
         for c in ("ls -la", "mvn -q compile", "echo hello && pwd", ""):
             self.allow(c)
+
+
+SHA40 = "a" * 40
+SUBJECT = "'Hardening, tracked under #26462 (#26464)'"
+
+
+class FalsePositiveTests(Base):
+    """Safe commands that mention the merge word only as data, or quote punctuation, are allowed."""
+
+    def full(self, method):
+        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", SHA40,
+                                           "--subject", SUBJECT, "--body-file", "/home/x/body.txt"])
+
+    def test_quoted_subject_squash_and_merge(self):
+        for m in ("--squash", "--" + MERGE_WORD, "--rebase"):
+            self.allow(self.full(m), base="development")
+            self.deny(self.full(m), base="master")
+            self.deny(self.full(m), gh=GH_FAIL)
+            self.deny(self.full(m), gh=GH_EMPTY)
+
+    def test_quoted_values_never_hide_syntax(self):
+        c = merge_cmd("5", "--squash")
+        for extra in ("--subject \"$(id)\"", "--subject \"`id`\"", "--subject x(y", "--subject 'a'; echo hi",
+                      "--subject 'a' && echo hi", "--subject \"a\\\"b\" | cat", "--admin", "--auto",
+                      "--subject 'x' --admin", "--subject=x --auto", "--body-file $F", "--subject 'unclosed"):
+            self.deny(c + " " + extra, base="development")
+
+    def test_merge_word_in_data_argument(self):
+        w = MERGE_WORD
+        for c in ("node ~/.claude/hooks/devhub-mcp-call.js claim_task '{\"notes\":\"the %s was slow\"}'" % w,
+                  "for h in a b; do node ~/.claude/hooks/devhub-mcp-call.js send_message "
+                  "\"$(jq -n --arg to $h '{to:$to,text:\"PR 5 %sd, %s done\"}')\"; done" % (w, w),
+                  "echo \"the %s was slow\" $X" % w,
+                  "X=$(date); echo \"%s $X\"" % w):
+            self.allow(c)
+
+    def test_field_names_with_merge_prefix(self):
+        for c in ("gh pr view 26458 --json %sStateStatus" % MERGE_WORD,
+                  "gh pr view 5 --json state,%sCommit" % MERGE_WORD,
+                  "SHA=$(gh pr view 5 --json headRefOid -q .headRefOid); gh pr view 5 --json %sable" % MERGE_WORD):
+            self.allow(c)
+
+    def test_gh_api_read_in_loops(self):
+        p = "repos/hmislk/hmis/commits/%s/check-runs" % SHA40
+        self.allow("until [ \"$(gh api %s --jq '.check_runs|length')\" -gt 0 ]; do sleep 5; done" % p)
+        self.allow("for s in 1 2; do gh api %s --jq '.check_runs[]|.name' ; X=$(date); echo $X; done" % p)
+
+    def test_inline_code_with_variable_and_merge_word(self):
+        w = MERGE_WORD
+        for c in ("node -e \"$V\"; echo %s" % w, "python3 -c \"$C\" %s" % w, "ruby -e \"$C\" %s" % w,
+                  "perl -e \"$C\"; echo %s" % w, "php -r \"$C\" %s" % w, "bash -c \"$C\" %s" % w,
+                  "node --eval \"$V\" %s" % w, "node -p \"$V\" %s" % w):
+            self.deny(c)
+        self.allow("node x.js '{\"notes\":\"%s\"}'" % w)
+
+    def test_still_refused(self):
+        w = MERGE_WORD
+        for c in ("gh pr $X 5 --squash", "X=%s; gh pr $X 5" % w, "gh api $P -X PUT", "$X pr %s 5 --squash" % w,
+                  "C='gh pr %s 5 --squash'; bash -c \"$C\"" % w, "C='gh pr %s 5'; eval $C" % w,
+                  "gh api $(echo repos/o/r/pulls/5/%s) -X PUT" % w, "gh pr $(echo %s) 5 --squash" % w,
+                  "node x.js \"$(gh pr %s 5 --squash)\"" % w, "node x.js \"$(gh api $P -X PUT)\"",
+                  "echo \"$(gh pr $X 5)\" %s" % w, "node x.js \"$($X pr %s 5)\"" % w,
+                  "node x.js \"$(gh api -X PUT repos/o/r/pulls/5/%s)\"" % w,
+                  "gh api graphql -f query='mutation{%sPullRequest(input:{pullRequestId:\"x\"}){id}}'" % w,
+                  "git add -A", "git add .", "git push --force origin x", "ssh h 'grep x domain.xml'"):
+            self.deny(c)
+        self.deny("gh api -X PUT repos/o/r/pulls/5/%s" % MERGE_WORD, base="development")
+
+    def test_program_from_variable_with_word_from_data(self):
+        """The program comes from a variable; the word reaches it through an assignment, a file or printf -v."""
+        w = MERGE_WORD
+        api = "api -X PUT repos/o/r/pulls/5/"
+        for c in ("G=gh; M=%sd; $G pr ${M%%d} 5 --admin" % w,
+                  "M=%sd; $(which gh) pr ${M%%d} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H pr ${M%%able} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H %s${M%%able}" % (w, api),
+                  "G=g; H=h; echo $'\\'' $($G$H pr %s 5 --admin) '" % w,
+                  "G=g; H=h; echo $'\\'' $($G$H %s%s) '" % (api, w),
+                  "G=g; H=h; echo %s > f; $G$H pr $(cat f) 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H pr $M 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H %s$M" % (w, api)):
+            self.deny(c)
+
 
 
 if __name__ == "__main__":
