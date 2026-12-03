@@ -52,13 +52,13 @@ GH_FAIL = fake_gh("fail")
 GH_EMPTY = fake_gh("empty")
 
 
-def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash"):
+def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
     env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base,
                 "GH_LOG": os.path.join(TMP, "gh.log")})
     env.update(extra_env or {})
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
-        {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": TMP}),
+        {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": cwd or TMP}),
         capture_output=True, text=True, env=env, timeout=30)
     return p.returncode, p.stderr
 
@@ -171,6 +171,72 @@ class MergeTests(Base):
                   "gh api repos/o/r/pulls/12", "gh api repos/o/r/pulls/12/comments",
                   "git merge origin/development"):
             self.allow(c, base="master")
+
+
+DEVHUB = "buddhika75/dev-hub"
+
+
+class DevHubTests(Base):
+    """Merges and pushes to master are allowed only for the private dev-hub repo."""
+
+    def test_explicit_repo_flag_allowed(self):
+        for extra in (["-R", DEVHUB], ["--repo", DEVHUB], ["--repo=" + DEVHUB], ["-R", "https://github.com/" + DEVHUB]):
+            self.allow(merge_cmd("145", "--merge", extra), base="master")
+
+    def test_url_allowed(self):
+        self.allow(merge_cmd("https://github.com/%s/pull/145" % DEVHUB, "--merge"), base="master")
+
+    def test_hmis_master_still_refused(self):
+        self.deny(merge_cmd("5", "--merge"), base="master")
+        self.deny(merge_cmd("5", "--merge", ["-R", "hmislk/hmis"]), base="master")
+        self.deny(merge_cmd("https://github.com/hmislk/hmis/pull/5", "--merge"), base="master")
+
+    def test_look_alike_repos_refused(self):
+        for r in ("buddhika75/dev-hub-evil", "someone/dev-hub", "buddhika75/dev-hub2", "xbuddhika75/dev-hub",
+                  "evil.com/buddhika75/dev-hub", "buddhika75/dev-hub/x"):
+            self.deny(merge_cmd("5", "--merge", ["-R", r]), base="master")
+        self.deny(merge_cmd("https://github.com/someone/dev-hub/pull/5", "--merge"), base="master")
+        self.deny(merge_cmd("https://github.com/buddhika75/dev-hub-evil/pull/5", "--merge"), base="master")
+
+    def test_flag_and_url_must_agree(self):
+        url = "https://github.com/hmislk/hmis/pull/5"
+        self.deny(merge_cmd(url, "--merge", ["-R", DEVHUB]), base="master")
+        self.deny(merge_cmd("https://github.com/%s/pull/5" % DEVHUB, "--merge", ["-R", "hmislk/hmis"]), base="master")
+
+    def test_chained_command_refused(self):
+        a = merge_cmd("1", "--merge", ["-R", DEVHUB])
+        for sep in ("; ", " && ", " | "):
+            self.deny(a + sep + merge_cmd("2", "--merge"), base="master")
+        self.deny("cd /x && " + a, base="master")
+
+    def test_admin_and_auto_still_refused(self):
+        self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--admin"]), base="master")
+        self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--auto"]), base="master")
+
+    def test_cwd_form_uses_gh_repo_view(self):
+        # The stub prints $BASE for any gh call: it names the repo gh resolves for the cwd.
+        self.allow(merge_cmd("1", "--merge"), base=DEVHUB)
+        self.deny(merge_cmd("1", "--merge"), base="master")
+        self.deny(merge_cmd("1", "--merge"), gh=GH_FAIL)
+
+    def test_push_to_devhub_master(self):
+        for url, ok in (("https://github.com/%s.git" % DEVHUB, True), ("git@github.com:%s.git" % DEVHUB, True),
+                        ("https://github.com/hmislk/hmis.git", False),
+                        ("https://github.com/%s-evil.git" % DEVHUB, False),
+                        ("git@evil:%s.git" % DEVHUB, False)):
+            d = tempfile.mkdtemp(prefix="devhub-push-", dir=TMP)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
+            for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d):
+                rc, _ = run(c, cwd=d)
+                self.assertEqual(rc, 0 if ok else 2, "%s -> %s" % (c, url))
+            rc, _ = run("git push --force origin master", cwd=d)
+            self.assertEqual(rc, 2)
+            rc, _ = run("git -c remote.origin.pushurl=x push origin master", cwd=d)
+            self.assertEqual(rc, 2)
+        self.allow("git push https://github.com/%s.git master" % DEVHUB)
+        self.deny("git push origin master")  # cwd has no repo: not provable
+        self.deny("git push upstream master")
 
 
 class AddTests(Base):
