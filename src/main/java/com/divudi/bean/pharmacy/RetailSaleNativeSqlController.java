@@ -160,6 +160,8 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     private double balance;
     private PaymentMethod paymentMethod = PaymentMethod.Cash;
     private PaymentScheme paymentScheme;
+    // True when the bill gross is below the scheme minimum bill value: the bill has no discount at all (#26449).
+    private boolean schemeDiscountWithheld;
     private PaymentMethodData paymentMethodData;
     private Staff toStaff;
     private Institution toInstitution;
@@ -509,8 +511,16 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
         }
 
         // Ensure discounts reflect current payment scheme before building the bill
+        schemeDiscountWithheld = false;
         recalculateDiscountsForAll();
         calTotal();
+        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+                    + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
+            return null;
+        }
 
         // For Multiple Payment Methods, the entered components must cover the net
         // total (and balance-backed components must have sufficient balance)
@@ -550,6 +560,9 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
             billPreview = true;
             billSettlingStarted = false;
             JsfUtil.addSuccessMessage("Bill settled successfully.");
+            if (minimumBillValueNotice != null) {
+                JsfUtil.addSuccessMessage(minimumBillValueNotice);
+            }
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Native retail sale settle failed", e);
             billSettlingStarted = false;
@@ -865,6 +878,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     // -----------------------------------------------------------------------
 
     public void addBillItem() {
+        clearSchemeDiscountWithheld();
         stockShortageMessage = null;
         if (stockDto == null || selectedStockId == null || stockDto.getItemId() == null) {
             JsfUtil.addErrorMessage("No stock selected.");
@@ -1164,6 +1178,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     // -----------------------------------------------------------------------
 
     public void onEdit(RowEditEvent<BillItemData> event) {
+        clearSchemeDiscountWithheld();
         BillItemData bid = event.getObject();
         if (bid.getQty() <= 0) {
             bid.setQty(0);
@@ -1199,6 +1214,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     }
 
     public void removeBillItem(BillItemData bid) {
+        clearSchemeDiscountWithheld();
         if (billItemDataList != null) {
             billItemDataList.remove(bid);
         }
@@ -1333,6 +1349,43 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     // Totals
     // -----------------------------------------------------------------------
 
+    /**
+     * Minimum bill value of the discount scheme (#26449). If the bill gross (before discount) is below
+     * the scheme minimum, the bill has no discount at all and the totals are worked out again.
+     * Returns the notice to show after a successful settle, or null when the discount stays.
+     */
+    private String applySchemeMinimumBillValue() {
+        schemeDiscountWithheld = false;
+        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(paymentScheme, getPreBill().getTotal())) {
+            return null;
+        }
+        schemeDiscountWithheld = true;
+        recalculateDiscountsForAll();
+        calTotal();
+        return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
+                + String.format("%.2f", getPreBill().getNetTotal()) + ".";
+    }
+
+    // True when the payment already entered still covers the net total after the discount is removed.
+    private boolean paymentCoversNewNetTotal() {
+        double newNet = getPreBill().getNetTotal();
+        if (paymentMethod == PaymentMethod.Cash) {
+            return !configOptionApplicationController.getBooleanValueByKey(
+                    "Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)
+                    || cashPaid >= newNet;
+        }
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
+    }
+
+    // The bill changed (item, quantity, scheme or payment method): work out the scheme discount again at the next settle.
+    private void clearSchemeDiscountWithheld() {
+        if (schemeDiscountWithheld) {
+            schemeDiscountWithheld = false;
+            recalculateDiscountsForAll();
+            calTotal();
+        }
+    }
+
     public void calTotal() {
         double netTot = 0.0;
         double grossTot = 0.0;
@@ -1352,6 +1405,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     }
 
     public void listnerForPaymentMethodChange() {
+        schemeDiscountWithheld = false;
         recalculateDiscountsForAll();
         calTotal();
     }
@@ -1379,6 +1433,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
     }
 
     public void replaceSelectedSubstitute() {
+        clearSchemeDiscountWithheld();
         if (itemDataForSubstitution == null || selectedSubstituteStock == null
                 || selectedSubstituteStock.getStockId() == null) {
             JsfUtil.addErrorMessage("Please select a substitute stock.");
@@ -1476,6 +1531,16 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
             return;
         }
         for (BillItemData bid : billItemDataList) {
+            if (schemeDiscountWithheld) {
+                // The bill has no discount: set it without the item lookup, also for a line with no item id.
+                double withheldGross = Math.abs(bid.getGrossValue());
+                double withheldQty = Math.abs(bid.getQty());
+                bid.setDiscountPercent(0.0);
+                bid.setDiscountValue(0.0);
+                bid.setNetValue(-withheldGross);
+                bid.setNetRate(withheldQty > 0 ? withheldGross / withheldQty : bid.getRate());
+                continue;
+            }
             if (bid.getItemId() == null) continue;
             try {
                 Item itemRef = itemFacade.find(bid.getItemId());
@@ -1542,6 +1607,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
         balance = 0.0;
         paymentMethod = PaymentMethod.Cash;
         paymentScheme = null;
+        schemeDiscountWithheld = false;
         paymentMethodData = null;
         toStaff = null;
         toInstitution = null;
@@ -1785,7 +1851,10 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }

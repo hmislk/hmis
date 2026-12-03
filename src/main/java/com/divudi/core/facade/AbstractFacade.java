@@ -27,6 +27,7 @@ import javax.persistence.TemporalType;
 import javax.persistence.TypedQuery;
 import javax.persistence.criteria.ParameterExpression;
 import javax.persistence.criteria.Predicate;
+import org.eclipse.persistence.config.QueryHints;
 import org.eclipse.persistence.descriptors.ClassDescriptor;
 import org.eclipse.persistence.jpa.JpaHelper;
 
@@ -813,6 +814,30 @@ public abstract class AbstractFacade<T> {
         return qry.getResultList();
     }
 
+    public List<T> findByJpql(String jpql, Map<String, Object> parameters, boolean withoutCache) {
+        TypedQuery<T> qry = getEntityManager().createQuery(jpql, entityClass);
+        if (withoutCache) {
+            qry.setHint("javax.persistence.cache.storeMode", "REFRESH");
+            qry.setHint("javax.persistence.cache.retrieveMode", "BYPASS");
+        }
+        for (Map.Entry<String, Object> m : parameters.entrySet()) {
+            String pPara = m.getKey();
+            if (m.getValue() instanceof Date) {
+                qry.setParameter(pPara, (Date) m.getValue(), TemporalType.DATE);
+            } else {
+                qry.setParameter(pPara, m.getValue());
+            }
+        }
+        List<T> ts;
+        try {
+            ts = qry.getResultList();
+        } catch (Exception e) {
+            logSwallowedQueryFailure("findByJpql", jpql, e);
+            ts = new ArrayList<>();
+        }
+        return ts;
+    }
+
     // ChatGPT contributed - 2025-05
     public List<T> findByJpqlWithRange(String jpql, int startPosition, int maxResults) {
         return getEntityManager()
@@ -877,6 +902,46 @@ public abstract class AbstractFacade<T> {
         qry.setFirstResult(Math.max(startPosition, 0));
         qry.setMaxResults(Math.max(maxResults, 1));
         return qry.getResultList();
+    }
+
+    /**
+     * Runs the query and lets any failure propagate, unlike the findLightsByJpql
+     * family, which logs the failure and returns an empty list. Use where an empty
+     * result would be read as "nothing found" and let an unsafe action go ahead.
+     */
+    public List<?> findLightsByJpqlStrict(String jpql, Map<String, Object> parameters) {
+        Query qry = getEntityManager().createQuery(jpql);
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            qry.setParameter(entry.getKey(), entry.getValue());
+        }
+        return qry.getResultList();
+    }
+
+    /**
+     * Same as {@link #findLightsByJpql(String, Map, TemporalType, int)} but a query
+     * failure propagates instead of being turned into an empty list.
+     */
+    public List<?> findLightsByJpqlStrict(String jpql, Map<String, Object> parameters, TemporalType tt, int maxRecords) {
+        Query qry = getEntityManager().createQuery(jpql);
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            if (entry.getValue() instanceof Date) {
+                qry.setParameter(entry.getKey(), (Date) entry.getValue(), tt);
+            } else {
+                qry.setParameter(entry.getKey(), entry.getValue());
+            }
+        }
+        qry.setMaxResults(maxRecords);
+        return qry.getResultList();
+    }
+
+    /** Single count result; any query failure propagates (findLongByJpql returns 0 instead). */
+    public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
+        TypedQuery<Long> qry = getEntityManager().createQuery(jpql, Long.class);
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            qry.setParameter(entry.getKey(), entry.getValue());
+        }
+        Long n = qry.getSingleResult();
+        return n == null ? 0L : n;
     }
 
     public List<?> findLightsByJpql(String jpql) {
@@ -1243,6 +1308,46 @@ public abstract class AbstractFacade<T> {
                 qry.setParameter(pPara, pVal);
             }
 
+        }
+        return qry.getResultList();
+    }
+
+    /**
+     * Same as {@link #findByJpql(String, Map, TemporalType)}, and also loads
+     * the given relationship paths in the same query with outer joins
+     * (EclipseLink left-join-fetch). A row is never dropped when a link on a
+     * path is null.
+     *
+     * <p>Use it for a list that a page shows, so the page does not lazy-load
+     * these links later, after the transaction has ended, from an object that
+     * came from the shared cache (#26395). Each path starts with the root
+     * alias of the query, for example {@code "bf.bill.patient"}.</p>
+     */
+    public List<T> findByJpqlWithLeftJoinFetch(String jpql, Map<String, Object> parameters, TemporalType tt, String... leftJoinFetchPaths) {
+        return findByJpqlWithLeftJoinFetch(jpql, parameters, tt, 0, leftJoinFetchPaths);
+    }
+
+    /**
+     * Same as {@link #findByJpqlWithLeftJoinFetch(String, Map, TemporalType, String...)},
+     * limited to {@code maxRecords} rows when it is greater than zero.
+     */
+    public List<T> findByJpqlWithLeftJoinFetch(String jpql, Map<String, Object> parameters, TemporalType tt, int maxRecords, String... leftJoinFetchPaths) {
+        TypedQuery<T> qry = getEntityManager().createQuery(jpql, entityClass);
+        for (Map.Entry<String, Object> m : parameters.entrySet()) {
+            Object pVal = m.getValue();
+            if (pVal instanceof Date) {
+                qry.setParameter(m.getKey(), (Date) pVal, tt);
+            } else {
+                qry.setParameter(m.getKey(), pVal);
+            }
+        }
+        if (leftJoinFetchPaths != null) {
+            for (String path : leftJoinFetchPaths) {
+                qry.setHint(QueryHints.LEFT_FETCH, path);
+            }
+        }
+        if (maxRecords > 0) {
+            qry.setMaxResults(maxRecords);
         }
         return qry.getResultList();
     }

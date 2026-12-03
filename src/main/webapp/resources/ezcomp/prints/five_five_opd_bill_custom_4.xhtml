@@ -1,10 +1,12 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:prints="http://xmlns.jcp.org/jsf/composite/ezcomp/prints"
       xmlns:cc="http://xmlns.jcp.org/jsf/composite"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:c="http://xmlns.jcp.org/jsp/jstl/core"
       xmlns:p="http://primefaces.org/ui">
 
     <cc:interface>
@@ -27,6 +29,8 @@
 
         <!-- Composite Component Implementation -->
         <cc:implementation>
+            <!-- Reversal prints (cancellation or refund) show every amount as negative. Stored data is not changed. -->
+            <c:set var="c4Reversal" value="#{cc.attrs.bill.billTypeAtomic.billCategory eq 'CANCELLATION' or cc.attrs.bill.billTypeAtomic.billCategory eq 'REFUND'}" />
             <h:panelGroup rendered="#{!configOptionApplicationController.getBooleanValueByKey('Enable OPD 5x5 Custom 4 Bill Header',false)}" >
                 <h:outputStylesheet library="css" name="five_eight_bill.css" />
             </h:panelGroup>
@@ -47,6 +51,15 @@
                 }
                 .receipt-table th:last-child {
                     text-align: right;
+                }
+                .info-table .info-label {
+                    padding: 2px;
+                    white-space: nowrap;
+                }
+                .info-table .info-colon {
+                    width: 8px;
+                    padding: 2px 4px;
+                    text-align: center;
                 }
             </style>
 
@@ -76,38 +89,70 @@
                     <br/>
                     <h:outputLabel value="**Duplicate**"  rendered="#{cc.attrs.duplicate eq true}" />
                     <h:outputLabel value="**Cancelled**"  rendered="#{cc.attrs.bill.cancelled eq true}" />
+                    <!-- Cancellation and refund bills carry their own title. Their stored values are already negative. -->
+                    <h:outputLabel value="OPD BILL CANCELLATION"  rendered="#{cc.attrs.bill.billTypeAtomic.billCategory eq 'CANCELLATION'}" />
+                    <h:outputLabel value="OPD BILL REFUND"  rendered="#{cc.attrs.bill.billTypeAtomic.billCategory eq 'REFUND'}" />
                 </div>
 
-                <!-- Patient and Bill Information Table -->
+                <!-- Patient and Bill Information Table: label | : | value | gap | label | : | value -->
                 <table class="info-table mt-2">
 
+                    <h:panelGroup rendered="#{cc.attrs.bill.patient ne null}" >
+                        <tr>
+                            <td class="info-label" style="font-size: 12px; font-weight: 700;">Patient Name</td>
+                            <td class="info-colon" style="font-weight: 700;">:</td>
+                            <td style="padding: 2px; font-size: 14px; font-weight: 700;" colspan="5">
+                                <h:outputLabel value="#{cc.attrs.bill.patient.person.nameWithTitle}" rendered="#{sessionController.applicationPreference.changeTextCasesPatientName ne 'UPPERCASE'}"/>
+                                <h:outputLabel value="#{cc.attrs.bill.patient.person.capitalNameWithTitle}" rendered="#{sessionController.applicationPreference.changeTextCasesPatientName eq 'UPPERCASE'}"/>
+                            </td>
+                        </tr>
+                    </h:panelGroup>
+
                     <tr>
-                        <td style="padding: 2px; font-size: 12px;font-weight: 700;">Bill No</td>
+                        <td class="info-label">
+                            <h:outputText value="Age / Sex" rendered="#{cc.attrs.bill.patient.person.ageAsShortString ne null}"/>
+                        </td>
+                        <td class="info-colon">
+                            <h:outputText value=":" rendered="#{cc.attrs.bill.patient.person.ageAsShortString ne null}"/>
+                        </td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{empty cc.attrs.bill.patient.person.ageAsShortString ? 'N/A' : cc.attrs.bill.patient.person.ageAsShortString} / #{cc.attrs.bill.patient.person.sex.label}" rendered="#{cc.attrs.bill.patient.person.ageAsShortString ne null}"/>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label" style="font-size: 12px; font-weight: 700;">Bill No</td>
+                        <td class="info-colon" style="font-weight: 700;">:</td>
                         <td style="padding: 2px; font-size: 14px; font-weight: 700;">#{cc.attrs.bill.deptId}</td>
-                        <td style="padding: 2px;" class="spacer"></td>
-                        <h:panelGroup rendered="#{cc.attrs.bill.patientEncounter eq null}" >
-                            <td style="padding: 2px;">Payment </td>
-                            <td style="padding: 2px;" colspan="4">
-                                <h:outputLabel value="#{cc.attrs.bill.paymentMethod}"/>
-                            </td>
-                        </h:panelGroup>
-                        <h:panelGroup rendered="#{cc.attrs.bill.patientEncounter ne null}" >
-                            <td style="padding: 2px;">BHT No  </td>
-                            <td style="padding: 2px;" colspan="4">
-                                <h:outputLabel style="font-size: 14px;" value="#{cc.attrs.bill.patientEncounter.bhtNo}"/>
-                            </td>
-                        </h:panelGroup>
                     </tr>
 
                     <tr>
-                        <td  style="padding: 2px;">Bill Date</td>
-                        <td  style="padding: 2px;">
+                        <td class="info-label">
+                            <h:outputText value="Payment" rendered="#{cc.attrs.bill.patientEncounter eq null}"/>
+                            <h:outputText value="BHT No" rendered="#{cc.attrs.bill.patientEncounter ne null}"/>
+                        </td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputLabel value="#{cc.attrs.bill.paymentMethod}" rendered="#{cc.attrs.bill.patientEncounter eq null}"/>
+                            <h:outputLabel style="font-size: 14px;" value="#{cc.attrs.bill.patientEncounter.bhtNo}" rendered="#{cc.attrs.bill.patientEncounter ne null}"/>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Bill Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
                             <h:outputLabel value="#{cc.attrs.bill.createdAt}" >
                                 <f:convertDateTime pattern="yyyy-MM-dd" />
                             </h:outputLabel>
                         </td>
-                        <td style="padding: 2px;" class="spacer"></td>
-                        <td style="padding: 2px;">Bill Time</td>
+                    </tr>
+
+                    <tr>
+                        <td class="info-label">To Department</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputLabel value="#{cc.attrs.bill.toDepartment.name}"/>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Bill Time</td>
+                        <td class="info-colon">:</td>
                         <td style="padding: 2px;">
                             <h:outputLabel value="#{cc.attrs.bill.createdAt}" >
                                 <f:convertDateTime pattern="hh:mm a" />
@@ -115,36 +160,21 @@
                         </td>
                     </tr>
 
-                    <h:panelGroup rendered="#{cc.attrs.bill.patient ne null}" >
+                    <h:panelGroup rendered="#{cc.attrs.bill.billTypeAtomic.billCategory eq 'CANCELLATION' or cc.attrs.bill.billTypeAtomic.billCategory eq 'REFUND'}" >
                         <tr>
-                            <td style="padding: 2px; font-size: 12px;font-weight: 700;">Patient Name </td>
-                            <td style="padding: 2px; font-size: 14px; font-weight: 700;" colspan="4">
-                                <div class="d-flex">
-                        <h:outputLabel value="#{cc.attrs.bill.patient.person.nameWithTitle}" rendered="#{sessionController.applicationPreference.changeTextCasesPatientName ne 'UPPERCASE'}"/>
-                        <h:outputLabel value="#{cc.attrs.bill.patient.person.capitalNameWithTitle}" rendered="#{sessionController.applicationPreference.changeTextCasesPatientName eq 'UPPERCASE'}"/>
-                    </div>
+                            <td class="info-label">Original Bill No</td>
+                            <td class="info-colon">:</td>
+                            <td style="padding: 2px;" colspan="5">
+                                <h:outputLabel value="#{cc.attrs.bill.referenceBill ne null ? cc.attrs.bill.referenceBill.deptId : cc.attrs.bill.billedBill.deptId}"/>
                             </td>
                         </tr>
                     </h:panelGroup>
 
-                    <tr>
-                        <h:panelGroup rendered="#{cc.attrs.bill.patient.person.ageAsShortString ne null}" >
-                            <td  style="padding: 2px;">Age / Sex </td>
-                            <td style="padding: 2px;">
-                                <h:outputText value="#{empty cc.attrs.bill.patient.person.ageAsShortString ? 'N/A' : cc.attrs.bill.patient.person.ageAsShortString} / #{cc.attrs.bill.patient.person.sex.label}"/>
-                            </td>
-                        </h:panelGroup>
-                        <td style="padding: 2px;" class="spacer"></td>
-                        <td style="padding: 2px;">To Department</td>
-                        <td style="padding: 2px;">
-                            <h:outputLabel value="#{cc.attrs.bill.toDepartment.name}"/>
-                        </td>
-                    </tr>
-
                     <h:panelGroup rendered="#{cc.attrs.bill.referredBy ne null}" >
                         <tr>
-                            <td style="padding: 2px;">Ref. Doctor </td>
-                            <td style="padding: 2px;" colspan="4">
+                            <td class="info-label">Ref. Doctor</td>
+                            <td class="info-colon">:</td>
+                            <td style="padding: 2px;" colspan="5">
                                 <h:outputLabel value="#{cc.attrs.bill.referredBy.person.nameWithTitle}"/>
                             </td>
                         </tr>
@@ -152,8 +182,9 @@
 
                     <h:panelGroup rendered="#{cc.attrs.bill.paymentMethod eq 'Credit'}" >
                         <tr>
-                            <td style="padding: 2px;">Credit </td>
-                            <td style="padding: 2px;" colspan="4">
+                            <td class="info-label">Credit</td>
+                            <td class="info-colon">:</td>
+                            <td style="padding: 2px;" colspan="5">
                                 <h:outputLabel value="#{cc.attrs.bill.referredByInstitution.name}"/>
                             </td>
                         </tr>
@@ -199,13 +230,36 @@
                                             class="mx-1" 
                                             rendered="#{!item.priority.shortName.blank and item.item.allowedForBillingPriority}"/>
                                     </h:panelGroup>
-                                </td>
+                                    <h:panelGroup rendered="#{not configOptionApplicationController.getBooleanValueByKey('OPD Bill Display Fee Breakdown - Five Five Custom 4', false)}">
+                                        <prints:opd_fee_collected_by_doctor_note billItem="#{item}"/>
+                                    </h:panelGroup></td>
                                 <td style="text-align: right">
-                                    <h:outputLabel value="#{item.grossValue}">
+                                    <h:outputLabel value="#{c4Reversal and item.grossValue gt 0 ? 0 - item.grossValue : item.grossValue}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputLabel>
                                 </td>
                             </tr>
+                            <!-- Fee breakdown (off by default): one sub-row per fee under the item -->
+                            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Bill Display Fee Breakdown - Five Five Custom 4', false)}">
+                                <ui:repeat value="#{item.billFees}" var="bf">
+                                    <h:panelGroup rendered="#{not bf.retired and not bf.collectedByDoctorAtBilling}">
+                                        <tr style="font-style: italic; font-size: 11px;">
+                                            <td></td>
+                                            <td>
+                                                <div style="max-width: 6.2cm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px;">
+                                                    <h:outputText value="#{bf.fee ne null and bf.fee.feeType eq 'Staff' and bf.staff ne null and bf.staff.person ne null and (configOptionApplicationController.getBooleanValueByKey('OPD Bill Print - Show Doctor Name on Fee Lines', true) or not (bf.billItem.bill.billTypeAtomic ne null and bf.billItem.bill.billTypeAtomic.serviceType eq 'OPD')) ? bf.staff.person.nameWithTitle : (bf.fee ne null and not empty bf.fee.name ? bf.fee.name : 'Fee')}"/>
+                                                </div>
+                                            </td>
+                                            <td style="text-align: right">
+                                                <h:outputText value="#{c4Reversal and bf.feeGrossValue gt 0 ? 0 - bf.feeGrossValue : bf.feeGrossValue}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputText>
+                                            </td>
+                                        </tr>
+                                    </h:panelGroup>
+                                </ui:repeat>
+                                <prints:opd_fee_collected_by_doctor_note billItem="#{item}" asRow="true" breakdown="true"/>
+                            </h:panelGroup>
                         </ui:repeat>
                     </tbody>
                 </table>
@@ -250,7 +304,7 @@
                                     <tr>
                                         <td >Total Amount</td>
                                         <td  style="text-align: right;">
-                                            <h:outputLabel value="#{cc.attrs.bill.total}" >
+                                            <h:outputLabel value="#{c4Reversal and cc.attrs.bill.total gt 0 ? 0 - cc.attrs.bill.total : cc.attrs.bill.total}" >
                                                 <f:convertNumber pattern="#,##0.00" />
                                             </h:outputLabel>
                                         </td>
@@ -262,7 +316,7 @@
                                                           rendered="#{cc.attrs.bill.paymentScheme ne null}"/>
                                         </td>
                                         <td  style="text-align: right;">
-                                            <h:outputLabel  value="#{- cc.attrs.bill.discount}">
+                                            <h:outputLabel  value="#{c4Reversal ? (cc.attrs.bill.discount lt 0 ? 0 - cc.attrs.bill.discount : cc.attrs.bill.discount) : 0 - cc.attrs.bill.discount}">
                                                 <f:convertNumber pattern="#,##0.00" />
                                             </h:outputLabel>
                                         </td>
@@ -272,7 +326,7 @@
                             <tr>
                                 <td >Net Amount</td>
                                 <td style="text-align: right;">
-                                    <h:outputLabel value="#{cc.attrs.bill.netTotal}">
+                                    <h:outputLabel value="#{c4Reversal and cc.attrs.bill.netTotal gt 0 ? 0 - cc.attrs.bill.netTotal : cc.attrs.bill.netTotal}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputLabel>
                                 </td>

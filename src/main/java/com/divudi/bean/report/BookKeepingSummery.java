@@ -57,6 +57,7 @@ import java.io.Serializable;
 import java.text.DateFormat;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
+import com.divudi.service.MultiplePaymentSplitService;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -107,6 +108,8 @@ public class BookKeepingSummery implements Serializable {
     BillFacade billFacade;
     @EJB
     BillFeeFacade billFeeFacade;
+    @EJB
+    MultiplePaymentSplitService multiplePaymentSplitService;
     @EJB
     CategoryFacade categoryFacade;
     //List
@@ -812,13 +815,13 @@ public class BookKeepingSummery implements Serializable {
 
         String jpql = "select c.name, i.name, count(bi.bill), sum(bf.feeValue), bf.fee.feeType, bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c  "
-                + " where bi.item.department.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.item.department.institution=:ins "
                 + " and  bi.bill.billType= :bTp  "
                 + " and  bi.bill.createdAt between :fromDate and :toDate "
                 + " and (bi.bill.paymentMethod = :pm1 "
-                + " and  bi.bill.paymentMethod = :pm2 "
-                + " and  bi.bill.paymentMethod = :pm3 "
-                + " and  bi.bill.paymentMethod = :pm4)"
+                + " or  bi.bill.paymentMethod = :pm2 "
+                + " or  bi.bill.paymentMethod = :pm3 "
+                + " or  bi.bill.paymentMethod = :pm4)"
                 + " group by c.name, i.name,  bf.fee.feeType,  bi.bill.billClassType "
                 + " order by c.name, i.name, bf.fee.feeType";
 
@@ -1061,7 +1064,7 @@ public class BookKeepingSummery implements Serializable {
 
         String jpql = "select c.name, i.name, count(bi.bill), sum(bf.feeValue), bf.fee.feeType, bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c  "
-                + " where bi.item.department.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.item.department.institution=:ins "
                 + " and  bi.bill.billType in :bTp  "
                 + " and  bi.bill.createdAt between :fromDate and :toDate "
                 + " and (bi.bill.paymentMethod = :pm1 "
@@ -1433,7 +1436,7 @@ public class BookKeepingSummery implements Serializable {
         for (Item item : getItems()) {
 
             sql = " select sum(bf.feeGrossValue),count(bf.billItem.bill) from BillFee bf "
-                    + " where bf.retired=false "
+                    + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bf.retired=false "
                     + " and bf.bill.createdAt between :fd and :td "
                     + " and bf.billItem.item=:itm "
                     + " and bf.bill.billClassType=:class "
@@ -1717,7 +1720,7 @@ public class BookKeepingSummery implements Serializable {
 
             //// // System.out.println("item name" + item.getName());
             sql = " select sum(bf.feeGrossValue),count(distinct(bf.billItem.bill)) from BillFee bf "
-                    + " where bf.retired=false "
+                    + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bf.retired=false "
                     + " and bf.billItem.item=:itm ";
 
             hm.put("itm", item);
@@ -1799,7 +1802,7 @@ public class BookKeepingSummery implements Serializable {
 
         String jpql = "select c.name, i.name, count(bi.bill), sum(bf.feeValue), bf.fee.feeType, bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c  "
-                + " where bi.item.department.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.item.department.institution=:ins "
                 + " and  bi.bill.billType= :bTp  "
                 + " and  bi.bill.createdAt between :fromDate and :toDate "
                 + " and  bi.bill.paymentMethod = :pm "
@@ -2040,7 +2043,7 @@ public class BookKeepingSummery implements Serializable {
 
         String jpql = "select c.name, i.name, count(bi.bill), sum(bf.feeValue), bf.fee.feeType, bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c  "
-                + " where bi.item.department.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.item.department.institution=:ins "
                 + " and bi.item.department=:dep"
                 + " and  bi.bill.billType= :bTp  "
                 + " and  bi.bill.createdAt between :fromDate and :toDate "
@@ -2286,7 +2289,7 @@ public class BookKeepingSummery implements Serializable {
                 + " bf.fee.feeType, "
                 + " bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.institution=:ins "
                 //                + " and bf.department.institution=:ins "
                 + " and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
@@ -2510,7 +2513,7 @@ public class BookKeepingSummery implements Serializable {
                 + " bf.fee.feeType, "
                 + " bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.institution=:ins "
                 + " and bf.department.institution=:ins "
                 + " and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
@@ -2761,7 +2764,7 @@ public class BookKeepingSummery implements Serializable {
                 + " bf.fee.feeType, "
                 + " bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.institution=:ins "
                 //                + " and bf.department.institution=:ins "
                 + " and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
@@ -2975,7 +2978,7 @@ public class BookKeepingSummery implements Serializable {
 
         sql = "select sum(f.feeGrossValue) "
                 + " from BillFee f "
-                + " where f.bill.retired=false "
+                + " where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and f.bill.retired=false "
                 + " and f.bill.billType = :billType "
                 + " and f.bill.createdAt between :fd and :td "
                 + " and f.bill.toInstitution=:ins "
@@ -3067,7 +3070,7 @@ public class BookKeepingSummery implements Serializable {
                 + " bf.fee.feeType, "
                 + " bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.billType= :bTp  "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.billType= :bTp  "
                 + " and bi.bill.id in "
                 + " (select paidBillItem.referenceBill.id "
                 + " from BillItem paidBillItem"
@@ -3960,17 +3963,17 @@ public class BookKeepingSummery implements Serializable {
         departmentProfessionalPaymentsCredit = createDoctorPaymentOpdBySpecility(Arrays.asList(PaymentMethod.Credit), null);
         createDoctorPaymentInwardByCategoryAndSpeciality();
 
-        creditCardBill = getBillBean().fetchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        onlineSettlementBill = getBillBean().fetchBills(PaymentMethod.OnlineSettlement, getFromDate(), getToDate(), getInstitution());
-        chequeBill = getBillBean().fetchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipBill = getBillBean().fetchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        onlineSettlementBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.OnlineSettlement, getFromDate(), getToDate(), getInstitution());
+        chequeBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         /////////////////
         departmentProfessionalPaymentTotalCredit = getBillBean().calDoctorPayment(fromDate, toDate, BillType.OpdBill, institution, Arrays.asList(PaymentMethod.Credit), null);
         inwardProfessionalPaymentTotal = getBillBean().calDoctorPaymentInward(fromDate, toDate, institution);
-        creditCardTotal = getBillBean().calBillTotalWithVat(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        onlineSettlementTotal = getBillBean().calBillTotalWithVat(PaymentMethod.OnlineSettlement, getFromDate(), getToDate(), getInstitution());
-        chequeTotal = getBillBean().calBillTotal(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipTotal = getBillBean().calBillTotal(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardTotal = getBillBean().calBillTotalWithVatWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        onlineSettlementTotal = getBillBean().calBillTotalWithVatWithoutBatchBills(PaymentMethod.OnlineSettlement, getFromDate(), getToDate(), getInstitution());
+        chequeTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         createFinalSummery();
 
 
@@ -4292,7 +4295,8 @@ public class BookKeepingSummery implements Serializable {
             return;
         }
 
-        PaymentMethod[] paymentMethods = {PaymentMethod.Cash, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.Card};
+        // Multiple Payment Methods bills never include credit, so they belong in the cash side (#26211).
+        PaymentMethod[] paymentMethods = {PaymentMethod.Cash, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.Card, PaymentMethod.MultiplePaymentMethods};
         createOPdListWithProDayEndTable(Arrays.asList(paymentMethods));
         createOPdListWithProDayEndTableCredit(Arrays.asList(PaymentMethod.Credit));
         opdCashVatTotal = createOPdListWithProDayEndTableTotal(Arrays.asList(paymentMethods));
@@ -4348,14 +4352,28 @@ public class BookKeepingSummery implements Serializable {
         channellingProfessionalPaymentTotal = getBillBean().calDoctorPayment(fromDate, toDate, bts);
 
         createDoctorPaymentInwardByCategoryAndSpeciality();
-        creditCardBill = getBillBean().fetchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeBill = getBillBean().fetchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipBill = getBillBean().fetchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         /////////////////
-        creditCardTotal = getBillBean().calBillTotal(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeTotal = getBillBean().calBillTotal(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipTotal = getBillBean().calBillTotal(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
-        createFinalSummery();
+        creditCardTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        // Every part of a Multiple Payment Methods OPD bill that was not paid in Cash comes off Net Cash (#26211).
+        // Card, Cheque and Slip go to their own totals. Other methods (Patient Deposit, e-Wallet and so on)
+        // go to otherNonCashMultiplePaymentTotal, as a single-method bill paid by them is not in Net Cash.
+        Map<PaymentMethod, Double> multiplePaymentParts = multiplePaymentSplitService.fetchNetTotalByPaymentMethod(BillType.OpdBill, getFromDate(), getToDate(), getInstitution());
+        creditCardTotal += multiplePaymentParts.getOrDefault(PaymentMethod.Card, 0.0);
+        chequeTotal += multiplePaymentParts.getOrDefault(PaymentMethod.Cheque, 0.0);
+        slipTotal += multiplePaymentParts.getOrDefault(PaymentMethod.Slip, 0.0);
+        double otherNonCashMultiplePaymentTotal = 0;
+        for (Map.Entry<PaymentMethod, Double> part : multiplePaymentParts.entrySet()) {
+            PaymentMethod pm = part.getKey();
+            if (pm != PaymentMethod.Cash && pm != PaymentMethod.Card && pm != PaymentMethod.Cheque && pm != PaymentMethod.Slip) {
+                otherNonCashMultiplePaymentTotal += part.getValue();
+            }
+        }
+        createFinalSummery(otherNonCashMultiplePaymentTotal);
 
 
     }
@@ -4422,9 +4440,9 @@ public class BookKeepingSummery implements Serializable {
         createDoctorPaymentInward();
 
         // Payment method specific bills
-        creditCardBill = getBillBean().fetchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeBill = getBillBean().fetchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipBill = getBillBean().fetchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipBill = getBillBean().fetchBillsWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
 
         // Calculate totals
         agentPaymentTotal = getBillBean().calBillTotal(BillType.AgentPaymentReceiveBill, fromDate, toDate, institution);
@@ -4452,9 +4470,9 @@ public class BookKeepingSummery implements Serializable {
 
         createDoctorPaymentInwardByCategoryAndSpeciality();
 
-        creditCardTotal = getBillBean().calBillTotal(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeTotal = getBillBean().calBillTotal(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipTotal = getBillBean().calBillTotal(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
 
         createFinalSummery();
     }
@@ -5252,9 +5270,9 @@ public class BookKeepingSummery implements Serializable {
         departmentProfessionalPaymentsCredit = createDoctorPaymentOpdBySpecility(Arrays.asList(PaymentMethod.Credit), null);
         createDoctorPaymentInwardByCategoryAndSpeciality();
         departmentProfessionalPaymentTotalCredit = getBillBean().calDoctorPayment(fromDate, toDate, BillType.OpdBill, institution, Arrays.asList(PaymentMethod.Credit), null);
-        creditCardTotal = getBillBean().calBillTotal(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeTotal = getBillBean().calBillTotal(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipTotal = getBillBean().calBillTotal(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         createFinalSummeryMonth();
 
 
@@ -5309,9 +5327,9 @@ public class BookKeepingSummery implements Serializable {
 //        chequeBill = getBillBean().fetchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
 //        slipBill = getBillBean().fetchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         /////////////////
-        creditCardTotal = getBillBean().calBillTotal(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
-        chequeTotal = getBillBean().calBillTotal(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
-        slipTotal = getBillBean().calBillTotal(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
+        creditCardTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Card, getFromDate(), getToDate(), getInstitution());
+        chequeTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Cheque, getFromDate(), getToDate(), getInstitution());
+        slipTotal = getBillBean().calBillTotalWithoutBatchBills(PaymentMethod.Slip, getFromDate(), getToDate(), getInstitution());
         createFinalSummeryMonth();
 
 
@@ -5325,12 +5343,20 @@ public class BookKeepingSummery implements Serializable {
     }
 
     private void createFinalSummery() {
+        createFinalSummery(0);
+    }
+
+    /**
+     * @param otherNonCashDeduction parts of Multiple Payment Methods bills paid
+     * by methods other than Cash, Card, Cheque and Slip; they are not cash (#26211)
+     */
+    private void createFinalSummery(double otherNonCashDeduction) {
         finalValues = new ArrayList<>();
         String1Value2 dd;
         ////////
         dd = new String1Value2();
         dd.setString("Net Cash");
-        Double tmp = grantTotal - (creditCardTotal + slipTotal + chequeTotal + departmentProfessionalPaymentTotal + channellingProfessionalPaymentTotal + inwardProfessionalPaymentTotal);
+        Double tmp = grantTotal - (creditCardTotal + slipTotal + chequeTotal + otherNonCashDeduction + departmentProfessionalPaymentTotal + channellingProfessionalPaymentTotal + inwardProfessionalPaymentTotal);
         dd.setValue1(tmp);
         finalValues.add(dd);
 
@@ -5513,7 +5539,7 @@ public class BookKeepingSummery implements Serializable {
 
         sql = "select sum(bf.feeValue) "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.institution=:ins "
                 //                + " and bf.department.institution=:ins "
                 + " and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
@@ -5543,7 +5569,7 @@ public class BookKeepingSummery implements Serializable {
 
         sql = "select sum(bf.feeValue) "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.billType= :bTp  "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
                 + " and bi.bill.paymentMethod in :pms "
                 + " and c=:cat ";

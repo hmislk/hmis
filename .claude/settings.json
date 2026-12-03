@@ -22,15 +22,51 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/public-guard.py\" || exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/public-guard.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-guard.py\" || exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-guard.py\"",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "[ -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\" ] || exit 0; command -v python3 >/dev/null 2>&1 && exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\" || exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\"",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-guard.py\" || exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-guard.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\" ] || exit 0; command -v python3 >/dev/null 2>&1 && exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\" || exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow-check.py\"",
+            "timeout": 20
           }
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "andrej-karpathy-skills@karpathy-skills": false,
+    "claude-code-setup@claude-plugins-official": false
   }
 }

@@ -74,6 +74,11 @@ public class PaymentScheme implements Serializable {
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     private Date expiryDate;
 
+    /**
+     * Minimum bill gross total to qualify for the scheme discount. Null or 0 = no minimum.
+     */
+    private Double minimumBillValue;
+
     @Transient
     private Boolean expired;
 
@@ -349,6 +354,14 @@ public class PaymentScheme implements Serializable {
 
     public void setExpiryDate(Date expiryDate) {
         this.expiryDate = expiryDate;
+    }
+
+    public Double getMinimumBillValue() {
+        return minimumBillValue;
+    }
+
+    public void setMinimumBillValue(Double minimumBillValue) {
+        this.minimumBillValue = minimumBillValue;
     }
 
 }

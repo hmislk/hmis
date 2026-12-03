@@ -65,8 +65,11 @@ import com.divudi.service.BillService;
 import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.PatientDepositService;
+import com.divudi.service.PatientDepositException;
+import com.divudi.service.PatientDepositTake;
 import com.divudi.service.PaymentService;
 import java.io.Serializable;
+import javax.ejb.EJBException;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -265,6 +268,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private Bill batchBill;
     private Bill billPrint;
     private boolean billSettlingStarted;
+    // True when the bill gross is below the scheme minimum bill value: the scheme discount is withheld (#26449).
+    private boolean schemeDiscountWithheld;
 
     private List<Bill> bills;
     private List<Bill> selectedBills;
@@ -820,6 +825,28 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         patientController.clearSearchDetails();
         patientController.setSearchedPatients(null);
         return "/opd/patient_search?faces-redirect=true";
+    }
+
+    /** True when the "Collected by Doctor" tick may be offered on the OPD billing page. */
+    public boolean isFeeCollectedByDoctorAllowed() {
+        return configOptionApplicationController.isOpdFeeCollectedByDoctorAllowed();
+    }
+
+    /** True when the fee can carry the "Collected by Doctor" tick: a doctor (staff) fee. */
+    public boolean canFeeBeCollectedByDoctor(BillFee bf) {
+        return bf != null && bf.getFee() != null && bf.getFee().getFeeType() == FeeType.Staff;
+    }
+
+    /** Called when the "Collected by Doctor" tick of a fee is changed on the billing page. */
+    public void feeCollectedByDoctorChanged(BillFee bf) {
+        if (bf == null) {
+            return;
+        }
+        if (bf.isCollectedByDoctorAtBilling() && !canFeeBeCollectedByDoctor(bf)) {
+            bf.setCollectedByDoctorAtBilling(false);
+            JsfUtil.addErrorMessage("Only a doctor fee can be marked as collected by the doctor.");
+        }
+        calTotals();
     }
 
     public void changeTheSelectedFeeFromFeeBundle(BillFee ibf) {
@@ -1407,8 +1434,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :q";
+        Map<String, Object> qm = new HashMap<>();
+        qm.put("q", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, qm);
         //System.err.println("SQL " + sql);
         //System.err.println("Bill " + b);
         if (b != null) {
@@ -1742,7 +1774,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         HashMap hash = new HashMap();
 
         sql = "select b from BilledBill b  where"
-                + " (abs(b.netTotal)-abs(b.paidAmount))>:val "
+                + " (abs(b.netTotal)-(coalesce(b.refundAmount,0)+abs(b.paidAmount)+coalesce(b.writtenOffAmount,0)))>:val "
                 + " and b.billType in :btps"
                 + " and b.createdAt is not null "
                 + " and b.deptId is not null "
@@ -2070,11 +2102,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
-        if (configOptionApplicationController.getBooleanValueByKey("Save the Patient with Patient Status")) {
-            if (patient != null) {
-                foreigner = patient.getPerson().isForeigner();
-            }
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
         }
         return foreigner;
     }
@@ -2319,7 +2353,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         for (Department d : billDepts) {
             Bill myBill = new BilledBill();
-            myBill = saveBill(d, myBill);
+            myBill = saveBill(d, myBill, true);
             if (myBill == null) {
                 retireAllPartialBillsOnSettlementFailure(null, null);
                 return false;
@@ -2505,6 +2539,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return null;
         }
         billSettlingStarted = true;
+        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
+            auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action stopped because the scheme discount was removed (below minimum bill value).");
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+                    + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
+            return null;
+        }
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;
@@ -2531,6 +2573,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         auditEventController.completeAuditEvent(audirEvent);
         billSettlingStarted = false;
+        if (minimumBillValueNotice != null) {
+            JsfUtil.addSuccessMessage(minimumBillValueNotice);
+        }
 
         if (patientEncounter != null) {
             return "/inward/inward_service_batch_bill_print?faces-redirect=true";
@@ -2538,6 +2583,42 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             billSearch.fetchPatientInvestigationsAllowBypassSampleProcess(getBatchBill());
             return "/opd/opd_batch_bill_print?faces-redirect=true";
         }
+    }
+
+    /**
+     * Minimum bill value of the discount scheme (#26449). Works out again, at Settle, whether the bill
+     * gross (before discount) is below the scheme minimum. If it is, the scheme discount is withheld
+     * and the totals are recalculated. Returns the notice to show after a successful settle, or null
+     * when the discount stays.
+     */
+    private String applySchemeMinimumBillValue() {
+        schemeDiscountWithheld = false;
+        // Inpatient service bills share this controller; the minimum rule is for OPD and pharmacy only (#26449).
+        if (patientEncounter != null) {
+            return null;
+        }
+        if (paymentScheme == null || paymentMethod == null || patient == null) {
+            return null;
+        }
+        calTotals();
+        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(paymentScheme, total)) {
+            return null;
+        }
+        schemeDiscountWithheld = true;
+        calTotals();
+        return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
+                + String.format("%.2f", netTotal + vat) + ".";
+    }
+
+    // True when the payment already entered still covers the net total after the discount is removed.
+    private boolean paymentCoversNewNetTotal() {
+        double newNet = netTotal + vat;
+        if (paymentMethod == PaymentMethod.Cash) {
+            return sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()
+                    || cashPaid >= newNet;
+        }
+        // validatePaymentMethodData() checks non-cash payments against netTotal, so use the same total here.
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), netTotal);
     }
 
     // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),
@@ -2577,6 +2658,108 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (errorCheck()) {
             return false;
         }
+        PatientDepositTake depositTake = null;
+        if (paymentMethod == PaymentMethod.PatientDeposit) {
+            depositTake = takeSettleAmountFromDeposit();
+            if (depositTake == null) {
+                return false;
+            }
+        }
+        boolean settled = false;
+        try {
+            settled = settleBillAfterDeposit(depositTake);
+        } finally {
+            if (depositTake != null) {
+                if (depositTake.isBillSaved()) {
+                    finishDepositAfterSave(depositTake);
+                } else if (!settled) {
+                    giveBackDeposit(depositTake);
+                }
+            }
+        }
+        return settled;
+    }
+
+    // Hardening, tracked under #26265.
+    private PatientDepositTake takeSettleAmountFromDeposit() {
+        try {
+            return patientDepositService.takeFromDepositLocked(getPatient(), sessionController.getDepartment(), netTotal, 0.0,
+                    sessionController.getLoggedUser(), sessionController.getInstitution());
+        } catch (PatientDepositException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The patient deposit is busy. Nothing was saved. Please try again.");
+        }
+        return null;
+    }
+
+    // Hardening, tracked under #26265.
+    private void giveBackDeposit(PatientDepositTake depositTake) {
+        try {
+            patientDepositService.giveBackLocked(depositTake);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Patient deposit give-back failed. Deposit " + depositTakeDepositId(depositTake)
+                    + ", amount " + depositTake.getAmount() + ", bill " + batchBillIdForLog(), e);
+            JsfUtil.addErrorMessage("The patient deposit could not be restored. Please inform the administrator.");
+        }
+    }
+
+    private Long batchBillIdForLog() {
+        return getBatchBill() == null ? null : getBatchBill().getId();
+    }
+
+    private Long depositTakeDepositId(PatientDepositTake depositTake) {
+        return depositTake.getDeposit() == null ? null : depositTake.getDeposit().getId();
+    }
+
+    // Hardening, tracked under #26265.
+    private void finishDepositAfterSave(PatientDepositTake depositTake) {
+        if (depositTake == null || depositTake.isFinished()) {
+            return;
+        }
+        depositTake.markFinished();
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger(getClass().getName());
+        Bill saved = getBatchBill();
+        Long billId = batchBillIdForLog();
+        Long depositId = depositTakeDepositId(depositTake);
+        try {
+            if (getPatient().getRunningBalance() != null) {
+                getPatient().setRunningBalance(getPatient().getRunningBalance() - netTotal);
+            } else {
+                getPatient().setRunningBalance(0.0 - netTotal);
+            }
+            getPatientFacade().edit(getPatient());
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Patient balance update failed. Bill " + billId + ", deposit " + depositId, e);
+        }
+        if (saved == null || saved.getId() == null) {
+            log.log(java.util.logging.Level.WARNING, "Deposit step skipped, bill not saved. Deposit " + depositId
+                    + ", amount " + depositTake.getAmount());
+            JsfUtil.addErrorMessage("The patient deposit needs a check. Please inform the administrator.");
+            return;
+        }
+        try {
+            double shortfall = patientDepositService.reconcileTake(depositTake, saved.getNetTotal());
+            if (shortfall > 0) {
+                log.log(java.util.logging.Level.WARNING, "Deposit did not cover the bill. Bill " + billId
+                        + ", shortfall " + shortfall + ", deposit " + depositId);
+                JsfUtil.addErrorMessage("The patient deposit needs a check. The bill is saved. Please inform the administrator.");
+            } else {
+                JsfUtil.addSuccessMessage("Balance Updated.");
+            }
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Deposit reconcile failed. Bill " + billId + ", deposit " + depositId, e);
+            JsfUtil.addErrorMessage("The patient deposit needs a check. The bill is saved. Please inform the administrator.");
+        }
+        try {
+            patientDepositService.linkTakeHistory(depositTake, saved);
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Deposit history link failed. Bill " + billId + ", deposit " + depositId, e);
+        }
+    }
+
+    private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
         savePatient();
         bills = new ArrayList<>();
         boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
@@ -2656,6 +2839,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return false;
         }
 
+        if (depositTake != null) {
+            setBatchBill(null);
+            depositTake.markBillSaved();
+        }
         saveBatchBill();
         if (patientEncounter != null) {
             getBatchBill().setIpOpOrCc("IP");
@@ -2674,15 +2861,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             JsfUtil.addSuccessMessage("Staff Credit Updated");
         }
 
-        if (paymentMethod == PaymentMethod.PatientDeposit) {
-            if (getPatient().getRunningBalance() != null) {
-                getPatient().setRunningBalance(getPatient().getRunningBalance() - netTotal);
-            } else {
-                getPatient().setRunningBalance(0.0 - netTotal);
-            }
-            getPatientFacade().edit(getPatient());
-            PatientDeposit pd = patientDepositService.getDepositOfThePatient(getPatient(), sessionController.getDepartment());
-            patientDepositService.updateBalance(getBatchBill(), pd);
+        if (depositTake != null) {
+            finishDepositAfterSave(depositTake);
         }
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             paymentService.updateBalances(payments);
@@ -2802,7 +2982,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 = configOptionApplicationController.getBooleanValueByKey("OPD Bill Number Generation Strategy - Single Number for OPD and Inpatient Investigations and Services", false);
 
         if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
-            batchBillId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(null, department, BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT);
+            // A batch bill has no single performed (to) department, so its number uses the billing department only.
+            // The delimiter after the institution code appears only in the per-department modes
+            // (Each Department, Each Department and Category), as for the individual bills.
+            boolean delimiterAfterInstitutionCode
+                    = !configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true)
+                    && (configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false)
+                    || configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department and Category Combination", false));
+            batchBillId = getBillNumberGenerator().departmentBillNumberGeneratorYearly(getSessionController().getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, "OBB", delimiterAfterInstitutionCode);
         } else if (opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices) {
             List<BillTypeAtomic> opdAndInpatientBills = BillTypeAtomic.findOpdAndInpatientServiceAndInvestigationBatchBillTypes();
             batchBillId = getBillNumberGenerator().departmentBatchBillNumberGeneratorYearlyForInpatientAndOpdServices(getSessionController().getDepartment(), opdAndInpatientBills);
@@ -2921,6 +3108,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private Bill saveBill(Department bt, Bill newBill) {
+        return saveBill(bt, newBill, false);
+    }
+
+    /**
+     * @param perDepartmentNumber true only for the "One OPD Bill For Each Department" mode.
+     * It selects the number format with a delimiter after the institution code.
+     */
+    private Bill saveBill(Department bt, Bill newBill, boolean perDepartmentNumber) {
         newBill.setBillType(BillType.OpdBill);
         newBill.setBillTypeAtomic(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         newBill.setDepartment(getSessionController().getDepartment());
@@ -2978,7 +3173,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         boolean opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices
                 = configOptionApplicationController.getBooleanValueByKey("OPD Bill Number Generation Strategy - Single Number for OPD and Inpatient Investigations and Services", false);
 
-        if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
+        if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination && perDepartmentNumber) {
+            deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(bt, sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+        } else if (opdBillNumberGenerateStrategyForFromDepartmentAndToDepartmentCombination) {
             deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(bt, sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         } else if (opdBillNumberGenerateStrategySingleNumberForOpdAndInpatientInvestigationsAndServices) {
             List<BillTypeAtomic> opdAndInpatientBills = BillTypeAtomic.findOpdAndInpatientServiceAndInvestigationIndividualBillTypes();
@@ -3099,7 +3296,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             getFacade().edit(newBill);
         }
 
-        String deptId = getBillNumberGenerator().departmentBillNumberGenerator(newBill.getDepartment(), newBill.getToDepartment(), newBill.getBillType(), BillClassType.BilledBill);
+        String deptId;
+        if (configOptionApplicationController.getBooleanValueByKey("OPD Bill Number Generation Strategy - Separate Bill Number for fromDepartment, toDepartment and BillTypes", false)) {
+            deptId = getBillNumberGenerator().departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(newBill.getToDepartment(), sessionController.getDepartment(), BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+        } else {
+            deptId = getBillNumberGenerator().departmentBillNumberGenerator(newBill.getDepartment(), newBill.getToDepartment(), newBill.getBillType(), BillClassType.BilledBill);
+        }
         newBill.setDeptId(deptId);
 
         newBill.setSessionId(getBillNumberGenerator().generateDailyBillNumberForOpd(newBill.getDepartment()));
@@ -3221,7 +3423,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
 
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             switch (pm.getPaymentMethod()) {
                 case Cash:
                     // Only set if user hasn't already entered a value
@@ -3328,6 +3533,23 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (getLstBillEntries().isEmpty()) {
             JsfUtil.addErrorMessage("No Items are added to the bill to settle");
             return true;
+        }
+        for (BillFeeBundleEntry bfbe : getBillFeeBundleEntrys()) {
+            BillFee sf = bfbe.getSelectedBillFee();
+            if (sf != null && sf.isCollectedByDoctorAtBilling()) {
+                if (!isFeeCollectedByDoctorAllowed()) {
+                    sf.setCollectedByDoctorAtBilling(false);
+                    calTotals();
+                    JsfUtil.addErrorMessage("Collected by Doctor is no longer allowed. Review the fees and settle again.");
+                    return true;
+                }
+                if (!canFeeBeCollectedByDoctor(sf)) {
+                    sf.setCollectedByDoctorAtBilling(false);
+                    calTotals();
+                    JsfUtil.addErrorMessage("Only a doctor fee can be marked as collected by the doctor.");
+                    return true;
+                }
+            }
         }
         if (getPatient() == null) {
             JsfUtil.addErrorMessage("New Patient is NULL. Programming Error. Contact Developer.");
@@ -3747,6 +3969,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void addToBill() {
+        schemeDiscountWithheld = false;
         if (getCurrentBillItem() == null) {
             JsfUtil.addErrorMessage("Nothing to add");
             return;
@@ -3983,6 +4206,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         patientSearchTab = 0;
         token = null;
         billSettlingStarted = false;
+        schemeDiscountWithheld = false;
     }
 
     private void clearBillValuesForMember() {
@@ -4073,7 +4297,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         priceMatrix = getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
                     }
                         
-                    getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, getCreditCompany(), priceMatrix);
+                    if (schemeDiscountWithheld) {
+                        // Bill gross is below the scheme minimum bill value: no discount at all, also no credit company discount (#26449).
+                        priceMatrix = null;
+                    }
+
+                    getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme,
+                            schemeDiscountWithheld ? null : getCreditCompany(), priceMatrix);
 
                     if (bf.getBillItem().getItem().isVatable()) {
                         if (!(bf.getFee().getFeeType() == FeeType.CollectingCentre && collectingCentreBillController.getCollectingCentre() != null)) {
@@ -4082,6 +4312,11 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         }
                     }
                     bf.setFeeVatPlusValue(bf.getFeeValue() + bf.getFeeVat());
+
+                    // A fee the doctor collects from the patient is not paid at the counter (#25731).
+                    if (bf.isCollectedByDoctorAtBilling()) {
+                        continue;
+                    }
 
                     entryGross += bf.getFeeGrossValue();
                     entryNet += bf.getFeeValue();
@@ -4145,22 +4380,42 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     }
 
-    public void markAsForeigner() {
-        if(patient == null){
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
             JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
-            return;
+            return false;
         }
-        getPatient().getPerson().setForeigner(true);
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
-    public void markAsLocal() {
-        if(patient == null){
-            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
-            return;
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
         }
-        getPatient().getPerson().setForeigner(false);
-        calTotals();
+    }
+
+    public void markAsLocal() {
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     long startIdForVat;
@@ -4564,6 +4819,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void removeBillItem() {
+        schemeDiscountWithheld = false;
         if (getIndex() != null) {
             BillEntry temp = getLstBillEntries().get(getIndex());
             recreateList(temp);

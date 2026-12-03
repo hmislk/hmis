@@ -499,7 +499,18 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         if (!(rowObject instanceof ReturnLine)) {
             return;
         }
-        ReturnLine line = (ReturnLine) rowObject;
+        onReturnQuantityChanged((ReturnLine) rowObject);
+    }
+
+    /**
+     * Change listener for the directly editable "Return Quantity" cell
+     * (#25812). Clamps the entered quantity to {@code [0, returnable]} and
+     * keeps the bill item quantity in step; same rules as the row editor.
+     */
+    public void onReturnQuantityChanged(ReturnLine line) {
+        if (line == null) {
+            return;
+        }
         BillItem bi = line.getReturnItem();
         PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
 
@@ -548,6 +559,22 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     }
 
     /**
+     * Builds the cancel bill for a return: values inverted, no items. The stock is
+     * reversed directly on the Stock table, so the cancel bill has no items of its own.
+     * Do not share the return bill's item list with it: Bill.billItems cascades ALL, so
+     * creating the cancel bill would insert a second copy of every return item.
+     */
+    static CancelledBill newCancelBillFor(Bill returnBill) {
+        CancelledBill cb = new CancelledBill();
+        cb.setBilledBill(returnBill);
+        cb.copy(returnBill);
+        cb.setReferenceBill(returnBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(returnBill);
+        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        return cb;
+    }
+
+    /**
      * Cancels this ward-to-pharmacy return, provided the pharmacy has not yet
      * started accepting it (#21516). Mirrors
      * {@code PharmacyBillSearch.cancelInwardPharmacyRequestBill} - flags the
@@ -556,6 +583,9 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
      * porter's staff stock and credits back to ward department stock).
      */
     public void cancelReturnBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(returnBill)) {
+            return;
+        }
         if (!webUserController.hasPrivilege(Privileges.InwardPharmacyReturnCancel.name())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel this return.");
             return;
@@ -582,13 +612,7 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
         reverseReturnStockMovements(returnBill);
 
-        CancelledBill cb = new CancelledBill();
-        cb.setBilledBill(returnBill);
-        cb.copy(returnBill);
-        cb.setReferenceBill(returnBill.getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(returnBill);
-        cb.setBillItems(returnBill.getBillItems());
-        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        CancelledBill cb = newCancelBillFor(returnBill);
         cb.setComments(comment);
         cb.setCreatedAt(new Date());
         cb.setCreater(sessionController.getLoggedUser());
@@ -1021,6 +1045,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
     public void setComment(String comment) {
         this.comment = comment;
+    }
+
+    public boolean isReturnBillACancellationBill() {
+        return com.divudi.core.util.CancellationBillCheck.isCancellationBill(returnBill);
     }
 
 }

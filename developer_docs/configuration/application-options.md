@@ -21,6 +21,12 @@ The CI workflow `config-semantics-guard` (`.github/scripts/check_config_semantic
 
 A print or settings dialog must use the **same** controller as the page or template that reads the key. If a dialog saves through `ConfigOptionController` but the template reads through `ConfigOptionApplicationController`, the saved department-prefixed row is never read and the checkbox appears to do nothing. Check how the template reads the key before binding a dialog checkbox to it. Keys that other pages also read with a different default (for example the `Pharmacy Disbursement Reports - Display ...` keys, which transfer issue reports treat as true when unset) should be written only when the user changes them.
 
+## Inpatient Service Bills
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Charge Type for Service Items Without One` | Text (an `InwardChargeType` name) | `OperationTheatreCharges` | An inpatient service or investigation line whose item has no inward charge type (for example an OPD service billed from the theatre item list) counts in the interim and final bill under the bill item's own charge type if it has one, else under the charge type named here. Items that have a charge type are not moved. A blank or unknown name gives the default. New service bill items without a type store this type when settled. If you change the default later, old lines that have no stored type move to the new type, because they are resolved when read; lines stored at settle keep their stored type. See issue #26272. |
+
 ## Pharmacy Transfer Issue
 
 | Key                                                              | Type      | Default | Description                                                                                             |
@@ -63,18 +69,60 @@ A print or settings dialog must use the **same** controller as the page or templ
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `Show alternative medicines available during retail sale`        | Boolean   | `true`  | Gates the on-demand "Alternatives" (substitute medicines) UI on the Retail Sale, Fast Sale and Sale for Cashier pages. When `true`, each bill-item row shows a Substitute button that opens a dialog listing in-stock, non-expired substitute stocks in the current department (FEFO order) and lets the cashier swap one in. When `false`, no Substitute control appears and no alternatives query runs. See issue #21697. |
 
+## Top Menu
+
+| Key                                                              | Type      | Default | Description                                                                                             |
+| ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `Show Tooltips on Top Menu Icons`                                | Boolean   | `false` | When `true`, hovering a top-level icon in the menu bar (OPD, Pharmacy, Reports, ...) shows its name as a tooltip. Default off because tooltip popups delay mouse movement. The accessible name (`aria-label`) is always set. Read in `resources/ezcomp/menu.xhtml`. See issue #25846. |
+
 ## OPD Billing
 
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `OPD Billing - Clear Referring Doctor on New Bill`              | Boolean   | `true`  | When true, clears the referring doctor and referring institution when starting a new OPD bill. When false, the values are preserved across consecutive bills. |
-| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status` (which only controls the read-only status badge/toggle shown during patient registration). See issue #22311. |
+| `Save the Patient with Patient Status`                           | Boolean   | `false` | Shows the "Patient is Local / Patient is Foreigner" toggle in the patient details of OPD billing. It does not decide where the Local/Foreigner state is read or saved: on the OPD billing pages (pre-bill, tab pre-bill, OPD bill, OPD order, cashier settle) the state always comes from the patient record, and a change is saved on the patient (#26493). |
+| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status`. See issue #22311. |
+| `OPD Bill Display Fee Breakdown - Five Five Custom 4`           | Boolean   | `false` | When `true`, the OPD 5x5 Custom 4 bill (`ezcomp/prints/five_five_opd_bill_custom_4.xhtml`) prints each item's fees as sub-rows under the item (fee name and amount; a staff fee shows the staff name; fees collected by the doctor show the collected-by-the-doctor note). When `false`, the item row only. Independent of `OPD Bill Display Fee Breakdown`, which is read by the 5x5 with-headings bill. |
+| `OPD Bill Print - Show Doctor Name on Fee Lines`                | Boolean   | `true`  | Applies only to bills whose `billTypeAtomic.serviceType` is `OPD` (OPD, batch, package, cancel and refund bills). Inward, collecting centre, agency, channelling and any bill with no `billTypeAtomic` always show the name, even when the same print component is used. When `true`, the fee breakdown line of a doctor fee and the "Collected by the Doctor" line show the doctor name. When `false`, both lines show the fee name instead ("Fee" or "Doctor fee" if the fee has no name): `<fee name> — Collected by the Doctor` and `<fee name>: collected by the doctor`. Amounts, totals and the Ref. Doctor line do not change. The OPD test is in each of `five_five_opd_bill_custom_4`, `five_five_paper_with_headings` (staff fee sub-row) and the shared `opd_fee_collected_by_doctor_note`. |
 
 ## Inward Discharge
 
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `Inward Administrative Discharge - Require Nursing Discharge`   | Boolean   | `true`  | Controls whether `BhtSummeryController.checkDischargeTime()` requires `PatientEncounter.isNursingDischarged()` before allowing administrative discharge (the "Discharge" action on the Interim Bill) for room-charged admissions. Some hospitals do not use the nursing discharge workflow; setting this to `false` for those institutions lets administrative discharge proceed without it. See issue #22607. |
+
+## Inpatient Payment Warning
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inpatient Payment - Warn When Payment Is Less Than Patient Due` | Boolean | `false` | When `true`, a warning (never a stop) shows when the payment is less than the patient's due amount by 1.00 or more. It shows on Make a Payment only: under the Cash paying amount as it is changed, and after any payment is saved. The due is the final bill due that Make a Payment uses (the credit company share is never counted); it is read from the database. The warning clears when the BHT or the payment method changes. The action always completes. Shared check: `PatientDueWarning`. See issue #26403. |
+
+## Inward Professional Fees
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Professional Fee - Allow Fee Collected By Doctor` | Boolean | `false` | Controls whether the inward professional fee add page offers a "Collected by Doctor" switch beside FOC, that is, whether NEW fees can be marked. A fee added with it on is saved with `BillFee.collectedByDoctorAtBilling` and is not payable by the hospital: it is left out of the patient bill total, due and claimable amount (final and interim) and out of the payment due lists, makes no Payment/drawer/cashbook entry, and patient bills print only the note "Fees Collected by the Doctor" outside the net total. `paidValue` and `settleValue` stay 0 (the fee is not recorded as paid), so the bill can still be cancelled. Turning the option off only stops new fees being marked; fees already marked keep the saved flag, stay excluded and still print the note. Fees flagged on the surgery payment page (`feeCollectedByDoctor`) behave as before, with the key on or off. See issue #17490. |
+
+## Inward Professional Payment Vouchers
+
+Pages: Professional Payment - Inward (`inward/inward_bill_professional_payment.xhtml`) and its reprint (`inward/inward_reprint_staff_payment.xhtml`). See issue #25999.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Doctor Payment - Show Bill Format Tabs and Paper Settings` | Boolean (application scope) | `false` | When `true`, both pages show the voucher in tabs (Detailed, Summarised, Summary, Individual), like Professional Payment - OPD, and a Settings button (privilege `ChangeReceiptPrintingPaperTypes`) to choose the paper. When `false`, the pages print as before, from the `Inward Doctor payment bill is a ...` keys. |
+| `Inward Doctor Payment Tabs - Paper is A4` | Boolean (application scope) | `true` | With the tabs on, prints each tab on A4. The Detailed tab uses the inward A4 voucher (BHT number and surgery). |
+| `Inward Doctor Payment Tabs - Paper is Five Five` | Boolean (application scope) | `false` | With the tabs on, prints each tab on 5x5 paper. |
+| `Inward Doctor Payment Tabs - Paper is POS` | Boolean (application scope) | `false` | With the tabs on, prints each tab on POS paper. |
+| `Hide the details on the Inward Doctor Payment Bill` | Boolean (application scope) | `false` | With the tabs on, hides the fee list on the A4 Detailed voucher. Inward copy of the OPD key `Hide the details on the OPD Doctor Payment Bill`. |
+| `Hide the Header Details on the Inward Doctor Payment 5x5 Bill` | Boolean (application scope) | `false` | With the tabs on, replaces the hospital header with a blank space on the 5x5 Detailed, Summarised and Summary vouchers. Inward copy of the OPD key `Hide the Header Details on the OPD Doctor Payment 5x5 Bill`. |
+
+The two inward Hide keys are in the Settings dialog of the settle page. The OPD keys no longer affect the inward tabs; OPD pages and the inward view with the tabs off print as before. The shared 5x5 Summarised and Summary vouchers take the key to read as the attribute `hideHeaderConfigKey` (default: the OPD key); the inward A4 and 5x5 vouchers take `hideDetailsConfigKey` / `hideHeaderConfigKey` (default: none, never hidden).
+
+## OPD Billing Fees
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `OPD Billing - Allow Fee Collected By Doctor` | Boolean | `false` | When true, the OPD billing page (Fees tab) shows a "Collected by Doctor" tick on each doctor fee, so NEW fees can be marked. A marked fee (`BillFee.collectedByDoctorAtBilling`) is left out of the bill net total and the amount paid at the cashier, is left out of the OPD doctor payment due lists, and the printed bill shows the note "Fees Collected by the Doctor". Turning it off later does not change fees already marked (the flag is read from the saved fee). Same flag as the inward key above (#25731). |
 
 ## Inward Appointment
 
@@ -217,6 +265,52 @@ Issue #17566. Both keys are application-wide Booleans, default `false` (existing
 | `Inward Final Bill - Custom Bill 3 - Show Claimable Copies` | Boolean | `false` | Adds Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 3 layout, professional fees included) to the inward Final Bill page. |
 | `Inward Final Bill - Custom Bill 3 - Show Not Claimable Copies` | Boolean | `false` | Adds Not Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 3 layout, without professional fees) and a Professional Fees copy button. |
 
+## Inward Final Bill - Custom Bill 3 payments on copies without professional fees
+
+Issue #26027. Read in `resources/inward/bill/finalBillCustom4.xhtml`, so it applies wherever Custom Bill 3 prints (Final Bill page and its reprint).
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Final Bill - Custom Bill 3 - Show Payments On Copies Without Professional Fees` | Boolean (application scope) | `false` | On copies printed without professional fees (Not Claimable copies, Hospital Copy without professional fees), shows Paid By Patient, Paid By Company and Total Paid. The Due lines (Due from company, Due Amount) stay hidden. When `false` these copies show no payments, as before. Copies with professional fees are not affected. |
+
+## Inward Final Bill Reprint - Custom Bill 3 Claimable / Not Claimable copies
+
+Issue #26002. The same copies on the final bill reprint page (`inward/inward_reprint_bill_final.xhtml`, tab Custom Bills), inside the Custom Bill 3 section, so that section must also be shown (`Inward Final Bill - Show Custom Bill 4 Format`). Application-wide Booleans, default `false`; with both off the page is unchanged. The settle-page keys above are not read here.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Final Bill Reprint - Custom Bill 3 - Show Claimable Copies` | Boolean | `false` | Adds a "Custom Bill 3 - Claimable Copies" panel with Patient, Hospital and Duplicate copy buttons (professional fees included). |
+| `Inward Final Bill Reprint - Custom Bill 3 - Show Not Claimable Copies` | Boolean | `false` | Adds a "Custom Bill 3 - Not Claimable Copies" panel with Patient, Hospital and Duplicate copy buttons (without professional fees) and a Professional Fees copy button. |
+
+## Inward Final Bill - Custom Bill 4 Claimable / Not Claimable copies
+
+Issue #26061. "Custom Bill 4" is its own component, `finalBillCustomBill4`, with its own stylesheet and wrapper class. The Custom Bill 3 keys above do not affect it, and these keys do not affect Custom Bill 3. On the Final Bill page the Custom Bill 4 buttons sit beside the Custom Bill 3 buttons.
+
+**Print and reprint use the same settings.** Both the Inward Final Bill page (`inward_bill_final.xhtml`) and the Final Bill Reprint page (`inward_reprint_bill_final.xhtml`, tab Custom Bills) read the same two keys. There is no separate reprint key, and the reprint copies do not need a `Show ... Format` setting.
+
+Both keys are application-wide Booleans, default `false`. With both off, neither page shows any Custom Bill 4 button. Set either or both.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Final Bill - Custom Bill 4 - Show Guardian` | Boolean | `true` | Shows the Guardian row on the Custom Bill 4 final bill print ("N/A" when no guardian). Set `false` to hide the row. |
+| `Inward Final Bill - Custom Bill 4 - Show Professional Speciality` | Boolean | `true` | Shows the professional's speciality in brackets after the doctor's name on the Custom Bill 4 final bill print. Set `false` to show only the doctor's name and amount. |
+| `Inward Final Bill - Custom Bill 4 - Prepared By Signature On Left` | Boolean | `false` | Swaps the signature lines on the Custom Bill 4 final bill print: Prepared by on the left, Patient/Guardian on the right. `false` keeps Patient/Guardian on the left. |
+| `Inward Final Bill - Custom Bill 4 - Show Claimable Copies` | Boolean | `false` | Adds Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 4 layout, professional fees included) to the Final Bill and Final Bill Reprint pages. |
+| `Inward Final Bill - Custom Bill 4 - Show Not Claimable Copies` | Boolean | `false` | Adds Not Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 4 layout, without professional fees) and a Professional Fees copy button to the Final Bill and Final Bill Reprint pages. |
+
+Do not confuse these with `Inward Final Bill - Show Custom Bill 4 Format`, an older key that switches on the "Custom Bill 3 (Letterhead)" section on the reprint page (see `printer-configuration-system.md`).
+
+## Inward Final Bill - Custom Bill 4 payments on copies without professional fees
+
+Read in `resources/inward/bill/finalBillCustomBill4.xhtml`, so it applies wherever Custom Bill 4 prints (Final Bill page and its reprint). The Custom Bill 3 key of the same name does not affect Custom Bill 4, and this key does not affect Custom Bill 3.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Final Bill - Custom Bill 4 - Show Payments On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows Paid By Patient, Paid By Company and Total Paid. The Due lines (Due from company, Due Amount) stay hidden. When `false` these copies show no payments. Copies with professional fees are not affected. |
+| `Inward Final Bill - Custom Bill 4 - Show Payments And Due Amounts On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees (Not Claimable copies), shows the paid lines and the Due lines (Due from company, Due Amount). The amounts are for the whole bill, as on copies with professional fees, so they do not match the totals on these copies. Switch it on only for a hospital that asks for this. It works with or without the option above. Copies with professional fees are not affected. |
+| `Inward Final Bill - Custom Bill 4 - Calculate Totals And Due From Hospital Charges On Copies Without Professional Fees` | Boolean (application scope) | `false` | On Custom Bill 4 copies printed without professional fees: Total is the sum of the saved charge lines other than professional charges, Net Total is that Total less the bill discount, and Due Amount is that Net Total less Total Paid (it can be negative). The Due Amount line shows only with the option above on. When off, Due Amount is for the whole bill. A "Due from Patient" line on its own (the whole-bill due) is replaced by the Due Amount line on these copies. Copies with professional fees, and bills with a company due line, do not change. |
+| `Inward - Show Balance Below This Amount As Zero` | Double (application scope) | `1.0` | An inward balance (due or refund due) whose absolute value is below this amount is shown as 0.00. Used on the Interim Bill and Final Bill pages, the Inward Payment page Due Amount box, Custom Bill 3 and the raw-text final bill print. Display only: saved totals, bills and payment limits keep the exact value. Set `0` to show every balance as it is. |
+
 ## Inward VAT per charge type
 
 Issue #17491. One application-wide Double key per inward charge type, default `0` (VAT off). With every rate at 0 an inward bill is exactly as before.
@@ -226,3 +320,20 @@ Issue #17491. One application-wide Double key per inward charge type, default `0
 | `Inward VAT Percentage - <InwardChargeType name()>` (e.g. `Inward VAT Percentage - RoomCharges`) | Double | `0` | VAT rate in percent for that charge type. The interim bill and the final bill get one extra "VAT" row (charge type `ComputedVAT`) equal to the sum, over charge types with a rate above 0, of the type's net after item and charge-type discounts × rate ÷ 100, each rounded to 2 decimals. The row counts in the total, net total and due, splits between credit company and patient like any charge, and on the final bill becomes a bill item with `BillItem.vat` set. The VAT row is already part of the bill totals; the bill-header fields `Bill.vat` and `Bill.vatPlusNetTotal` are left unchanged and are not an additional VAT amount. Charge types covered by an inpatient package's fixed price are not taxed. The key uses the enum name, not the label, so renaming a label never loses the rate. A blank, negative, malformed, non-finite or above-100 stored value counts as 0. The settings page rejects a rate above 100 with an error and keeps the stored rate. |
 
 Set the rate at: Administration → Manage Inpatient Services → tab Charge Type Labels → Manage Charge Type Labels → column "VAT %" (Save or Save All). The `ComputedVAT` row has no rate of its own. The existing `VAT` and `RoomChargesVAT` charge types keep their old meaning (manual services) and are not touched.
+
+
+## From CLAUDE.md (moved detail)
+
+never change the meaning of an existing config key (no added/removed `!`, no new default). Hospitals store a value per key; create a new key whose name says what `true` does. CI `config-semantics-guard` fails PRs that do this.
+
+## Error page
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Error Report - Support Email Address` | Short text (application scope) | blank | One email address. When a user clicks Report Error on the error page, the system queues one email to this address. The email holds only the reference number (for example `ERR-2026-000123`) and tells support to open Administration > Error Log. It never holds the error message, stack trace, the user's note or patient data. Blank, or a value that is not one plain address, sends no email. A failed email never affects the error page or the report. The row is not created until an administrator adds it on the application options page. |
+
+## Two-factor login
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users` | Boolean | `false` | When `true`, and both `Enable authenticator app two-factor login` and `Require authenticator app two-factor login for all users` are on, name-and-password logins (lab analysers, middleware, channelling API) are accepted only for accounts ticked as Service account on Manage User. When `false`, the "all users" switch does not affect those logins. See `developer_docs/deployment/two-factor-login-server-setup.md`. |

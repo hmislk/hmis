@@ -212,6 +212,8 @@ public class Bill implements Serializable, RetirableEntity {
     private double settledAmountByPatient;
     private double settledAmountBySponsor;
     private double refundAmount;
+    /** Sum of the approved write-offs of this credit bill (#25847). Null until the first one. Recomputed, never incremented. */
+    private Double writtenOffAmount;
     private double balance;
     /**
      * WARNING: This field is DEPRECATED for pharmacy billing - use 'margin' instead.
@@ -2268,7 +2270,10 @@ public class Bill implements Serializable, RetirableEntity {
         List<Bill> bills = new ArrayList<>();
         for (Bill b : returnCashBills) {
             // Skip duplicates (issue #24483).
-            if (b instanceof RefundBill
+            // The items-only refund payment is saved as a plain Bill, not a RefundBill (#26183).
+            boolean refundPaymentBill = b instanceof RefundBill
+                    || b.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS;
+            if (refundPaymentBill
                     && b.getBillType() == BillType.PharmacySale
                     && b.getBilledBill() == null
                     && !bills.contains(b)) {
@@ -2699,6 +2704,14 @@ public class Bill implements Serializable, RetirableEntity {
 
     public double getRefundAmount() {
         return refundAmount;
+    }
+
+    public Double getWrittenOffAmount() {
+        return writtenOffAmount == null ? 0.0 : writtenOffAmount;
+    }
+
+    public void setWrittenOffAmount(Double writtenOffAmount) {
+        this.writtenOffAmount = writtenOffAmount;
     }
 
     public void setRefundAmount(double refundAmount) {

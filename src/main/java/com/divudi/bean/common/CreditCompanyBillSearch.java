@@ -431,6 +431,7 @@ public class CreditCompanyBillSearch implements Serializable {
                 getSessionController().setLoggedUser(wb);
                 paymentService.createPaymentsForCancelling(cb);
 //                createPayment(cb, paymentMethod);
+                reverseClaimLinks(getBill());
                 printPreview = true;
             } else {
                 getEjbApplication().getBillsToCancel().add(cb);
@@ -441,6 +442,20 @@ public class CreditCompanyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill to cancel");
         }
 
+    }
+
+    /**
+     * The cancelled settlement bill no longer counts toward its claims (#25847). The
+     * cancellation is already saved, so a failure is logged and shown, not rolled back.
+     */
+    private void reverseClaimLinks(Bill settlementBill) {
+        try {
+            creditCompanyClaimService.reverseSettlement(settlementBill, getSessionController().getLoggedUser());
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(CreditCompanyBillSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Could not reverse claim links of a cancelled settlement", e);
+            JsfUtil.addErrorMessage("The cancellation was saved, but the credit company claim could not be updated. Tell the administrator.");
+        }
     }
 
     public void cancelCreditCompanyPaymentBill() {
@@ -739,9 +754,26 @@ public class CreditCompanyBillSearch implements Serializable {
 
     @EJB
     private CreditBean creditBean;
+    @EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
 
     private void updateReferenceBill(BillItem cancellationBillItem) {
+        // An inpatient company commitment is read and saved under the final bill lock (#26159).
+        getBillBean().runUnderFinalBillLockOfCommitment(cancellationBillItem.getReferenceBill(),
+                () -> updateReferenceBillLocked(cancellationBillItem));
+        // After the cancel has committed, recount the final bill and company shares (#26159).
+        getBillBean().recountFinalBillAfterCompanyReceipt(cancellationBillItem.getReferenceBill());
+    }
+
+    private void updateReferenceBillLocked(BillItem cancellationBillItem) {
         Bill referenceBill = cancellationBillItem.getReferenceBill();
+        if (referenceBill != null && referenceBill.getId() != null) {
+            // Fresh copy, so a stale one never writes back an older netTotal (#26159).
+            Bill fresh = getBillFacade().findWithoutCache(referenceBill.getId());
+            if (fresh != null) {
+                referenceBill = fresh;
+            }
+        }
 
 
         // CRITICAL FIX: Remove manual paidAmount adjustment that corrupts balance calculation
@@ -760,12 +792,7 @@ public class CreditCompanyBillSearch implements Serializable {
         referenceBill.setSettledAmountBySponsor(settledCreditValueByCompanies);
 
         // Calculate the accurate current balance using the same formula used in settlement process
-        double netTotal = Math.abs(referenceBill.getNetTotal() + referenceBill.getVat());
-        double refundAmount = Math.abs(getCreditBean().getRefundAmount(referenceBill));
-        double currentBalance = netTotal - (totalSettlement + refundAmount);
-
-
-        referenceBill.setBalance(Math.max(0, currentBalance)); // Ensure balance doesn't go negative
+        referenceBill.setBalance(getCreditBean().calculateOutstandingBalance(referenceBill));
 
         getBillFacade().edit(referenceBill);
 
@@ -817,7 +844,8 @@ public class CreditCompanyBillSearch implements Serializable {
                     bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 100);
 
                 } else {
-                    sql = "select b from BilledBill b where b.retired=false and b.billType=:type and b.createdAt between :fromDate and :toDate and ((b.staff.person.name) like '%" + txtSearch.toUpperCase() + "%'  or (b.staff.person.phone) like '%" + txtSearch.toUpperCase() + "%'  or (b.insId) like '%" + txtSearch.toUpperCase() + "%') order by b.id desc  ";
+                    sql = "select b from BilledBill b where b.retired=false and b.billType=:type and b.createdAt between :fromDate and :toDate and ((b.staff.person.name) like :txt  or (b.staff.person.phone) like :txt  or (b.insId) like :txt) order by b.id desc  ";
+                    temMap.put("txt", "%" + txtSearch.toUpperCase() + "%");
                     temMap.put("toDate", getToDate());
                     temMap.put("fromDate", getFromDate());
                     temMap.put("type", BillType.PaymentBill);

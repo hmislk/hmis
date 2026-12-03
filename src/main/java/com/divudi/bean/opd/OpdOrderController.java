@@ -78,8 +78,11 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.service.BillService;
 import com.divudi.service.PatientDepositService;
+import com.divudi.service.PatientDepositException;
+import com.divudi.service.PatientDepositTake;
 import com.divudi.service.PaymentService;
 import java.io.Serializable;
+import javax.ejb.EJBException;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -906,8 +909,13 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :q";
+        Map<String, Object> qm = new HashMap<>();
+        qm.put("q", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, qm);
         //System.err.println("SQL " + sql);
         //System.err.println("Bill " + b);
         if (b != null) {
@@ -1193,7 +1201,7 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         HashMap hash = new HashMap();
 
         sql = "select b from BilledBill b  where"
-                + " (abs(b.netTotal)-abs(b.paidAmount))>:val "
+                + " (abs(b.netTotal)-(coalesce(b.refundAmount,0)+abs(b.paidAmount)+coalesce(b.writtenOffAmount,0)))>:val "
                 + " and b.billType in :btps"
                 + " and b.createdAt is not null "
                 + " and b.deptId is not null "
@@ -1521,11 +1529,13 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
-        if (configOptionApplicationController.getBooleanValueByKey("Save the Patient with Patient Status")) {
-            if (patient != null) {
-                foreigner = patient.getPerson().isForeigner();
-            }
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
         }
         return foreigner;
     }
@@ -1875,6 +1885,108 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         if (errorCheck()) {
             return false;
         }
+        PatientDepositTake depositTake = null;
+        if (paymentMethod == PaymentMethod.PatientDeposit) {
+            depositTake = takeSettleAmountFromDeposit();
+            if (depositTake == null) {
+                return false;
+            }
+        }
+        boolean settled = false;
+        try {
+            settled = settleBillAfterDeposit(depositTake);
+        } finally {
+            if (depositTake != null) {
+                if (depositTake.isBillSaved()) {
+                    finishDepositAfterSave(depositTake);
+                } else if (!settled) {
+                    giveBackDeposit(depositTake);
+                }
+            }
+        }
+        return settled;
+    }
+
+    // Hardening, tracked under #26265.
+    private PatientDepositTake takeSettleAmountFromDeposit() {
+        try {
+            return patientDepositService.takeFromDepositLocked(getPatient(), sessionController.getDepartment(), netTotal, 0.0,
+                    sessionController.getLoggedUser(), sessionController.getInstitution());
+        } catch (PatientDepositException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The patient deposit is busy. Nothing was saved. Please try again.");
+        }
+        return null;
+    }
+
+    // Hardening, tracked under #26265.
+    private void giveBackDeposit(PatientDepositTake depositTake) {
+        try {
+            patientDepositService.giveBackLocked(depositTake);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Patient deposit give-back failed. Deposit " + depositTakeDepositId(depositTake)
+                    + ", amount " + depositTake.getAmount() + ", bill " + batchBillIdForLog(), e);
+            JsfUtil.addErrorMessage("The patient deposit could not be restored. Please inform the administrator.");
+        }
+    }
+
+    private Long batchBillIdForLog() {
+        return getBatchBill() == null ? null : getBatchBill().getId();
+    }
+
+    private Long depositTakeDepositId(PatientDepositTake depositTake) {
+        return depositTake.getDeposit() == null ? null : depositTake.getDeposit().getId();
+    }
+
+    // Hardening, tracked under #26265.
+    private void finishDepositAfterSave(PatientDepositTake depositTake) {
+        if (depositTake == null || depositTake.isFinished()) {
+            return;
+        }
+        depositTake.markFinished();
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger(getClass().getName());
+        Bill saved = getBatchBill();
+        Long billId = batchBillIdForLog();
+        Long depositId = depositTakeDepositId(depositTake);
+        try {
+            if (getPatient().getRunningBalance() != null) {
+                getPatient().setRunningBalance(getPatient().getRunningBalance() - netTotal);
+            } else {
+                getPatient().setRunningBalance(0.0 - netTotal);
+            }
+            getPatientFacade().edit(getPatient());
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Patient balance update failed. Bill " + billId + ", deposit " + depositId, e);
+        }
+        if (saved == null || saved.getId() == null) {
+            log.log(java.util.logging.Level.WARNING, "Deposit step skipped, bill not saved. Deposit " + depositId
+                    + ", amount " + depositTake.getAmount());
+            JsfUtil.addErrorMessage("The patient deposit needs a check. Please inform the administrator.");
+            return;
+        }
+        try {
+            double shortfall = patientDepositService.reconcileTake(depositTake, saved.getNetTotal());
+            if (shortfall > 0) {
+                log.log(java.util.logging.Level.WARNING, "Deposit did not cover the bill. Bill " + billId
+                        + ", shortfall " + shortfall + ", deposit " + depositId);
+                JsfUtil.addErrorMessage("The patient deposit needs a check. The bill is saved. Please inform the administrator.");
+            } else {
+                JsfUtil.addSuccessMessage("Balance Updated.");
+            }
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Deposit reconcile failed. Bill " + billId + ", deposit " + depositId, e);
+            JsfUtil.addErrorMessage("The patient deposit needs a check. The bill is saved. Please inform the administrator.");
+        }
+        try {
+            patientDepositService.linkTakeHistory(depositTake, saved);
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "Deposit history link failed. Bill " + billId + ", deposit " + depositId, e);
+        }
+    }
+
+    private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
         savePatient();
         bills = new ArrayList<>();
         boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
@@ -1927,6 +2039,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
             return false;
         }
 
+        if (depositTake != null) {
+            setBatchBill(null);
+            depositTake.markBillSaved();
+        }
         saveBatchBill();
         createPaymentsForBills(getBatchBill(), getLstBillEntries());
 
@@ -1940,15 +2056,8 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
             JsfUtil.addSuccessMessage("Staff Credit Updated");
         }
 
-        if (paymentMethod == PaymentMethod.PatientDeposit) {
-            if (getPatient().getRunningBalance() != null) {
-                getPatient().setRunningBalance(getPatient().getRunningBalance() - netTotal);
-            } else {
-                getPatient().setRunningBalance(0.0 - netTotal);
-            }
-            getPatientFacade().edit(getPatient());
-            PatientDeposit pd = patientDepositService.getDepositOfThePatient(getPatient(), sessionController.getDepartment());
-            patientDepositService.updateBalance(getBatchBill(), pd);
+        if (depositTake != null) {
+            finishDepositAfterSave(depositTake);
         }
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             paymentService.updateBalances(payments);
@@ -2457,7 +2566,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         //double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             switch (pm.getPaymentMethod()) {
                 case Cash:
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
@@ -3180,14 +3292,42 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
 
     }
 
-    public void markAsForeigner() {
-        setForeigner(true);
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
+    }
+
     public void markAsLocal() {
-        setForeigner(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     long startIdForVat;

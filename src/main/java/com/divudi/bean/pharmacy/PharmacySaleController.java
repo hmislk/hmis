@@ -219,6 +219,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     StockDTO stockDto;
     private List<ClinicalFindingValue> allergyListOfPatient;
     private boolean billSettlingStarted;
+    // True when the bill gross is below the scheme minimum bill value: the bill has no discount at all (#26449).
+    private boolean schemeDiscountWithheld;
 
     private PaymentScheme paymentScheme;
 
@@ -870,7 +872,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }
@@ -978,6 +983,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void onEdit(RowEditEvent event) {
+        schemeDiscountWithheld = false;
         BillItem tmp = (BillItem) event.getObject();
         if (tmp == null) {
             return;
@@ -1064,6 +1070,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void quantityInTableChangeEvent(BillItem tmp) {
+        schemeDiscountWithheld = false;
         if (tmp == null) {
             return;
         }
@@ -1673,6 +1680,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItem() {
+        schemeDiscountWithheld = false;
         if (configOptionApplicationController.getBooleanValueByKey("Add quantity from multiple batches in pharmacy retail billing")) {
             addBillItemMultipleBatches();
         } else {
@@ -1914,6 +1922,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
      * @param encounterMedicines visit medicines of the OPD encounter
      */
     public void addBillItemsFromEncounterMedicines(List<ClinicalFindingValue> encounterMedicines) {
+        schemeDiscountWithheld = false;
         if (encounterMedicines == null || encounterMedicines.isEmpty()) {
             return;
         }
@@ -2026,6 +2035,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItemMultipleBatches() {
+        schemeDiscountWithheld = false;
         editingQty = null;
         errorMessage = null;
 
@@ -3874,6 +3884,14 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             }
         }
 
+        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+                    + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
+            return;
+        }
+
         if (errorCheckForSaleBill()) {
             billSettlingStarted = false;
             return;
@@ -3914,7 +3932,45 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         resetAll();
         billSettlingStarted = false;
         billPreview = true;
+        if (minimumBillValueNotice != null) {
+            JsfUtil.addSuccessMessage(minimumBillValueNotice);
+        }
 
+    }
+
+    /**
+     * Minimum bill value of the discount scheme (#26449). Works out again, at Settle, whether the bill
+     * gross (before discount) is below the scheme minimum. If it is, the bill has no discount at all
+     * and the totals are calculated again. Returns the notice to show after a successful settle, or
+     * null when the discount stays.
+     */
+    private String applySchemeMinimumBillValue() {
+        boolean withheldBefore = schemeDiscountWithheld;
+        schemeDiscountWithheld = false;
+        if (getPaymentScheme() == null) {
+            if (withheldBefore) {
+                calculateRatesForAllBillItemsInPreBill();
+            }
+            return null;
+        }
+        calculateRatesForAllBillItemsInPreBill();
+        if (!DiscountSchemeValidationService.isBelowMinimumBillValue(getPaymentScheme(), getPreBill().getTotal())) {
+            return null;
+        }
+        schemeDiscountWithheld = true;
+        calculateRatesForAllBillItemsInPreBill();
+        return "The bill total is less than the minimum for the discount scheme. The discount is removed. New net total: "
+                + String.format("%.2f", getPreBill().getNetTotal()) + ".";
+    }
+
+    // True when the payment already entered still covers the net total after the discount is removed.
+    private boolean paymentCoversNewNetTotal() {
+        double newNet = getPreBill().getNetTotal();
+        if (paymentMethod == PaymentMethod.Cash) {
+            return !configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)
+                    || cashPaid >= newNet;
+        }
+        return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
     }
 
     /**
@@ -4096,6 +4152,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void addBillItemOld() {
+        schemeDiscountWithheld = false;
         editingQty = null;
 
         if (billItem == null) {
@@ -4155,6 +4212,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void removeBillItem(BillItem b) {
+        schemeDiscountWithheld = false;
         userStockController.removeUserStock(b.getTransUserStock(), getSessionController().getLoggedUser());
         getPreBill().getBillItems().remove(b.getSearialNo());
 
@@ -4162,6 +4220,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void removeSelectedBillItems() {
+        schemeDiscountWithheld = false;
         if (selectedBillItems == null || selectedBillItems.isEmpty()) {
             JsfUtil.addErrorMessage("Please select items to delete");
             return;
@@ -4254,11 +4313,13 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void paymentSchemeChanged(AjaxBehaviorEvent ajaxBehavior) {
+        schemeDiscountWithheld = false;
         calculateRatesForAllBillItemsInPreBill();
     }
 
     @Deprecated // Use listnerForPaymentMethodChange
     public void changeListener() {
+        schemeDiscountWithheld = false;
         if (paymentMethod == PaymentMethod.PatientDeposit) {
             getPaymentMethodData().getPatient_deposit().setPatient(patient);
         }
@@ -4292,6 +4353,15 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         this.priceMatrixController = priceMatrixController;
     }
 
+    /**
+     * When the bill gross is below the scheme minimum bill value the bill has no discount at all: not
+     * the scheme discount, not the payment method discount (decision on #26449). To let the payment
+     * method discount stay, change this method only.
+     */
+    private boolean isDiscountWithheldBelowMinimumBillValue() {
+        return schemeDiscountWithheld;
+    }
+
     //    TO check the functionality
     public double calculateBillItemDiscountRate(BillItem bi) {
         if (bi == null) {
@@ -4310,6 +4380,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         double retailRate = bi.getPharmaceuticalBillItem().getStock().getItemBatch().getRetailsaleRate();
         double discountRate = 0;
         boolean discountAllowed = bi.getItem().isDiscountAllowed();
+        if (isDiscountWithheldBelowMinimumBillValue()) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
 //        MembershipScheme membershipScheme = membershipSchemeController.fetchPatientMembershipScheme(getPatient(), getSessionController().getApplicationPreference().isMembershipExpires());
         //MEMBERSHIPSCHEME DISCOUNT
 //        if (membershipScheme != null && discountAllowed) {
@@ -4575,6 +4649,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         comment = null;
         token = null;
         currentToken = null;
+        schemeDiscountWithheld = false;
 
     }
 
@@ -4978,6 +5053,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
     @Override
     public void listnerForPaymentMethodChange() {
+        schemeDiscountWithheld = false;
         if (paymentMethod == PaymentMethod.PatientDeposit) {
             if (patient == null || patient.getId() == null) {
                 return; // Patient not selected yet, ignore

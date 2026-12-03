@@ -249,15 +249,24 @@ git checkout src/main/resources/META-INF/persistence.xml
 git reset src/main/resources/META-INF/persistence.xml
 ```
 
-## Automation (Future Enhancement)
+## Automatic Checks
 
-Consider implementing:
+| Where | When | Result |
+|---|---|---|
+| CI `validate-jdbc-data-sources` | PR to `development` | Fails if a placeholder is missing. |
+| CI `Persistence datasource guard` | A push that changes the file, and a PR to `master` or a deploy branch | Fails if a datasource is not the correct placeholder. |
+| Git `pre-push` hook (`scripts/install-dev-hooks.sh`) | Push | Stops a push that adds a literal datasource name. |
+| Claude Code hook `workflow-check.py` | `git push` | Helps to catch a push that adds a literal datasource name. CI is the enforcement point. |
+| Claude Code hook `workflow-check.py` | `git commit`, or `git add` of the file | Warns about a literal datasource name. |
+| Claude Code hook `workflow-check.py` | After `git push` | Reminds you to restore the local JNDI names. It does not edit the file. |
 
-- **Pre-commit hook**: Automatically verify datasource configuration
-- **CI/CD validation**: Reject pushes with hardcoded datasources
-- **Template-based approach**: Separate local and deployment configurations
+Persistence check coverage on a branch depends on the branch state. Local hook coverage varies by computer.
 
-See [Git Hooks](../git/git-hooks.md) for implementation guidance.
+To check the file yourself:
+
+```bash
+python .github/scripts/check_persistence_datasources.py src/main/resources/META-INF/persistence.xml
+```
 
 ## Related Documentation
 
@@ -299,3 +308,8 @@ See [Local Development Setup](../setup/local-environment.md) for details.
 ---
 
 **Remember**: This verification is CRITICAL for successful QA deployments. Make it a habit to check persistence.xml before every push!
+
+
+## From CLAUDE.md (moved detail)
+
+after every `git push`, without being asked, restore local JNDI in `persistence.xml` and leave it unstaged: `${JDBC_DATASOURCE}` to `jdbc/coop`, `${JDBC_AUDIT_DATASOURCE}` to `jdbc/ruhunuAudit`.

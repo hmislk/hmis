@@ -21,6 +21,7 @@ import com.divudi.core.data.dataStructure.YearMonthDay;
 import com.divudi.ejb.BillEjb;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
+import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.StaffService;
 import com.divudi.core.entity.AuditEvent;
 import com.divudi.core.entity.Bill;
@@ -111,6 +112,9 @@ import org.primefaces.event.TabChangeEvent;
 @Named
 @SessionScoped
 public class OpdBatchBillCancellationController implements Serializable, ControllerWithMultiplePayments {
+
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
 
     private static final long serialVersionUID = 1L;
 
@@ -667,8 +671,13 @@ public class OpdBatchBillCancellationController implements Serializable, Control
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :val";
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("val", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, m);
         if (b != null) {
             return true;
         } else {
@@ -1881,7 +1890,7 @@ public class OpdBatchBillCancellationController implements Serializable, Control
                 + " and bf.staff=:staff "
                 + " and bf.bill.cancelled=:can"
                 + " and bf.billItem.refunded=:ret"
-                + " and (bf.feeValue - bf.paidValue) > 0 "
+                + " and (bf.feeValue - bf.paidValue) > 0 and (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) "
                 + " and bf.bill.billTypeAtomic in :btcs "
                 + " and bf.fee.feeType=:ft";
 
@@ -1952,6 +1961,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
     private Request currentRequest;
 
     public String navigateToCancelOpdBatchBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBatchBill())) {
+            return "";
+        }
         if (batchBill == null) {
             JsfUtil.addErrorMessage("No Batch bill is selected");
             return "";
@@ -2745,6 +2757,10 @@ public class OpdBatchBillCancellationController implements Serializable, Control
     public String cancelOpdBatchBill() {
 
         batchBillCancellationStarted = true;
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBatchBill())) {
+            batchBillCancellationStarted = false;
+            return "";
+        }
         if (getBatchBill() == null) {
             JsfUtil.addErrorMessage("No bill");
             batchBillCancellationStarted = false;
@@ -2752,6 +2768,12 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         }
         if (getBatchBill().getId() == null) {
             JsfUtil.addErrorMessage("No Saved bill");
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBatchBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
             batchBillCancellationStarted = false;
             return "";
         }
@@ -2781,6 +2803,18 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         if (errorsPresentOnOpdBatchBillCancellation()) {
             batchBillCancellationStarted = false;
             return "";
+        }
+
+        // Multiple Payment Methods refund: no credit method, and the lines add up to the refund
+        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
+                    getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
+                    Math.abs(getBatchBill().getNetTotal()));
+            if (multipleRefundError != null) {
+                JsfUtil.addErrorMessage(multipleRefundError);
+                batchBillCancellationStarted = false;
+                return "";
+            }
         }
 
         List<Bill> individualBills = billService.fetchIndividualBillsOfBatchBill(getBatchBill());
@@ -2852,6 +2886,7 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
             PatientDeposit pd = patientDepositService.getDepositOfThePatient(cancellationBatchBill.getPatient(), sessionController.getDepartment());
             patientDepositService.updateBalance(cancellationBatchBill, pd);
+            patientDepositService.restoreRunningBalanceOnCancel(cancellationBatchBill);
         } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Staff) {
             Staff staffForCredit = cancellationBatchBill.getToStaff();
             if (staffForCredit == null) {
@@ -2952,6 +2987,12 @@ public class OpdBatchBillCancellationController implements Serializable, Control
             batchBillCancellationStarted = false;
             return "";
         }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBatchBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
         String labLockMessage = labSampleLockService.checkCancelBlocked(getBatchBill());
         if (labLockMessage != null) {
             JsfUtil.addErrorMessage(labLockMessage);
@@ -3027,6 +3068,7 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
             PatientDeposit pd = patientDepositService.getDepositOfThePatient(cancellationBatchBill.getPatient(), sessionController.getDepartment());
             patientDepositService.updateBalance(cancellationBatchBill, pd);
+            patientDepositService.restoreRunningBalanceOnCancel(cancellationBatchBill);
         } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Staff) {
             Staff staffForCredit = cancellationBatchBill.getToStaff();
             if (staffForCredit == null) {
@@ -3504,6 +3546,8 @@ public class OpdBatchBillCancellationController implements Serializable, Control
             newBillFee.setSettleValue(0 - originalBillFee.getSettleValue());
             newBillFee.setFeeVat(0 - originalBillFee.getFeeVat());
             newBillFee.setFeeVatPlusValue(0 - originalBillFee.getFeeVatPlusValue());
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#25731).
+            newBillFee.setCollectedByDoctorAtBilling(originalBillFee.isCollectedByDoctorAtBilling());
             newBillFee.setCreatedAt(new Date());
             newBillFee.setCreater(getSessionController().getLoggedUser());
             getBillFeeFacade().create(newBillFee);
@@ -5777,6 +5821,14 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         this.paymentMethods = paymentMethods;
     }
 
+    /**
+     * The amount the lines of a Multiple Payment Methods refund must add up to:
+     * the net total of the batch bill being cancelled.
+     */
+    private double refundTotalForMultiplePayments() {
+        return batchBill != null ? Math.abs(batchBill.getNetTotal()) : total;
+    }
+
     @Override
     public double calculatRemainForMultiplePaymentTotal() {
 
@@ -5790,11 +5842,12 @@ public class OpdBatchBillCancellationController implements Serializable, Control
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffWelfare().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
 
             }
-            remainAmount = total - multiplePaymentMethodTotalValue;
-            return total - multiplePaymentMethodTotalValue;
+            remainAmount = refundTotalForMultiplePayments() - multiplePaymentMethodTotalValue;
+            return remainAmount;
 
         }
         remainAmount = total;
@@ -5806,7 +5859,10 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         //double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             switch (pm.getPaymentMethod()) {
                 case Cash:
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
@@ -5834,6 +5890,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
                     break;
                 case Staff:
                     pm.getPaymentMethodData().getStaffCredit().setTotalValue(remainAmount);
+                    break;
+                case Staff_Welfare:
+                    pm.getPaymentMethodData().getStaffWelfare().setTotalValue(remainAmount);
                     break;
                 case OnlineSettlement:
                     pm.getPaymentMethodData().getOnlineSettlement().setTotalValue(remainAmount);

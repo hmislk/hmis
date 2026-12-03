@@ -1056,6 +1056,14 @@ public class SessionController implements Serializable, HttpSessionListener {
         return uFacade;
     }
 
+    // A specific refusal (service account, IP, etc.) has already told the user why; do not add a second message.
+    private void addGenericLoginFailureIfNoMessage() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.getMessageList().isEmpty()) {
+            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
+        }
+    }
+
     public String loginActionWithoutDepartment() {
         long totalStartTime = System.currentTimeMillis();
         
@@ -1074,7 +1082,7 @@ public class SessionController implements Serializable, HttpSessionListener {
         } else if (twoFactorAuthController.isAccountLockedNotice()) {
             return "";
         } else {
-            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
+            addGenericLoginFailureIfNoMessage();
             return "";
         }
     }
@@ -1096,7 +1104,7 @@ public class SessionController implements Serializable, HttpSessionListener {
         } else if (twoFactorAuthController.isAccountLockedNotice()) {
             return "";
         } else {
-            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
+            addGenericLoginFailureIfNoMessage();
             return "";
         }
     }
@@ -1348,12 +1356,14 @@ public class SessionController implements Serializable, HttpSessionListener {
         String jpql;
         jpql = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:un";
         Map m = new HashMap();
-        m.put("un", userName.toLowerCase());
+        // A space typed before or after the user name must not fail the login
+        String typedUserName = userName == null ? "" : userName.trim();
+        m.put("un", typedUserName.toLowerCase());
         
         long queryStartTime = System.currentTimeMillis();
         List<WebUser> allUsers = getFacede().findByJpql(jpql, m);
         for (WebUser u : allUsers) {
-            if ((u.getName()).equalsIgnoreCase(userName)) {
+            if ((u.getName()).equalsIgnoreCase(typedUserName)) {
                 boolean passwordIsOk;
                 if (webUserController.isGrantAllPrivilegesToAllUsersForTesting()) {
                     passwordIsOk = true;
@@ -1365,6 +1375,11 @@ public class SessionController implements Serializable, HttpSessionListener {
                     WebUser freshRow = twoFactorAuthController.freshUser(u.getId());
                     if (freshRow != null) {
                         u = freshRow;
+                    }
+                    if (TwoFactorAuthController.isWebLoginRefusedForServiceAccount(u)) {
+                        // API-only account: refused before any session or logged user is set
+                        twoFactorAuthController.refuseWebLoginForServiceAccount(u);
+                        return false;
                     }
                     if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
                         JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
@@ -1405,6 +1420,10 @@ public class SessionController implements Serializable, HttpSessionListener {
     public String completeTwoFactorLogin(WebUser u, boolean channelingTabView) {
         department = null;
         institution = null;
+        if (TwoFactorAuthController.isWebLoginRefusedForServiceAccount(u)) {
+            twoFactorAuthController.refuseWebLoginForServiceAccount(u);
+            return "";
+        }
         // Second step accepted: issue a fresh session id again for the now fully logged-in session
         if (!renewHttpSessionId()) {
             JsfUtil.addErrorMessage("Login Failure. Please try again");
@@ -2165,6 +2184,23 @@ public class SessionController implements Serializable, HttpSessionListener {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    /**
+     * Session timeout of the server in seconds (from the live session, so it
+     * follows the deployed setting). Used by the login page to reload itself
+     * before the session ends. Returns 0 if there is no session.
+     */
+    public int getSessionTimeoutSeconds() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return 0;
+        }
+        HttpSession hs = (HttpSession) fc.getExternalContext().getSession(false);
+        if (hs == null) {
+            return 0;
+        }
+        return Math.max(hs.getMaxInactiveInterval(), 0);
     }
 
     public String getUserName() {

@@ -3,6 +3,7 @@ package com.divudi.bean.inward;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.inward.InwardMedicineBillTypes;
 import com.divudi.core.data.dto.InwardChargeTypeDetailRowDto;
 import com.divudi.core.data.inward.AdmissionStatus;
 import com.divudi.core.data.inward.CalculationMethod;
@@ -12,6 +13,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.inward.AdmissionType;
+import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.PatientItem;
 import com.divudi.core.facade.BillFeeFacade;
@@ -45,9 +47,15 @@ import javax.persistence.TemporalType;
 @SessionScoped
 public class InwardChargeTypeDetailController implements Serializable {
 
+    @javax.ejb.EJB
+    private com.divudi.service.inward.AdmissionTypeHistoryService admissionTypeHistoryService;
+
     // -------------------------------------------------------------------------
     // EJBs / CDI
     // -------------------------------------------------------------------------
+    @EJB
+    private com.divudi.service.inward.InwardServiceItemChargeTypeService serviceItemChargeTypeService;
+
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -65,7 +73,7 @@ public class InwardChargeTypeDetailController implements Serializable {
     // Filter fields
     // -------------------------------------------------------------------------
     private Date fromDate = startOfCurrentMonth();
-    private Date toDate   = new Date();
+    private Date toDate   = CommonFunctions.getEndOfDay(new Date());
 
     /** "admissionDate" or "dischargeDate" */
     private String dateBasis = "dischargeDate";
@@ -250,6 +258,16 @@ public class InwardChargeTypeDetailController implements Serializable {
     }
 
     /**
+     * True when the selected charge type is the one that counts inward service
+     * items having no charge type of their own (issue #26272), so saved bills
+     * whose bill item has no stored type still list under it.
+     */
+    private boolean isDefaultForItemsWithoutOne() {
+        return serviceItemChargeTypeService != null && selectedChargeType != null
+                && selectedChargeType == serviceItemChargeTypeService.getDefaultChargeType();
+    }
+
+    /**
      * Fetches BillItems from InwardBill and InwardOutSideBill for BILL_ITEM /
      * ADMISSION_FEE charge types.
      *
@@ -265,13 +283,20 @@ public class InwardChargeTypeDetailController implements Serializable {
                 + " and b.retired = false"
                 + " and b.cancelled = false"
                 + " and b.billType in :btps"
-                + " and (bi.inwardChargeType = :ct or i.inwardChargeType = :ct)");
+                + " and (bi.inwardChargeType = :ct or i.inwardChargeType = :ct"
+                + (isDefaultForItemsWithoutOne()
+                        ? " or (b.billType = :noTypeBtp and bi.inwardChargeType is null and i.inwardChargeType is null and i.id is not null)"
+                        : "")
+                + ")");
         Map<String, Object> params = new HashMap<>();
         List<BillType> btps = new ArrayList<>();
         btps.add(BillType.InwardBill);
         btps.add(BillType.InwardOutSideBill);
         params.put("btps", btps);
         params.put("ct", selectedChargeType);
+        if (isDefaultForItemsWithoutOne()) {
+            params.put("noTypeBtp", BillType.InwardBill);
+        }
         appendEncounterFilters(jpql, params, "enc");
         return mapBillItemsToRows(billItemFacade.findByJpql(jpql.toString(), params, TemporalType.TIMESTAMP));
     }
@@ -280,18 +305,16 @@ public class InwardChargeTypeDetailController implements Serializable {
      * Fetches BillItems from inward pharmacy bills for PHARMACY_BILL charge types.
      */
     private List<InwardChargeTypeDetailRowDto> fetchPharmacyBillItemRows() {
-        List<BillTypeAtomic> btas = new ArrayList<>();
-        btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-        btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE_CANCELLED);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
+        // This query skips cancelled bills (b.cancelled = false), so a cancelled issue is not
+        // listed. Its cancellation bill must be left out too, or it is deducted with nothing to
+        // offset it. The interim bill counts both, which nets to zero (#26093). The porter ward
+        // return is credited on the pharmacy accept bill, which is never cancelled (#25509); it
+        // has no charge type of its own, so it is matched by bill type below. A cancelled return
+        // is skipped too, so the cancellation of a return is left out as well (#26105). The
+        // data-admin reversal of an issue is a bill of the same type with negative values; the
+        // original it cancelled is already skipped, so the reversal is skipped too and the pair
+        // nets to 0 (#26107).
+        List<BillTypeAtomic> btas = new ArrayList<>(InwardMedicineBillTypes.ALL_LIVE_BILLS);
 
         StringBuilder jpql = new StringBuilder(
                 "select bi from BillItem bi join bi.bill b join b.patientEncounter enc"
@@ -299,8 +322,10 @@ public class InwardChargeTypeDetailController implements Serializable {
                 + " and b.retired = false"
                 + " and b.cancelled = false"
                 + " and b.billTypeAtomic in :btas"
-                + " and bi.inwardChargeType = :ct");
+                + " and " + InwardMedicineBillTypes.JPQL_NOT_REVERSAL_BILL
+                + " and (bi.inwardChargeType = :ct or b.billTypeAtomic = :acceptReturnBta)");
         Map<String, Object> params = new HashMap<>();
+        params.put("acceptReturnBta", BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
         params.put("btas", btas);
         params.put("ct", selectedChargeType);
         appendEncounterFilters(jpql, params, "enc");
@@ -348,9 +373,9 @@ public class InwardChargeTypeDetailController implements Serializable {
             } else if (bi.getInwardChargeType() != null) {
                 row.setItemName(getChargeTypeLabel(bi.getInwardChargeType()));
             }
-            row.setGrossValue(bi.getGrossValue());
-            row.setDiscount(bi.getDiscount());
-            row.setNetValue(bi.getNetValue());
+            row.setGrossValue(InwardMedicineBillTypes.signedByBillType(bi, bi.getGrossValue()));
+            row.setDiscount(InwardMedicineBillTypes.signedByBillType(bi, bi.getDiscount()));
+            row.setNetValue(InwardMedicineBillTypes.signedLineValue(bi));
             // fromTime/toTime left null for regular bill items
             // sortTime = billItem.billTime, falling back to bill.billTime
             Date sortTime = bi.getBillTime();
@@ -441,8 +466,9 @@ public class InwardChargeTypeDetailController implements Serializable {
             return rows;
         }
         for (PatientEncounter enc : encounters) {
-            double fee = (enc.getAdmissionType() != null)
-                    ? enc.getAdmissionType().getAdmissionFee() : 0.0;
+            // The admission fee follows the type the admission started with (#25814).
+            com.divudi.core.entity.inward.AdmissionType feeType = admissionTypeHistoryService.firstType(enc);
+            double fee = (feeType != null) ? feeType.getAdmissionFee() : 0.0;
             if (fee == 0.0) {
                 continue;
             }
@@ -548,7 +574,7 @@ public class InwardChargeTypeDetailController implements Serializable {
 
     public void makeNull() {
         fromDate          = startOfCurrentMonth();
-        toDate            = new Date();
+        toDate            = CommonFunctions.getEndOfDay(new Date());
         dateBasis         = "dischargeDate";
         admissionStatus   = AdmissionStatus.DISCHARGED_AND_FINAL_BILL_COMPLETED;
         admissionType     = null;

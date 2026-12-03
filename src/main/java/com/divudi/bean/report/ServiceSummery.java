@@ -41,9 +41,12 @@ import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.BillService;
+import com.divudi.core.facade.AbstractFacade;
+import com.divudi.service.MultiplePaymentSplitService;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -68,6 +71,8 @@ public class ServiceSummery implements Serializable {
     // <editor-fold defaultstate="collapsed" desc="EJBs">
     @EJB
     private BillService billService;
+    @EJB
+    private MultiplePaymentSplitService multiplePaymentSplitService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -195,12 +200,64 @@ public class ServiceSummery implements Serializable {
 
     }
 
+    private static final String NON_CREDIT_FILTER = " and ( bi.bill.paymentMethod = :pm1 "
+            + " or  bi.bill.paymentMethod = :pm2 "
+            + " or  bi.bill.paymentMethod = :pm3"
+            + " or  bi.bill.paymentMethod = :pm4) ";
+
+    private static final Set<PaymentMethod> NON_CREDIT_INCLUDED = EnumSet.of(PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip);
+
+    /**
+     * Part of a Multiple Payment Methods bill that was paid by Cash, Card,
+     * Cheque or Slip (#26211). A single-method bill paid by another method
+     * does not count in the non-credit view, so the same part of a Multiple
+     * Payment Methods bill must not count either.
+     *
+     * Runs the same query as the non-credit view, for Multiple Payment
+     * Methods bills only, with one row for each bill. Each row is scaled by
+     * the share of that bill paid by the included methods.
+     *
+     * @param sql the full non-credit query, with the non-credit filter in it
+     * @param selectPart the select expression in that query, for example
+     * "select sum(bi.feeValue)"
+     * @param orderByPart the order by text at the end of the query, or empty
+     */
+    private double multiplePaymentPart(AbstractFacade<?> facade, String sql, String selectPart, String orderByPart, BillType billType, Map<String, Object> params) {
+        if (credit || billType == BillType.InwardBill) {
+            return 0;
+        }
+        String selectWithBill = selectPart.replaceFirst("^select ", "select bi.bill.id, ");
+        String multipleSql = sql.replace(NON_CREDIT_FILTER, " and bi.bill.paymentMethod = :pmMultiple ")
+                .replace(selectPart, selectWithBill);
+        if (!orderByPart.isEmpty()) {
+            multipleSql = multipleSql.replace(orderByPart, " group by bi.bill.id ");
+        } else {
+            multipleSql += " group by bi.bill.id ";
+        }
+        Map<String, Object> multipleParams = new HashMap<>(params);
+        multipleParams.remove("pm1");
+        multipleParams.remove("pm2");
+        multipleParams.remove("pm3");
+        multipleParams.remove("pm4");
+        multipleParams.put("pmMultiple", PaymentMethod.MultiplePaymentMethods);
+        List<Object[]> rows = facade.findObjectArrayByJpql(multipleSql, multipleParams, TemporalType.TIMESTAMP);
+        Map<Long, Double> valueByBill = new HashMap<>();
+        for (Object[] r : rows) {
+            valueByBill.put((Long) r[0], r[1] == null ? 0.0 : ((Number) r[1]).doubleValue());
+        }
+        if (valueByBill.isEmpty()) {
+            return 0;
+        }
+        Map<Long, Double> shares = multiplePaymentSplitService.fetchIncludedShares(valueByBill.keySet(), NON_CREDIT_INCLUDED);
+        return MultiplePaymentSplitService.scaledSum(valueByBill, shares);
+    }
+
     public double calServiceTot(BillType billType, FeeType feeType, boolean discharged) {
         String sql;
         Map temMap = new HashMap();
 
         sql = "select sum(bi.feeValue) FROM BillFee bi "
-                + " where bi.bill.institution=:ins "
+                + " where (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) and bi.bill.institution=:ins "
                 + " and bi.bill.billType= :bTp "
                 + " and bi.fee.feeType=:ftp "
                 + " and bi.billItem.item=:itm "
@@ -218,10 +275,7 @@ public class ServiceSummery implements Serializable {
 
                 temMap.put("pm", PaymentMethod.Credit);
             } else {
-                sql += " and ( bi.bill.paymentMethod = :pm1 "
-                        + " or  bi.bill.paymentMethod = :pm2 "
-                        + " or  bi.bill.paymentMethod = :pm3"
-                        + " or  bi.bill.paymentMethod = :pm4) ";
+                sql += NON_CREDIT_FILTER;
 
                 temMap.put("pm1", PaymentMethod.Cash);
                 temMap.put("pm2", PaymentMethod.Card);
@@ -239,7 +293,8 @@ public class ServiceSummery implements Serializable {
         temMap.put("itm", getService());
         //     List<BillItem> tmp = getBillItemFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
 
-        return getBillFeeFacade().findDoubleByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        double total = getBillFeeFacade().findDoubleByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        return total + multiplePaymentPart(getBillFeeFacade(), sql, "select sum(bi.feeValue)", "", billType, temMap);
 
     }
 
@@ -265,10 +320,7 @@ public class ServiceSummery implements Serializable {
 
                 temMap.put("pm", PaymentMethod.Credit);
             } else {
-                sql += " and ( bi.bill.paymentMethod = :pm1 "
-                        + " or  bi.bill.paymentMethod = :pm2 "
-                        + " or  bi.bill.paymentMethod = :pm3"
-                        + " or  bi.bill.paymentMethod = :pm4) ";
+                sql += NON_CREDIT_FILTER;
 
                 temMap.put("pm1", PaymentMethod.Cash);
                 temMap.put("pm2", PaymentMethod.Card);
@@ -284,7 +336,8 @@ public class ServiceSummery implements Serializable {
         temMap.put("bTp", billType);
         temMap.put("itm", getService());
 
-        return getBillFeeFacade().findDoubleByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        double total = getBillFeeFacade().findDoubleByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        return total + multiplePaymentPart(getBillFeeFacade(), sql, "select sum(bi.feeVat)", "", billType, temMap);
 
     }
 
@@ -293,7 +346,7 @@ public class ServiceSummery implements Serializable {
         Map temMap = new HashMap();
 
         sql = "select sum(bi.feeValue) FROM BillFee bi "
-                + " where bi.bill.billType= :bTp "
+                + " where (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) and bi.bill.billType= :bTp "
                 + " and bi.fee.feeType=:ftp "
                 + " and bi.bill.createdAt between :fromDate and :toDate ";
 
@@ -340,6 +393,7 @@ public class ServiceSummery implements Serializable {
 
         sql = "select sum(bi.feeMargin) FROM BillFee bi "
                 + " where bi.bill.billType= :bTp "
+                + " and (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) "
                 + " and bi.fee.feeType=:ftp "
                 + " and bi.bill.createdAt between :fromDate and :toDate ";
 
@@ -385,7 +439,7 @@ public class ServiceSummery implements Serializable {
         Map temMap = new HashMap();
 
         sql = "select sum(bi.feeValue) FROM BillFee bi "
-                + " where  bi.bill.institution=:ins"
+                + " where (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) and  bi.bill.institution=:ins"
                 + " and  bi.bill.billType= :bTp "
                 + " and bi.fee.feeType=:ftp ";
 
@@ -427,7 +481,7 @@ public class ServiceSummery implements Serializable {
         Map temMap = new HashMap();
 
         sql = "select sum(bi.feeValue) FROM BillFee bi "
-                + " where  bi.bill.institution=:ins"
+                + " where (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) and  bi.bill.institution=:ins"
                 + " and  bi.bill.billType= :bTp "
                 + " and bi.fee.feeType=:ftp "
                 + " and type(bi.bill)=:dtype";
@@ -525,10 +579,7 @@ public class ServiceSummery implements Serializable {
 
                 temMap.put("pm", PaymentMethod.Credit);
             } else {
-                sql += " and ( bi.bill.paymentMethod = :pm1 "
-                        + " or  bi.bill.paymentMethod = :pm2 "
-                        + " or  bi.bill.paymentMethod = :pm3"
-                        + " or  bi.bill.paymentMethod = :pm4) ";
+                sql += NON_CREDIT_FILTER;
 
                 temMap.put("pm1", PaymentMethod.Cash);
                 temMap.put("pm2", PaymentMethod.Card);
@@ -552,7 +603,9 @@ public class ServiceSummery implements Serializable {
         temMap.put("bType", billType);
 
         temMap.put("ins", getSessionController().getInstitution());
-        return getBillItemFacade().countByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        long count = getBillItemFacade().countByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // A bill paid partly by a non-included method counts only for its included share.
+        return count + Math.round(multiplePaymentPart(getBillItemFacade(), sql, "select count(bi)", " order by bi.item.name", billType, temMap));
 
     }
 
@@ -641,10 +694,7 @@ public class ServiceSummery implements Serializable {
 
                 temMap.put("pm", PaymentMethod.Credit);
             } else {
-                sql += " and ( bi.bill.paymentMethod = :pm1 "
-                        + " or  bi.bill.paymentMethod = :pm2 "
-                        + " or  bi.bill.paymentMethod = :pm3"
-                        + " or  bi.bill.paymentMethod = :pm4) ";
+                sql += NON_CREDIT_FILTER;
 
                 temMap.put("pm1", PaymentMethod.Cash);
                 temMap.put("pm2", PaymentMethod.Card);
@@ -665,6 +715,17 @@ public class ServiceSummery implements Serializable {
         temMap.put("ins", getSessionController().getInstitution());
         temMap.put("bTp", billType);
         temMap.put("itm", item);
+        if (!credit && billType != BillType.InwardBill) {
+            // Multiple Payment Methods bills with a part paid by an included method are listed (#26211).
+            Set<Long> multipleBillIds = multiplePaymentSplitService.fetchIncludedShares(billType, getFromDate(), getToDate(), getSessionController().getInstitution(), NON_CREDIT_INCLUDED).keySet();
+            if (!multipleBillIds.isEmpty()) {
+                sql = sql.replace(NON_CREDIT_FILTER, " and ( ( bi.bill.paymentMethod = :pm1 "
+                        + " or  bi.bill.paymentMethod = :pm2 "
+                        + " or  bi.bill.paymentMethod = :pm3"
+                        + " or  bi.bill.paymentMethod = :pm4) or bi.bill.id in :multipleBillIds ) ");
+                temMap.put("multipleBillIds", new ArrayList<>(multipleBillIds));
+            }
+        }
         List<BillItem> tmp = getBillItemFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
 
         return tmp;
@@ -1488,7 +1549,7 @@ public class ServiceSummery implements Serializable {
     private double calFee(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeValue) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp";
@@ -1502,7 +1563,7 @@ public class ServiceSummery implements Serializable {
     private double calFee(BillItem bi) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeValue) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b ";
         hm.put("b", bi);
@@ -1553,7 +1614,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeMargin(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeMargin) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp";
@@ -1567,7 +1628,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeFeeValue(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeValue) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp ";
@@ -1581,7 +1642,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeFeeGrossValue(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeGrossValue) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp ";
@@ -1595,7 +1656,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeFeeGrossValueFeeDiscount(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeDiscount) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp ";
@@ -1609,7 +1670,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeFeeGrossValueFeeMargin(BillItem bi, FeeType feeType) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeMargin) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " f.fee.feeType=:ftp ";
@@ -1623,7 +1684,7 @@ public class ServiceSummery implements Serializable {
     private double calFeeOutSideFeeGrossValueFeeMargin(BillItem bi, FeeType feeType, FeeType feeType2) {
         HashMap hm = new HashMap();
         String sql = "Select sum(f.feeMargin) from "
-                + " BillFee f where "
+                + " BillFee f where (f.collectedByDoctorAtBilling = false or f.collectedByDoctorAtBilling is null) and "
                 + " f.retired=false "
                 + " and f.billItem=:b and "
                 + " (f.fee.feeType=:ftp "
@@ -2043,7 +2104,7 @@ public class ServiceSummery implements Serializable {
         Map temMap = new HashMap();
 
         sql = "select sum(bi.feeValue) FROM BillFee bi "
-                + " where  bi.bill.institution=:ins "
+                + " where (bi.collectedByDoctorAtBilling = false or bi.collectedByDoctorAtBilling is null) and  bi.bill.institution=:ins "
                 + " and  bi.bill.billType= :bTp "
                 + " and bi.fee.feeType=:ftp "
                 + " and bi.billItem.item.category=:cat "

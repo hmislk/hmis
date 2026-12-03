@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""Tests for session-guard.py. Run: python3 .claude/hooks/test_session_guard.py
+(also works with pytest). gh is replaced by a Python stub run with sys.executable, so no network is used.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session-guard.py")
+TMP = tempfile.mkdtemp(prefix="session-guard-test-")
+
+
+FAKE = os.path.join(TMP, "fake_gh.py")
+with open(FAKE, "w") as f:
+    f.write("""import os, sys
+mode = sys.argv[1]
+if mode == "fail":
+    sys.stderr.write("boom\\n")
+    sys.exit(1)
+if mode == "empty":
+    sys.exit(0)
+with open(os.environ["GH_LOG"], "a") as log:
+    log.write(" ".join(sys.argv[2:]) + "\\n")
+print(os.environ["BASE"])
+""")
+
+
+MERGE_WORD = "mer" + "ge"
+
+
+def merge_cmd(pr="5", method="--squash", extra=()):
+    """Build the command line from parts (the tests never hold it as one literal)."""
+    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra))
+
+
+def api_merge_cmd(pr="12"):
+    """A REST call to the merge path, built from parts."""
+    return " ".join(["gh", "api", "-X", "PUT", "/".join(["repos", "o", "r", "pulls", pr, MERGE_WORD])])
+
+
+def fake_gh(mode):
+    # A command line: the guard parses it and runs it without a shell.
+    return '"%s" "%s" %s' % (sys.executable, FAKE, mode)
+
+
+# Prints the base named in $BASE; logs its arguments to $GH_LOG.
+GH_OK = fake_gh("ok")
+GH_FAIL = fake_gh("fail")
+GH_EMPTY = fake_gh("empty")
+
+
+def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
+    env = dict(os.environ)
+    env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base,
+                "GH_LOG": os.path.join(TMP, "gh.log")})
+    env.update(extra_env or {})
+    p = subprocess.run([sys.executable, HOOK], input=json.dumps(
+        {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": cwd or TMP}),
+        capture_output=True, text=True, env=env, timeout=30)
+    return p.returncode, p.stderr
+
+
+class Base(unittest.TestCase):
+    def deny(self, cmd, **kw):
+        rc, err = run(cmd, **kw)
+        self.assertEqual(rc, 2, "should deny: %s" % cmd)
+        self.assertNotIn("s3cr3t", err)  # the message never echoes command text
+        return err
+
+    def allow(self, cmd, **kw):
+        rc, err = run(cmd, **kw)
+        self.assertEqual(rc, 0, "should allow: %s (%s)" % (cmd, err))
+
+
+class PowerShellTests(Base):
+    PS = {"tool": "PowerShell"}
+
+    def test_merge(self):
+        ok = merge_cmd()
+        self.allow(ok, base="development", **self.PS)
+        self.allow("& " + ok, base="development", **self.PS)
+        for c in (ok, "cd x; " + ok):
+            self.deny(c, base="master", **self.PS)
+            self.deny(c, gh=GH_FAIL, **self.PS)
+        self.deny("cd x; " + ok, base="development", **self.PS)  # only one literal command is allowed
+
+    def test_add(self):
+        for c in ("git add -A", "git add .", "git.exe add --all", "& git add .", "git status; git add -A",
+                  'pwsh -NoProfile -Command "git add -A"', 'cmd /c "git add ."', "git -C C:\\x add .",
+                  "git add `\n-A", "git add *", "git add ':/'"):
+            self.deny(c, **self.PS)
+        for c in ("git add src\\x.java", "git add src/x.java", "git log --all", "echo `git add -A`"):
+            self.allow(c, **self.PS)
+
+    def test_push(self):
+        for c in ("git push --force", "git push origin +branch", "& git push -f", "git status; git push --force-with-lease",
+                  'pwsh -Command "git push -f"', 'cmd /c git push --force'):
+            self.deny(c, **self.PS)
+        for c in ("git push origin branch", "git push -u origin x"):
+            self.allow(c, **self.PS)
+
+    def test_ssh(self):
+        for c in ("ssh app1 cat /opt/example/app/config/domain.xml",
+                  "ssh.exe app1 'asadmin list-jdbc-connection-pools'", "& ssh app1 'cat domain.xml'",
+                  "scp app1:/x/domain.xml .", 'pwsh -c "ssh app1 cat domain.xml"'):
+            self.deny(c, **self.PS)
+        for c in ("ssh app1 uptime", "ssh.exe app1 'df -h'"):
+            self.allow(c, **self.PS)
+
+
+class MergeTests(Base):
+    def test_deploy_bases_denied(self):
+        for b in ("master", "x-" + "production", "y-" + "staging", "staging", "x-prod", "x-stg"):
+            self.deny(merge_cmd("12", "--merge"), base=b)
+
+    def test_development_allowed(self):
+        for b in ("development", "feature-x"):
+            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", "abc"]), base=b)
+
+    def test_arg_forms_and_repo_flag(self):
+        for c in (merge_cmd(extra=["-R", "o/r"]), merge_cmd("my-branch", "--merge")):
+            self.deny(c, base="master")
+            self.allow(c, base="development")
+        for c in (merge_cmd(method=""), merge_cmd(extra=["--admin"]), merge_cmd(extra=["--auto"])):
+            self.deny(c, base="development")
+
+    def test_repo_and_pr_passed_to_lookup(self):
+        open(os.path.join(TMP, "gh.log"), "w").close()
+        run(merge_cmd("12", extra=["-R", "o/r"]))
+        with open(os.path.join(TMP, "gh.log")) as f:
+            log = f.read()
+        self.assertIn("pr view 12", log)
+        self.assertIn("-R o/r", log)
+
+    def test_compound_and_wrappers(self):
+        templates = ("{}", "cd x && {}")
+        for t in templates:
+            self.deny(t.format(merge_cmd("5", "")), base="master")
+
+    def test_lookup_failure_fails_closed(self):
+        for gh in (GH_FAIL, GH_EMPTY):
+            err = self.deny(merge_cmd(), gh=gh)
+            self.assertIn("could not check", err)
+
+    def test_gh_not_found_message(self):
+        err = self.deny(merge_cmd(), gh=os.path.join(TMP, "does-not-exist"))
+        self.assertIn("gh not found; merges cannot be checked", err)
+
+    def test_api_merge_path(self):
+        c = api_merge_cmd()
+        self.deny(c, base="master")
+        self.deny(c, base="development")  # only the one literal command form is allowed
+        self.deny(c, gh=GH_FAIL)
+
+    def test_api_merges_endpoint(self):
+        path = "/".join(["repos", "o", "r", "mer" + "ges"])
+        prot = "x-" + "production"
+        self.deny(" ".join(["gh", "api", path, "-f", "base=" + prot, "-f", "head=development"]))
+        self.deny(" ".join(["gh", "api", path, "-f", "head=development"]))  # no base: fail closed
+        self.allow(" ".join(["gh", "api", path, "-f", "base=development", "-f", "head=x"]))
+
+    def test_graphql_merge_denied(self):
+        name = "mer" + "ge" + "PullRequest"
+        self.deny("gh api graphql -f query='mutation { %s(input:{pullRequestId:\"x\"}) { clientMutationId } }'" % name)
+
+    def test_lookalikes_allowed(self):
+        for c in ("gh pr view 12", "gh pr list --state all --search merge", "gh pr create --base development",
+                  "gh api repos/o/r/pulls/12", "gh api repos/o/r/pulls/12/comments",
+                  "git merge origin/development"):
+            self.allow(c, base="master")
+
+
+DEVHUB = "buddhika75/dev-hub"
+
+
+class DevHubTests(Base):
+    """Merges and pushes to master are allowed only for the private dev-hub repo."""
+
+    def test_explicit_repo_flag_allowed(self):
+        for extra in (["-R", DEVHUB], ["--repo", DEVHUB], ["--repo=" + DEVHUB], ["-R", "https://github.com/" + DEVHUB]):
+            self.allow(merge_cmd("145", "--merge", extra), base="master")
+
+    def test_url_allowed(self):
+        self.allow(merge_cmd("https://github.com/%s/pull/145" % DEVHUB, "--merge"), base="master")
+
+    def test_hmis_master_still_refused(self):
+        self.deny(merge_cmd("5", "--merge"), base="master")
+        self.deny(merge_cmd("5", "--merge", ["-R", "hmislk/hmis"]), base="master")
+        self.deny(merge_cmd("https://github.com/hmislk/hmis/pull/5", "--merge"), base="master")
+
+    def test_look_alike_repos_refused(self):
+        for r in ("buddhika75/dev-hub-evil", "someone/dev-hub", "buddhika75/dev-hub2", "xbuddhika75/dev-hub",
+                  "evil.com/buddhika75/dev-hub", "buddhika75/dev-hub/x"):
+            self.deny(merge_cmd("5", "--merge", ["-R", r]), base="master")
+        self.deny(merge_cmd("https://github.com/someone/dev-hub/pull/5", "--merge"), base="master")
+        self.deny(merge_cmd("https://github.com/buddhika75/dev-hub-evil/pull/5", "--merge"), base="master")
+
+    def test_flag_and_url_must_agree(self):
+        url = "https://github.com/hmislk/hmis/pull/5"
+        self.deny(merge_cmd(url, "--merge", ["-R", DEVHUB]), base="master")
+        self.deny(merge_cmd("https://github.com/%s/pull/5" % DEVHUB, "--merge", ["-R", "hmislk/hmis"]), base="master")
+
+    def test_chained_command_refused(self):
+        a = merge_cmd("1", "--merge", ["-R", DEVHUB])
+        for sep in ("; ", " && ", " | "):
+            self.deny(a + sep + merge_cmd("2", "--merge"), base="master")
+        self.deny("cd /x && " + a, base="master")
+
+    def test_admin_and_auto_still_refused(self):
+        self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--admin"]), base="master")
+        self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--auto"]), base="master")
+
+    def test_cwd_only_merge_refused(self):
+        self.deny(merge_cmd("1", "--merge"), base="master")
+
+    def test_env_and_wrappers_refused(self):
+        a = merge_cmd("1", "--merge", ["-R", DEVHUB])
+        for pre in ("GH_REPO=hmislk/hmis ", "FOO=bar ", "env GH_HOST=x ", "env ", "HOME=/x ", "XDG_CONFIG_HOME=/x ",
+                    "GH_CONFIG_DIR=/x ", "export GH_REPO=hmislk/hmis; "):
+            self.deny(pre + a, base="master")
+
+    def test_push_to_devhub_master_same_as_development(self):
+        hmis = "https://github.com/hmislk/hmis.git"
+        for url in ("https://github.com/%s.git" % DEVHUB, "git@github.com:%s.git" % DEVHUB, hmis):
+            d = tempfile.mkdtemp(prefix="devhub-push-", dir=TMP)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
+            for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d,
+                      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=%s git push origin master" % hmis,
+                      "GIT_CONFIG_PARAMETERS=\"'remote.origin.pushurl=%s'\" git push origin master" % hmis,
+                      "GIT_DIR=%s/.git git push origin master" % d,
+                      "HOME=%s git push origin master" % d,
+                      "XDG_CONFIG_HOME=%s git push origin master" % d,
+                      "GIT_CONFIG_GLOBAL=%s/cfg git push origin master" % d,
+                      "export GIT_DIR=%s; git push origin master" % d):
+                rc, _ = run(c, cwd=d)
+                self.assertEqual(rc, 2, "%s -> %s" % (c, url))
+        self.deny("git push https://github.com/%s.git master" % DEVHUB)
+
+
+class AddTests(Base):
+    def test_denied(self):
+        self.deny("git add -A s3cr3t_marker/.")
+        for c in ("git add -A", "git add --all", "git add .", "git add -- .", "git -C /x add -A",
+                  "git -c core.x=1 add .", "git add -Av", "git add -vA", "git add src/a.java .",
+                  "cd x && git add -A && git commit -m x", "git status; git add .",
+                  "echo a | git add -A", "(git add .)", 'bash -c "git add -A"', "sh -c 'git add .'",
+                  "echo $(git add -A)", "/usr/bin/git add .", "sudo git add -A", "git add ./"):
+            self.deny(c)
+
+    def test_all_files_pathspecs_and_alias(self):
+        for c in ("git add :/", "git add '*'", "git add *", "git add ':/*'", "git -c alias.x=push x --force",
+                  "git -c alias.p=add p .", "git -calias.x=status x", "git -c ALIAS.x=status x"):
+            self.deny(c)
+        for c in ("git add src/*.java", "git -c core.x=1 status", "git -c user.name=a commit -m x"):
+            self.allow(c)
+
+    def test_allowed(self):
+        for c in ("git add src/x.java", "git add src/a.java src/b.java", "git add -- src/x.java",
+                  "git add -p src/x.java", "git add .claude/hooks/x.py", "git add ./src/x.java",
+                  "git log --all", "git status --all", "git commit -m 'do not git add -A'",
+                  "git -C /x add src/y", "echo 'git add .'", "git stash --all"):
+            self.allow(c)
+
+
+class PushTests(Base):
+    def test_denied(self):
+        for c in ("git push --force", "git push -f", "git push origin branch -f", "git push --force-with-lease",
+                  "git push --force-with-lease=branch:abc origin branch", "git push --force-if-includes",
+                  "git push origin +branch", "git push origin +HEAD:x", "git push -uf origin x",
+                  "git -C /x push --force", "cd x && git push -f", 'bash -c "git push origin +x"',
+                  "git push origin 'HEAD:x' --force"):
+            self.deny(c)
+
+    def test_allowed(self):
+        for c in ("git push", "git push origin branch", "git push -u origin branch", "git push origin HEAD:branch",
+                  "git push --set-upstream origin feat-fix", "git push origin --tags", "git pull --force",
+                  "git fetch -f origin", "git push origin feature+x"):
+            self.allow(c)
+
+
+    def test_no_exception_route(self):
+        self.deny("git push --force origin home-qa-1")
+
+
+class SshTests(Base):
+    def test_denied(self):
+        for c in ("ssh app1 'asadmin get server.resources.jdbc-connection-pool.x.property.*'",
+                  "ssh app1 /opt/example/bin/asadmin list-jdbc-connection-pools",
+                  "ssh -i k u@h '/opt/p/bin/asadmin get --passwordfile x server.resources'  ",
+                  "ssh app1 'asadmin list-password-aliases'",
+                  "ssh app1 cat /opt/example/app/config/domain.xml",
+                  "ssh app1 'grep -i password /opt/example/app/config/domain.xml'",
+                  "ssh app1 cat /x/domain.xml | grep user",
+                  "scp app1:/opt/example/app/config/domain.xml .",
+                  "rsync -e ssh app1:/opt/p/config/domain.xml /tmp/x", "sftp app1:/x/domain.xml",
+                  "cd x && ssh app1 'cat domain.xml'", 'bash -c "ssh app1 cat domain.xml"'):
+            self.deny(c)
+
+    def test_allowed(self):
+        for c in ("ssh app1 uptime", "ssh -i key user@host 'df -h'", "ssh app1 'asadmin list-applications'",
+                  "ssh app1 'asadmin list-domains'", "ssh app1 'tail -n 50 /opt/example/app/logs/server.log'",
+                  "scp build.war app1:/tmp/", "rsync -av ./out/ app1:/tmp/out/",
+                  "cat domain.xml", "grep password notes.txt", "asadmin get x.y.property.z"):
+            self.allow(c)
+
+
+class HelperTests(unittest.TestCase):
+    """Structural checks on the hook helpers (no gh call, no network)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_guard", HOOK)
+        cls.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.m)
+
+    def test_exec_word_is_not_a_file_name(self):
+        e = self.m.EXEC_WORD
+        for t in ("cat cmd.txt", "jq . node.json", "cat bash.log"):
+            self.assertIsNone(e.search(t), t)
+        for t in ("cmd.exe /c x", "node.exe x", "python3.11 -c x", "bash -c x", "cmd /c x", "sh x"):
+            self.assertTrue(e.search(t), t)
+
+    def test_subst_bodies_reads_ansi_c_quotes(self):
+        self.assertEqual(self.m.subst_bodies("echo $'\\'' $(id) '"), ["id"])
+        self.assertEqual(self.m.subst_bodies("echo $'a $(id) b'"), [])
+
+    def test_path_is_normalised(self):
+        self.assertEqual(self.m.norm_path("a//b/"), "a/b")
+        self.assertEqual(self.m.norm_path("a%2Fb"), "a/b")
+
+    def test_positionals_skip_flag_values(self):
+        self.assertEqual(self.m.api_positionals(["-X", "GET", "a/b", "-f", "k=v", "c"]), ["a/b", "c"])
+
+    def test_dynamic_program_name_detected(self):
+        self.assertTrue(self.m.DYNAMIC_PROG.search("$X run"))
+        self.assertIsNone(self.m.DYNAMIC_PROG.search("echo $X run"))
+
+    def test_dynamic_program_name_fails_closed(self):
+        rc, _ = run("$X run " + MERGE_WORD)
+        self.assertEqual(rc, 2)
+        rc, _ = run("$X run")
+        self.assertEqual(rc, 0)
+
+    def test_missing_file_is_unreadable(self):
+        self.assertIsNone(self.m.read_text("no-such-file-here", TMP))
+
+    def test_mcp_write_tool_needs_target(self):
+        with self.assertRaises(self.m.Deny):
+            self.m.check_mcp("x__push_files", {}, TMP)
+
+    def test_mcp_other_tool_passes(self):
+        self.m.check_mcp("x__get_file_contents", {}, TMP)
+        self.m.check_mcp("x__list_branches", {"owner": "o", "repo": "r"}, TMP)
+
+    def test_mcp_tool_names_are_routed(self):
+        self.assertIn("merge_pull_request", self.m.MCP_PR)
+        self.assertIn("push_files", self.m.MCP_BRANCH)
+
+    def test_hook_is_wired_for_github_tools(self):
+        import re
+        path = os.path.join(os.path.dirname(HOOK), "..", "settings.json")
+        with open(path) as f:
+            entries = json.load(f)["hooks"]["PreToolUse"]
+        found = [e["matcher"] for e in entries if any("session-guard.py" in h["command"] for h in e["hooks"])]
+        for name in ("mcp__x_github__tool", "mcp__x_GitHub__tool"):
+            self.assertTrue(any(re.fullmatch(m, name) for m in found), name)
+
+    def test_program_token_detection(self):
+        self.assertTrue(self.m.is_gh("/usr/bin/gh"))
+        self.assertFalse(self.m.is_gh("ghost"))
+        self.assertTrue(self.m.transparent(["timeout", "5"]))
+        self.assertFalse(self.m.transparent(["echo"]))
+
+    def test_dynamic_characters(self):
+        self.assertTrue(self.m.dyn("$x"))
+        self.assertFalse(self.m.dyn("plain-word"))
+
+    def test_one_literal_form_only(self):
+        self.assertTrue(self.m.strict_simple(merge_cmd()))
+        self.assertFalse(self.m.strict_simple(merge_cmd() + " ; true"))
+
+    def test_base_check_strips_ref_prefix(self):
+        self.m.check_base("refs/heads/feature-x")
+        with self.assertRaises(self.m.Deny):
+            self.m.check_base("refs/heads/x-" + "production")
+        with self.assertRaises(self.m.Deny):
+            self.m.check_base(None)
+
+    def test_api_method_detection(self):
+        self.assertEqual(self.m.api_method(["a/b"]), "GET")
+        self.assertEqual(self.m.api_method(["a/b", "-f", "k=v"]), "POST")
+
+    def test_mcp_names_match_any_case(self):
+        with self.assertRaises(self.m.Deny):
+            self.m.check_mcp("mcp__X_GitHub__push_files", {}, TMP)
+        self.m.check_mcp("mcp__X_GitHub__get_file_contents", {}, TMP)
+
+    def test_protected_name_helper(self):
+        self.assertTrue(self.m.protected_name("refs/heads/x-" + "production"))
+        self.assertFalse(self.m.protected_name("feature-x"))
+
+    def test_json_strings_flattened(self):
+        self.assertEqual(sorted(self.m.json_strings({"a": ["b", {"c": "d"}]})), ["a", "b", "c", "d"])
+
+    def test_file_values_detected(self):
+        self.assertTrue(self.m.api_has_file_value(["-F", "k=@f"]))
+        self.assertFalse(self.m.api_has_file_value(["-f", "k=v"]))
+
+    def test_dynamic_characters_include_brackets(self):
+        self.assertTrue(self.m.dyn("a["))
+
+    def test_current_branch_outside_a_repo_is_unknown(self):
+        self.assertIsNone(self.m.current_branch(TMP))
+
+    def test_call_operator_is_stripped_for_the_literal_form(self):
+        self.assertTrue(self.m.strict_simple("& " + merge_cmd()))
+
+    def test_method_override_header_detected(self):
+        self.assertEqual(self.m.api_method(["-H", "X-HTTP-Method-Override: PUT", "a/b"]), "PUT")
+
+    def test_git_options_come_from_the_same_command(self):
+        o = self.m.git_opts(["git", "-C", "C:\\work\\r", "push", "-C", "ignored"])
+        self.assertEqual(o["C"], ["C:\\work\\r"])
+        self.assertEqual(self.m.git_opts(["git", "push"]), {"C": [], "gitdir": None})
+
+    def test_powershell_value_statements_are_not_programs(self):
+        n = self.m.ps_neutralise
+        self.assertIsNone(self.m.DYNAMIC_PROG.search(n("$a = 5; run")))
+        self.assertTrue(self.m.DYNAMIC_PROG.search(n("& $a run")))
+
+    def test_quoted_dynamic_program_detected(self):
+        self.assertTrue(self.m.DYNAMIC_PROG.search('"$X" run'))
+        self.assertIsNone(self.m.DYNAMIC_PROG.search('echo "$(x)" run'))
+
+    def test_protected_names_ignore_case(self):
+        self.assertTrue(self.m.protected_name("Master"))
+        self.assertFalse(self.m.protected_name("feature-x"))
+
+    def test_powershell_prefix_helpers(self):
+        self.assertEqual(self.m.strip_ps_prefix(["$a", "=", "gh", "pr"]), ["gh", "pr"])
+        self.assertTrue(self.m.transparent(["$a", "="], ps=True))
+
+    def test_prose_values_are_blanked_for_text_programs(self):
+        word = "mer" + "ge"
+        text = "gh pr " + word
+        self.assertNotIn(word, self.m.blank_prose('git commit -m "%s docs"' % text))
+        self.assertIn(word, self.m.blank_prose("gh pr " + word + " 5"))
+
+    def test_pure_text_substitutions_are_blanked(self):
+        self.assertNotIn("EOF", self.m.blank_prose("git commit -m \"$(cat <<'EOF'\n\nEOF\n)\""))
+        self.assertEqual(self.m.blank_prose('git commit -m "$(cat body.md)"'), 'git commit -m ""')
+
+    def test_heredoc_keeps_the_opening_line(self):
+        out = self.m.HEREDOC.sub(lambda m: m.group(1) + m.group(5), "cat <<'EOF' | run\nbody\nEOF\nnext")
+        self.assertIn("| run", out)
+        self.assertNotIn("body", out)
+
+    def test_split_simple_is_quote_aware(self):
+        text = 'a "x; y" ; b | c'
+        parts = [text[a:b].strip() for a, b in self.m.split_simple(text)]
+        self.assertEqual(parts, ['a "x; y"', "b", "c"])
+
+    def test_joined_strings_show_the_merge_operation(self):
+        word = "mer" + "ge"
+        pieces = "+".join("'%s'" % x for x in ("g", "h pr ", "mer", "ge 5"))
+        self.assertTrue(self.m.merge_intent(pieces))
+        self.assertFalse(self.m.merge_intent("gh pr view 5 --json " + word + "able"))
+
+    def test_exec_words_outside_quotes(self):
+        q = self.m.QUOTED
+        self.assertTrue(self.m.EXEC_WORD.search(q.sub('""', "echo 'x' | bash")))
+        self.assertIsNone(self.m.EXEC_WORD.search(q.sub('""', "git commit -m 'run bash later'")))
+
+    def test_lookup_runs_once_per_merge_command(self):
+        open(os.path.join(TMP, "gh.log"), "w").close()
+        run(merge_cmd("31"))
+        with open(os.path.join(TMP, "gh.log")) as f:
+            self.assertEqual(len([l for l in f if "pr view 31" in l]), 1)
+
+    def test_tool_input_must_be_an_object(self):
+        for bad in (["x"], "x"):
+            p = subprocess.run([sys.executable, HOOK], capture_output=True, text=True,
+                               input=json.dumps({"tool_name": "Bash", "tool_input": bad}))
+            self.assertEqual(p.returncode, 2)
+
+    def test_push_remote_name_is_not_read_as_a_branch(self):
+        remote = "y-" + "staging"
+        rc, _ = run("git push %s feature-x" % remote)
+        self.assertEqual(rc, 0)
+
+    def test_branch_update_tool_checks_the_head_branch(self):
+        seen = []
+        original = self.m.run_gh
+        self.m.run_gh = lambda args, env, cwd: (seen.append(args) or "x-" + "production")
+        try:
+            with self.assertRaises(self.m.Deny):
+                self.m.check_mcp("x__update_pull_request_branch", {"owner": "o", "repo": "r", "pullNumber": 5}, TMP)
+        finally:
+            self.m.run_gh = original
+        self.assertIn(".head.ref", seen[0])
+
+    def test_input_forms_and_quoted_names(self):
+        self.assertEqual(self.m.input_args(["--input=a.json", "--input", "b.json"]), ["a.json", "b.json"])
+        self.assertEqual(self.m.raw_inputs("x --input 'a b.json'"), ["a b.json"])
+        with self.assertRaises(self.m.Deny):
+            self.m.read_bodies(["--input", "-"], TMP)
+
+    def test_endpoint_forms_and_body_types(self):
+        self.assertTrue(self.m.is_graphql_call(["/graphql"]))
+        self.assertTrue(self.m.is_graphql_call(["https://api.github.com/graphql"]))
+        with self.assertRaises(self.m.Deny):
+            self.m.body_values([{"base": 5}], "base")
+
+    def test_one_deadline_from_hook_entry(self):
+        self.assertLessEqual(self.m.time_left(), self.m.LOOKUP_BUDGET)
+        original = self.m.subprocess.run
+
+        def slow(*a, **k):
+            raise self.m.subprocess.TimeoutExpired("git", 1)
+        self.m.subprocess.run = slow
+        try:
+            with self.assertRaises(self.m.Deny):
+                self.m.current_branch(TMP)
+        finally:
+            self.m.subprocess.run = original
+
+    def test_unreadable_input_is_refused(self):
+        p = subprocess.run([sys.executable, HOOK], input="{", capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+
+    def test_read_only_calls_still_pass(self):
+        rc, _ = run("gh pr view 1 --json state")
+        self.assertEqual(rc, 0)
+
+
+class PowerShellAssignmentTests(Base):
+    PS = {"tool": "PowerShell"}
+
+    def test_assigned_command_is_still_checked(self):
+        ok = merge_cmd()
+        for c in ("$r = " + ok, "$r = $(" + ok + ")"):
+            self.deny(c, base="master", **self.PS)
+        self.allow("$r = " + ok, base="development", **self.PS)
+
+    def test_assigned_push_is_still_checked(self):
+        prot = "x-" + "production"
+        self.deny("$out = git push origin HEAD:" + prot, **self.PS)
+        self.allow("$out = git push origin HEAD:feature-x", **self.PS)
+
+    def test_dot_source_and_call_operators(self):
+        word = "mer" + "ge"
+        self.deny("$g = 'x'; & $g run " + word, base="development", **self.PS)
+
+
+    def test_assignment_spacing_variants(self):
+        ok = merge_cmd()
+        for before, after in (("", ""), ("  ", "  ")):
+            c = "$r" + before + "=" + after + ok
+            self.deny(c, base="master", **self.PS)
+            self.allow(c, base="development", **self.PS)
+
+    def test_computed_program_name_is_refused(self):
+        word = "mer" + "ge"
+        self.deny("& (" + "x" + ") pr " + word + " 5", base="development", **self.PS)
+
+    def test_prose_without_a_merge_operation_still_passes(self):
+        for c in ("gh pr view 5 --json mergeable", "$r = gh pr list --json mergeStateStatus"):
+            self.allow(c, base="development", **self.PS)
+
+
+class ProseTests(Base):
+    def test_prose_passes_but_the_operation_does_not(self):
+        text = "gh pr " + "mer" + "ge 5"
+        self.allow('git commit -m "docs: %s rules"' % text, base="development")
+        self.deny("echo '%s' | bash" % text, base="development")
+
+    def test_line_continuation_joins_words(self):
+        c = merge_cmd().replace(MERGE_WORD, "me\\\n" + "rge")
+        self.deny(c, base="master")
+
+    def test_substitution_in_a_gh_argument_is_refused(self):
+        self.deny('gh pr "$(echo x)" 5 --squash', base="development")
+
+    def test_string_joins_with_an_exec_word_are_refused(self):
+        pieces = " + ".join('"%s"' % x for x in ("g", "h pr ", "mer", "ge 5"))
+        self.deny("iex (" + pieces + ")", base="development", tool="PowerShell")
+
+
+class RequestBodyTests(Base):
+    def _body(self, name, text):
+        path = os.path.join(TMP, name)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def _write_call(self, path):
+        return " ".join(["gh", "api", "-X", "PUT", "repos/o/r/contents/f.txt", "--input", path])
+
+    def test_destination_in_the_body_is_checked(self):
+        ok = self._body("body_ok.json", json.dumps({"branch": "feature-x"}))
+        bad = self._body("body_bad.json", json.dumps({"branch": "x-" + "production"}))
+        self.allow(self._write_call(ok))
+        self.deny(self._write_call(bad))
+
+    def test_file_backed_call_must_be_alone(self):
+        ok = self._body("body_alone.json", json.dumps({"branch": "feature-x"}))
+        self.deny("cp a.json b.json; " + self._write_call(ok))
+        gql = " ".join(["gh", "api", "graphql", "--input", ok])
+        self.deny("cp a.json b.json; " + gql)
+
+    def test_plain_rest_with_a_body_file_may_be_compound(self):
+        body = self._body("body_plain.json", json.dumps({"body": "text"}))
+        call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", body])
+        self.allow(call + " && echo ok")
+
+    def test_windows_separators_in_a_rest_body_path(self):
+        """An unquoted `dir\\file` path: the shell parse drops the backslash, the raw text keeps it."""
+        d = os.path.join(TMP, "wbody")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "ok.json"), "w") as f:
+            f.write(json.dumps({"branch": "feature-x"}))
+        with open(os.path.join(d, "bad.json"), "w") as f:
+            f.write(json.dumps({"branch": "x-" + "production"}))
+        with open(os.path.join(d, "plain.json"), "w") as f:
+            f.write(json.dumps({"body": "text"}))
+        self.allow(self._write_call("wbody\\ok.json"))
+        self.deny(self._write_call("wbody\\bad.json"))
+        call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", "wbody\\plain.json"])
+        self.allow(call + " && echo ok")
+
+    def test_every_readable_body_path_is_checked(self):
+        """A safe decoy at the parsed path does not hide a bad body at the raw path, and the reverse."""
+        d = os.path.join(TMP, "dbody")
+        os.makedirs(d, exist_ok=True)
+        good, bad = json.dumps({"branch": "feature-x"}), json.dumps({"branch": "x-" + "production"})
+        for parsed, raw in ((good, bad), (bad, good)):
+            with open(os.path.join(TMP, "dbodyb.json"), "w") as f:  # what `dbody\b.json` parses to
+                f.write(parsed)
+            with open(os.path.join(d, "b.json"), "w") as f:  # what the raw text names
+                f.write(raw)
+            self.deny(self._write_call("dbody\\b.json"))
+            gql = " ".join(["gh", "api", "graphql", "--input", "dbody\\b.json"])
+            with open(os.path.join(d, "b.json"), "w") as f:
+                f.write(json.dumps({"query": "mutation{" + MERGE_WORD + "PullRequest(input:{}){id}}"}))
+            self.deny(gql)
+
+    def test_unquoted_heredoc_body_is_scanned(self):
+        self.deny("cat > n.md <<EOF\n$(" + merge_cmd() + ")\nEOF", base="master")
+
+
+class GeneralTests(Base):
+    def test_non_bash_and_bad_input_pass(self):
+        env = dict(os.environ)
+        p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 2)  # unreadable input is refused
+        p = subprocess.run([sys.executable, HOOK], capture_output=True, text=True, env=env,
+                           input=json.dumps({"tool_name": "Read", "tool_input": {"command": "git add -A"}}))
+        self.assertEqual(p.returncode, 0)
+
+    def test_unparsable_quotes_use_fallback(self):
+        self.deny("git add -A 'unclosed")
+        self.deny("git push --force 'unclosed")
+        self.allow("echo 'unclosed")
+
+    def test_other_commands_pass(self):
+        for c in ("ls -la", "mvn -q compile", "echo hello && pwd", ""):
+            self.allow(c)
+
+
+SHA40 = "a" * 40
+SUBJECT = "'Hardening, tracked under #26462 (#26464)'"
+
+
+class FalsePositiveTests(Base):
+    """Safe commands that mention the merge word only as data, or quote punctuation, are allowed."""
+
+    def full(self, method):
+        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", SHA40,
+                                           "--subject", SUBJECT, "--body-file", "/home/x/body.txt"])
+
+    def test_quoted_subject_squash_and_merge(self):
+        for m in ("--squash", "--" + MERGE_WORD, "--rebase"):
+            self.allow(self.full(m), base="development")
+            self.deny(self.full(m), base="master")
+            self.deny(self.full(m), gh=GH_FAIL)
+            self.deny(self.full(m), gh=GH_EMPTY)
+
+    def test_quoted_values_never_hide_syntax(self):
+        c = merge_cmd("5", "--squash")
+        for extra in ("--subject \"$(id)\"", "--subject \"`id`\"", "--subject x(y", "--subject 'a'; echo hi",
+                      "--subject 'a' && echo hi", "--subject \"a\\\"b\" | cat", "--admin", "--auto",
+                      "--subject 'x' --admin", "--subject=x --auto", "--body-file $F", "--subject 'unclosed"):
+            self.deny(c + " " + extra, base="development")
+
+    def test_merge_word_in_data_argument(self):
+        w = MERGE_WORD
+        for c in ("node ~/.claude/hooks/devhub-mcp-call.js claim_task '{\"notes\":\"the %s was slow\"}'" % w,
+                  "for h in a b; do node ~/.claude/hooks/devhub-mcp-call.js send_message "
+                  "\"$(jq -n --arg to $h '{to:$to,text:\"PR 5 %sd, %s done\"}')\"; done" % (w, w),
+                  "echo \"the %s was slow\" $X" % w,
+                  "X=$(date); echo \"%s $X\"" % w):
+            self.allow(c)
+
+    def test_field_names_with_merge_prefix(self):
+        for c in ("gh pr view 26458 --json %sStateStatus" % MERGE_WORD,
+                  "gh pr view 5 --json state,%sCommit" % MERGE_WORD,
+                  "SHA=$(gh pr view 5 --json headRefOid -q .headRefOid); gh pr view 5 --json %sable" % MERGE_WORD):
+            self.allow(c)
+
+    def test_gh_api_read_in_loops(self):
+        p = "repos/hmislk/hmis/commits/%s/check-runs" % SHA40
+        self.allow("until [ \"$(gh api %s --jq '.check_runs|length')\" -gt 0 ]; do sleep 5; done" % p)
+        self.allow("for s in 1 2; do gh api %s --jq '.check_runs[]|.name' ; X=$(date); echo $X; done" % p)
+
+    def test_inline_code_with_variable_and_merge_word(self):
+        w = MERGE_WORD
+        for c in ("node -e \"$V\"; echo %s" % w, "python3 -c \"$C\" %s" % w, "ruby -e \"$C\" %s" % w,
+                  "perl -e \"$C\"; echo %s" % w, "php -r \"$C\" %s" % w, "bash -c \"$C\" %s" % w,
+                  "node --eval \"$V\" %s" % w, "node -p \"$V\" %s" % w):
+            self.deny(c)
+        self.allow("node x.js '{\"notes\":\"%s\"}'" % w)
+
+    def test_still_refused(self):
+        w = MERGE_WORD
+        for c in ("gh pr $X 5 --squash", "X=%s; gh pr $X 5" % w, "gh api $P -X PUT", "$X pr %s 5 --squash" % w,
+                  "C='gh pr %s 5 --squash'; bash -c \"$C\"" % w, "C='gh pr %s 5'; eval $C" % w,
+                  "gh api $(echo repos/o/r/pulls/5/%s) -X PUT" % w, "gh pr $(echo %s) 5 --squash" % w,
+                  "node x.js \"$(gh pr %s 5 --squash)\"" % w, "node x.js \"$(gh api $P -X PUT)\"",
+                  "echo \"$(gh pr $X 5)\" %s" % w, "node x.js \"$($X pr %s 5)\"" % w,
+                  "node x.js \"$(gh api -X PUT repos/o/r/pulls/5/%s)\"" % w,
+                  "gh api graphql -f query='mutation{%sPullRequest(input:{pullRequestId:\"x\"}){id}}'" % w,
+                  "git add -A", "git add .", "git push --force origin x", "ssh h 'grep x domain.xml'"):
+            self.deny(c)
+        self.deny("gh api -X PUT repos/o/r/pulls/5/%s" % MERGE_WORD, base="development")
+
+    def test_file_named_like_a_shell_is_not_a_shell(self):
+        self.allow("S=/x; cat $S/cmd.txt | head -2; gh pr comment 5 --body-file $S/r.md")
+        self.deny("S=/x; cmd /c x; gh pr comment 5 --body-file $S/r.md")
+
+    def test_program_from_variable_with_word_from_data(self):
+        """The program comes from a variable; the word reaches it through an assignment, a file or printf -v."""
+        w = MERGE_WORD
+        api = "api -X PUT repos/o/r/pulls/5/"
+        for c in ("G=gh; M=%sd; $G pr ${M%%d} 5 --admin" % w,
+                  "M=%sd; $(which gh) pr ${M%%d} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H pr ${M%%able} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H %s${M%%able}" % (w, api),
+                  "G=g; H=h; echo $'\\'' $($G$H pr %s 5 --admin) '" % w,
+                  "G=g; H=h; echo $'\\'' $($G$H %s%s) '" % (api, w),
+                  "G=g; H=h; echo %s > f; $G$H pr $(cat f) 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H pr $M 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H %s$M" % (w, api)):
+            self.deny(c)
+
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

@@ -34,7 +34,7 @@ or by § number below, and read only that section.
   one.** A named test environment (local, QA, `*-local-staging`) is not a question:
   go there, create fictional test data freely (§15a), and ask only for a missing
   URL or login. Never assume which deployment or database a local URL points at. Credentials live **outside** the
-  repo (`C:\Credentials\`) — never paste them into docs, code, or commit
+  repo (the credentials folder outside the repo) — never paste them into docs, code, or commit
   messages.
 - The app must already be deployed and running. Playwright does **not** build or
   deploy — it only drives a browser against a running instance.
@@ -54,7 +54,7 @@ laptop. It does **not** apply to shared/staging/production Payara, where the
 still governs.
 
 ```powershell
-# Paths vary per machine — check C:\Credentials\Credentials.txt for your local values
+# Paths vary per machine — see the build-tools and Payara reference notes, or ask the developer
 $env:JAVA_HOME="<path-to-jdk>"
 & "<path-to-mvn.cmd>" clean package -DskipTests
 & "<path-to-asadmin.bat>" [--port <admin-port>] redeploy --name rh "<project-root>\target\rh-3.0.0.war"
@@ -65,7 +65,7 @@ $env:JAVA_HOME="<path-to-jdk>"
   leave stale `.class` files in `target/`.
 - A redeploy invalidates the current session (see §1) — log in again
   afterward.
-- Watch `<payara-install>\glassfish\domains\domain1\logs\server.log` for deployment errors
+- Watch `<payara-domain>/logs/server.log` for deployment errors
   before starting the browser flow.
 - **`--name` must match the actual deployed app name.** `asadmin list-applications`
   first — on some machines it is `rh-3.0.0`, not `rh`. A `redeploy` with the
@@ -80,13 +80,36 @@ $env:JAVA_HOME="<path-to-jdk>"
   (the name/context root you confirmed above, not a hardcoded guess).
 - **Running `asadmin` from Git Bash: set `MSYS_NO_PATHCONV=1`.** MSYS rewrites any
   argument that looks like a Unix path, so `--contextroot /rh` is handed to Payara
-  as `D:/Program Files/Git/rh`. The deploy then fails deep inside JSF parsing —
-  `Unable to parse document 'jndi:/server/D:/Program%20Files/Git/rh/WEB-INF/faces-config.xml'`
+  as `<install-dir>/rh`. The deploy then fails deep inside JSF parsing —
+  `Unable to parse document 'jndi:/server/<install-dir>/rh/WEB-INF/faces-config.xml'`
   — which reads like a broken WAR and is nothing of the sort. Worse, that failed
   `redeploy` leaves the app *undeployed*, so the retry fails with "not deployed" and
   you have to `deploy` fresh. Prefix the command:
   `MSYS_NO_PATHCONV=1 asadmin deploy --name rh --contextroot /rh <war>`. PowerShell
   is unaffected.
+- **One deploy at a time.** Run it in the background and wait for the deploy
+  command itself to exit successfully, then check the context root answers
+  (302/200). A
+  second `asadmin deploy` started meanwhile can leave the app undeployed. After a
+  failed redeploy: stop the domain, delete only `applications/<app>` and
+  `generated/*/<app>`, start the domain, deploy once. With one local app, e2e
+  runs are serial.
+- **Credentials.** Never write a password into a helper script or file, and
+  never `cat`/`grep`/`sed` a file that may hold one. Query with
+  `mysql --defaults-extra-file=<file>` without reading the file.
+- **A route that never reaches the page under test is NOT REACHED, never PASS.**
+  Say which page and why. A page with no menu path is a FAIL; NOT REACHED is for a
+  route that exists but test data or setup is missing.
+- **One deployer at a time.** When several agents share one local Payara, only one may run `asadmin` (deploy, set, flush) at a time. All agents on the machine use the same lock file: `~/.hmis-locks/<payara-domain>.lock`. Before the first `asadmin` command, create it with an exclusive create that fails if the file exists (for example `mkdir -p ~/.hmis-locks && (set -o noclobber; echo "<task> <UTC time>" > ~/.hmis-locks/<payara-domain>.lock)`). Go on only if that create succeeds. If it fails, stop and report. Remove it when you finish.
+- **Stale lock.** A lock older than 2 hours is stale only if no `asadmin` or deploy process runs and its owner does not answer. Then record what you saw, remove it, and take your own lock with the same exclusive create. If that create fails, another agent took the lock first: stop.
+- **Leave no waits behind.** An agent that stops early must stop its own
+  background waits. A wait that stays alive can start a deploy later, at the same
+  time as another agent.
+- **Collided deploys break the class loader.** Symptoms: `Virtual server server
+  already has a web module rh loaded`, then HTTP 500 with `Can not set ...Facade
+  field ... to __EJB31_Generated__`. `undeploy` does not fix it. Stop the domain
+  and start it again (`stop-domain`, then `start-domain`; not `restart-domain`),
+  then check that every app on the domain answers.
 
 ---
 
@@ -95,8 +118,14 @@ $env:JAVA_HOME="<path-to-jdk>"
 The HMIS login + landing flow has a fixed shape:
 
 1. `browser_navigate` to the deployment URL.
-2. Fill username/password and submit. Use real key events (see §3) if a plain
+2. On a local database, log in as the shared local QA user, never the developer's own login ([rules](local-test-logins.md)). On a named test or staging environment, use the login the developer supplies. Fill username/password and submit. Use real key events (see §3) if a plain
    fill doesn't register.
+   The brief gives the login route: the approved loader puts the one value into a
+   variable with one command, or a SQL hash reset of the local test user on a
+   local DB. Never run grep, sed, cat, head, loops or any read on files in the
+   credentials folder. Never print a masked or shaped form of any line. If the
+   login fails or a check refuses a step, stop and return BLOCKED. Do not work
+   round it, even for a deadline.
 3. After login the app lands on an **index/landing** page. The main menu bar
    (Pharmacy, Inward, etc.) **only appears on inner pages**, not on the
    department-selection screen.
@@ -371,7 +400,7 @@ before concluding the underlying JPQL is wrong.
 ## 6. Verify against the database
 
 After the UI flow, confirm correctness directly in the DB (the local copy, with
-credentials from `C:\Credentials\`). For pharmacy transfers the key checks are:
+credentials from the credentials folder outside the repo). For pharmacy transfers the key checks are:
 
 - **No duplicate bill items:** group `billitem` by `ITEM_ID + ITEMBATCH_ID`;
   every combination should appear exactly once. Confirm the
@@ -513,47 +542,48 @@ because it exercises the same validation and business logic the fix has to
 survive, so a hand-built fixture that bypasses that validation proves less —
 weigh that when it matters, and note in the PR how the data was made.
 
-**This applies to local databases only.** A remote or SSH-tunnelled database
-(production, staging) is read-only, always. No development environment is ever
+**This applies to local and QA databases only.** A remote or SSH-tunnelled
+production or staging database is never written to. Staging counts as
+production, because it uses a production database. Prove the target is not
+production before any write ([database access](../rules/database-access.md)). No development environment is ever
 set up on a hosting server, so "localhost, no tunnel" is a reliable proxy for
 "safe to modify freely".
 
 ---
 
-## 15a. Leave test data where it is — never clean up unasked
+## 15a. Test data: list what you created; cleanup on QA and local needs no ask
 
-Test records you create while verifying a fix — patients, admissions, bills,
-surgeries, config rows — **stay**. Do not offer to remove them, and do not
-remove them on your own initiative after a test passes.
+Test records you create while verifying a fix (patients, admissions, bills,
+surgeries, config rows) may stay. A test environment exists to hold test data.
+Records left behind are a worked example the next person can pick up.
 
-A testing environment exists to hold test data. Records left behind are a
-worked example the next person can pick up, and deleting them costs the setup
-effort again. Cancelling a bill or discharging a test patient to "tidy up" is
-also not free: it writes further rows (contra-bills, room-change history) and
-can leave the data in a stranger state than just leaving it alone.
+On a QA or local database you may also clean up test data without asking the
+user. Cancelling a bill or discharging a test patient writes more rows
+(contra-bills, room-change history), so delete the rows only when that is
+simpler and safe. Before destructive work on a database that other members
+share, make a backup or restore point.
 
-Clean up **only when explicitly asked**, and only what was asked for.
+This never applies to production. Never write test data to production.
 
 ### The environment tells you whether you should be writing at all
 
 | Environment | Create test data? | Clean up afterwards? |
 |---|---|---|
-| Local (`localhost`, no tunnel) | Yes, freely | No — and the DB is disposable anyway (§15) |
-| Hospital test/staging box (e.g. `rhLocal`) | Yes | No, unless explicitly asked |
-| Production on Azure | You should not be testing here | n/a — if you are about to write, stop and ask |
+| Local (`localhost`, no tunnel) | Yes, freely | Optional, no ask needed (§15) |
+| QA box (e.g. `<env-name>`) | Yes | Optional, no ask needed |
+| Staging app or production | No: staging uses a production database | Never; a production write needs the user |
 
 Production is the real signal: a request to *test* a workflow is essentially
 never a request to test it in production. If a verification step is about to
 write to a production environment, that is a sign the target is wrong — stop
 and confirm which environment is meant, rather than proceeding carefully.
 
-Say what you created, so the user can decide:
+Say what you created:
 
-> Test data created on rhLocal: patient ZZ TEST THEATRE PATIENT, admission
-> Day Case/3, settled service bill RHDDC006INWSER/71 (5.00).
+> Test data created on <env-name>: patient ZZ TEST THEATRE PATIENT, admission
+> `<type>/<n>`, a ZZ TEST settled service bill.
 
-That sentence is the whole obligation. Naming records with an obvious test
-prefix (`ZZ TEST ...`) is what makes them harmless to leave.
+Name test records with an obvious test prefix (`ZZ TEST ...`).
 
 ---
 
@@ -584,3 +614,10 @@ prefix (`ZZ TEST ...`) is what makes them harmless to leave.
 - [ ] Before writing "did not reproduce", checked every `getBooleanValueByKey(...)` branch in the code path and flipped any option whose local value differs from the reporter's likely setting (§107) — and, when verifying a fix, exercised **both** settings of any option gating the changed code.
 - [ ] For any admission flow: confirmed the local DB actually has a vacant room (`completeRoom` returns suggestions); if not, freed some by SQL (§111) before concluding the Room autocomplete is broken.
 - [ ] Before trying to reproduce a same-session state-change race (item A staged, then a dependency of A is invalidated by a legitimate app action before A is submitted), checked whether a `@SessionScoped` controller's already-held entity reference would even observe the change (§96) rather than assuming any in-app mutation propagates live.
+
+
+## From CLAUDE.md (moved detail)
+
+never navigate to an inner page by URL; open only the app root, then click through the menus. A URL-loaded page shows artifacts, not defects; a page with no menu path is itself the finding. Record the menu path in the issue/PR.
+
+See also §15a above: list what you created; cleanup on QA and local needs no ask; never write test data to production.

@@ -42,6 +42,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.persistence.TemporalType;
 import java.util.stream.Collectors;
@@ -1377,49 +1378,8 @@ public class BillNumberGenerator {
     }
 
     /**
-     * Runs {@code action} (computing the next final-bill version serial and
-     * persisting the bill that uses it) under a per-encounter lock, so two
-     * concurrent final-bill saves for the same admission cannot interleave
-     * between reading the count and committing their insert — a bare
-     * count-then-insert without this would let both reads see the same count.
-     * Mirrors this class's existing lockMap/ReentrantLock pattern; the lock
-     * lives here (a @Singleton EJB) rather than on the @SessionScoped
-     * BhtSummeryController because only a singleton's lockMap is guaranteed
-     * shared across different users' sessions.
-     */
-    public <T> T withFinalBillVersionLock(com.divudi.core.entity.PatientEncounter pe, java.util.function.Supplier<T> action) {
-        String lockKey = "finalBillVersionSerial-" + pe.getId();
-        ReentrantLock lock = lockMap.computeIfAbsent(lockKey, k -> new ReentrantLock());
-        lock.lock();
-        try {
-            return action.get();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /**
-     * Same lock as {@link #withFinalBillVersionLock}, but runs the action outside
-     * a container transaction, so each facade call inside it commits on its own,
-     * as it does when called without the lock. Use it from callers that are not
-     * transactional themselves (REST resources) and create new bills inside the
-     * action: in one shared transaction an IDENTITY id stays null until flush.
-     */
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
-    public <T> T withFinalBillVersionLockOutsideTransaction(com.divudi.core.entity.PatientEncounter pe, java.util.function.Supplier<T> action) {
-        String lockKey = "finalBillVersionSerial-" + pe.getId();
-        ReentrantLock lock = lockMap.computeIfAbsent(lockKey, k -> new ReentrantLock());
-        lock.lock();
-        try {
-            return action.get();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /**
      * Counts existing final-bill versions for the admission. Must only be
-     * called while holding the lock from {@link #withFinalBillVersionLock}
+     * called while holding the lock from {@link FinalBillLockBean#withFinalBillVersionLock}
      * — on its own this count-then-caller-increments pattern is racy.
      */
     public int computeNextFinalBillVersionSerial(com.divudi.core.entity.PatientEncounter pe) {
@@ -2909,6 +2869,96 @@ public class BillNumberGenerator {
         return departmentBillNumberGeneratorYearly(dep, billType);
     }
 
+    /** As above, with a suffix used when the bill type has no stored suffix (#25847). */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBillNumberGeneratorYearlyInNewTransaction(Department dep, BillTypeAtomic billType, String suffixWhenBlank) {
+        return departmentBillNumberGeneratorYearly(dep, billType, suffixWhenBlank);
+    }
+
+    /**
+     * The counters below are incremented and committed in their own transaction,
+     * for callers that run inside one container transaction (#17562). Inside the
+     * caller's transaction the incremented counter would stay uncommitted until
+     * that transaction ends, and a concurrent caller would read the old value and
+     * get a duplicate number (#24922). A rollback of the caller may leave a gap in
+     * the numbers; it never repeats one. Each one runs the method of the same name
+     * without the suffix, unchanged.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentInNewTransaction(Department dep, Department billingDepartment, BillTypeAtomic billType) {
+        return departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(dep, billingDepartment, billType);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBillNumberGeneratorYearlyInNewTransaction(Department dep, List<BillTypeAtomic> billTypes) {
+        return departmentBillNumberGeneratorYearly(dep, billTypes);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBillNumberGeneratorInNewTransaction(Department dep, Department toDept, BillType billType, BillClassType billClassType) {
+        return departmentBillNumberGenerator(dep, toDept, billType, billClassType);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String institutionBillNumberGeneratorInNewTransaction(Institution institution, Department toDepartment, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
+        return institutionBillNumberGenerator(institution, toDepartment, billType, billClassType, billNumberSuffix);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBatchBillNumberGeneratorYearlyForInpatientAndOpdServicesInNewTransaction(Department dep, List<BillTypeAtomic> billTypes) {
+        return departmentBatchBillNumberGeneratorYearlyForInpatientAndOpdServices(dep, billTypes);
+    }
+
+    /**
+     * Number for a credit company claim (#25847). Always its own counter per
+     * institution, department, year and bill type, whatever the "Bill Number
+     * Generation Strategy" options say, so claims never use up bill serials.
+     * Format and suffix rule are as in departmentBillNumberGeneratorYearly.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentClaimNumberGeneratorYearlyInNewTransaction(Department dep, BillTypeAtomic billType, String suffixWhenBlank) {
+        if (dep == null || dep.getInstitution() == null) {
+            return "";
+        }
+        String billSuffix = configOptionApplicationController.getLongTextValueByKey("Bill Number Suffix for " + billType, "");
+        if (billSuffix == null || billSuffix.trim().isEmpty()) {
+            billSuffix = suffixWhenBlank;
+        }
+        BillNumber billNumber = fetchLastBillNumberForYear(dep.getInstitution(), dep, billType);
+        Long dd = billNumber.getLastBillNumber() + 1;
+        billNumber.setLastBillNumber(dd);
+        billNumberFacade.edit(billNumber);
+
+        StringBuilder result = new StringBuilder();
+        if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
+            result.append(dep.getInstitution().getInstitutionCode());
+        }
+        result.append(dep.getDepartmentCode());
+        result.append(getBillNumberDelimiter());
+        result.append(billSuffix);
+        int year = (billNumber.getBillYear() != null ? billNumber.getBillYear() : Calendar.getInstance().get(Calendar.YEAR)) % 100;
+        result.append(getBillNumberDelimiter());
+        result.append(String.format("%02d", year));
+        result.append(getBillNumberDelimiter());
+        result.append(formatSerialNumber(dd));
+        return result.toString();
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String departmentBillNumberGeneratorInNewTransaction(Department dep, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
+        return departmentBillNumberGenerator(dep, billType, billClassType, billNumberSuffix);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String institutionBillNumberGeneratorInNewTransaction(Institution ins, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
+        return institutionBillNumberGenerator(ins, billType, billClassType, billNumberSuffix);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public String institutionBillNumberGeneratorInNewTransaction(Department dep, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
+        return institutionBillNumberGenerator(dep, billType, billClassType, billNumberSuffix);
+    }
+
     public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType) {
         return departmentBillNumberGeneratorYearly(dep, billType, "");
     }
@@ -2919,6 +2969,15 @@ public class BillNumberGenerator {
      * always wins.
      */
     public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank) {
+        return departmentBillNumberGeneratorYearly(dep, billType, suffixWhenBlank, false);
+    }
+
+    /**
+     * @param delimiterAfterInstitutionCode when true, the delimiter goes between the
+     * institution code and the department code (RO/OPD/OBB/26/serial). The old format
+     * (false) joins them without a delimiter.
+     */
+    public String departmentBillNumberGeneratorYearly(Department dep, BillTypeAtomic billType, String suffixWhenBlank, boolean delimiterAfterInstitutionCode) {
         if (dep == null) {
             return "";
         }
@@ -2972,16 +3031,26 @@ public class BillNumberGenerator {
         // Append institution code
         if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
             result.append(dep.getInstitution().getInstitutionCode());
+            if (delimiterAfterInstitutionCode) {
+                result.append(getBillNumberDelimiter());
+            }
         }
 
         // Append department code
-        result.append(dep.getDepartmentCode());
+        result.append(delimiterAfterInstitutionCode ? departmentCodeOrIdFallback(dep) : dep.getDepartmentCode());
         result.append(getBillNumberDelimiter());
-        result.append(billSuffix);
+        if (!delimiterAfterInstitutionCode) {
+            result.append(billSuffix);
+        } else if (!billSuffix.isEmpty()) {
+            result.append(billSuffix);
+            result.append(getBillNumberDelimiter());
+        }
 
         // Append current year (last two digits)
         int year = Calendar.getInstance().get(Calendar.YEAR) % 100; // Get last two digits of year
-        result.append(getBillNumberDelimiter());
+        if (!delimiterAfterInstitutionCode) {
+            result.append(getBillNumberDelimiter());
+        }
         result.append(String.format("%02d", year)); // Ensure year is always two digits
 
         // Append formatted 6-digit bill number
@@ -3836,6 +3905,24 @@ public class BillNumberGenerator {
         return result.toString();
     }
 
+    /**
+     * Returns the department code for a bill number. When the code is null or
+     * blank, returns "D" + the department id and logs a warning on each call, so billing
+     * never stops because of a missing code.
+     */
+    private String departmentCodeOrIdFallback(Department department) {
+        if (department == null) {
+            LOGGER.log(Level.WARNING, "Bill number: department is null; using D0 as its code part.");
+            return "D0";
+        }
+        String code = department.getDepartmentCode();
+        if (code != null && !code.trim().isEmpty()) {
+            return code;
+        }
+        LOGGER.log(Level.WARNING, "Bill number: department id {0} has an empty department code; using D{0} instead.", String.valueOf(department.getId()));
+        return "D" + department.getId();
+    }
+
     public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment(Department dep, Department billingDepartment, BillTypeAtomic billType) {
         if (dep == null) {
             return "";
@@ -3877,6 +3964,72 @@ public class BillNumberGenerator {
 
         // Append department code
         result.append(dep.getDepartmentCode());
+        result.append(getBillNumberDelimiter());
+
+        if (!billSuffix.isEmpty()) {
+            result.append(billSuffix);
+            result.append(getBillNumberDelimiter());
+        }
+
+        // Append current year (last two digits)
+        int year = Calendar.getInstance().get(Calendar.YEAR) % 100; // Get last two digits of year
+
+        result.append(String.format("%02d", year)); // Ensure year is always two digits
+
+        // Append formatted 6-digit bill number
+        result.append(getBillNumberDelimiter());
+        result.append(formatSerialNumber(dd)); // Ensure bill number is always six digits
+
+        // Return the formatted bill number
+        return result.toString();
+    }
+
+    /**
+     * OPD format: delimiter after the institution code, and "D" + id when a
+     * department code is empty. Used only by the OPD bill paths. Other callers use
+     * departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartment, whose output is unchanged.
+     */
+    public String departmentBillNumberGeneratorYearlyByFromDepartmentAndToDepartmentWithDelimiters(Department dep, Department billingDepartment, BillTypeAtomic billType) {
+        if (dep == null) {
+            return "";
+        }
+        if (dep.getInstitution() == null) {
+            return "";
+        }
+        BillNumber billNumber;
+        String billSuffix = configOptionApplicationController.getLongTextValueByKey("Bill Number Suffix for " + billType, "");
+        if (billSuffix == null || billSuffix.trim().isEmpty()) {
+            billSuffix = "";
+        }
+
+        billNumber = fetchLastBillNumberForYear(null, billingDepartment, dep, billType);
+
+        // Get the last bill number
+        Long dd = billNumber.getLastBillNumber();
+        // Increment the bill number
+        dd = dd + 1;
+
+        // Set the updated bill number in the BillNumber entity
+        billNumber.setLastBillNumber(dd);
+
+        // Update the BillNumber entity in the database
+        billNumberFacade.edit(billNumber);
+
+        // Generate the bill number string
+        StringBuilder result = new StringBuilder();
+
+        // Append institution code
+        if (configOptionApplicationController.getBooleanValueByKey("Add the Institution Code to the Bill Number Generator", true)) {
+            result.append(dep.getInstitution().getInstitutionCode());
+            result.append(getBillNumberDelimiter());
+        }
+
+        // Billing department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(billingDepartment));
+        result.append(getBillNumberDelimiter());
+
+        // Append department code (falls back to "D" + id when empty)
+        result.append(departmentCodeOrIdFallback(dep));
         result.append(getBillNumberDelimiter());
 
         if (!billSuffix.isEmpty()) {

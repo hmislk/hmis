@@ -523,6 +523,11 @@ public class BillItem implements Serializable, RetirableEntity {
         return "com.divudi.core.entity.BillItem[ id=" + id + " ]";
     }
 
+    /** The pharmaceutical bill item if one exists; never creates one. */
+    public PharmaceuticalBillItem getPharmaceuticalBillItemIfPresent() {
+        return pharmaceuticalBillItem;
+    }
+
     public PharmaceuticalBillItem getPharmaceuticalBillItem() {
         if (pharmaceuticalBillItem == null) {
             pharmaceuticalBillItem = new PharmaceuticalBillItem();
@@ -1310,6 +1315,11 @@ public class BillItem implements Serializable, RetirableEntity {
         return prescription != null && prescription.getId() != null;
     }
 
+    /** The prescription as set, or null; unlike getPrescription() it never creates one. */
+    public Prescription peekPrescription() {
+        return prescription;
+    }
+
     public void setPrescription(Prescription prescription) {
         this.prescription = prescription;
     }
@@ -1320,6 +1330,11 @@ public class BillItem implements Serializable, RetirableEntity {
 
     public void setReagentFee(double reagentFee) {
         this.reagentFee = reagentFee;
+    }
+
+    /** True when finance details exist, without creating them. */
+    public boolean hasBillItemFinanceDetails() {
+        return billItemFinanceDetails != null;
     }
 
     /**

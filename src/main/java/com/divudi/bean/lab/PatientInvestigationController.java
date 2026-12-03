@@ -1743,7 +1743,9 @@ public class PatientInvestigationController implements Serializable {
             if (selectText == null || selectText.trim().isEmpty()) {
                 temSql = "SELECT i FROM PatientInvestigation i where i.retired=false and i.collected = true and i.sampledAt between :fromDate and :toDate and i.receiveDepartment.id = " + getSessionController().getDepartment().getId();
             } else {
-                temSql = "select pi from PatientInvestigation pi join pi.investigation i join pi.billItem.bill b join b.patient.person p   where ((p.name) like '%" + selectText.toUpperCase() + "%' or (b.insId) like '%" + selectText.toUpperCase() + "%' or p.phone like '%" + selectText + "%' or (i.name) like '%" + selectText.toUpperCase() + "%' )  and pi.retired=false and b.createdAt between :fromDate and :toDate and pi.receiveDepartment.id = " + getSessionController().getDepartment().getId();
+                temSql = "select pi from PatientInvestigation pi join pi.investigation i join pi.billItem.bill b join b.patient.person p   where ((p.name) like :q or (b.insId) like :q or p.phone like :qraw or (i.name) like :q )  and pi.retired=false and b.createdAt between :fromDate and :toDate and pi.receiveDepartment.id = " + getSessionController().getDepartment().getId();
+                temMap.put("q", "%" + selectText.toUpperCase() + "%");
+                temMap.put("qraw", "%" + selectText + "%");
             }
 
             temMap.put("toDate", getToDate());
@@ -3500,7 +3502,8 @@ public class PatientInvestigationController implements Serializable {
         }
         jpql += " ORDER BY r.id DESC";
         params.put("ret", false);
-        patientReports = patientReportFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated
@@ -3960,7 +3963,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
 
-        items = getFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void listPatientInvestigationsForCcs() {
@@ -6495,7 +6499,8 @@ public class PatientInvestigationController implements Serializable {
         params.put("ret", false);
         params.put("bill", bill);
 
-        items = getFacade().findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void navigateToSamplesFromSelectedBill(Bill bill) {
@@ -6533,7 +6538,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("pi", patientInvestigation);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     public void navigateToPatientReportsFromSelectedBill(Bill bill) {
@@ -6550,7 +6556,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("bill", bill);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated

@@ -8272,7 +8272,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " (b.bill.billType=:btp or b.bill.billType=:btpc) "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + "  b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8347,7 +8347,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " (b.bill.billType=:btp or b.bill.billType=:btpc) "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + "  b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8397,7 +8397,8 @@ public class SearchController implements Serializable {
         temMap.put("fromDate", getFromDate());
         temMap.put("btp", BillType.OpdBill);
         temMap.put("btpc", BillType.CollectingCentreBill);
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
 //        List<BillFee> removeingBillFees = new ArrayList<>();
 //        for (BillFee bf : billFees) {
 //            sql = "SELECT bi FROM BillItem bi where bi.retired=false and bi.referanceBillItem.id=" + bf.getBillItem().getId();
@@ -8423,7 +8424,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " b.bill.billType=:btp "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + " b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8592,6 +8593,7 @@ public class SearchController implements Serializable {
                 //Ending of newly added code
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 //                + " and  b.bill.billTime between :fromDate and :toDate ";
                 + " and  b.bill.createdAt between :fromDate and :toDate ";
 
@@ -8643,7 +8645,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 50);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8686,6 +8689,7 @@ public class SearchController implements Serializable {
                 //Ending of newly added code
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 //                + " and  b.bill.billTime between :fromDate and :toDate ";
                 + " and  b.bill.createdAt between :fromDate and :toDate ";
 
@@ -8731,7 +8735,8 @@ public class SearchController implements Serializable {
 
         sql += "  order by b.staff.id    ";
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8762,6 +8767,7 @@ public class SearchController implements Serializable {
                 + " and (b.bill.billType=:btp or b.bill.billType=:btp2 )"
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and  b.bill.billDate between :fromDate and :toDate ";
 
         if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
@@ -8807,7 +8813,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         calTotalSplittingHeldProfessionalFees();
     }
 
@@ -8886,6 +8893,7 @@ public class SearchController implements Serializable {
                 + " and (b.bill.billType=:btp or b.bill.billType=:btp2 )"
                 + " and b.bill.cancelled=false "
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and  b.bill.billDate between :fromDate and :toDate ";
 
         if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
@@ -10799,11 +10807,14 @@ public class SearchController implements Serializable {
             return;
         }
         if (b instanceof PreBill) {
+            // The cancel moves the original off its header: keep the header to recompute it after.
+            final Bill headerBeforeCancel = b.getForwardReferenceBill();
             Bill prebill = getPharmacyBean().readdStockForIssueBills((PreBill) b, getSessionController().getLoggedUser(),
                     getSessionController().getDepartment(), BillNumberSuffix.DIC);
             b.setCancelled(true);
             b.setCancelledBill(prebill);
             getBillFacade().edit(b);
+            getBillBean().refreshSurgeryHeaderAfterChildChange(headerBeforeCancel);
             JsfUtil.addSuccessMessage("Cancelled");
         } else {
             JsfUtil.addErrorMessage("Not an Issue Bill. Can not cancell");
@@ -16113,9 +16124,10 @@ public class SearchController implements Serializable {
         hm.put("class", BilledBill.class);
 
         if (getReportKeyWord().isAdditionalDetails()) {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
+            // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, "b.bill.patient");
         } else {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP, 50);
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         }
 
     }
@@ -17782,6 +17794,7 @@ public class SearchController implements Serializable {
                 + " and b.bill.billType in :bts "
                 + " and b.bill.cancelled=false "
                 + " and (b.feeValue - b.paidValue) > 0 "
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and b.bill.createdAt between :fromDate and :toDate ";
 
         sql += " order by b.staff.person.name ";
@@ -20391,7 +20404,7 @@ public class SearchController implements Serializable {
         String jpql = "select bf "
                 + " from BillFee bf "
                 + " join bf.billItem bi "
-                + " where bf.retired=:bfr "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bf.retired=:bfr "
                 + " and bi.bill.retired=:br "
                 + " and bf.fee.feeType=:ft "
                 + " and bi.bill.createdAt between :fd and :td ";

@@ -184,6 +184,8 @@ public class ConfigOptionApplicationController implements Serializable {
     private void loadOpdBillingConfigurationDefaults() {
         // Feature toggle: whether all departments share the same OPD payment methods
         getBooleanValueByKey("All Departments Use Same Payment Methods for OPD Billing", true);
+        // Seeded so an admin can find it; the OPD billing page reads it with the read-only getter (#25731).
+        getBooleanValueByKey(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
     }
 
     private void loadInwardConfigurationDefaults() {
@@ -198,6 +200,8 @@ public class ConfigOptionApplicationController implements Serializable {
         // Replaces "Need to check inward bills before discharge", which was read
         // inverted - see BhtSummeryController.INWARD_BILL_CHECKING_REQUIRED.
         getBooleanValueByKey("Inward bills must be checked before the final bill is settled", true);
+        // Seeded so an admin can find it; the fee page reads it with the read-only getter (#17490).
+        getBooleanValueByKey(INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
         // Theatre surgery service bill item list. Four booleans selecting one
         // mode, read in a fixed precedence by ItemController.completeTheatreItems
         // (mapped, then all services and investigations, then all services,
@@ -1071,6 +1075,8 @@ public class ConfigOptionApplicationController implements Serializable {
         // must enter a 6-digit authenticator code after their password.
         getBooleanValueByKey("Enable authenticator app two-factor login", false);
         getBooleanValueByKey("Require authenticator app two-factor login for all users", false);
+        // Seeded so an admin can find it; the login check reads it with the read-only getter
+        getBooleanValueByKey(SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY, false);
         getShortTextValueByKey("Authenticator app issuer name", "HMIS");
     }
 
@@ -1828,6 +1834,35 @@ public class ConfigOptionApplicationController implements Serializable {
     }
 
     /**
+     * Key that lets an inward professional fee be marked "Collected by Doctor" when it is added.
+     * It controls only the marking of NEW fees. A marked fee is not payable by the hospital: it is
+     * left out of the patient's bill total, due and claimable amount and out of the doctor payment
+     * due lists, and is printed on patient bills only as the note "Fees Collected by the Doctor".
+     * The fee is not recorded as paid (paidValue and settleValue stay 0). Turning the key off
+     * later does not change fees already marked. Default false.
+     */
+    public static final String INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR
+            = "Inward Professional Fee - Allow Fee Collected By Doctor";
+
+    public boolean isInwardProfessionalFeeCollectedByDoctorAllowed() {
+        return getBooleanValueByKeyReadOnly(INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    /**
+     * Key that lets a doctor (staff) fee be marked "Collected by Doctor" on the OPD billing page.
+     * It controls only the marking of NEW fees. A marked fee is left out of the bill net total
+     * and the amount paid at the cashier, is not payable by the hospital (left out of the doctor
+     * payment due lists) and the printed bill labels the fee under its item with the doctor's name
+     * and "Collected by the Doctor", with no amount. Turning the key off later does not change fees already marked. Default false.
+     */
+    public static final String OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR
+            = "OPD Billing - Allow Fee Collected By Doctor";
+
+    public boolean isOpdFeeCollectedByDoctorAllowed() {
+        return getBooleanValueByKeyReadOnly(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    /**
      * Read-only variant of {@link #getBooleanValueByKey(String, boolean)} —
      * returns {@code defaultValue} without persisting a new ConfigOption row
      * when the key does not yet exist. Use this for {@code rendered="..."}
@@ -2025,19 +2060,38 @@ public class ConfigOptionApplicationController implements Serializable {
     /**
      * Whether two-factor login protects this account one by one: the
      * service-login rule used by machine-to-machine logins (lab analysers,
-     * middleware, channelling API), which cannot ask for a code. The "for
-     * all users" switch is not applied, so unflagged service accounts keep
-     * working; a user who is linked, flagged as required, or allowed SMS
-     * codes is refused.
+     * middleware, channelling API), which cannot ask for a code. A user who
+     * is linked, flagged as required, or allowed SMS codes is refused. The
+     * "for all users" switch is not applied, so unflagged service accounts
+     * keep working, unless the separate key
+     * "Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users"
+     * is on: then, while the "for all users" switch is on, only accounts
+     * ticked as service accounts are accepted.
      */
     public boolean doesTwoFactorApplyToServiceLogin(WebUser u) {
         if (u == null || !isAuthenticatorAppTwoFactorLoginEnabled()) {
             return false;
         }
+        if (isServiceLoginRestrictedToServiceAccounts() && !u.isServiceAccount()) {
+            return true;
+        }
         return u.isTwoFactorRequired()
                 || u.isTwoFactorEnrolled()
                 || (isTwoFactorSmsLoginEnabled() && u.isTwoFactorSmsAllowed());
     }
+
+    /**
+     * True when machine logins must come from accounts ticked as Service
+     * account: the "for all users" switch is on and the new refusal key
+     * (default false) is on.
+     */
+    public boolean isServiceLoginRestrictedToServiceAccounts() {
+        return isAuthenticatorAppTwoFactorLoginRequiredForAllUsers()
+                && getBooleanValueByKeyReadOnly(SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY, false);
+    }
+
+    public static final String SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY
+            = "Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users";
 
     // Set-up window (see TwoFactorAuthController): the system records when each 2FA switch was turned on
     public static final String TWO_FACTOR_MASTER_KEY = "Enable authenticator app two-factor login";

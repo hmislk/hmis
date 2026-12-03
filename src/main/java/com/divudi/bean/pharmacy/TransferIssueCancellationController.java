@@ -15,6 +15,7 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import com.divudi.ejb.PharmacyCalculation;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
@@ -99,6 +100,8 @@ public class TransferIssueCancellationController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @Inject
+    private PharmacyCalculation pharmacyCalculation;
 
     // CDI Dependencies
     @Inject
@@ -141,6 +144,9 @@ public class TransferIssueCancellationController implements Serializable {
 
         // Load the original bill
         originalBill = billFacade.find(originalBillId);
+        if (com.divudi.core.util.CancellationBillCheck.refuse(originalBill)) {
+            return "";
+        }
 
         // Validation 2: Check if bill exists
         if (originalBill == null) {
@@ -335,6 +341,8 @@ public class TransferIssueCancellationController implements Serializable {
             cancellationItem.setRetired(false);
             cancellationItem.setCreatedAt(new Date());
             cancellationItem.setCreater(sessionController.getLoggedUser());
+            // Link to the issue item, as the other cancel flow does (reports and audit).
+            cancellationItem.setReferanceBillItem(originalItem);
 
             // Reverse quantity - original was negative, cancellation is positive
             double originalQty = originalItem.getQty();
@@ -566,6 +574,9 @@ public class TransferIssueCancellationController implements Serializable {
      */
     @Transactional
     public void confirmCancellation() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(originalBill)) {
+            return;
+        }
         if (!isAuthorized("CANCEL", "PharmacyTransferIssueCancel")) {
             return;
         }
@@ -634,6 +645,20 @@ public class TransferIssueCancellationController implements Serializable {
             freshOriginalBill.getForwardReferenceBills().add(cancellationBill);
 
             billFacade.edit(freshOriginalBill);
+
+            // The cancelled issue frees its quantity on the transfer request, so the
+            // request is no longer fully issued and can be issued again (#26371).
+            Bill requestBill = freshOriginalBill.getBackwardReferenceBill();
+            if (requestBill != null && requestBill.getId() != null) {
+                pharmacyCalculation.restoreTransferRequestRemainingQty(requestBill);
+                Bill freshRequest = billFacade.findWithoutCache(requestBill.getId());
+                if (freshRequest != null && freshRequest.isFullyIssued()) {
+                    freshRequest.setFullyIssued(false);
+                    freshRequest.setFullyIssuedAt(null);
+                    freshRequest.setFullyIssuedBy(null);
+                    billFacade.edit(freshRequest);
+                }
+            }
 
             // Reload the cancellation bill to get all persisted data
             Bill savedCancellationBill = billFacade.find(cancellationBill.getId());
