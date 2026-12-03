@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.persistence.TemporalType;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -701,10 +702,24 @@ public class GrnReturnWorkflowController implements Serializable {
             JsfUtil.addErrorMessage("No finalized bill found to compare quantities against");
             return false;
         }
-        if (billItems == null || billItems.isEmpty()) {
-            return true;
-        }
         boolean allMatch = true;
+        if (currentBill.getCheckeAt() != null) {
+            String removedJpql = "select count(bi) from BillItem bi"
+                    + " where bi.bill.id = :billId and bi.retired = true"
+                    + " and bi.retiredAt > :checkedAt";
+            Map<String, Object> removedParams = new HashMap<>();
+            removedParams.put("billId", currentBill.getId());
+            removedParams.put("checkedAt", currentBill.getCheckeAt());
+            long removedCount = billFacade.findLongByJpql(removedJpql, removedParams, TemporalType.TIMESTAMP);
+            if (removedCount > 0) {
+                JsfUtil.addErrorMessage("Cannot approve: an item was removed after finalize."
+                        + " The return must be corrected and re-finalized.");
+                allMatch = false;
+            }
+        }
+        if (billItems == null || billItems.isEmpty()) {
+            return allMatch;
+        }
         for (BillItem bi : billItems) {
             if (bi == null || bi.isRetired() || bi.getId() == null) {
                 continue;
@@ -1436,11 +1451,19 @@ public class GrnReturnWorkflowController implements Serializable {
     }
 
     public void removeItem(BillItem bi) {
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
+            return;
+        }
         billItems.remove(bi);
         calculateTotal();
     }
 
     public void removeSelected() {
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
+            return;
+        }
         if (selectedBillItems != null) {
             billItems.removeAll(selectedBillItems);
             calculateTotal();
@@ -1450,6 +1473,10 @@ public class GrnReturnWorkflowController implements Serializable {
     public void deleteReturnItem(BillItem bi) {
         if (bi == null) {
             JsfUtil.addErrorMessage("No item selected for deletion");
+            return;
+        }
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
             return;
         }
 
