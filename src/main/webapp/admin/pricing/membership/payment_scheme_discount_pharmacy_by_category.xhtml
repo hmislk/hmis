@@ -51,10 +51,16 @@
                                 <h:outputLabel value="Discount" ></h:outputLabel>
                                 <p:inputText autocomplete="off" value="#{opdMemberShipDiscountController.margin}" class="w-100"/>
                                 <h:outputLabel value="" ></h:outputLabel>
-                                <p:commandButton id="btnAdd" value="Add" ajax="false"
-                                                icon="pi pi-plus" styleClass="ui-button-success" style="min-width:120px"
-                                                action="#{opdMemberShipDiscountController.savePharmacyCategoryPaymentScheme()}" >
-                                </p:commandButton>
+                                <h:panelGroup layout="block" class="d-flex gap-2">
+                                    <p:commandButton id="btnAdd" value="Add" ajax="false"
+                                                    icon="pi pi-plus" styleClass="ui-button-success" style="min-width:120px"
+                                                    action="#{opdMemberShipDiscountController.savePharmacyCategoryPaymentScheme()}" >
+                                    </p:commandButton>
+                                    <!-- Fill reads the Discount Scheme above, so it stays in this form. -->
+                                    <p:commandButton ajax="false" value="Fill" icon="pi pi-refresh"
+                                                     styleClass="ui-button-warning"
+                                                     action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
+                                </h:panelGroup>
 
                                 
                             </p:panelGrid>
@@ -73,9 +79,6 @@
                                                  styleClass="ui-button-secondary noPrintButton" >
                                     <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
                                 </p:commandButton>
-                                <p:commandButton ajax="false" value="Fill" icon="pi pi-refresh"
-                                                 styleClass="ui-button-warning"
-                                                 action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
                             </div>
 
                             <p:dataTable id="inwd" value="#{opdMemberShipDiscountController.items}"
