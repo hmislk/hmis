@@ -2965,6 +2965,7 @@ public class PharmacyStockTakeController implements Serializable {
                 Double qty = r[1] instanceof Number ? ((Number) r[1]).doubleValue() : 0.0;
 
                 VarianceDetailedRow vr = new VarianceDetailedRow();
+                vr.setBillItemId(id);
                 vr.setPurchaseRate(r[2] instanceof Number ? ((Number) r[2]).doubleValue() : 0.0);
                 vr.setRetailRate(r[3] instanceof Number ? ((Number) r[3]).doubleValue() : 0.0);
                 vr.setCostRate(r[4] instanceof Number ? ((Number) r[4]).doubleValue() : 0.0);
@@ -3052,6 +3053,7 @@ public class PharmacyStockTakeController implements Serializable {
         for (AddedBatchLines g : loadAddedBatchLines(physBillIds)) {
             VarianceDetailedRow vr = new VarianceDetailedRow();
             vr.setAddedDuringStockTake(true);
+            vr.setBillItemId(g.firstLineId); // no snapshot line exists: show the first count line
             vr.setPurchaseRate(g.purchaseRate);
             vr.setRetailRate(g.retailRate);
             vr.setCostRate(g.costRate);
@@ -5565,6 +5567,7 @@ public class PharmacyStockTakeController implements Serializable {
     // DTO for variance detailed report — before/after adjustment quantities & values, no entity references
     public static class VarianceDetailedRow implements Serializable {
 
+        private Long billItemId;
         private String code;
         private String itemName;
         private String category;
@@ -5576,6 +5579,9 @@ public class PharmacyStockTakeController implements Serializable {
         private Double qtyBefore;
         private Double qtyAfter;
         private boolean addedDuringStockTake;
+
+        public Long getBillItemId() { return billItemId; }
+        public void setBillItemId(Long billItemId) { this.billItemId = billItemId; }
 
         public String getCode() { return code; }
         public void setCode(String code) { this.code = code; }

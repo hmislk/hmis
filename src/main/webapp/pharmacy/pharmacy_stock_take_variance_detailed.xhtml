@@ -103,6 +103,9 @@
                                             paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                             rowsPerPageTemplate="10,25,50,100"
                                             styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                            <p:column headerText="Bill Item ID" width="7em" class="text-end" exportValue="#{r.billItemId}">
+                                                <h:outputText value="#{r.billItemId}"/>
+                                            </p:column>
                                             <p:column headerText="Code" width="8em">
                                                 <h:outputText value="#{r.code}"/>
                                             </p:column>
