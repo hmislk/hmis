@@ -838,9 +838,10 @@ public class GrnReturnWorkflowController implements Serializable {
      * One conditional UPDATE: only a finalized, not-completed, not-cancelled return can be
      * approved. Returns true only when this call flipped the flag.
      */
-    private boolean claimApprovalOrReportError() {
+    private boolean claimApprovalOrReportError(Date checkedAt) {
         Map<String, Object> params = new HashMap<>();
         params.put("id", currentBill.getId());
+        params.put("checkedAt", checkedAt);
         params.put("u", sessionController.getLoggedUser());
         params.put("now", new Date());
         int updated;
@@ -849,7 +850,7 @@ public class GrnReturnWorkflowController implements Serializable {
                     "UPDATE Bill b SET b.completed = true, b.completedBy = :u, b.completedAt = :now,"
                     + " b.approveUser = :u, b.approveAt = :now"
                     + " WHERE b.id = :id AND b.completed = false AND b.cancelled = false"
-                    + " AND b.retired = false AND b.checkedBy IS NOT NULL",
+                    + " AND b.retired = false AND b.checkedBy IS NOT NULL AND b.checkeAt = :checkedAt",
                     params);
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Approval claim failed for GRN return bill " + currentBill.getId(), e);
@@ -862,6 +863,9 @@ public class GrnReturnWorkflowController implements Serializable {
         }
         return true;
     }
+
+    private Date approvalValidatedCheckedAt;
+    private boolean stockReversalFailed;
 
     private void releaseApprovalClaim() {
         try {
@@ -899,6 +903,15 @@ public class GrnReturnWorkflowController implements Serializable {
                 JsfUtil.addErrorMessage("Cannot approve: this return was sent back or changed. Reload it.");
                 return;
             }
+            // Bind the approval to the finalization the approver saw (checkeAt changes on every finalize).
+            Date seen = currentBill.getCheckeAt();
+            Date dbChecked = freshState.getCheckeAt();
+            if (seen == null || dbChecked == null
+                    || Math.abs(seen.getTime() - dbChecked.getTime()) >= 1000L) {
+                JsfUtil.addErrorMessage("Cannot approve: this return was finalized again or changed. Reload it.");
+                return;
+            }
+            approvalValidatedCheckedAt = dbChecked;
         }
 
         // Validate payment method
@@ -942,6 +955,19 @@ public class GrnReturnWorkflowController implements Serializable {
      * set, since validateApproval() requires the request to be finalized).
      */
     private void completeApproval(String successMessage) {
+        // The approval is bound to the finalization that was validated: its checkeAt
+        // (set to a new time by every finalize) must still match at claim time.
+        Date checkedAt = approvalValidatedCheckedAt;
+        approvalValidatedCheckedAt = null;
+        if (checkedAt == null && currentBill != null && currentBill.getId() != null) {
+            Bill dbBill = billFacade.findWithoutCache(currentBill.getId());
+            checkedAt = dbBill != null ? dbBill.getCheckeAt() : null;
+        }
+        if (checkedAt == null) {
+            JsfUtil.addErrorMessage("Cannot approve: the finalized time of this return is missing. Reload it.");
+            return;
+        }
+        stockReversalFailed = false;
         // Preparation first: every step that can fail or return runs BEFORE the claim.
         // Process zero quantity items before approval
         processZeroQuantityItems();
@@ -968,7 +994,7 @@ public class GrnReturnWorkflowController implements Serializable {
         // so a stale page or a concurrent Send back cannot approve a return that is no longer
         // finalized (pattern of claimReturnCancellationOrReportError, #22896).
         // From here to the end of stock work, ANY exception or early return releases the claim.
-        if (!claimApprovalOrReportError()) {
+        if (!claimApprovalOrReportError(checkedAt)) {
             return;
         }
         boolean stockDone = false;
@@ -987,7 +1013,7 @@ public class GrnReturnWorkflowController implements Serializable {
             }
             stockDone = true;
         } finally {
-            if (!stockDone) {
+            if (!stockDone && !stockReversalFailed) {
                 releaseApprovalClaim();
             }
         }
@@ -1378,6 +1404,21 @@ public class GrnReturnWorkflowController implements Serializable {
         }
 
         // Phase 2: all items passed the pre-check — proceed with deductions.
+        // Each deduction commits on its own, so track the lines already deducted and
+        // reverse them if a later line fails.
+        stockReversalFailed = false;
+        List<BillItem> deductedLines = new ArrayList<>();
+        try {
+            return deductStockLines(deductedLines);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Stock deduction threw for GRN return bill " + currentBill.getId(), e);
+            JsfUtil.addErrorMessage("Cannot approve: stock deduction failed. " + e.getMessage());
+            reverseDeductedLines(deductedLines);
+            return false;
+        }
+    }
+
+    private boolean deductStockLines(List<BillItem> deductedLines) {
         for (BillItem bi : billItems) {
             if (bi.isRetired()) {
                 continue;
@@ -1414,11 +1455,44 @@ public class GrnReturnWorkflowController implements Serializable {
                 pharmaceuticalBillItemFacade.edit(phi);
                 JsfUtil.addErrorMessage("Cannot approve: insufficient stock for \"" + itemName
                         + "\". Available: " + available + ", Requested: " + absQty + ".");
+                reverseDeductedLines(deductedLines);
                 return false;
             }
+            deductedLines.add(bi);
         }
 
         return true;
+    }
+
+    /**
+     * Adds back the stock of every line already deducted (same Stock, same quantity, via
+     * PharmacyBean.addToStock as the cancel flows do) and restores the positive line
+     * quantities. A line that cannot be reversed is logged at SEVERE and sets
+     * stockReversalFailed so the caller keeps the approval claim (flagged, not reopenable).
+     */
+    private void reverseDeductedLines(List<BillItem> deductedLines) {
+        boolean anyFailed = false;
+        for (BillItem bi : deductedLines) {
+            PharmaceuticalBillItem phi = bi.getPharmaceuticalBillItem();
+            double absQty = Math.abs(phi.getQty()) + Math.abs(phi.getFreeQty());
+            try {
+                boolean ok = pharmacyBean.addToStock(phi.getStock(), absQty, phi, sessionController.getDepartment());
+                if (!ok) {
+                    throw new IllegalStateException("addToStock returned false");
+                }
+                phi.setQty(Math.abs(phi.getQty()));
+                phi.setFreeQty(Math.abs(phi.getFreeQty()));
+                pharmaceuticalBillItemFacade.edit(phi);
+            } catch (RuntimeException e) {
+                anyFailed = true;
+                LOGGER.log(Level.SEVERE, "Stock reversal failed for GRN return bill " + currentBill.getId()
+                        + ", bill item " + bi.getId(), e);
+            }
+        }
+        if (anyFailed) {
+            stockReversalFailed = true;
+            JsfUtil.addErrorMessage("Approval failed and some stock could not be put back. Inform the administrator before trying again.");
+        }
     }
 
     // Validation methods
