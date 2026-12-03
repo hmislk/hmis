@@ -57,7 +57,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import javax.persistence.TemporalType;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -710,10 +709,16 @@ public class GrnReturnWorkflowController implements Serializable {
             Map<String, Object> removedParams = new HashMap<>();
             removedParams.put("billId", currentBill.getId());
             removedParams.put("checkedAt", currentBill.getCheckeAt());
-            long removedCount = billFacade.findLongByJpql(removedJpql, removedParams, TemporalType.TIMESTAMP);
-            if (removedCount > 0) {
-                JsfUtil.addErrorMessage("Cannot approve: an item was removed after finalize."
-                        + " The return must be corrected and re-finalized.");
+            try {
+                long removedCount = billFacade.findLongByJpqlStrict(removedJpql, removedParams);
+                if (removedCount > 0) {
+                    JsfUtil.addErrorMessage("Cannot approve: an item was removed after this return was finalized."
+                            + " Contact the system administrator to correct the return.");
+                    allMatch = false;
+                }
+            } catch (Exception e) {
+                LOGGER.log(Level.SEVERE, "Removed-item check failed for GRN return bill " + currentBill.getId(), e);
+                JsfUtil.addErrorMessage("Cannot approve: the removed-item check failed. Try again.");
                 allMatch = false;
             }
         }
@@ -1452,7 +1457,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
     public void removeItem(BillItem bi) {
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
             return;
         }
         billItems.remove(bi);
@@ -1461,7 +1466,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
     public void removeSelected() {
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
             return;
         }
         if (selectedBillItems != null) {
@@ -1476,7 +1481,7 @@ public class GrnReturnWorkflowController implements Serializable {
             return;
         }
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Cannot remove items from a finalized return. The return must be corrected and re-finalized.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
             return;
         }
 
