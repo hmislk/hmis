@@ -581,6 +581,17 @@
                                 </div>
                                 <div class="col-6">
                                     <p:commandButton
+                                        id="btnCombinedPaymentReceipt"
+                                        value="Combined Payment Receipt"
+                                        ajax="false"
+                                        rendered="#{inwardCombinedPaymentReceiptController.buttonVisible}"
+                                        action="#{inwardCombinedPaymentReceiptController.navigateToCombinedPaymentReceipt(admissionController.current)}"
+                                        icon="fa fa-receipt"
+                                        title="One printable receipt of all patient payments and refunds of this admission"
+                                        class="w-100"/>
+                                </div>
+                                <div class="col-6">
+                                    <p:commandButton
                                         value="Estimated Bill"
                                         icon="fa fa-calculator"
                                         ajax="false"
