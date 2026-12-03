@@ -4747,14 +4747,18 @@ public class ChannelReportController implements Serializable {
     }
 
     public void fillNurseView() {
-        nurseViewSessions = new ArrayList<>();
-        nurseViewSessionInstance = null;
-        if (sessionInstance == null) {
+        // Read the shared session once, so the rows and the stored session
+        // always belong to the same session instance.
+        SessionInstance si = sessionInstance;
+        if (si == null) {
+            nurseViewSessions = new ArrayList<>();
+            nurseViewSessionInstance = null;
             JsfUtil.addErrorMessage("Please Select Session");
             return;
         }
-        nurseViewSessions = findNurseViewBillSessions(sessionInstance);
-        nurseViewSessionInstance = sessionInstance;
+        List<BillSession> rows = findNurseViewBillSessions(si);
+        nurseViewSessionInstance = si;
+        nurseViewSessions = rows;
     }
 
     /**
