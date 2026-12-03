@@ -101,11 +101,11 @@ public class InwardCombinedPaymentReceiptController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         String jpql = "select new com.divudi.core.data.dto.CombinedPaymentReceiptLine("
                 + " b.id, b.deptId, b.insId, b.createdAt, b.billTypeAtomic, b.paymentMethod, b.netTotal) "
-                + " from Bill b join b.patientEncounter e "
+                + " from Bill b join b.patientEncounter e left join e.parentEncounter p "
                 + " where b.retired = false "
                 + " and b.cancelled = false "
                 + " and b.cancelledBill is null "
-                + " and (e.id = :peId or e.parentEncounter.id = :peId) "
+                + " and (e.id = :peId or p.id = :peId) "
                 + " and b.billTypeAtomic in :btas "
                 + " order by b.createdAt, b.id ";
         params.put("peId", encounterId);
