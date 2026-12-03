@@ -119,6 +119,11 @@ public class LoyaltyPointService {
         return 0 - sumForBill(bill, REDEEM_TYPES);
     }
 
+    /** Points redeemed on the bill in total (positive number), before any give-back. */
+    private long grossRedeemedOfBill(Bill bill) {
+        return 0 - sumForBill(bill, Arrays.asList(LoyaltyEntryType.REDEEM));
+    }
+
     private long sumForBill(Bill bill, List<LoyaltyEntryType> types) {
         if (bill == null || bill.getId() == null) {
             return 0L;
@@ -463,7 +468,12 @@ public class LoyaltyPointService {
         Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
         lockPatient(original.getPatient());
         long stillSpent = redeemedNetOfBill(paidBill);
-        long points = Math.min(pointsForAmount(Math.abs(amount)), stillSpent);
+        long points = 0L;
+        if (stillSpent > 0) {
+            double billValue = Math.abs(paidBill.getNetTotal());
+            points = Math.min(pointsGivenBackForReturn(grossRedeemedOfBill(paidBill), billValue, Math.abs(amount)),
+                    stillSpent);
+        }
         if (points <= 0) {
             return 0L;
         }
@@ -471,6 +481,25 @@ public class LoyaltyPointService {
                 onCancel ? LoyaltyEntryType.REDEEM_CANCEL : LoyaltyEntryType.REDEEM_RETURN,
                 points, creater, department, institution, null);
         return points;
+    }
+
+    /**
+     * ceil(gross x amount / billValue), computed exactly: the points given back
+     * in proportion to the paid bill, so the VAT part of the points comes back
+     * too. Returns gross when amount is at least billValue, and 0 for a bill
+     * value or amount of zero or less. Rounds in the patient's favour.
+     */
+    public static long pointsGivenBackForReturn(long gross, double billValue, double amount) {
+        if (gross <= 0 || !(billValue > 0) || !(amount > 0)) {
+            return 0L;
+        }
+        if (amount >= billValue) {
+            return gross;
+        }
+        BigDecimal bill = new BigDecimal(Double.toString(billValue));
+        BigDecimal part = new BigDecimal(Double.toString(amount));
+        return BigDecimal.valueOf(gross).multiply(part)
+                .divide(bill, 0, RoundingMode.CEILING).longValue();
     }
 
     private void lockPatient(Patient patient) {

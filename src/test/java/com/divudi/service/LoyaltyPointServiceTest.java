@@ -41,4 +41,28 @@ class LoyaltyPointServiceTest {
         assertEquals(0L, LoyaltyPointService.pointsTakenBackForReturn(25L, -100.0, 10.0));
         assertEquals(25L, LoyaltyPointService.pointsTakenBackForReturn(25L, 1000.0, 1500.0));
     }
+
+    @Test
+    void giveBackIsAllPointsForTheFullBillValue() {
+        assertEquals(1100L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, 1000.0));
+    }
+
+    @Test
+    void giveBackForHalfAVatBillIsHalfTheGrossRoundedUp() {
+        assertEquals(550L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, 500.0));
+        assertEquals(4L, LoyaltyPointService.pointsGivenBackForReturn(11L, 20.0, 7.0));
+    }
+
+    @Test
+    void giveBackIsZeroForZeroOrNegativeInputs() {
+        assertEquals(0L, LoyaltyPointService.pointsGivenBackForReturn(0L, 1000.0, 500.0));
+        assertEquals(0L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 0.0, 500.0));
+        assertEquals(0L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, 0.0));
+        assertEquals(0L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, -5.0));
+    }
+
+    @Test
+    void giveBackForAnAmountAboveTheBillIsAllPoints() {
+        assertEquals(1100L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, 1500.0));
+    }
 }
