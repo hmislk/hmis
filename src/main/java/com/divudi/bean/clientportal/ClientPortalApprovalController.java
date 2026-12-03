@@ -184,4 +184,16 @@ public class ClientPortalApprovalController implements Serializable {
         }
         return true;
     }
+
+    public ClientAccount getRejecting() {
+        return rejecting;
+    }
+
+    public String getRejectReason() {
+        return rejectReason;
+    }
+
+    public void setRejectReason(String rejectReason) {
+        this.rejectReason = rejectReason;
+    }
 }
