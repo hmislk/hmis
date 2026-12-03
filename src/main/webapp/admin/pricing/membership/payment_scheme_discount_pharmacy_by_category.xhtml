@@ -52,6 +52,7 @@
                                 <p:inputText autocomplete="off" value="#{opdMemberShipDiscountController.margin}" class="w-100"/>
                                 <h:outputLabel value="" ></h:outputLabel>
                                 <p:commandButton id="btnAdd" value="Add" ajax="false"
+                                                icon="pi pi-plus" styleClass="ui-button-success" style="min-width:120px"
                                                 action="#{opdMemberShipDiscountController.savePharmacyCategoryPaymentScheme()}" >
                                 </p:commandButton>
 
@@ -63,18 +64,24 @@
                     <h:form id="frmPriceMatrix">
                         <p:panel header="Price Matrix" >
 
-                            <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right;" >
-                                <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
-                            </p:commandButton>
-                            <p:commandButton ajax="false" value="Fill" class="m-1"
-                                            action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
-                            <p:commandButton ajax="false" value="Print" styleClass="noPrintButton" >                                         
-                                <p:printer target="reportPrint"/>
-                            </p:commandButton>
+                            <div class="d-flex justify-content-end gap-2 mb-2 noPrintButton">
+                                <p:commandButton ajax="false" value="Print" icon="pi pi-print"
+                                                 styleClass="ui-button-secondary noPrintButton" >
+                                    <p:printer target="reportPrint"/>
+                                </p:commandButton>
+                                <p:commandButton ajax="false" value="Excel" icon="pi pi-file-excel"
+                                                 styleClass="ui-button-secondary noPrintButton" >
+                                    <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
+                                </p:commandButton>
+                                <p:commandButton ajax="false" value="Fill" icon="pi pi-refresh"
+                                                 styleClass="ui-button-warning"
+                                                 action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
+                            </div>
 
                             <p:dataTable id="inwd" value="#{opdMemberShipDiscountController.items}"
                                          filteredValue="#{opdMemberShipDiscountController.filterItems}"
-                                         var="a" editable="true" scrollable="true" scrollHeight="500">
+                                         var="a" editable="true" scrollable="true" scrollHeight="500"
+                                         styleClass="p-datatable-sm">
 
                                 <p:column headerText="Discount Scheme">
                                   <p:autoComplete forceSelection="true" 
@@ -108,10 +115,10 @@
                                     </h:inputText>
                                 </p:column>
                                 <p:column>
-                                    <p:commandButton ajax="false" value="Update" action="#{opdMemberShipDiscountController.onEdit(a)}"/> 
+                                    <p:commandButton ajax="false" value="Update" icon="pi pi-save" styleClass="ui-button-success" action="#{opdMemberShipDiscountController.onEdit(a)}"/> 
                                 </p:column>
                                 <p:column>
-                                    <p:commandButton value="Delete" action="#{opdMemberShipDiscountController.deleteCategoryPharmacyPaymentScheme}">
+                                    <p:commandButton value="Delete" icon="pi pi-trash" styleClass="ui-button-danger" action="#{opdMemberShipDiscountController.deleteCategoryPharmacyPaymentScheme}">
                                         <f:setPropertyActionListener value="#{a}" target="#{opdMemberShipDiscountController.current}"/>
                                     </p:commandButton>
                                 </p:column>
