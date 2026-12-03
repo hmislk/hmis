@@ -45,13 +45,13 @@
                             <div class="card-header d-flex justify-content-between align-items-center">
                                 <h2 class="mb-0">Stock Take Variance Detailed Report</h2>
 
-                                <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print" ajax="false" style="margin-right: 8px;">
+                                <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print ui-button-secondary" ajax="false" style="margin-right: 8px;">
                                     <p:printer target="varianceDetailedPanel" />
                                 </p:commandButton>
-                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print" ajax="false" style="margin-right: 8px;">
+                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print ui-button-success" ajax="false" style="margin-right: 8px;">
                                     <p:dataExporter type="xlsx" target="tblVarianceDetailed" fileName="#{pharmacyStockTakeController.varianceDetailedExcelFilename}" />
                                 </p:commandButton>
-                                <p:commandButton value="Back" icon="fa fa-arrow-left" styleClass="no-print ui-button-secondary" ajax="false"
+                                <p:commandButton value="Back" icon="fa fa-arrow-left" styleClass="no-print ui-button-info ui-button-outlined" ajax="false"
                                                   action="#{pharmacyStockTakeController.gotoViewVariance(pharmacyStockTakeController.snapshotBill)}"/>
 
                             </div>
@@ -102,7 +102,7 @@
                                             paginatorPosition="both"
                                             paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                             rowsPerPageTemplate="10,25,50,100"
-                                            styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                            styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm">
                                             <p:column headerText="Code" width="8em">
                                                 <h:outputText value="#{r.code}"/>
                                             </p:column>
