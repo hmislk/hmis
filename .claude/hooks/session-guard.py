@@ -36,9 +36,8 @@ import time
 import urllib.parse
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
-# The private team tool repo is the only repo where merges and pushes to master are allowed.
+# The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
 DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
-DEVHUB_REMOTE = re.compile(r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)buddhika75/dev-hub(?:\.git)?$", re.I)
 PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
@@ -233,26 +232,15 @@ def git_opts(tokens):
     return out
 
 
-def devhub_remote(remote, where, gitdir=None):
-    """True only when the named remote's push URL is provably buddhika75/dev-hub on github.com."""
-    if DEVHUB_REMOTE.match(remote):
-        return True
-    if not where or not re.match(r"^[\w][\w.-]*$", remote):
-        return False
-    left = time_left()
-    if left <= 0.5:
-        return False
-    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + ["remote", "get-url", "--push", remote]
-    try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
-    except Exception:
-        return False
-    return out.returncode == 0 and bool(DEVHUB_REMOTE.match(out.stdout.strip()))
+ENV_TAINT = re.compile(r"(?<![\w-])[A-Za-z_]\w*=|(?<![\w-])(?:env|export)(?![\w-])|GH_REPO|GH_HOST|GH_CONFIG_DIR|HOME=|XDG_CONFIG_HOME", re.I)
+RAW_CMD = [""]
 
 
-def devhub_merge_target(repo, pr, env, cwd):
-    """True only when the merge target is provably buddhika75/dev-hub: explicit -R, a PR URL, or
-    (no -R, no URL) the repo gh itself resolves for the working directory of this single command."""
+def devhub_merge_target(repo, pr):
+    """True only for an explicit -R/--repo buddhika75/dev-hub, or a full dev-hub PR URL, and only when the
+    command line has no env assignment, env wrapper, export or gh/home config variable."""
+    if ENV_TAINT.search(RAW_CMD[0]):
+        return False
     m = PR_URL.match(pr or "")
     url_repo = m.group(1) if m else None
     if pr and "/" in pr and not url_repo:
@@ -261,10 +249,7 @@ def devhub_merge_target(repo, pr, env, cwd):
         return bool(DEVHUB_REPO.match(repo)) and bool(DEVHUB_REPO.match(url_repo))
     if repo or url_repo:
         return bool(DEVHUB_REPO.match(repo or url_repo))
-    if pr and not re.match(r"^\d+$", pr):
-        return False
-    name = run_gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], env, cwd)
-    return bool(name) and bool(DEVHUB_REPO.match(name.strip()))
+    return False
 
 
 def check_push(rest, cwd=None, opts=None, prefix=()):
@@ -298,9 +283,6 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     gitdir = opts["gitdir"]
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
-    if not repo_flag and positional and not any(a.startswith("-c") for a in prefix) \
-            and devhub_remote(positional[0], where, gitdir):
-        return
     specs = positional if repo_flag else positional[1:]
     for r in specs:
         if ":" in r:
@@ -389,7 +371,7 @@ def check_pr_merge(rest, env, cwd, repo=None):
         else:
             pr = pr or a
             i += 1
-    if devhub_merge_target(repo, pr, env, cwd):
+    if devhub_merge_target(repo, pr):
         return
     args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
     if repo:
@@ -1340,6 +1322,7 @@ def _main():
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
     command = re.sub(r"\\\r?\n", "", command)
+    RAW_CMD[0] = command
     if tool == "PowerShell":
         command = re.sub(r"`\r?\n", "", command)
     bodies = [m.group(4) for m in HEREDOC.finditer(command)]

@@ -213,30 +213,32 @@ class DevHubTests(Base):
         self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--admin"]), base="master")
         self.deny(merge_cmd("1", "--merge", ["-R", DEVHUB, "--auto"]), base="master")
 
-    def test_cwd_form_uses_gh_repo_view(self):
-        # The stub prints $BASE for any gh call: it names the repo gh resolves for the cwd.
-        self.allow(merge_cmd("1", "--merge"), base=DEVHUB)
+    def test_cwd_only_merge_refused(self):
         self.deny(merge_cmd("1", "--merge"), base="master")
-        self.deny(merge_cmd("1", "--merge"), gh=GH_FAIL)
 
-    def test_push_to_devhub_master(self):
-        for url, ok in (("https://github.com/%s.git" % DEVHUB, True), ("git@github.com:%s.git" % DEVHUB, True),
-                        ("https://github.com/hmislk/hmis.git", False),
-                        ("https://github.com/%s-evil.git" % DEVHUB, False),
-                        ("git@evil:%s.git" % DEVHUB, False)):
+    def test_env_and_wrappers_refused(self):
+        a = merge_cmd("1", "--merge", ["-R", DEVHUB])
+        for pre in ("GH_REPO=hmislk/hmis ", "FOO=bar ", "env GH_HOST=x ", "env ", "HOME=/x ", "XDG_CONFIG_HOME=/x ",
+                    "GH_CONFIG_DIR=/x ", "export GH_REPO=hmislk/hmis; "):
+            self.deny(pre + a, base="master")
+
+    def test_push_to_devhub_master_same_as_development(self):
+        hmis = "https://github.com/hmislk/hmis.git"
+        for url in ("https://github.com/%s.git" % DEVHUB, "git@github.com:%s.git" % DEVHUB, hmis):
             d = tempfile.mkdtemp(prefix="devhub-push-", dir=TMP)
             subprocess.run(["git", "init", "-q", d], check=True)
             subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
-            for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d):
+            for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d,
+                      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=%s git push origin master" % hmis,
+                      "GIT_CONFIG_PARAMETERS=\"'remote.origin.pushurl=%s'\" git push origin master" % hmis,
+                      "GIT_DIR=%s/.git git push origin master" % d,
+                      "HOME=%s git push origin master" % d,
+                      "XDG_CONFIG_HOME=%s git push origin master" % d,
+                      "GIT_CONFIG_GLOBAL=%s/cfg git push origin master" % d,
+                      "export GIT_DIR=%s; git push origin master" % d):
                 rc, _ = run(c, cwd=d)
-                self.assertEqual(rc, 0 if ok else 2, "%s -> %s" % (c, url))
-            rc, _ = run("git push --force origin master", cwd=d)
-            self.assertEqual(rc, 2)
-            rc, _ = run("git -c remote.origin.pushurl=x push origin master", cwd=d)
-            self.assertEqual(rc, 2)
-        self.allow("git push https://github.com/%s.git master" % DEVHUB)
-        self.deny("git push origin master")  # cwd has no repo: not provable
-        self.deny("git push upstream master")
+                self.assertEqual(rc, 2, "%s -> %s" % (c, url))
+        self.deny("git push https://github.com/%s.git master" % DEVHUB)
 
 
 class AddTests(Base):
