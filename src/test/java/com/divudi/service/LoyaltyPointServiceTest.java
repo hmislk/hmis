@@ -27,4 +27,18 @@ class LoyaltyPointServiceTest {
         assertEquals(1001L, LoyaltyPointService.pointsForAmount(1000.01));
         assertEquals(0L, LoyaltyPointService.pointsForAmount(0.0));
     }
+
+    @Test
+    void proportionalTakeBackIsExact() {
+        assertEquals(850L, LoyaltyPointService.pointsTakenBackForReturn(2179L, 2179.0, 850.0));
+        assertEquals(2179L, LoyaltyPointService.pointsTakenBackForReturn(2179L, 2179.0, 2179.0));
+        assertEquals(8L, LoyaltyPointService.pointsTakenBackForReturn(25L, 1000.0, 333.0));
+    }
+
+    @Test
+    void takeBackEdgeCases() {
+        assertEquals(0L, LoyaltyPointService.pointsTakenBackForReturn(25L, 0.0, 10.0));
+        assertEquals(0L, LoyaltyPointService.pointsTakenBackForReturn(25L, -100.0, 10.0));
+        assertEquals(25L, LoyaltyPointService.pointsTakenBackForReturn(25L, 1000.0, 1500.0));
+    }
 }

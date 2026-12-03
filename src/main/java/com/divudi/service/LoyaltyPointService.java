@@ -177,7 +177,10 @@ public class LoyaltyPointService {
         if (!isEnabled() || original == null || original.getPatient() == null) {
             return null;
         }
-        long takeBack = takeBackPoints(original, fractionOfBill);
+        return refusalFor(original, takeBackPoints(original, fractionOfBill));
+    }
+
+    private String refusalFor(Bill original, long takeBack) {
         if (takeBack <= 0) {
             return null;
         }
@@ -272,8 +275,11 @@ public class LoyaltyPointService {
         if (original == null) {
             return null;
         }
-        double billValue = Math.abs(original.getNetTotal());
-        return takeBackRefusal(original, billValue <= 0 ? 0.0 : Math.abs(returnedValue) / billValue);
+        if (!isEnabled() || original == null || original.getPatient() == null) {
+            return null;
+        }
+        long takeBack = takeBackPoints(original, Math.abs(original.getNetTotal()), Math.abs(returnedValue));
+        return refusalFor(original, takeBack);
     }
 
     /**
@@ -306,6 +312,15 @@ public class LoyaltyPointService {
     }
 
     private long takeBackPoints(Bill original, double fractionOfBill) {
+        return takeBackPoints(original, 1.0, Math.max(0.0, fractionOfBill));
+    }
+
+    /**
+     * Points to take back for a return of returnedValue from a bill of
+     * billValue: all the remaining points when the whole bill is returned,
+     * else the proportional share of the gross earned, rounded down.
+     */
+    private long takeBackPoints(Bill original, double billValue, double returnedValue) {
         if (original.getId() == null) {
             return 0L;
         }
@@ -313,13 +328,32 @@ public class LoyaltyPointService {
         if (remaining <= 0) {
             return 0L;
         }
-        if (fractionOfBill >= 1.0) {
+        if (!(billValue > 0)) {
+            return 0L;
+        }
+        if (returnedValue >= billValue) {
             return remaining;
         }
         long gross = grossEarnedOfBill(original);
-        long part = new BigDecimal(gross).multiply(new BigDecimal(Double.toString(Math.max(0.0, fractionOfBill))))
-                .setScale(0, RoundingMode.FLOOR).longValue();
-        return Math.min(part, remaining);
+        return Math.min(pointsTakenBackForReturn(gross, billValue, returnedValue), remaining);
+    }
+
+    /**
+     * floor(gross x returnedValue / billValue), computed exactly: multiply
+     * first, divide last. Returns 0 for a bill value or returned value of zero
+     * or less, and gross when returnedValue is at least billValue.
+     */
+    public static long pointsTakenBackForReturn(long gross, double billValue, double returnedValue) {
+        if (gross <= 0 || !(billValue > 0) || !(returnedValue > 0)) {
+            return 0L;
+        }
+        if (returnedValue >= billValue) {
+            return gross;
+        }
+        BigDecimal bill = new BigDecimal(Double.toString(billValue));
+        BigDecimal returned = new BigDecimal(Double.toString(returnedValue));
+        return BigDecimal.valueOf(gross).multiply(returned)
+                .divide(bill, 0, RoundingMode.FLOOR).longValue();
     }
 
     /**
@@ -329,7 +363,7 @@ public class LoyaltyPointService {
      */
     public long takeBackOnCancel(Bill original, Bill cancellationBill, WebUser creater,
             Department department, Institution institution) {
-        return takeBack(original, cancellationBill, 1.0, LoyaltyEntryType.EARN_CANCEL, creater, department, institution);
+        return takeBack(original, cancellationBill, 1.0, 1.0, LoyaltyEntryType.EARN_CANCEL, creater, department, institution);
     }
 
     /**
@@ -339,18 +373,17 @@ public class LoyaltyPointService {
      */
     public long takeBackOnReturn(Bill original, Bill refundBill, double returnedValue, WebUser creater,
             Department department, Institution institution) {
-        double billValue = Math.abs(original.getNetTotal());
-        double fraction = billValue <= 0 ? 0.0 : Math.abs(returnedValue) / billValue;
-        return takeBack(original, refundBill, fraction, LoyaltyEntryType.EARN_RETURN, creater, department, institution);
+        return takeBack(original, refundBill, Math.abs(original.getNetTotal()), Math.abs(returnedValue),
+                LoyaltyEntryType.EARN_RETURN, creater, department, institution);
     }
 
-    private long takeBack(Bill original, Bill referenceBill, double fraction, LoyaltyEntryType type,
+    private long takeBack(Bill original, Bill referenceBill, double billValue, double returnedValue, LoyaltyEntryType type,
             WebUser creater, Department department, Institution institution) {
         if (!isEnabled() || original == null || original.getPatient() == null) {
             return 0L;
         }
         lockPatient(original.getPatient());
-        long takeBack = takeBackPoints(original, fraction);
+        long takeBack = takeBackPoints(original, billValue, returnedValue);
         if (takeBack <= 0) {
             return 0L;
         }
