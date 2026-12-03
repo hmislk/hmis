@@ -72,6 +72,8 @@ import com.divudi.service.PatientDepositException;
 import com.divudi.service.PatientDepositTake;
 import com.divudi.service.PaymentService;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import javax.ejb.EJBException;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -2661,11 +2663,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (getPatient() == null || getPatient().getId() == null) {
                 return "Select a saved patient to pay with Patient Points.";
             }
+            BigDecimal pointsDue = patientPointsPayable();
             if (getSessionController().getApplicationPreference().isPartialPaymentOfOpdBillsAllowed()
-                    && cashPaid < netTotal) {
+                    && BigDecimal.valueOf(cashPaid).setScale(2, RoundingMode.HALF_UP).compareTo(pointsDue) < 0) {
                 return "Patient Points must pay the full bill. Partial payment with points is not allowed.";
             }
-            long needed = LoyaltyPointService.pointsForAmount(netTotal);
+            long needed = LoyaltyPointService.pointsForAmount(pointsDue.doubleValue());
             long balance = loyaltyPointService.balanceOf(getPatient());
             if (balance < needed) {
                 return "Not enough Patient Points. Needed " + needed + ", balance " + balance + ".";
@@ -2683,9 +2686,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return null;
     }
 
+    /**
+     * Amount Patient Points must pay: net total plus VAT, at 2 decimals.
+     */
+    private BigDecimal patientPointsPayable() {
+        return BigDecimal.valueOf(netTotal + vat).setScale(2, RoundingMode.HALF_UP);
+    }
+
     private LoyaltyPointEntry takePointsForSettle() {
         try {
-            return loyaltyPointService.redeem(getPatient(), netTotal, sessionController.getLoggedUser(),
+            return loyaltyPointService.redeem(getPatient(), patientPointsPayable().doubleValue(), sessionController.getLoggedUser(),
                     sessionController.getDepartment(), sessionController.getInstitution());
         } catch (LoyaltyPointException e) {
             JsfUtil.addErrorMessage(e.getMessage());
