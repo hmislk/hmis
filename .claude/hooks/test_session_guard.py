@@ -250,6 +250,13 @@ class HelperTests(unittest.TestCase):
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
 
+    def test_exec_word_is_not_a_file_name(self):
+        e = self.m.EXEC_WORD
+        for t in ("cat cmd.txt", "jq . node.json", "cat bash.log"):
+            self.assertIsNone(e.search(t), t)
+        for t in ("cmd.exe /c x", "node.exe x", "python3.11 -c x", "bash -c x", "cmd /c x", "sh x"):
+            self.assertTrue(e.search(t), t)
+
     def test_subst_bodies_reads_ansi_c_quotes(self):
         self.assertEqual(self.m.subst_bodies("echo $'\\'' $(id) '"), ["id"])
         self.assertEqual(self.m.subst_bodies("echo $'a $(id) b'"), [])
@@ -543,6 +550,37 @@ class RequestBodyTests(Base):
         call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", body])
         self.allow(call + " && echo ok")
 
+    def test_windows_separators_in_a_rest_body_path(self):
+        """An unquoted `dir\\file` path: the shell parse drops the backslash, the raw text keeps it."""
+        d = os.path.join(TMP, "wbody")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "ok.json"), "w") as f:
+            f.write(json.dumps({"branch": "feature-x"}))
+        with open(os.path.join(d, "bad.json"), "w") as f:
+            f.write(json.dumps({"branch": "x-" + "production"}))
+        with open(os.path.join(d, "plain.json"), "w") as f:
+            f.write(json.dumps({"body": "text"}))
+        self.allow(self._write_call("wbody\\ok.json"))
+        self.deny(self._write_call("wbody\\bad.json"))
+        call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", "wbody\\plain.json"])
+        self.allow(call + " && echo ok")
+
+    def test_every_readable_body_path_is_checked(self):
+        """A safe decoy at the parsed path does not hide a bad body at the raw path, and the reverse."""
+        d = os.path.join(TMP, "dbody")
+        os.makedirs(d, exist_ok=True)
+        good, bad = json.dumps({"branch": "feature-x"}), json.dumps({"branch": "x-" + "production"})
+        for parsed, raw in ((good, bad), (bad, good)):
+            with open(os.path.join(TMP, "dbodyb.json"), "w") as f:  # what `dbody\b.json` parses to
+                f.write(parsed)
+            with open(os.path.join(d, "b.json"), "w") as f:  # what the raw text names
+                f.write(raw)
+            self.deny(self._write_call("dbody\\b.json"))
+            gql = " ".join(["gh", "api", "graphql", "--input", "dbody\\b.json"])
+            with open(os.path.join(d, "b.json"), "w") as f:
+                f.write(json.dumps({"query": "mutation{" + MERGE_WORD + "PullRequest(input:{}){id}}"}))
+            self.deny(gql)
+
     def test_unquoted_heredoc_body_is_scanned(self):
         self.deny("cat > n.md <<EOF\n$(" + merge_cmd() + ")\nEOF", base="master")
 
@@ -631,6 +669,10 @@ class FalsePositiveTests(Base):
                   "git add -A", "git add .", "git push --force origin x", "ssh h 'grep x domain.xml'"):
             self.deny(c)
         self.deny("gh api -X PUT repos/o/r/pulls/5/%s" % MERGE_WORD, base="development")
+
+    def test_file_named_like_a_shell_is_not_a_shell(self):
+        self.allow("S=/x; cat $S/cmd.txt | head -2; gh pr comment 5 --body-file $S/r.md")
+        self.deny("S=/x; cmd /c x; gh pr comment 5 --body-file $S/r.md")
 
     def test_program_from_variable_with_word_from_data(self):
         """The program comes from a variable; the word reaches it through an assignment, a file or printf -v."""

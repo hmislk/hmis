@@ -63,9 +63,9 @@ MSG_SSH = ("session-guard hook: reading app-server DB pool settings over ssh is 
            "Do not read domain.xml or asadmin pool/property/password values. Ask the user.")
 
 
-MSG_DYNAMIC = ("session-guard hook: this command builds a program name or an API path from a variable or "
-               "substitution and mentions a merge, so it cannot be checked and is refused. "
-               "Write the literal command.")
+MSG_DYNAMIC = ("session-guard hook: this command takes a program name, a gh subcommand, an API path or a "
+               "destination from a variable or substitution, so it cannot be checked and is refused. "
+               "Write the literal command, or run the gh command alone with literal values.")
 MSG_GQL = ("session-guard hook: this GraphQL call could change a protected branch or merge a pull request, "
            "and it cannot be checked, so it is refused. Write the literal query with fixed values, or ask the user.")
 MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch, or its target could not be "
@@ -430,6 +430,14 @@ def input_args(rest):
     return out
 
 
+def input_groups(rest, raw):
+    """For each --input file (stdin excluded), the parsed value plus the raw-text value as a second choice:
+    the raw text keeps Windows separators, which the parse drops. Raw values with no parsed partner follow."""
+    files = [f for f in input_args(rest) if f != "-"]
+    ri = raw_inputs(raw)
+    return [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(files)] + [[f] for f in ri[len(files):]]
+
+
 def input_arg(rest):
     """The last --input value, or None."""
     vals = input_args(rest)
@@ -441,20 +449,16 @@ def is_graphql_call(rest):
     return any(norm_path(a).lower() == "graphql" for a in api_positionals(rest))
 
 
-def read_first(cands, cwd):
+def read_all(cands, cwd):
+    """The distinct texts of every candidate path that can be read (each also with / for \\).
+    The shell decides which path the program gets, so every readable one is checked."""
+    out = []
     for c in cands:
-        t = read_any(c, cwd)
-        if t is not None:
-            return t
-    return None
-
-
-def read_any(path, cwd):
-    for cand in (path, path.replace("\\", "/")):
-        t = read_text(cand, cwd)
-        if t is not None:
-            return t
-    return None
+        for cand in (c, c.replace("\\", "/")):
+            t = read_text(cand, cwd)
+            if t is not None and t not in out:
+                out.append(t)
+    return out
 
 
 def json_strings(obj):
@@ -469,7 +473,7 @@ def json_strings(obj):
 
 def check_graphql(rest, raw, cwd):
     """Scan the query text, files it reads, and the command text for ref and merge mutations."""
-    text, qtext, qfiles, ifiles = raw + "\n" + " ".join(rest), "", [], []
+    text, qtext, qfiles = raw + "\n" + " ".join(rest), "", []
     is_gql = is_graphql_call(rest)
     if is_gql and ("$(" in raw or "`" in raw):
         raise Deny(MSG_GQL)
@@ -492,23 +496,21 @@ def check_graphql(rest, raw, cwd):
     inputs = input_args(rest)
     if "-" in inputs and is_gql:
         raise Deny(MSG_GQL)  # the body arrives on stdin and cannot be read here
-    ifiles.extend(f for f in inputs if f != "-")
     # Read paths from the raw text as a second choice: it keeps Windows separators.
-    rq, ri = raw_paths(raw) if is_gql else [], raw_inputs(raw) if is_gql else []
+    rq = raw_paths(raw) if is_gql else []
     qgroups = [[f] + ([rq[k]] if k < len(rq) else []) for k, f in enumerate(qfiles)] + \
         [[f] for f in rq[len(qfiles):]]
-    igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
-        [[f] for f in ri[len(ifiles):]]
+    igroups = input_groups(rest, raw)
     if is_gql and (qgroups or igroups) and COMPOUND[0]:
         raise Deny(MSG_ALONE_GQL)  # the file could change before gh reads it
     for g in qgroups:
-        t = read_first(g, cwd)
-        if t is None:
+        ts = read_all(g, cwd)
+        if not ts:
             raise Deny(MSG_GQL)
-        text += "\n" + t
-        qtext += "\n" + t
-    for g in igroups:
-        t = read_first(g, cwd)
+        for t in ts:
+            text += "\n" + t
+            qtext += "\n" + t
+    for t in [t for g in igroups for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
@@ -549,13 +551,12 @@ def check_graphql(rest, raw, cwd):
         raise Deny(MSG_GQL)
 
 
-def read_bodies(rest, cwd):
+def read_bodies(rest, cwd, raw=""):
     """Every JSON body given with --input (both forms); stdin or an unreadable body is refused."""
     out = []
-    for f in input_args(rest):
-        if f == "-":
-            raise Deny(MSG_BASE)
-        t = read_any(f, cwd)
+    if "-" in input_args(rest):
+        raise Deny(MSG_BASE)
+    for t in [t for g in input_groups(rest, raw) for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_BASE)
         try:
@@ -648,7 +649,7 @@ def check_api(rest, env, cwd, raw=""):
         prefix = m.group(1)
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
-        bodies = read_bodies(rest, cwd)
+        bodies = read_bodies(rest, cwd, raw)
         if bodies and COMPOUND[0]:
             raise Deny(MSG_ALONE_REST)  # the file could change before gh reads it
         for key in ("ref", "branch"):
@@ -911,10 +912,10 @@ def check_gh(args, env, cwd, raw):
         if rest[:1] and rest[0] in ("set", "import"):
             text = " ".join(rest[1:])
             for f in [a for a in rest[1:] if not a.startswith("-")][:1] if rest[0] == "import" else []:
-                t = None if f == "-" else read_any(f, cwd)
-                if t is None:
+                ts = [] if f == "-" else read_all([f], cwd)
+                if not ts:
                     raise Deny(MSG_ALIAS_GH)
-                text += " " + t
+                text += " " + " ".join(ts)
             if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
                 raise Deny(MSG_ALIAS_GH)
             exp = [a for a in rest[1:] if not a.startswith("-")][1:]
@@ -1150,7 +1151,9 @@ def subst_after_gh(text):
 
 GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")
 EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|eval|iex|invoke-expression|"
-                       r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
+                       r"source|start-process|saps|python3?|node|perl|ruby|php)"
+                       # Not a file name such as cmd.txt or node.json; .exe and a version (python3.11) still count.
+                       r"(?![\w-]|\.(?!exe(?![\w-])|\d)\w)|<<<")
 HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n)(.*?)(\n[ \t]*\3[ \t]*)(?=\n|$)", re.S)
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
