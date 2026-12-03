@@ -1408,17 +1408,34 @@ public class GrnReturnWorkflowController implements Serializable {
         // reverse them if a later line fails.
         stockReversalFailed = false;
         List<BillItem> deductedLines = new ArrayList<>();
+        BillItem[] inFlight = new BillItem[1];
         try {
-            return deductStockLines(deductedLines);
+            return deductStockLines(deductedLines, inFlight);
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Stock deduction threw for GRN return bill " + currentBill.getId(), e);
             JsfUtil.addErrorMessage("Cannot approve: stock deduction failed. " + e.getMessage());
             reverseDeductedLines(deductedLines);
+            BillItem uncertain = inFlight[0];
+            if (uncertain != null) {
+                // The stock UPDATE of this line may or may not have committed: do not guess.
+                LOGGER.log(Level.SEVERE, "Stock deduction may be half done for GRN return bill "
+                        + currentBill.getId() + ", bill item " + uncertain.getId());
+                try {
+                    PharmaceuticalBillItem up = uncertain.getPharmaceuticalBillItem();
+                    up.setQty(Math.abs(up.getQty()));
+                    up.setFreeQty(Math.abs(up.getFreeQty()));
+                    pharmaceuticalBillItemFacade.edit(up);
+                } catch (RuntimeException restoreError) {
+                    LOGGER.log(Level.SEVERE, "Could not restore line quantities for bill item " + uncertain.getId(), restoreError);
+                }
+                stockReversalFailed = true;
+                JsfUtil.addErrorMessage("Approval failed and one line may have moved stock. Inform the administrator before trying again.");
+            }
             return false;
         }
     }
 
-    private boolean deductStockLines(List<BillItem> deductedLines) {
+    private boolean deductStockLines(List<BillItem> deductedLines, BillItem[] inFlight) {
         for (BillItem bi : billItems) {
             if (bi.isRetired()) {
                 continue;
@@ -1431,6 +1448,7 @@ public class GrnReturnWorkflowController implements Serializable {
                 continue;
             }
 
+            inFlight[0] = bi;
             phi.setQty(-Math.abs(phi.getQty()));
             phi.setFreeQty(-Math.abs(phi.getFreeQty()));
             pharmaceuticalBillItemFacade.edit(phi);
@@ -1455,10 +1473,12 @@ public class GrnReturnWorkflowController implements Serializable {
                 pharmaceuticalBillItemFacade.edit(phi);
                 JsfUtil.addErrorMessage("Cannot approve: insufficient stock for \"" + itemName
                         + "\". Available: " + available + ", Requested: " + absQty + ".");
+                inFlight[0] = null; // clean false: nothing moved
                 reverseDeductedLines(deductedLines);
                 return false;
             }
             deductedLines.add(bi);
+            inFlight[0] = null;
         }
 
         return true;
