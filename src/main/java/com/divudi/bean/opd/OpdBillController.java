@@ -65,10 +65,15 @@ import com.divudi.service.BillService;
 import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.PatientDepositService;
+import com.divudi.service.LoyaltyPointException;
+import com.divudi.service.LoyaltyPointService;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.service.PatientDepositException;
 import com.divudi.service.PatientDepositTake;
 import com.divudi.service.PaymentService;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import javax.ejb.EJBException;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -148,6 +153,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     DepartmentResolver departmentResolver;
     @EJB
     PatientDepositService patientDepositService;
+    @EJB
+    LoyaltyPointService loyaltyPointService;
 
     /**
      * Controllers
@@ -2665,6 +2672,17 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 return false;
             }
         }
+        LoyaltyPointEntry pointsTake = null;
+        if (paymentMethod == PaymentMethod.PatientPoints && loyaltyPointService.isEnabled()) {
+            pointsTake = takePointsForSettle();
+            if (pointsTake == null) {
+                return false;
+            }
+        }
+        if (pointsTake != null) {
+            // Clear an older bill, so a saved batch bill below means this settle saved it.
+            setBatchBill(null);
+        }
         boolean settled = false;
         try {
             settled = settleBillAfterDeposit(depositTake);
@@ -2676,8 +2694,109 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     giveBackDeposit(depositTake);
                 }
             }
+            finishPointsAfterSettle(pointsTake, settled);
         }
         return settled;
+    }
+
+    /**
+     * Error message when the Patient Points payment cannot be used, else null.
+     * Active only when loyalty points are on (issue #25848).
+     */
+    private String loyaltyRedeemError() {
+        if (!loyaltyPointService.isEnabled()) {
+            return null;
+        }
+        if (paymentMethod == PaymentMethod.PatientPoints) {
+            if (patientEncounter != null) {
+                return "Patient Points cannot pay inpatient bills.";
+            }
+            if (getPatient() == null || getPatient().getId() == null) {
+                return "Select a saved patient to pay with Patient Points.";
+            }
+            BigDecimal pointsDue = patientPointsPayable();
+            if (getSessionController().getApplicationPreference().isPartialPaymentOfOpdBillsAllowed()
+                    && BigDecimal.valueOf(cashPaid).setScale(2, RoundingMode.HALF_UP).compareTo(pointsDue) < 0) {
+                return "Patient Points must pay the full bill. Partial payment with points is not allowed.";
+            }
+            long needed = LoyaltyPointService.pointsForAmount(pointsDue.doubleValue());
+            long balance = loyaltyPointService.balanceOf(getPatient());
+            if (balance < needed) {
+                return "Not enough Patient Points. Needed " + needed + ", balance " + balance + ".";
+            }
+        } else if (paymentMethod == PaymentMethod.MultiplePaymentMethods
+                && getPaymentMethodData() != null
+                && getPaymentMethodData().getPaymentMethodMultiple() != null
+                && getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
+            for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                if (cd != null && cd.getPaymentMethod() == PaymentMethod.PatientPoints) {
+                    return "Patient Points cannot be one part of Multiple Payment Methods yet. Use Patient Points alone.";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Amount Patient Points must pay: net total plus VAT, at 2 decimals.
+     */
+    private BigDecimal patientPointsPayable() {
+        return BigDecimal.valueOf(netTotal + vat).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private LoyaltyPointEntry takePointsForSettle() {
+        try {
+            return loyaltyPointService.redeem(getPatient(), patientPointsPayable().doubleValue(), sessionController.getLoggedUser(),
+                    sessionController.getDepartment(), sessionController.getInstitution());
+        } catch (LoyaltyPointException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The patient points are busy. Nothing was saved. Please try again.");
+        }
+        return null;
+    }
+
+    private void finishPointsAfterSettle(LoyaltyPointEntry pointsTake, boolean settled) {
+        if (pointsTake == null) {
+            return;
+        }
+        try {
+            // The batch bill was cleared before settle, so an id means this settle saved it.
+            // A saved bill keeps the points spent, even if a later step failed.
+            if (getBatchBill() != null && getBatchBill().getId() != null) {
+                loyaltyPointService.linkRedeemToBill(pointsTake, getBatchBill());
+            } else {
+                loyaltyPointService.undoRedeem(pointsTake);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points step failed after settle. Bill " + batchBillIdForLog() + ", settled " + settled, e);
+            JsfUtil.addErrorMessage("The patient points need a check. Please inform the administrator.");
+        }
+    }
+
+    /**
+     * Earns loyalty points for each settled bill. A failure here never blocks
+     * the bill (issue #25848).
+     */
+    private void earnLoyaltyPointsForSettledBills() {
+        try {
+            if (!loyaltyPointService.isEnabled() || patientEncounter != null || getPatient() == null) {
+                return;
+            }
+            long total = 0L;
+            for (Bill b : getBills()) {
+                total += loyaltyPointService.earnForBill(b, getPatient(), paymentMethod,
+                        sessionController.getLoggedUser(), sessionController.getDepartment(),
+                        sessionController.getInstitution());
+            }
+            if (total > 0) {
+                JsfUtil.addSuccessMessage(total + " loyalty points earned.");
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                    "Loyalty points were not earned. Bill " + batchBillIdForLog(), e);
+        }
     }
 
     // Hardening, tracked under #26265.
@@ -2875,6 +2994,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
 
         JsfUtil.addSuccessMessage("Bill Saved");
+        earnLoyaltyPointsForSettledBills();
         setPrintigBill();
         checkBillValues();
 
@@ -3033,6 +3153,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBatchBill.setFromStaff(selectedCurrentlyWorkingStaff);
 
         getBillFacade().create(newBatchBill);
+        setBatchBill(newBatchBill);
 
         double dbl = 0;
         double reminingCashPaid = cashPaid;
@@ -3078,7 +3199,6 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBatchBill.setCashBalance(reminingCashPaid);
         newBatchBill.setCashPaid(cashPaid);
         getBillFacade().edit(newBatchBill);
-        setBatchBill(newBatchBill);
 
     }
 
@@ -3735,6 +3855,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 return true;
             }
 
+        }
+
+        String loyaltyError = loyaltyRedeemError();
+        if (loyaltyError != null) {
+            JsfUtil.addErrorMessage(loyaltyError);
+            return true;
         }
 
         if (paymentMethod == PaymentMethod.Credit) {
