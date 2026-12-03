@@ -3388,7 +3388,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * page: writes the formatted Nurse View report for the selected session.
      */
     public void postProcessNurseViewExcel(Object document) {
-        getChannelReportController().buildNurseViewExcel(document, selectedSessionInstance, billSessions);
+        getChannelReportController().buildNurseViewExcel(document, selectedSessionInstance,
+                getChannelReportController().findNurseViewBillSessions(selectedSessionInstance));
     }
 
     public String navigateToNurseView() {

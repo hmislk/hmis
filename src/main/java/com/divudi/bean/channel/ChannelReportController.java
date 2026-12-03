@@ -4712,6 +4712,10 @@ public class ChannelReportController implements Serializable {
     }
 
     List<BillSession> nurseViewSessions;
+    /**
+     * The session instance that nurseViewSessions was loaded for.
+     */
+    private SessionInstance nurseViewSessionInstance;
     List<BillSession> doctorViewSessions;
 
     public List<BillSession> getNurseViewSessions() {
@@ -4744,11 +4748,13 @@ public class ChannelReportController implements Serializable {
 
     public void fillNurseView() {
         nurseViewSessions = new ArrayList<>();
+        nurseViewSessionInstance = null;
         if (sessionInstance == null) {
             JsfUtil.addErrorMessage("Please Select Session");
             return;
         }
         nurseViewSessions = findNurseViewBillSessions(sessionInstance);
+        nurseViewSessionInstance = sessionInstance;
     }
 
     /**
@@ -4788,7 +4794,10 @@ public class ChannelReportController implements Serializable {
      * Excel post-processor for the Nurse View page opened from Views.
      */
     public void postProcessNurseViewExcel(Object document) {
-        buildNurseViewExcel(document, sessionInstance, nurseViewSessions);
+        // sessionInstance is shared by all tabs of this session-scoped bean and
+        // can change (for example Doctor View for another session). Use the
+        // session the Nurse View rows were loaded for, so header and rows match.
+        buildNurseViewExcel(document, nurseViewSessionInstance, nurseViewSessions);
     }
 
     /**
@@ -4967,6 +4976,8 @@ public class ChannelReportController implements Serializable {
                     remarks.add("Not Paid");
                 } else if (b.getBalance() == 0.0 || (onCall && b.getPaidBill() != null)) {
                     remarks.add("Paid");
+                } else if (!onCall && b.getBalance() != 0.0) {
+                    remarks.add("Not Paid");
                 }
             }
             if (bs.isRecheduledSession()) {
