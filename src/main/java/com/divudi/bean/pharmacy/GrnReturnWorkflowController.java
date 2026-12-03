@@ -1338,6 +1338,32 @@ public class GrnReturnWorkflowController implements Serializable {
         }
     }
 
+    /**
+     * Checks the PERSISTED bill, not the in-memory copy, and stamps it in one conditional
+     * UPDATE that matches only an unfinalized, not-completed, not-cancelled return.
+     * Returns false when another user finalized, approved or cancelled it.
+     */
+    private boolean persistedReturnStillOpen() {
+        if (currentBill == null || currentBill.getId() == null || sessionController == null) {
+            return false;
+        }
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", currentBill.getId());
+            params.put("u", sessionController.getLoggedUser());
+            params.put("now", new Date());
+            int updated = billFacade.updateByJpql(
+                    "UPDATE Bill b SET b.editor = :u, b.editedAt = :now"
+                    + " WHERE b.id = :id AND b.checkedBy IS NULL AND b.completed = false"
+                    + " AND b.cancelled = false AND b.retired = false",
+                    params);
+            return updated == 1;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Open-state check failed for GRN return bill " + currentBill.getId(), e);
+            return false;
+        }
+    }
+
     public void deleteReturnItem(BillItem bi) {
         if (bi == null) {
             JsfUtil.addErrorMessage("No item selected for deletion");
@@ -1345,6 +1371,10 @@ public class GrnReturnWorkflowController implements Serializable {
         }
         if (currentBill != null && currentBill.getCheckedBy() != null) {
             JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
+            return;
+        }
+        if (bi.getId() != null && !persistedReturnStillOpen()) {
+            JsfUtil.addErrorMessage("Cannot remove the item: this return was finalized by another user. Reload it.");
             return;
         }
 
