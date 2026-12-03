@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -33,6 +35,7 @@ import javax.persistence.TemporalType;
 public class InwardCombinedPaymentReceiptController implements Serializable {
 
     private static final long serialVersionUID = 1L;
+    private static final Logger LOGGER = Logger.getLogger(InwardCombinedPaymentReceiptController.class.getName());
 
     public static final String BUTTON_OPTION_KEY = "Inward - Show Combined Payment Receipt Button";
     /**
@@ -72,8 +75,16 @@ public class InwardCombinedPaymentReceiptController implements Serializable {
             JsfUtil.addErrorMessage("No admission selected.");
             return "";
         }
+        List<CombinedPaymentReceiptLine> fetched;
+        try {
+            fetched = fetchLines(pe.getId());
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Combined payment receipt query failed", e);
+            JsfUtil.addErrorMessage("The payments could not be read. No receipt is shown. Try again.");
+            return "";
+        }
         patientEncounter = pe;
-        lines = fetchLines(pe.getId());
+        lines = fetched;
         totalPaid = CombinedPaymentReceiptCalculator.total(lines);
         return "/inward/inward_combined_payment_receipt?faces-redirect=true";
     }
@@ -82,24 +93,26 @@ public class InwardCombinedPaymentReceiptController implements Serializable {
      * Read-only. Cancellation types are not in the type list, and a bill that
      * was cancelled (flag set, or a cancellation bill points at it) is left
      * out, so the receipt shows only payments that stand. Ids are bound, not
-     * entities.
+     * entities. The admission and its child encounters are read, as in
+     * BhtSummeryController.refreshProcessingSnapshotIfStale. A query failure
+     * propagates, so a failed read never gives a 0.00 receipt.
      */
     private List<CombinedPaymentReceiptLine> fetchLines(Long encounterId) {
         Map<String, Object> params = new HashMap<>();
         String jpql = "select new com.divudi.core.data.dto.CombinedPaymentReceiptLine("
                 + " b.id, b.deptId, b.insId, b.createdAt, b.billTypeAtomic, b.paymentMethod, b.netTotal) "
-                + " from Bill b "
+                + " from Bill b join b.patientEncounter e "
                 + " where b.retired = false "
                 + " and b.cancelled = false "
                 + " and b.cancelledBill is null "
-                + " and b.patientEncounter.id = :peId "
+                + " and (e.id = :peId or e.parentEncounter.id = :peId) "
                 + " and b.billTypeAtomic in :btas "
                 + " order by b.createdAt, b.id ";
         params.put("peId", encounterId);
         params.put("btas", CombinedPaymentReceiptCalculator.INCLUDED_TYPES);
         @SuppressWarnings("unchecked")
         List<CombinedPaymentReceiptLine> fetched = (List<CombinedPaymentReceiptLine>) billFacade
-                .findLightsByJpqlWithoutCache(jpql, params, TemporalType.TIMESTAMP);
+                .findLightsByJpqlStrict(jpql, params, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
         return fetched != null ? fetched : new ArrayList<CombinedPaymentReceiptLine>();
     }
 
