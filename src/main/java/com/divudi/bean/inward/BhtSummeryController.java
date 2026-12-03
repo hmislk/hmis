@@ -7421,6 +7421,18 @@ public class BhtSummeryController implements Serializable {
         if (!isInterimDiscountEntryAllowed()) {
             return;
         }
+        // Read the two columns fresh from the database: another session may have saved a
+        // discount with a JPQL update, which does not refresh the in-memory admission.
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        List<Object[]> rows = getPatientEncounterFacade().findObjectArrayByJpql(
+                "select pe.interimBillDiscount, pe.interimDiscountComment from PatientEncounter pe where pe.id = :id",
+                params, null);
+        if (rows != null && !rows.isEmpty()) {
+            Object[] row = rows.get(0);
+            patientEncounter.setInterimBillDiscount((Double) row[0]);
+            patientEncounter.setInterimDiscountComment((String) row[1]);
+        }
         billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
         discountComment = patientEncounter.getInterimDiscountComment();
     }
