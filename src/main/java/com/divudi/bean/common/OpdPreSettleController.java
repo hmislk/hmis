@@ -1891,7 +1891,14 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         this.paymentScheme = paymentScheme;
     }
 
+    /**
+     * The patient record on the pre-bill decides the price class, so the
+     * cashier charges what the billing counter marked.
+     */
     public boolean isForeigner() {
+        if (preBill != null && preBill.getPatient() != null && preBill.getPatient().getPerson() != null) {
+            return preBill.getPatient().getPerson().isForeigner();
+        }
         return foreigner;
     }
 
