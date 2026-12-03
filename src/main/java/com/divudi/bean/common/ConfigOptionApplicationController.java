@@ -1634,6 +1634,38 @@ public class ConfigOptionApplicationController implements Serializable {
         return type.getLabel();
     }
 
+    /**
+     * Charge type label for the final and interim bills when
+     * "Inward Final and Interim Bill - Use Configured Charge Type Order and
+     * Labels" is on: the new "Inward Charge Type Label - X" value, then the old
+     * "Inward Charge Type - Name For X" value, then the enum label. Read-only:
+     * creates no row. Does not change {@link #getInwardChargeTypeLabel} or
+     * {@link #getInwardChargeTypeFinalBillLabel}.
+     */
+    public String getInwardChargeTypeConfiguredLabel(InwardChargeType type) {
+        return com.divudi.core.data.inward.InwardChargeTypeDisplay.resolveLabel(
+                getShortTextValueByKeyReadOnly("Inward Charge Type Label - " + type.name(), ""),
+                getLongTextValueByKeyReadOnly("Inward Charge Type - Name For " + type.getLabel(), ""),
+                type.getLabel());
+    }
+
+    /**
+     * The saved Final Bill Order of a charge type, or null when no order row
+     * exists. Read-only: creates no row (unlike
+     * {@link #getInwardChargeTypeFinalBillOrder}).
+     */
+    public Integer getInwardChargeTypeFinalBillOrderIfSet(InwardChargeType type) {
+        ConfigOption option = getApplicationOption("Inward Charge Type Final Bill Order - " + type.name());
+        if (option == null || option.getValueType() != OptionValueType.INTEGER) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public void saveInwardChargeTypeLabel(InwardChargeType type, String customLabel) {
         String key = "Inward Charge Type Label - " + type.name();
         saveShortTextOption(key, customLabel == null ? "" : customLabel.trim());
