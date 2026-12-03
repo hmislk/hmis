@@ -14,7 +14,7 @@
                             <h:outputText value="Inward Charge Type Labels" style="float: left;"/>
                             <p:commandButton
                                 value="Save All"
-                                icon="pi pi-save"
+                                icon="fa fa-save"
                                 styleClass="ui-button-success"
                                 style="float: right;"
                                 process="chargeTypeLabelForm"
@@ -32,6 +32,7 @@
                             id="labelsTable"
                             value="#{inwardChargeTypeLabelController.chargeTypes}"
                             var="chargeType"
+                            stickyHeader="true"
                             paginator="true"
                             rows="25"
                             paginatorPosition="bottom"
@@ -121,7 +122,7 @@
                                 headerText="Save"
                                 style="width: 8%; padding: 7px; text-align: center;">
                                 <p:commandButton
-                                    icon="pi pi-save"
+                                    icon="fa fa-save"
                                     styleClass="ui-button-success"
                                     title="Save this label"
                                     process="chargeTypeLabelForm"
