@@ -2401,6 +2401,13 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 //            return "";
 //        }
 
+        double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return "";
+        }
+
         saveRefundBill(refundingBill);
 
         // Keep the credit batch bill's refundAmount, paidAmount and balance in step with
@@ -2422,6 +2429,17 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             staffBean.updateStaffWelfare(getBill().getToStaff(), -Math.abs(getRefundingBill().getNetTotal()));
         }
         drawerController.updateDrawerForOuts(p);
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnReturn(bill, refundingBill, loyaltyRefundedValue,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on refund. Bill " + (bill == null ? null : bill.getId()), e);
+            JsfUtil.addErrorMessage("The refund is saved, but the loyalty points were not updated. Please inform the administrator.");
+        }
         printPreview = true;
         return "";
     }
