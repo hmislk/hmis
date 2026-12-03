@@ -336,7 +336,10 @@
                                 </div>
                             </div>
 
-                            <p:tabView rendered="true">
+                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
+                                <h:outputText value="This final bill is cancelled. It cannot be printed."/>
+                            </h:panelGroup>
+                            <p:tabView rendered="#{not inwardSearch.bill.cancelled}">
                                 <p:tab title="Final Bill"  >
 
                                     <div class="row">
