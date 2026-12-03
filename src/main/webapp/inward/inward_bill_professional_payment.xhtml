@@ -427,10 +427,10 @@
                                         <bic:staff_payment_five_five_summarised hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                        <bic:staff_payment_five_five_summarised hideHeaderConfigKey="Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
+                                        <bi:inward_staff_payment_five_five_summarised prePrinted="true" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
-                                        <bic:staff_payment_five_five_summarised controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
+                                        <bi:inward_staff_payment_five_five_summarised prePrinted="false" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                         <bic:staff_payment_pos_summarised controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
@@ -457,10 +457,10 @@
                                         <bic:staff_payment_five_five_summary hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                        <bic:staff_payment_five_five_summary hideHeaderConfigKey="Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
+                                        <bi:inward_staff_payment_five_five_summary prePrinted="true" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
-                                        <bic:staff_payment_five_five_summary controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
+                                        <bi:inward_staff_payment_five_five_summary prePrinted="false" controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                         <bic:staff_payment_pos_summary controller="#{inwardStaffPaymentBillController}" bill="#{inwardStaffPaymentBillController.current}" dup="false" patientFeesLabel="Inpatient Professional Fees" />
@@ -618,7 +618,7 @@
                                     id="inwardDocPayFiveFiveSignatureSpace"
                                     value="#{pharmacyConfigController.inwardFiveFiveSignatureSpaceSetting}"
                                     class="w-100" />
-                                <small class="form-text text-muted d-block">Space above the signature lines on the 5x5 pre-printed and blank papers, for example 2.5cm.</small>
+                                <small class="form-text text-muted d-block">Space above the signature lines on the 5x5 pre-printed and blank papers, for example 2cm.</small>
                             </div>
                         </h:panelGroup>
                         <p:messages id="inwardDoctorPaymentConfigMessages" showDetail="true" closable="true" />

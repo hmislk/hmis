@@ -23,7 +23,12 @@
     <cc:implementation>
 
         <h:outputStylesheet library="css" name="opd_five_five.css" ></h:outputStylesheet>
-        <div class="fiveinchbill" style="page-break-after: always;" >
+        <style>
+            .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
+            .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
+            .inwardFiveFiveCompact .mt-3 { margin-top: 0.15cm !important; }
+        </style>
+        <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;" >
             <div class="" style="margin-left: 5%; margin-right: 5%">
                 <!-- Pre-printed paper: no header, printing starts at the configured top offset -->
                 <h:panelGroup rendered="#{cc.attrs.prePrinted}">

@@ -34,10 +34,15 @@
                     }
                 }
             </style>
+        <style>
+            .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
+            .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
+            .inwardFiveFiveCompact .mt-3 { margin-top: 0.15cm !important; }
+        </style>
 
             <!-- One voucher per BHT -->
             <ui:repeat value="#{cc.attrs.controller.individualVoucherGroups}" var="vg">
-                <div class="fiveinchbill" style="page-break-after: always;">
+                <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;">
                     <div style="margin-left: 5%; margin-right: 5%">
 
                         <h:panelGroup rendered="#{cc.attrs.prePrinted}">
@@ -149,7 +154,7 @@
             </ui:repeat>
 
             <!-- Final summary page (grand totals; bill totals are stored negative) -->
-            <div class="fiveinchbill">
+            <div class="fiveinchbill inwardFiveFiveCompact">
                 <div style="margin-left: 5%; margin-right: 5%">
 
                     <h:panelGroup rendered="#{cc.attrs.prePrinted}">

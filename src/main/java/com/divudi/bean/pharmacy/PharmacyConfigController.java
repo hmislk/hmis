@@ -2189,7 +2189,7 @@ public class PharmacyConfigController implements Serializable {
     public static final String KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE
             = "Inward Doctor Payment - Five Five Signature Space";
     public static final String DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET = "1.5in";
-    public static final String DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE = "2.5cm";
+    public static final String DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE = "2cm";
 
     private static final java.util.regex.Pattern SAFE_CSS_LENGTH
             = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
