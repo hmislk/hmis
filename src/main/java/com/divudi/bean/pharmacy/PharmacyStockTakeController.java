@@ -4042,8 +4042,10 @@ public class PharmacyStockTakeController implements Serializable {
      * Uses a targeted JPQL UPDATE — no entity load, no flush of billItems.
      */
     public void reverseStockTakingCompletion() {
-        Long billId = snapshotBill != null ? snapshotBill.getId()
-                : snapshotBillDisplay != null ? snapshotBillDisplay.getId() : null;
+        // The print page shows snapshotBillDisplay, so reverse that one.
+        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? snapshotBillDisplay.getId()
+                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] reverseStockTakingCompletion() called. billId={0}", billId);
 
         if (!webUserController.hasPrivilege(Privileges.Developers.toString())) {
@@ -4065,7 +4067,7 @@ public class PharmacyStockTakeController implements Serializable {
                 params);
 
         // Keep in-memory state consistent without re-loading entity
-        if (snapshotBill != null) {
+        if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
             snapshotBill.setCompleted(false);
         }
         if (snapshotBillDisplay != null) {
