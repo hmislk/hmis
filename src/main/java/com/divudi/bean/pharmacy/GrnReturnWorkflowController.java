@@ -1518,12 +1518,20 @@ public class GrnReturnWorkflowController implements Serializable {
                 LOGGER.log(Level.WARNING,
                         "Stock deduction failed after pre-check for item: {0}, available: {1}, requested: {2}",
                         new Object[]{itemName, available, absQty});
+                inFlight[0] = null; // clean false: nothing moved for this line
                 phi.setQty(Math.abs(phi.getQty()));
                 phi.setFreeQty(Math.abs(phi.getFreeQty()));
-                pharmaceuticalBillItemFacade.edit(phi);
+                try {
+                    pharmaceuticalBillItemFacade.edit(phi);
+                } catch (RuntimeException restoreError) {
+                    // No stock moved for this line. The line keeps its negative sign in the
+                    // database, and the next approval signs it again from the absolute value,
+                    // so the claim can still be released.
+                    LOGGER.log(Level.SEVERE, "Could not restore line quantities for bill item " + bi.getId()
+                            + " after a refused stock deduction", restoreError);
+                }
                 JsfUtil.addErrorMessage("Cannot approve: insufficient stock for \"" + itemName
                         + "\". Available: " + available + ", Requested: " + absQty + ".");
-                inFlight[0] = null; // clean false: nothing moved
                 reverseDeductedLines(deductedLines);
                 return false;
             }
