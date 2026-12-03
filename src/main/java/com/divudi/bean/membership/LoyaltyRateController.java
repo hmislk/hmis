@@ -119,13 +119,14 @@ public class LoyaltyRateController implements Serializable {
                 existing.setRatePercent(v);
                 rateFacade.edit(existing);
             } else if (existing != null) {
-                // Retire every active row, not only the newest one.
-                for (LoyaltyRate active : findAllActive(scheme, r.getBillTypeAtomic())) {
-                    active.setRetired(true);
-                    active.setRetiredAt(new Date());
-                    active.setRetirer(sessionController.getLoggedUser());
-                    rateFacade.edit(active);
-                }
+                // Retire every active row in one statement (atomic).
+                Map<String, Object> rm = new HashMap<>();
+                rm.put("now", new Date());
+                rm.put("u", sessionController.getLoggedUser());
+                rm.put("ms", scheme.getId());
+                rm.put("bta", r.getBillTypeAtomic());
+                rateFacade.updateByJpql("update LoyaltyRate r set r.retired=true, r.retiredAt=:now, r.retirer=:u"
+                        + " where r.retired=false and r.membershipScheme.id=:ms and r.billTypeAtomic=:bta", rm);
             }
         }
         JsfUtil.addSuccessMessage("Loyalty point rates saved.");
@@ -139,16 +140,6 @@ public class LoyaltyRateController implements Serializable {
         m.put("ret", false);
         return rateFacade.findFirstByJpql("select r from LoyaltyRate r where r.retired=:ret"
                 + " and r.membershipScheme.id=:ms and r.billTypeAtomic=:bta order by r.id desc", m);
-    }
-
-    private List<LoyaltyRate> findAllActive(MembershipScheme ms, BillTypeAtomic bta) {
-        Map<String, Object> m = new HashMap<>();
-        m.put("ms", ms.getId());
-        m.put("bta", bta);
-        m.put("ret", false);
-        List<LoyaltyRate> list = rateFacade.findByJpql("select r from LoyaltyRate r where r.retired=:ret"
-                + " and r.membershipScheme.id=:ms and r.billTypeAtomic=:bta order by r.id desc", m);
-        return list == null ? new ArrayList<>() : list;
     }
 
     public MembershipScheme getScheme() {

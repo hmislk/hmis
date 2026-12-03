@@ -2661,6 +2661,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (getPatient() == null || getPatient().getId() == null) {
                 return "Select a saved patient to pay with Patient Points.";
             }
+            if (getSessionController().getApplicationPreference().isPartialPaymentOfOpdBillsAllowed()
+                    && cashPaid < netTotal) {
+                return "Patient Points must pay the full bill. Partial payment with points is not allowed.";
+            }
             long needed = LoyaltyPointService.pointsForAmount(netTotal);
             long balance = loyaltyPointService.balanceOf(getPatient());
             if (balance < needed) {
@@ -3081,6 +3085,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBatchBill.setFromStaff(selectedCurrentlyWorkingStaff);
 
         getBillFacade().create(newBatchBill);
+        setBatchBill(newBatchBill);
 
         double dbl = 0;
         double reminingCashPaid = cashPaid;
@@ -3126,7 +3131,6 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBatchBill.setCashBalance(reminingCashPaid);
         newBatchBill.setCashPaid(cashPaid);
         getBillFacade().edit(newBatchBill);
-        setBatchBill(newBatchBill);
 
     }
 
