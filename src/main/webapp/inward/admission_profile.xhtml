@@ -543,6 +543,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Make a Payment"
+                                        title="Make a payment for this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardDoctorPaymentAccess')}"
                                         action="#{inwardSearch.navigateDoctorPayment}"
@@ -556,6 +557,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Make a Deposit"
+                                        title="Make a deposit for this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardMakeDepositAccess')}"
                                         action="#{inwardSearch.navigateMakeDeposit}"
@@ -569,6 +571,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Post Final Payment"
+                                        title="Post a payment after the final bill of this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardPostFinalPaymentAccess') and admissionController.current.finalBill ne null and admissionController.current.finalBill.confirmedFinalBill and not admissionController.current.finalBill.cancelled}"
                                         action="#{postFinalBillInwardPaymentController.navigateToPostFinalPayment}"
@@ -593,6 +596,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Estimated Bill"
+                                        title="Estimated bill of this admission"
                                         icon="fa fa-calculator"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardBillingInterimBill')}"
