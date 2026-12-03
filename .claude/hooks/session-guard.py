@@ -449,20 +449,16 @@ def is_graphql_call(rest):
     return any(norm_path(a).lower() == "graphql" for a in api_positionals(rest))
 
 
-def read_first(cands, cwd):
+def read_all(cands, cwd):
+    """The distinct texts of every candidate path that can be read (each also with / for \\).
+    The shell decides which path the program gets, so every readable one is checked."""
+    out = []
     for c in cands:
-        t = read_any(c, cwd)
-        if t is not None:
-            return t
-    return None
-
-
-def read_any(path, cwd):
-    for cand in (path, path.replace("\\", "/")):
-        t = read_text(cand, cwd)
-        if t is not None:
-            return t
-    return None
+        for cand in (c, c.replace("\\", "/")):
+            t = read_text(cand, cwd)
+            if t is not None and t not in out:
+                out.append(t)
+    return out
 
 
 def json_strings(obj):
@@ -508,13 +504,13 @@ def check_graphql(rest, raw, cwd):
     if is_gql and (qgroups or igroups) and COMPOUND[0]:
         raise Deny(MSG_ALONE_GQL)  # the file could change before gh reads it
     for g in qgroups:
-        t = read_first(g, cwd)
-        if t is None:
+        ts = read_all(g, cwd)
+        if not ts:
             raise Deny(MSG_GQL)
-        text += "\n" + t
-        qtext += "\n" + t
-    for g in igroups:
-        t = read_first(g, cwd)
+        for t in ts:
+            text += "\n" + t
+            qtext += "\n" + t
+    for t in [t for g in igroups for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
@@ -560,8 +556,7 @@ def read_bodies(rest, cwd, raw=""):
     out = []
     if "-" in input_args(rest):
         raise Deny(MSG_BASE)
-    for g in input_groups(rest, raw):
-        t = read_first(g, cwd)
+    for t in [t for g in input_groups(rest, raw) for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_BASE)
         try:
@@ -917,10 +912,10 @@ def check_gh(args, env, cwd, raw):
         if rest[:1] and rest[0] in ("set", "import"):
             text = " ".join(rest[1:])
             for f in [a for a in rest[1:] if not a.startswith("-")][:1] if rest[0] == "import" else []:
-                t = None if f == "-" else read_any(f, cwd)
-                if t is None:
+                ts = [] if f == "-" else read_all([f], cwd)
+                if not ts:
                     raise Deny(MSG_ALIAS_GH)
-                text += " " + t
+                text += " " + " ".join(ts)
             if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
                 raise Deny(MSG_ALIAS_GH)
             exp = [a for a in rest[1:] if not a.startswith("-")][1:]

@@ -565,6 +565,22 @@ class RequestBodyTests(Base):
         call = " ".join(["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", "wbody\\plain.json"])
         self.allow(call + " && echo ok")
 
+    def test_every_readable_body_path_is_checked(self):
+        """A safe decoy at the parsed path does not hide a bad body at the raw path, and the reverse."""
+        d = os.path.join(TMP, "dbody")
+        os.makedirs(d, exist_ok=True)
+        good, bad = json.dumps({"branch": "feature-x"}), json.dumps({"branch": "x-" + "production"})
+        for parsed, raw in ((good, bad), (bad, good)):
+            with open(os.path.join(TMP, "dbodyb.json"), "w") as f:  # what `dbody\b.json` parses to
+                f.write(parsed)
+            with open(os.path.join(d, "b.json"), "w") as f:  # what the raw text names
+                f.write(raw)
+            self.deny(self._write_call("dbody\\b.json"))
+            gql = " ".join(["gh", "api", "graphql", "--input", "dbody\\b.json"])
+            with open(os.path.join(d, "b.json"), "w") as f:
+                f.write(json.dumps({"query": "mutation{" + MERGE_WORD + "PullRequest(input:{}){id}}"}))
+            self.deny(gql)
+
     def test_unquoted_heredoc_body_is_scanned(self):
         self.deny("cat > n.md <<EOF\n$(" + merge_cmd() + ")\nEOF", base="master")
 
