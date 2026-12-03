@@ -156,7 +156,7 @@
                                             <p:column headerText="Name" style="min-width: 200px;">
                                                 <h:outputText value="#{empty ur.itemName ? ur.name : ur.itemName}"/>
                                             </p:column>
-                                            <p:column headerText="Batch" style="width: 120px; text-align:center;">
+                                            <p:column headerText="Batch" style="width: 120px; text-align:center;" exportValue="#{pharmacyStockTakeController.asExcelText(ur.batchNo)}">
                                                 <h:outputText value="#{ur.batchNo}"/>
                                             </p:column>
                                             <p:column headerText="Expiry" style="width: 110px; text-align:center;">

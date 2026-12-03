@@ -115,7 +115,7 @@
                                             <p:column headerText="Item" width="16em">
                                                 <h:outputText value="#{r.itemName}"/>
                                             </p:column>
-                                            <p:column headerText="Batch" width="8em" class="text-center">
+                                            <p:column headerText="Batch" width="8em" class="text-center" exportValue="#{pharmacyStockTakeController.asExcelText(r.batchNo)}">
                                                 <h:outputText value="#{r.batchNo}"/>
                                             </p:column>
                                             <p:column headerText="Source" sortBy="#{r.source}" filterBy="#{r.source}" filterMatchMode="contains" width="10em">
