@@ -351,6 +351,11 @@
                                                                     offLabel="Patient is Local"
                                                                     class="w-100"
                                                                     onLabel="Patient is Forigner" >
+                                                                    <p:ajax
+                                                                        listener="#{opdBillController.foreignerChanged}"
+                                                                        process="scbforigner"
+                                                                        update=":#{p:resolveFirstComponentWithId('panelBillItems',view).clientId} :#{p:resolveFirstComponentWithId('ptImp',view).clientId} :#{p:resolveFirstComponentWithId('paymentDetails',view).clientId} :#{p:resolveFirstComponentWithId('payment',view).clientId} :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId}">
+                                                                    </p:ajax>
                                                                 </p:selectBooleanButton>
                                                             </h:panelGroup>
 
