@@ -669,6 +669,7 @@ public class PharmacyStockTakeController implements Serializable {
             CellStyle textLocked = wb.createCellStyle();
             if (textLocked != null) {
                 textLocked.setLocked(true);
+                textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
             }
 
             CellStyle dateLocked = wb.createCellStyle();
@@ -746,6 +747,10 @@ public class PharmacyStockTakeController implements Serializable {
                 }
             }
 
+            if (textLocked != null) {
+                // Text format for the whole Batch column, so Excel keeps leading zeros after a save
+                sheet.setDefaultColumnStyle(col, textLocked);
+            }
             Cell hBatch = header.createCell(col++);
             if (hBatch != null) {
                 hBatch.setCellValue("Batch");
@@ -1065,7 +1070,7 @@ public class PharmacyStockTakeController implements Serializable {
                     continue;
                 }
                 String code = colCode >= 0 ? getString(row, colCode) : null;
-                String batch = colBatch >= 0 ? getString(row, colBatch) : null;
+                String batch = colBatch >= 0 ? getBatchString(row, colBatch) : null;
                 // If Real Stock is blank, skip the row (do not treat as zero)
                 Double physicalObj = colRealStock >= 0 ? getDoubleNullable(row, colRealStock) : null;
 
@@ -1951,6 +1956,28 @@ public class PharmacyStockTakeController implements Serializable {
 
     public List<com.divudi.core.light.common.PharmacyPhysicalCountLight> getPendingPhysicalCounts() {
         return pendingPhysicalCounts;
+    }
+
+    /**
+     * Reads a batch number as text. A numeric cell is written in plain digits,
+     * never in scientific format. Leading zeros that Excel already dropped
+     * cannot be restored.
+     */
+    private String getBatchString(Row row, int col) {
+        Cell cell = row.getCell(col);
+        if (cell != null && cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+            return java.math.BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        }
+        return getString(row, col);
+    }
+
+    /**
+     * Value for the exportValue attribute of a Batch column. A non-String value
+     * makes the PrimeFaces xlsx exporter write a text cell, so a batch number
+     * keeps its leading zeros and is not shown in scientific format.
+     */
+    public Object asExcelText(String text) {
+        return new StringBuilder(text == null ? "" : text);
     }
 
     private String getString(Row row, int col) {
@@ -4173,6 +4200,7 @@ public class PharmacyStockTakeController implements Serializable {
             CellStyle textLocked = wb.createCellStyle();
             if (textLocked != null) {
                 textLocked.setLocked(true);
+                textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
             }
 
             CellStyle dateLocked = wb.createCellStyle();
@@ -4250,6 +4278,10 @@ public class PharmacyStockTakeController implements Serializable {
                 }
             }
 
+            if (textLocked != null) {
+                // Text format for the whole Batch column, so Excel keeps leading zeros after a save
+                sheet.setDefaultColumnStyle(col, textLocked);
+            }
             Cell hBatch = header.createCell(col++);
             if (hBatch != null) {
                 hBatch.setCellValue("Batch");
@@ -4571,6 +4603,7 @@ public class PharmacyStockTakeController implements Serializable {
 
             CellStyle textLocked = wb.createCellStyle();
             textLocked.setLocked(true);
+            textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
 
             CellStyle dateLocked = wb.createCellStyle();
             dateLocked.setLocked(true);
@@ -4607,6 +4640,8 @@ public class PharmacyStockTakeController implements Serializable {
                 c.setCellValue(h);
                 c.setCellStyle(headerStyle);
             }
+            // Text format for the whole Batch column (index 5), so Excel keeps leading zeros after a save
+            sheet.setDefaultColumnStyle(5, textLocked);
 
             // Filter the already-loaded snapshotItems DTO list in memory — no DB hit
             List<com.divudi.core.data.dto.SnapshotBillItemDTO> allItems = getSnapshotItems();
