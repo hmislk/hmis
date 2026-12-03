@@ -3383,6 +3383,14 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return "/channel/channel_queue_display?faces-redirect=true";
     }
 
+    /**
+     * Excel post-processor for the Nurse View tabs on the session instance
+     * page: adds the report header rows for the selected session.
+     */
+    public void postProcessNurseViewExcel(Object document) {
+        getChannelReportController().addNurseViewExcelHeader(document, selectedSessionInstance);
+    }
+
     public String navigateToNurseView() {
         if (preSet()) {
             getChannelReportController().fillNurseView();

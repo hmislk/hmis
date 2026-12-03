@@ -108,6 +108,10 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFFont;
+import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.primefaces.model.StreamedContent;
@@ -4769,6 +4773,83 @@ public class ChannelReportController implements Serializable {
         hh.put("tbs", bts);
         nurseViewSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.TIMESTAMP);
 
+    }
+
+    /**
+     * Adds the Nurse View report header (institution, consultant, session and
+     * date) above the exported table. The data table header facet is not
+     * included by the PrimeFaces exporter.
+     */
+    public void postProcessNurseViewExcel(Object document) {
+        addNurseViewExcelHeader(document, sessionInstance);
+    }
+
+    /**
+     * Writes the Nurse View report header rows above the exported table for
+     * the given session instance.
+     */
+    public void addNurseViewExcelHeader(Object document, SessionInstance sessionInstance) {
+        if (!(document instanceof XSSFWorkbook)) {
+            logger.error("postProcessNurseViewExcel: Expected an XSSFWorkbook, but got: {}", document == null ? "null" : document.getClass().getName());
+            return;
+        }
+        XSSFWorkbook workbook = (XSSFWorkbook) document;
+        if (workbook.getNumberOfSheets() == 0) {
+            return;
+        }
+        XSSFSheet sheet = workbook.getSheetAt(0);
+        workbook.setSheetName(0, "Nurse View");
+
+        List<String[]> headerLines = new ArrayList<>();
+        String institutionName = "";
+        String institutionAddress = "";
+        if (sessionController != null && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getInstitution() != null) {
+            institutionName = sessionController.getLoggedUser().getInstitution().getName();
+            institutionAddress = sessionController.getLoggedUser().getInstitution().getAddress();
+        }
+        headerLines.add(new String[]{institutionName, null});
+        headerLines.add(new String[]{institutionAddress, null});
+        headerLines.add(new String[]{"Nurse View", null});
+
+        String consultant = "";
+        String sessionName = "";
+        String sessionDate = "";
+        if (sessionInstance != null) {
+            if (sessionInstance.getStaff() != null && sessionInstance.getStaff().getPerson() != null) {
+                consultant = sessionInstance.getStaff().getPerson().getNameWithTitle();
+            }
+            if (sessionInstance.getOriginatingSession() != null) {
+                sessionName = sessionInstance.getOriginatingSession().getName();
+            }
+            if (sessionInstance.getSessionDate() != null) {
+                sessionDate = new SimpleDateFormat("dd-MM-yyyy").format(sessionInstance.getSessionDate());
+            }
+        }
+        headerLines.add(new String[]{"Consultant", consultant});
+        headerLines.add(new String[]{"Session Name", sessionName});
+        headerLines.add(new String[]{"Date", sessionDate});
+
+        int shift = headerLines.size() + 1;
+        if (sheet.getLastRowNum() >= 0 && sheet.getPhysicalNumberOfRows() > 0) {
+            sheet.shiftRows(0, sheet.getLastRowNum(), shift);
+        }
+
+        XSSFFont boldFont = workbook.createFont();
+        boldFont.setBold(true);
+        XSSFCellStyle boldStyle = workbook.createCellStyle();
+        boldStyle.setFont(boldFont);
+
+        for (int i = 0; i < headerLines.size(); i++) {
+            String[] line = headerLines.get(i);
+            XSSFRow row = sheet.createRow(i);
+            XSSFCell labelCell = row.createCell(0);
+            labelCell.setCellValue(line[0] == null ? "" : line[0]);
+            labelCell.setCellStyle(boldStyle);
+            if (line[1] != null) {
+                row.createCell(1).setCellValue(line[1]);
+            }
+        }
     }
 
     public void fillDoctorView() {
