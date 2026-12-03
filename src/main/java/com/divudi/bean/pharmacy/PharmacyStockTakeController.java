@@ -2020,12 +2020,18 @@ public class PharmacyStockTakeController implements Serializable {
 
     /**
      * Reads a batch number as text. A numeric cell is written in plain digits,
-     * never in scientific format. Leading zeros that Excel already dropped
-     * cannot be restored.
+     * never in scientific format. A cell with a zero-padded number format
+     * (only 0 characters) keeps its padding. Leading zeros that Excel already
+     * dropped cannot be restored.
      */
     private String getBatchString(Row row, int col) {
         Cell cell = row.getCell(col);
         if (cell != null && cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+            String format = cell.getCellStyle() != null ? cell.getCellStyle().getDataFormatString() : null;
+            if (format != null && format.matches("^0+$")) {
+                // Zero-padded identifier format (e.g. 000000): keep the padding shown in Excel.
+                return THREAD_LOCAL_FORMATTER.get().formatCellValue(cell).trim();
+            }
             return java.math.BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
         }
         return getString(row, col);
