@@ -921,7 +921,11 @@
 
                                             <h:panelGroup id="reprintC4ClaimPatient" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
-                                                <bi:finalBillCustomBill4 bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" duplicate="false" showProfessional="true"/>
+                                                <bi:finalBillCustomBill4 
+                                                    headerText="**Final Bill Original**"
+                                                    bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" 
+                                                    duplicate="false" 
+                                                    showProfessional="true"/>
                                             </h:panelGroup>
                                             <h:panelGroup id="reprintC4ClaimHospital" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
@@ -963,7 +967,11 @@
 
                                             <h:panelGroup id="reprintC4NoClaimPatient" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
-                                                <bi:finalBillCustomBill4 bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" duplicate="false" showProfessional="false"/>
+                                                <bi:finalBillCustomBill4
+                                                    headerText="**Final Bill Original**"
+                                                    bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" 
+                                                    duplicate="false" 
+                                                    showProfessional="false"/>
                                             </h:panelGroup>
                                             <h:panelGroup id="reprintC4NoClaimHospital" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />

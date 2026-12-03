@@ -5,6 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class ApplicationErrorServiceTest {
@@ -92,5 +99,45 @@ class ApplicationErrorServiceTest {
         assertFalse(ApplicationErrorService.isUsableAddress("a@b.org,c@d.org"));
         assertFalse(ApplicationErrorService.isUsableAddress("a@b.org\nBcc: x@y.org"));
         assertFalse(ApplicationErrorService.isUsableAddress("not-an-address"));
+    }
+
+    @Test
+    void supportEmailLimitIsOnePerMinute() {
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L));
+        assertFalse(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 59_999L));
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 1_000_000L + 60_000L));
+        assertTrue(ApplicationErrorService.isEmailAllowed(5L, 1_000_000L));
+    }
+
+    @Test
+    void supportEmailLimitHoldsAcrossThreads() throws Exception {
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
+        AtomicInteger wins = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Future<?>> fs = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            fs.add(pool.submit(() -> {
+                if (ApplicationErrorService.tryClaimEmailSlot(last, 2_000_000L)) {
+                    wins.incrementAndGet();
+                }
+            }));
+        }
+        for (Future<?> f : fs) {
+            f.get();
+        }
+        pool.shutdown();
+        assertEquals(1, wins.get());
+    }
+
+    @Test
+    void releaseRestoresPreviousValueOnlyForSameClaim() {
+        AtomicLong last = new AtomicLong(Long.MIN_VALUE);
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 5_000L));
+        ApplicationErrorService.releaseEmailSlot(last, 5_000L, Long.MIN_VALUE);
+        assertEquals(Long.MIN_VALUE, last.get());
+        assertTrue(ApplicationErrorService.tryClaimEmailSlot(last, 6_000L));
+        ApplicationErrorService.releaseEmailSlot(last, 5_000L, Long.MIN_VALUE);
+        assertEquals(6_000L, last.get());
     }
 }

@@ -2,6 +2,7 @@ package com.divudi.service;
 
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.entity.Payment;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -203,6 +204,41 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void amountsByShareNeverGoNegativeAndAddUpForATinyAmount() {
+        // 0.04 over six equal rows: four rows get 0.01, two get 0.00; none is negative and the sum is exact
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(0.04, Arrays.asList(1.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        long sumCents = 0;
+        for (Double d : a) {
+            assertTrue(d >= 0, "no negative line");
+            sumCents += Math.round(d * 100);
+        }
+        assertEquals(4, sumCents);
+    }
+
+    @Test
+    void amountsByShareKeepExactSplitsUnchanged() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(6, Arrays.asList(1.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        for (Double d : a) {
+            assertEquals(1.0, d, EPS);
+        }
+    }
+
+    @Test
+    void amountsByShareGiveTheLeftCentToTheLaterRowOnATie() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(100, Arrays.asList(1.0, 1.0, 1.0));
+        assertEquals(33.33, a.get(0), EPS);
+        assertEquals(33.33, a.get(1), EPS);
+        assertEquals(33.34, a.get(2), EPS);
+    }
+
+    @Test
+    void amountsByShareWithNoPaidValueGiveTheWholeToTheLastRow() {
+        List<Double> a = MultiplePaymentSplitService.amountsByShare(50, Arrays.asList(0.0, 0.0));
+        assertEquals(0, a.get(0), EPS);
+        assertEquals(50, a.get(1), EPS);
+    }
+
+    @Test
     void amountsByShareUseAbsoluteValues() {
         List<Double> a = MultiplePaymentSplitService.amountsByShare(-1000, Arrays.asList(-400.0, -600.0));
         assertEquals(400, a.get(0), EPS);
@@ -220,6 +256,10 @@ class MultiplePaymentSplitServiceTest {
             cd.getPaymentMethodData().getStaffCredit().setTotalValue(amount);
         } else if (pm == PaymentMethod.Staff_Welfare) {
             cd.getPaymentMethodData().getStaffWelfare().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Slip) {
+            cd.getPaymentMethodData().getSlip().setTotalValue(amount);
+        } else if (pm == PaymentMethod.PatientDeposit) {
+            cd.getPaymentMethodData().getPatient_deposit().setTotalValue(amount);
         }
         return cd;
     }
@@ -290,5 +330,212 @@ class MultiplePaymentSplitServiceTest {
     @Test
     void emptyRefundLinesAreRejected() {
         assertNotNull(MultiplePaymentSplitService.refundComponentsError(Arrays.asList(), 1750));
+    }
+
+    private static Payment paidRow(PaymentMethod method, double value) {
+        Payment p = new Payment();
+        p.setPaymentMethod(method);
+        p.setPaidValue(value);
+        return p;
+    }
+
+    @Test
+    void defaultMethodIsTheOnlyPaidMethod() {
+        assertEquals(PaymentMethod.Card,
+                MultiplePaymentSplitService.defaultMethodOfPayments(Arrays.asList(paidRow(PaymentMethod.Card, 2000))));
+    }
+
+    @Test
+    void defaultMethodOfTwoPaidRowsIsMultiplePaymentMethods() {
+        assertEquals(PaymentMethod.MultiplePaymentMethods,
+                MultiplePaymentSplitService.defaultMethodOfPayments(
+                        Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800))));
+    }
+
+    @Test
+    void defaultMethodWithNoPaidRowsIsNull() {
+        assertNull(MultiplePaymentSplitService.defaultMethodOfPayments(Arrays.asList()));
+        assertNull(MultiplePaymentSplitService.defaultMethodOfPayments(null));
+    }
+
+    @Test
+    void defaultRefundLinesFollowThePaidShares() {
+        // Booking 2000: Cash 1200 + Card 800. A part refund of 1500 gives Cash 900 + Card 600.
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800)), 1500, null);
+        assertEquals(2, lines.size());
+        assertEquals(PaymentMethod.Cash, lines.get(0).getPaymentMethod());
+        assertEquals(900, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertEquals(PaymentMethod.Card, lines.get(1).getPaymentMethod());
+        assertEquals(600, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1500));
+    }
+
+    @Test
+    void defaultCancelLinesAreTheFullPaidAmounts() {
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.Card, 800)), 2000, null);
+        assertEquals(1200, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertEquals(800, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+    }
+
+    @Test
+    void defaultRefundLinesCopyTheCardDetails() {
+        Payment card = paidRow(PaymentMethod.Card, 800);
+        card.setCreditCardRefNo("1234");
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), card), 2000, null);
+        assertEquals("1234", lines.get(1).getPaymentMethodData().getCreditCard().getNo());
+    }
+
+    private static final List<PaymentMethod> CHANNEL_ALLOWED = Arrays.asList(
+            PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.ewallet);
+
+    @Test
+    void lineOfAMethodThatIsNotAllowedIsNotCopied() {
+        // Paid Cash 1200 + Patient Deposit 800: the deposit line has no method and no amount
+        List<ComponentDetail> lines = MultiplePaymentSplitService.refundLinesFromPayments(
+                Arrays.asList(paidRow(PaymentMethod.Cash, 1200), paidRow(PaymentMethod.PatientDeposit, 800)),
+                2000, null, CHANNEL_ALLOWED);
+        assertEquals(2, lines.size());
+        assertEquals(PaymentMethod.Cash, lines.get(0).getPaymentMethod());
+        assertEquals(1200, MultiplePaymentSplitService.lineAmount(lines.get(0)), EPS);
+        assertNull(lines.get(1).getPaymentMethod());
+        assertEquals(0, MultiplePaymentSplitService.lineAmount(lines.get(1)), EPS);
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void refundLineOfAMethodThatIsNotAllowedIsRejected() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1200), line(PaymentMethod.PatientDeposit, 800));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000));
+        assertEquals("The payment method Patient Deposit cannot be used for a refund line. Select another method.",
+                MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void refundLineOfStaffWelfareAndOnCallAreRejectedWhenNotAllowed() {
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(
+                Arrays.asList(line(PaymentMethod.Staff_Welfare, 100)), 100, CHANNEL_ALLOWED));
+        // The method check runs before the total check, so this is the method error and not a total mismatch
+        String onCallError = MultiplePaymentSplitService.refundComponentsError(
+                Arrays.asList(line(PaymentMethod.OnCall, 100)), 100, CHANNEL_ALLOWED);
+        assertEquals("The payment method " + PaymentMethod.OnCall.getLabel() + " cannot be used for a refund line. Select another method.", onCallError);
+    }
+
+    @Test
+    void refundLinesOfAllowedMethodsPassTheFilter() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 1200), line(PaymentMethod.Slip, 800));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 2000, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void creditLineIsRefusedWithTheCreditMessageWhenFiltered() {
+        assertEquals("Credit payments are not allowed inside Multiple Payment Methods.",
+                MultiplePaymentSplitService.refundComponentsError(
+                        Arrays.asList(line(PaymentMethod.Staff, 100)), 100, CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void paidMethodsOfACashBookingHaveNoAgentAndNoStaffCredit() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Cash);
+        assertFalse(list.contains(PaymentMethod.Agent));
+        assertFalse(list.contains(PaymentMethod.Staff));
+        assertTrue(list.contains(PaymentMethod.MultiplePaymentMethods));
+        assertTrue(list.containsAll(CHANNEL_ALLOWED));
+    }
+
+    @Test
+    void paidMethodsOfAnAgentBookingHaveAgent() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Agent);
+        assertTrue(list.contains(PaymentMethod.Agent));
+        assertFalse(list.contains(PaymentMethod.Staff));
+    }
+
+    @Test
+    void paidMethodsOfAStaffCreditBookingHaveNoStaffCredit() {
+        List<PaymentMethod> list = MultiplePaymentSplitService.channelPaidMethods(CHANNEL_ALLOWED, PaymentMethod.Staff);
+        assertFalse(list.contains(PaymentMethod.Staff));
+        assertFalse(list.contains(PaymentMethod.Agent));
+    }
+
+    @Test
+    void paidMethodsNeverKeepStaffCreditFromTheInputList() {
+        List<PaymentMethod> input = Arrays.asList(PaymentMethod.Cash, PaymentMethod.Staff);
+        assertFalse(MultiplePaymentSplitService.channelPaidMethods(input, PaymentMethod.Cash).contains(PaymentMethod.Staff));
+    }
+
+    @Test
+    void staffCreditBookingIsCreditFlowEvenWithAPaidBill() {
+        // A Staff Credit booking made on the booking page has itself as paid bill
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Staff, true));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Staff, false));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Credit, true));
+    }
+
+    @Test
+    void onCallBookingIsCreditFlowOnlyUntilItIsPaid() {
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, false));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true));
+    }
+
+    @Test
+    void onCallBookingSettledLaterByANonMoneyMethodIsCreditFlow() {
+        // The booking's own method is On Call, the paid bill was settled by a method that is not money in
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Staff));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Credit));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Staff_Welfare));
+        assertTrue(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.PatientDeposit));
+    }
+
+    @Test
+    void onCallBookingSettledLaterByMoneyIsNotCreditFlow() {
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Cash));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.Card));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.OnCall, true, PaymentMethod.MultiplePaymentMethods));
+    }
+
+    @Test
+    void cashCardAndAgentBookingsAreNotCreditFlow() {
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Cash, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Card, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.Agent, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(PaymentMethod.MultiplePaymentMethods, true));
+        assertFalse(MultiplePaymentSplitService.isCreditFlowBooking(null, false));
+    }
+
+    @Test
+    void defaultRefundLinesOfNoPaymentsAreEmpty() {
+        assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(null, 1000, null).isEmpty());
+        assertTrue(MultiplePaymentSplitService.refundLinesFromPayments(Arrays.asList(), 1000, null).isEmpty());
+    }
+
+    @Test
+    void negativeDrawerDoesNotCoverPayout() {
+        assertFalse(MultiplePaymentSplitService.drawerCovers(-1000.0, 500.0));
+        assertEquals(-100000L, MultiplePaymentSplitService.drawerCents(-1000.0));
+    }
+
+    @Test
+    void nullDrawerCountsAsZero() {
+        assertEquals(0L, MultiplePaymentSplitService.drawerCents(null));
+        assertFalse(MultiplePaymentSplitService.drawerCovers(null, 0.01));
+        assertTrue(MultiplePaymentSplitService.drawerCovers(null, 0.0));
+    }
+
+    @Test
+    void drawerCoversUsesWholeCents() {
+        assertTrue(MultiplePaymentSplitService.drawerCovers(0.30, 0.10 + 0.20));
+        assertTrue(MultiplePaymentSplitService.drawerCovers(500.0, -500.0));
+        assertFalse(MultiplePaymentSplitService.drawerCovers(499.99, 500.0));
+    }
+
+    @Test
+    void amountsByShareDoesNotOverflowOnLargeAmounts() {
+        List<Double> amounts = MultiplePaymentSplitService.amountsByShare(
+                40000000.0, java.util.Arrays.asList(40000000.0, 40000000.0));
+        assertEquals(2, amounts.size());
+        assertEquals(20000000.0, amounts.get(0), 0.001);
+        assertEquals(20000000.0, amounts.get(1), 0.001);
     }
 }
