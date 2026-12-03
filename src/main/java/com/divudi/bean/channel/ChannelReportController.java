@@ -108,6 +108,10 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFFont;
+import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.primefaces.model.StreamedContent;
@@ -4744,7 +4748,16 @@ public class ChannelReportController implements Serializable {
             JsfUtil.addErrorMessage("Please Select Session");
             return;
         }
+        nurseViewSessions = findNurseViewBillSessions(sessionInstance);
+    }
 
+    /**
+     * Bookings shown in the Nurse View for one session instance.
+     */
+    public List<BillSession> findNurseViewBillSessions(SessionInstance si) {
+        if (si == null) {
+            return new ArrayList<>();
+        }
         String sql = "Select bs "
                 + " From BillSession bs "
                 + " where bs.retired=false "
@@ -4755,7 +4768,7 @@ public class ChannelReportController implements Serializable {
                 + " order by bs.serialNo";
         HashMap hh = new HashMap();
         hh.put("class", BilledBill.class);
-        hh.put("si", sessionInstance);
+        hh.put("si", si);
         hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         List<BillType> bts = new ArrayList<>();
@@ -4767,8 +4780,273 @@ public class ChannelReportController implements Serializable {
         bts.add(BillType.ChannelResheduleWithPayment);
         bts.add(BillType.ChannelResheduleWithOutPayment);
         hh.put("tbs", bts);
-        nurseViewSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.TIMESTAMP);
+        List<BillSession> result = getBillSessionFacade().findByJpql(sql, hh, TemporalType.TIMESTAMP);
+        return result == null ? new ArrayList<>() : result;
+    }
 
+    /**
+     * Excel post-processor for the Nurse View page opened from Views.
+     */
+    public void postProcessNurseViewExcel(Object document) {
+        buildNurseViewExcel(document, sessionInstance, nurseViewSessions);
+    }
+
+    /**
+     * Replaces the sheet that the PrimeFaces exporter wrote with a formatted
+     * Nurse View report: title block, session details, bordered table.
+     * The page view is not changed.
+     *
+     * @param document the workbook from p:dataExporter
+     * @param si the session instance shown on the page; may be null
+     * @param pageRows the bookings shown on the page; may be null or empty
+     */
+    public void buildNurseViewExcel(Object document, SessionInstance si, List<BillSession> pageRows) {
+        if (!(document instanceof XSSFWorkbook)) {
+            logger.error("buildNurseViewExcel: Expected an XSSFWorkbook, but got: {}", document == null ? "null" : document.getClass().getName());
+            return;
+        }
+        XSSFWorkbook workbook = (XSSFWorkbook) document;
+
+        List<BillSession> rows = pageRows;
+        if ((si == null) && rows != null) {
+            for (BillSession bs : rows) {
+                if (bs != null && bs.getSessionInstance() != null) {
+                    si = bs.getSessionInstance();
+                    break;
+                }
+            }
+        }
+        if (rows == null || rows.isEmpty()) {
+            rows = findNurseViewBillSessions(si);
+        }
+
+        while (workbook.getNumberOfSheets() > 0) {
+            workbook.removeSheetAt(0);
+        }
+        XSSFSheet sheet = workbook.createSheet("Nurse View");
+
+        String[] headers = {"App. No", "Patient Name", "Mobile Number", "Booked At", "Bill No",
+            "Payment Method", "Amount", "Status", "Booked By", "Remarks"};
+        int[] widths = {9, 34, 16, 21, 24, 17, 13, 12, 22, 40};
+        int lastCol = headers.length - 1;
+        for (int i = 0; i < widths.length; i++) {
+            sheet.setColumnWidth(i, widths[i] * 256);
+        }
+
+        // Styles
+        XSSFFont titleFont = workbook.createFont();
+        titleFont.setBold(true);
+        titleFont.setFontHeightInPoints((short) 14);
+        XSSFFont boldFont = workbook.createFont();
+        boldFont.setBold(true);
+
+        XSSFCellStyle titleStyle = workbook.createCellStyle();
+        titleStyle.setFont(titleFont);
+        titleStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+
+        XSSFCellStyle centerStyle = workbook.createCellStyle();
+        centerStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+
+        XSSFCellStyle subTitleStyle = workbook.createCellStyle();
+        subTitleStyle.setFont(boldFont);
+        subTitleStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+
+        XSSFCellStyle headerStyle = workbook.createCellStyle();
+        headerStyle.setFont(boldFont);
+        headerStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+        headerStyle.setVerticalAlignment(org.apache.poi.ss.usermodel.VerticalAlignment.CENTER);
+        headerStyle.setFillForegroundColor(org.apache.poi.ss.usermodel.IndexedColors.GREY_25_PERCENT.getIndex());
+        headerStyle.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
+        applyThinBorder(headerStyle);
+
+        XSSFCellStyle textStyle = workbook.createCellStyle();
+        textStyle.setVerticalAlignment(org.apache.poi.ss.usermodel.VerticalAlignment.TOP);
+        textStyle.setWrapText(true);
+        applyThinBorder(textStyle);
+
+        XSSFCellStyle centerCellStyle = workbook.createCellStyle();
+        centerCellStyle.cloneStyleFrom(textStyle);
+        centerCellStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+
+        XSSFCellStyle amountStyle = workbook.createCellStyle();
+        amountStyle.cloneStyleFrom(textStyle);
+        amountStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.RIGHT);
+        amountStyle.setDataFormat(workbook.createDataFormat().getFormat("#,##0.00"));
+
+        // Title block
+        int r = 0;
+        String institutionName = "";
+        String institutionAddress = "";
+        if (sessionController != null && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getInstitution() != null) {
+            institutionName = sessionController.getLoggedUser().getInstitution().getName();
+            institutionAddress = sessionController.getLoggedUser().getInstitution().getAddress();
+        }
+        r = writeMergedRow(sheet, r, lastCol, institutionName, titleStyle);
+        r = writeMergedRow(sheet, r, lastCol, institutionAddress, centerStyle);
+        r = writeMergedRow(sheet, r, lastCol, "Nurse View", subTitleStyle);
+        r++;
+
+        // Session details
+        String consultant = "";
+        String speciality = "";
+        String sessionName = "";
+        String sessionDate = "";
+        String sessionTime = "";
+        if (si != null) {
+            if (si.getStaff() != null) {
+                if (si.getStaff().getPerson() != null) {
+                    consultant = nullToEmpty(si.getStaff().getPerson().getNameWithTitle());
+                }
+                if (si.getStaff().getSpeciality() != null) {
+                    speciality = nullToEmpty(si.getStaff().getSpeciality().getName());
+                }
+            }
+            if (si.getOriginatingSession() != null) {
+                sessionName = nullToEmpty(si.getOriginatingSession().getName());
+            }
+            if (si.getSessionDate() != null) {
+                sessionDate = new SimpleDateFormat("dd-MM-yyyy (EEEE)").format(si.getSessionDate());
+            }
+            if (si.getStartingTime() != null) {
+                sessionTime = new SimpleDateFormat("hh:mm a").format(si.getStartingTime());
+            }
+        }
+        r = writeLabelRow(sheet, r, lastCol, "Consultant :", consultant, boldFont);
+        r = writeLabelRow(sheet, r, lastCol, "Speciality :", speciality, boldFont);
+        r = writeLabelRow(sheet, r, lastCol, "Session Name :", sessionName, boldFont);
+        r = writeLabelRow(sheet, r, lastCol, "Session Date :", sessionDate, boldFont);
+        r = writeLabelRow(sheet, r, lastCol, "Start Time :", sessionTime, boldFont);
+        r = writeLabelRow(sheet, r, lastCol, "Total Bookings :", String.valueOf(rows.size()), boldFont);
+        r++;
+
+        // Table header
+        int headerRowIndex = r;
+        XSSFRow headerRow = sheet.createRow(r++);
+        headerRow.setHeightInPoints(20);
+        for (int i = 0; i < headers.length; i++) {
+            XSSFCell c = headerRow.createCell(i);
+            c.setCellValue(headers[i]);
+            c.setCellStyle(headerStyle);
+        }
+
+        // Table rows
+        SimpleDateFormat bookedAtFormat = new SimpleDateFormat("dd-MM-yyyy hh:mm a");
+        SimpleDateFormat rescheduledDateFormat = new SimpleDateFormat("EEE dd-MM-yyyy");
+        for (BillSession bs : rows) {
+            if (bs == null) {
+                continue;
+            }
+            Bill b = bs.getBill();
+            boolean online = b != null && b.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
+            boolean hasOnlineBooking = online && b.getReferenceBill() != null && b.getReferenceBill().getOnlineBooking() != null;
+
+            String patientName = "";
+            String phone = "";
+            if (hasOnlineBooking) {
+                patientName = nullToEmpty(b.getReferenceBill().getOnlineBooking().getPatientName());
+                phone = nullToEmpty(b.getReferenceBill().getOnlineBooking().getPhoneNo());
+            } else if (b != null && b.getPatient() != null && b.getPatient().getPerson() != null) {
+                patientName = nullToEmpty(b.getPatient().getPerson().getNameWithTitle());
+                phone = nullToEmpty(b.getPatient().getPerson().getPhone());
+            }
+
+            String status = "Booked";
+            if (b != null && b.isCancelled()) {
+                status = "Cancelled";
+            } else if (b != null && b.isRefunded()) {
+                status = "Refunded";
+            } else if (bs.isAbsent()) {
+                status = "Absent";
+            }
+
+            List<String> remarks = new ArrayList<>();
+            if (b != null) {
+                boolean onCall = b.getPaymentMethod() == PaymentMethod.OnCall;
+                if (onCall && b.getPaidBill() == null) {
+                    remarks.add("Not Paid");
+                } else if (b.getBalance() == 0.0 || (onCall && b.getPaidBill() != null)) {
+                    remarks.add("Paid");
+                }
+            }
+            if (bs.isRecheduledSession()) {
+                remarks.add("Rescheduled");
+            }
+            BillSession from = bs.getRescheduledFromBillSession();
+            if (from != null) {
+                String fromDate = from.getSessionInstance() != null && from.getSessionInstance().getSessionDate() != null
+                        ? " (" + rescheduledDateFormat.format(from.getSessionInstance().getSessionDate()) + ")"
+                        : "";
+                remarks.add("Rescheduled From No. " + from.getSerialNo() + fromDate);
+            }
+
+            XSSFRow row = sheet.createRow(r++);
+            int c = 0;
+            setCell(row, c++, String.valueOf(bs.getSerialNo()), centerCellStyle);
+            setCell(row, c++, patientName, textStyle);
+            setCell(row, c++, phone, textStyle);
+            setCell(row, c++, bs.getCreatedAt() == null ? "" : bookedAtFormat.format(bs.getCreatedAt()), textStyle);
+            setCell(row, c++, b == null ? "" : nullToEmpty(b.getDeptId()), textStyle);
+            setCell(row, c++, b == null || b.getPaymentMethod() == null ? "" : nullToEmpty(b.getPaymentMethod().getLabel()), textStyle);
+            XSSFCell amountCell = row.createCell(c++);
+            amountCell.setCellStyle(amountStyle);
+            if (b != null) {
+                amountCell.setCellValue(b.getNetTotal());
+            }
+            setCell(row, c++, status, centerCellStyle);
+            String bookedBy = "";
+            if (b != null && b.getCreater() != null && b.getCreater().getWebUserPerson() != null) {
+                bookedBy = nullToEmpty(b.getCreater().getWebUserPerson().getName());
+            }
+            setCell(row, c++, bookedBy, textStyle);
+            setCell(row, c, String.join(", ", remarks), textStyle);
+        }
+
+        // Freeze the table header and repeat it on printed pages
+        sheet.createFreezePane(0, headerRowIndex + 1);
+        sheet.setRepeatingRows(new org.apache.poi.ss.util.CellRangeAddress(headerRowIndex, headerRowIndex, 0, lastCol));
+        sheet.setFitToPage(true);
+        sheet.getPrintSetup().setLandscape(true);
+        sheet.getPrintSetup().setPaperSize(org.apache.poi.ss.usermodel.PrintSetup.A4_PAPERSIZE);
+        sheet.getPrintSetup().setFitWidth((short) 1);
+        sheet.getPrintSetup().setFitHeight((short) 0);
+    }
+
+    private int writeMergedRow(XSSFSheet sheet, int rowIndex, int lastCol, String value, XSSFCellStyle style) {
+        XSSFRow row = sheet.createRow(rowIndex);
+        XSSFCell cell = row.createCell(0);
+        cell.setCellValue(nullToEmpty(value));
+        cell.setCellStyle(style);
+        sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        return rowIndex + 1;
+    }
+
+    private int writeLabelRow(XSSFSheet sheet, int rowIndex, int lastCol, String label, String value, XSSFFont labelFont) {
+        XSSFRow row = sheet.createRow(rowIndex);
+        XSSFCell cell = row.createCell(0);
+        String text = label + " " + nullToEmpty(value);
+        org.apache.poi.xssf.usermodel.XSSFRichTextString rich = new org.apache.poi.xssf.usermodel.XSSFRichTextString(text);
+        rich.applyFont(0, label.length(), labelFont);
+        cell.setCellValue(rich);
+        sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        return rowIndex + 1;
+    }
+
+    private void setCell(XSSFRow row, int col, String value, XSSFCellStyle style) {
+        XSSFCell cell = row.createCell(col);
+        cell.setCellValue(nullToEmpty(value));
+        cell.setCellStyle(style);
+    }
+
+    private void applyThinBorder(XSSFCellStyle style) {
+        style.setBorderTop(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        style.setBorderBottom(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        style.setBorderLeft(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        style.setBorderRight(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+    }
+
+    private String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     public void fillDoctorView() {
