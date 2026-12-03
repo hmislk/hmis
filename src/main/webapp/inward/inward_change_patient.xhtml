@@ -144,20 +144,25 @@
                 <h:panelGroup rendered="#{admissionPatientChangeController.current ne null}">
                     <p:panel>
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <!-- LEFT: title -->
+                                <div class="d-flex align-items-center gap-2">
                                     <h:outputText styleClass="fa-solid fa-exchange-alt"></h:outputText>
-                                    <h:outputLabel value="Change Patient for Admission" class="mx-4"></h:outputLabel>
+                                    <h:outputLabel value="Change Patient for Admission"></h:outputLabel>
                                 </div>
+                                <!-- CENTER: navigation -->
                                 <div class="d-flex gap-2">
                                     <p:commandButton
                                         value="Search Another"
                                         icon="fa fa-search"
+                                        title="Search for another admission"
                                         action="#{admissionPatientChangeController.prepareForNew}"
                                         ajax="false"
-                                        class="ui-button-secondary">
+                                        class="ui-button-info ui-button-outlined">
                                     </p:commandButton>
                                 </div>
+                                <!-- RIGHT: no page actions; the actions are in the panels below -->
+                                <div></div>
                             </div>
                         </f:facet>
 
