@@ -250,6 +250,10 @@ class HelperTests(unittest.TestCase):
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
 
+    def test_subst_bodies_reads_ansi_c_quotes(self):
+        self.assertEqual(self.m.subst_bodies("echo $'\\'' $(id) '"), ["id"])
+        self.assertEqual(self.m.subst_bodies("echo $'a $(id) b'"), [])
+
     def test_path_is_normalised(self):
         self.assertEqual(self.m.norm_path("a//b/"), "a/b")
         self.assertEqual(self.m.norm_path("a%2Fb"), "a/b")
@@ -627,6 +631,22 @@ class FalsePositiveTests(Base):
                   "git add -A", "git add .", "git push --force origin x", "ssh h 'grep x domain.xml'"):
             self.deny(c)
         self.deny("gh api -X PUT repos/o/r/pulls/5/%s" % MERGE_WORD, base="development")
+
+    def test_program_from_variable_with_word_from_data(self):
+        """The program comes from a variable; the word reaches it through an assignment, a file or printf -v."""
+        w = MERGE_WORD
+        api = "api -X PUT repos/o/r/pulls/5/"
+        for c in ("G=gh; M=%sd; $G pr ${M%%d} 5 --admin" % w,
+                  "M=%sd; $(which gh) pr ${M%%d} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H pr ${M%%able} 5 --admin" % w,
+                  "G=g;H=h; M=%sable; $G$H %s${M%%able}" % (w, api),
+                  "G=g; H=h; echo $'\\'' $($G$H pr %s 5 --admin) '" % w,
+                  "G=g; H=h; echo $'\\'' $($G$H %s%s) '" % (api, w),
+                  "G=g; H=h; echo %s > f; $G$H pr $(cat f) 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H pr $M 5 --admin" % w,
+                  "G=g; H=h; printf -v M %s; $G$H %s$M" % (w, api)):
+            self.deny(c)
+
 
 
 if __name__ == "__main__":

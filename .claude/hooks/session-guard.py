@@ -1039,8 +1039,18 @@ def subst_bodies(text):
         if q == "'":
             if c == "'":
                 q = None
+        elif q == "$'":
+            # ANSI-C quote $'..': a backslash escapes the next character, so \' does not end it.
+            if c == "\\":
+                i += 1
+            elif c == "'":
+                q = None
         elif c == "\\":
             i += 1
+        elif q is None and text.startswith("$'", i):
+            q = "$'"
+            i += 2
+            continue
         elif c == "'" and q is None:
             q = "'"
         elif c == '"':
@@ -1316,7 +1326,9 @@ def _main():
             check_pr_merge(info["rest"], {}, cwd, info["repo"])
         if gh_present and subst_after_gh(an):
             raise Deny(MSG_DYNAMIC)
-        if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
+        # A program taken from a variable can get its words from anywhere (an assignment, a file,
+        # printf -v), so here the raw word counts, also in data arguments and field names.
+        if any("merge" in v for v in vs) and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
             raise Deny(MSG_DYNAMIC)
