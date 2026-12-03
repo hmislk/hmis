@@ -264,6 +264,7 @@
                                 <p:column headerText="Action" width="3em" styleClass="text-center" exportable="false">
                                     <p:commandButton
                                         id="btnRemoveReturnItem"
+                                        rendered="#{grnReturnWorkflowController.currentBill.checkedBy eq null}"
                                         icon="fas fa-trash-alt"
                                         class="ui-button-danger ui-button-outlined"
                                         title="Remove this item from return"
