@@ -35,6 +35,7 @@
                                     action="#{categoryController.delete()}"
                                     update="lstSelect gpDetail selectFocus"
                                     process="btnDelete"
+                                    resetValues="true"
                                     styleClass="ui-button-danger" />
                                 <p:commandButton
                                     id="btnAdd"
@@ -43,6 +44,7 @@
                                     action="#{categoryController.prepareAdd()}"
                                     update="lstSelect gpDetail detailFocus"
                                     process="btnAdd"
+                                    resetValues="true"
                                     style="min-width:120px"
                                     styleClass="ui-button-success" />
                             </div>
@@ -69,7 +71,7 @@
                                                     maxResults="20"
                                                     id="lstSelect"
                                                     >      
-                                                    <p:ajax update="gpDetail" process="lstSelect" />
+                                                    <p:ajax update="gpDetail" process="lstSelect" resetValues="true" />
                                                 </p:autoComplete>
                                             </div>
                                         </div>
