@@ -12,9 +12,10 @@
         <ui:composition template="/admin/pricing/index.xhtml">
 
             <ui:define name="subcontent">
-                <h:form>
-                    <p:panel header="Pharmacy Membership Discount Matrix" id="reportPrint">
+                <p:panel header="Pharmacy Membership Discount Matrix" id="reportPrint">
 
+                    <h:form id="frmAddMatrix">
+                        <p:messages id="addMatrixMessages" showDetail="true" closable="true" />
                         <p:panel header="Add New Matrix" >
                             <p:panelGrid columns="2" class="w-25">
                                 <h:outputLabel value="Discount Scheme"/>
@@ -56,6 +57,12 @@
 
                                 
                             </p:panelGrid>
+                        </p:panel>
+                    </h:form>
+
+                    <h:form id="frmPriceMatrix">
+                        <p:panel header="Price Matrix" >
+
                             <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right;" >
                                 <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
                             </p:commandButton>
@@ -64,10 +71,6 @@
                             <p:commandButton ajax="false" value="Print" styleClass="noPrintButton" >                                         
                                 <p:printer target="reportPrint"/>
                             </p:commandButton>
-
-                        </p:panel>
-
-                        <p:panel header="Price Matrix" >
 
                             <p:dataTable id="inwd" value="#{opdMemberShipDiscountController.items}"
                                          filteredValue="#{opdMemberShipDiscountController.filterItems}"
@@ -117,10 +120,9 @@
 
 
                         </p:panel>
+                    </h:form>
 
-                    </p:panel>
-
-                </h:form>
+                </p:panel>
             </ui:define>
 
 
