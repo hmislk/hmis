@@ -635,11 +635,13 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
-        if (configOptionApplicationController.getBooleanValueByKey("Save the Patient with Patient Status")) {
-            if (patient != null) {
-                foreigner = patient.getPerson().isForeigner();
-            }
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
         }
         return foreigner;
     }
@@ -1480,14 +1482,42 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 
     }
 
-    public void markAsForeigner() {
-        setForeigner(true);
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
+    }
+
     public void markAsLocal() {
-        setForeigner(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     public void prepareNewBill() {
