@@ -340,7 +340,7 @@
                                                 placeholder="Reason to send back"
                                                 maxlength="200"
                                                 class="mx-1"
-                                                rendered="grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')" />
+                                                rendered="#{grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')}" />
                                             <p:commandButton
                                                 id="btnSendBack"
                                                 value="Send back"
@@ -349,7 +349,7 @@
                                                 icon="fas fa-undo"
                                                 onclick="return confirm('Send this GRN return back to the requester for editing? It must be finalized again before approval.')"
                                                 class="ui-button-warning mx-1"
-                                                rendered="grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')">
+                                                rendered="#{grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')}">
                                             </p:commandButton>
                                             <p:commandButton
                                                 value="Cancel"
