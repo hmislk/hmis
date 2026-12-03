@@ -55,6 +55,7 @@ public class ApiKeyController implements Serializable {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private ApiKey current;
     private ApiKey removing;
+    private Long removingId;
     private List<ApiKey> items = null;
 
     public String toManageMyApiKeys() {
@@ -135,7 +136,7 @@ public class ApiKeyController implements Serializable {
                 + " where a.retired=false "
                 + " and a.webUser=:wu "
                 + " and a.dateOfExpiary > :ed "
-                + " order by a.dateOfExpiary";
+                + " order by a.dateOfExpiary, a.id";
         Map m = new HashMap();
         m.put("wu", sessionController.getLoggedUser());
         m.put("ed", new Date());
@@ -290,12 +291,25 @@ public class ApiKeyController implements Serializable {
         if (!canChangeMyApiKeys()) {
             JsfUtil.addErrorMessage("You do not have the privilege to manage API keys.");
             removing = null;
+            removingId = null;
             return;
+        }
+        if (removingId != null) {
+            removing = getFacade().find(removingId);
         }
         if (removing != null && (removing.getWebUser() == null
                 || !removing.getWebUser().equals(sessionController.getLoggedUser()))) {
             JsfUtil.addErrorMessage("Key not found.");
             removing = null;
+            removingId = null;
+            return;
+        }
+        if (removing != null && removing.isRetired()) {
+            JsfUtil.addErrorMessage("Key already removed.");
+            recreateModel();
+            listMyApiKeys();
+            removing = null;
+            removingId = null;
             return;
         }
         if (removing != null) {
@@ -310,6 +324,7 @@ public class ApiKeyController implements Serializable {
         recreateModel();
         listMyApiKeys();
         removing = null;
+        removingId = null;
     }
 
     private ApiKeyFacade getFacade() {
@@ -326,6 +341,14 @@ public class ApiKeyController implements Serializable {
 
     public void setRemoving(ApiKey removing) {
         this.removing = removing;
+    }
+
+    public Long getRemovingId() {
+        return removingId;
+    }
+
+    public void setRemovingId(Long removingId) {
+        this.removingId = removingId;
     }
 
     /**
