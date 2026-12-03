@@ -641,7 +641,7 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
      * not. The bean field is used only while no patient is selected.
      */
     public boolean isForeigner() {
-        if (patient != null) {
+        if (patient != null && patient.getPerson() != null) {
             return patient.getPerson().isForeigner();
         }
         return foreigner;
@@ -1439,28 +1439,37 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
      * Person is saved now. A new, unsaved Person keeps the value and is saved
      * with the patient.
      */
-    private void saveForeignerOnPatient(boolean value) {
-        Person person = getPatient().getPerson();
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
         person.setForeigner(value);
         foreigner = value;
         if (person.getId() != null) {
             getPersonFacade().edit(person);
         }
+        return true;
     }
 
     public void foreignerChanged() {
-        saveForeignerOnPatient(getPatient().getPerson().isForeigner());
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
     public void markAsForeigner() {
-        saveForeignerOnPatient(true);
-        calTotals();
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
     }
 
     public void markAsLocal() {
-        saveForeignerOnPatient(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     public void prepareNewBill() {

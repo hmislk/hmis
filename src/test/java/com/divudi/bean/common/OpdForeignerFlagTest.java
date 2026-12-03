@@ -89,4 +89,20 @@ class OpdForeignerFlagTest {
         c.getPreBill().setPatient(patient(false, 3L));
         assertFalse(c.isForeigner());
     }
+
+    @Test
+    void preBillWithNewEmptyPatientIsLocalAndDoesNotThrow() {
+        OpdPreBillController c = new OpdPreBillController();
+        assertFalse(c.isForeigner());
+        c.getPatient();
+        assertFalse(c.isForeigner());
+    }
+
+    @Test
+    void tabPreBillWithNewEmptyPatientIsLocalAndDoesNotThrow() {
+        OpdTabPreBillController c = new OpdTabPreBillController();
+        assertFalse(c.isForeigner());
+        c.getPatient();
+        assertFalse(c.isForeigner());
+    }
 }
