@@ -713,7 +713,7 @@ public class GrnReturnWorkflowController implements Serializable {
                 long removedCount = billFacade.findLongByJpqlStrict(removedJpql, removedParams);
                 if (removedCount > 0) {
                     JsfUtil.addErrorMessage("Cannot approve: an item was removed after this return was finalized."
-                            + " Contact the system administrator to correct the return.");
+                            + " Use Send back, correct it and finalize again.");
                     allMatch = false;
                 }
             } catch (Exception e) {
@@ -733,7 +733,7 @@ public class GrnReturnWorkflowController implements Serializable {
             if (finalizedItem == null || finalizedItem.getBillItemFinanceDetails() == null) {
                 String itemName = bi.getItem() != null ? bi.getItem().getName() : "Unknown";
                 JsfUtil.addErrorMessage("Cannot approve: finalized data for \"" + itemName
-                        + "\" could not be reloaded. The return must be corrected and re-finalized.");
+                        + "\" could not be reloaded. The return must be corrected and re-finalized. Use Send back to reopen it.");
                 allMatch = false;
                 continue;
             }
@@ -758,11 +758,81 @@ public class GrnReturnWorkflowController implements Serializable {
                         + ") does not match the finalized quantity ("
                         + String.format("%.2f", finalizedQty)
                         + (finalizedFreeQty > 0 ? " + " + String.format("%.2f", finalizedFreeQty) + " free" : "")
-                        + "). The return must be corrected and re-finalized.");
+                        + "). The return must be corrected and re-finalized. Use Send back to reopen it.");
                 allMatch = false;
             }
         }
         return allMatch;
+    }
+
+    /**
+     * Reopens a finalized, not-yet-approved GRN return for editing (#26513).
+     * Stock and payments move only in completeApproval(), so a finalized return
+     * has moved nothing and clearing the finalized state is safe.
+     * The approver's reason is written to the success message and the server log;
+     * Bill.comments keeps the requester's reason.
+     */
+    public void sendBack() {
+        if (!isAuthorized("SEND BACK", "ApproveGrnReturn")) {
+            return;
+        }
+        if (currentBill == null || currentBill.getId() == null) {
+            JsfUtil.addErrorMessage("No bill selected to send back");
+            return;
+        }
+        if (sessionController == null || sessionController.getLoggedUser() == null) {
+            JsfUtil.addErrorMessage("User session invalid");
+            return;
+        }
+        if (sendBackReason == null || sendBackReason.trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Please enter a reason to send the return back");
+            return;
+        }
+        String reason = sendBackReason.trim();
+        try {
+            // Reload from DB to avoid orphan-removal on the persisted BillItems.
+            Bill fresh = billFacade.find(currentBill.getId());
+            if (fresh == null) {
+                JsfUtil.addErrorMessage("Cannot send back: GRN Return no longer exists.");
+                return;
+            }
+            if (fresh.isCancelled() || fresh.isRetired()) {
+                JsfUtil.addErrorMessage("Cannot send back: GRN Return is cancelled.");
+                return;
+            }
+            if (fresh.isCompleted()) {
+                JsfUtil.addErrorMessage("Cannot send back: GRN Return is already approved.");
+                return;
+            }
+            if (fresh.getCheckedBy() == null) {
+                JsfUtil.addErrorMessage("Cannot send back: GRN Return is not finalized.");
+                return;
+            }
+            fresh.setChecked(false);
+            fresh.setCheckedBy(null);
+            fresh.setCheckeAt(null);
+            fresh.setEditedAt(new Date());
+            fresh.setEditor(sessionController.getLoggedUser());
+            billFacade.edit(fresh);
+            currentBill = fresh;
+            sendBackReason = null;
+            LOGGER.log(Level.INFO, "GRN Return {0} sent back by user {1}. Reason: {2}",
+                    new Object[]{fresh.getId(), sessionController.getLoggedUser().getId(), reason});
+            JsfUtil.addSuccessMessage("GRN Return sent back for editing. Reason: " + reason);
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Send back failed for GRN return bill " + currentBill.getId(), e);
+            JsfUtil.addErrorMessage("Error sending back GRN Return: " + e.getMessage());
+        }
+    }
+
+    private String sendBackReason;
+
+    public String getSendBackReason() {
+        return sendBackReason;
+    }
+
+    public void setSendBackReason(String sendBackReason) {
+        this.sendBackReason = sendBackReason;
     }
 
     public void approve() {
@@ -801,7 +871,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
         // Validate stock availability before approving.
         if (!validateAllItemsStockAvailability(true)) {
-            JsfUtil.addErrorMessage("Cannot approve: insufficient stock for the finalized quantities. The return must be corrected and re-finalized.");
+            JsfUtil.addErrorMessage("Cannot approve: insufficient stock for the finalized quantities. The return must be corrected and re-finalized. Use Send back to reopen it.");
             return;
         }
 
@@ -1457,7 +1527,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
     public void removeItem(BillItem bi) {
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
             return;
         }
         billItems.remove(bi);
@@ -1466,7 +1536,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
     public void removeSelected() {
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
             return;
         }
         if (selectedBillItems != null) {
@@ -1481,7 +1551,7 @@ public class GrnReturnWorkflowController implements Serializable {
             return;
         }
         if (currentBill != null && currentBill.getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Approve the return with the finalized quantities.");
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
             return;
         }
 
