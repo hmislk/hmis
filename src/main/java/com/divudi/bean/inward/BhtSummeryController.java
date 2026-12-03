@@ -67,6 +67,7 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.DepartmentFacade;
 import com.divudi.core.facade.ItemFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
+import com.divudi.core.util.InterimBillDiscount;
 import com.divudi.core.facade.PatientItemFacade;
 import com.divudi.core.data.inward.TheatreTransferType;
 import com.divudi.core.entity.inward.PatientTransferRequest;
@@ -5717,6 +5718,9 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
+        // Interim discount (#26526): makeNull() cleared it; read it back from the admission.
+        restoreInterimDiscount();
+
         if (childPatientEncouters == null || childPatientEncouters.isEmpty()) {
             childPatientEncouters = getInwardBean().fetchChildPatientEncounter(getPatientEncounter());
         }
@@ -5749,6 +5753,7 @@ public class BhtSummeryController implements Serializable {
 
         createChargeItemTotals();
         updateTotal();
+        dropInterimDiscountIfAboveCharges();
 
         if (patientEncounter != null && patientEncounter.getDateOfDischarge() != null) {
             date = patientEncounter.getDateOfDischarge();
@@ -7393,6 +7398,99 @@ public class BhtSummeryController implements Serializable {
 
     public void changeIsMade() {
         changed = true;
+    }
+
+    /**
+     * True when the Interim Bill may take a discount: the option is on and the
+     * admission has no final bill yet. Default of the option is off, so the
+     * Interim Bill then behaves as before (issue #26526).
+     */
+    public boolean isInterimDiscountEntryAllowed() {
+        return patientEncounter != null
+                && patientEncounter.getId() != null
+                && !patientEncounter.isPaymentFinalized()
+                && configOptionApplicationController.getBooleanValueByKey(InterimBillDiscount.OPTION_KEY, false);
+    }
+
+    /**
+     * Puts the discount kept on the admission back into the page, so that
+     * recalculating or opening the Final Bill does not lose it. Does nothing
+     * when the option is off or a final bill exists.
+     */
+    private void restoreInterimDiscount() {
+        if (!isInterimDiscountEntryAllowed()) {
+            return;
+        }
+        billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+        discountComment = patientEncounter.getInterimDiscountComment();
+    }
+
+    /** If the charges fell below the kept discount, the discount is not applied and the user is told. */
+    private void dropInterimDiscountIfAboveCharges() {
+        if (billLevelDiscount <= 0 || !isInterimDiscountEntryAllowed()) {
+            return;
+        }
+        if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
+                billLevelDiscount, chargesTotalBeforeVat())) {
+            billLevelDiscount = 0;
+            JsfUtil.addErrorMessage("The discount saved at the Interim Bill is more than the charges now, so it is not applied."
+                    + " Enter the discount again.");
+            recalculateAfterBillLevelDiscountChange();
+        }
+    }
+
+    /**
+     * Interim Bill page: saves the bill level discount (an amount) and its
+     * comment on the admission. Writes only these two columns, so a stale copy
+     * of the admission cannot undo other changes. The Final Bill reads them back.
+     */
+    public void saveInterimDiscount() {
+        if (!isInterimDiscountEntryAllowed()) {
+            JsfUtil.addErrorMessage("A discount cannot be saved at the Interim Bill for this admission.");
+            return;
+        }
+        if (isFinalizedInDatabase()) {
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return;
+        }
+        if (billLevelDiscount < 0) {
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            JsfUtil.addErrorMessage("Bill level discount cannot be negative");
+            return;
+        }
+        if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
+                billLevelDiscount, chargesTotalBeforeVat())) {
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            JsfUtil.addErrorMessage("Total discount cannot exceed total charges");
+            return;
+        }
+        Double toStore = InterimBillDiscount.amountToStore(billLevelDiscount);
+        String comment = InterimBillDiscount.cleanComment(discountComment);
+        // A null is written as a literal, not bound, so the update does not depend on how a null parameter is typed.
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        StringBuilder set = new StringBuilder("update PatientEncounter pe set pe.interimBillDiscount = ");
+        if (toStore == null) {
+            set.append("null");
+        } else {
+            set.append(":amount");
+            params.put("amount", toStore);
+        }
+        set.append(", pe.interimDiscountComment = ");
+        if (comment == null) {
+            set.append("null");
+        } else {
+            set.append(":comment");
+            params.put("comment", comment);
+        }
+        set.append(" where pe.id = :id");
+        patientEncounterFacade.updateByJpql(set.toString(), params);
+        patientEncounter.setInterimBillDiscount(toStore);
+        patientEncounter.setInterimDiscountComment(comment);
+        discountComment = comment;
+        recalculateAfterBillLevelDiscountChange();
+        rebuildCreditCompanyAllocations();
+        JsfUtil.addSuccessMessage("Discount saved on the admission. The Final Bill will keep it.");
     }
 
     public void listnerDiscontAmmountChanged() {

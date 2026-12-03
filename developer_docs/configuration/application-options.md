@@ -136,6 +136,7 @@ The two inward Hide keys are in the Settings dialog of the settle page. The OPD 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Inward Final Bill - Discount Comment Required` | Boolean (application scope) | `false` | When `true`, a discounted inpatient bill cannot be saved without a Discount Comment. On the Inward Final Bill page, **Save Final Bill** stops when the bill has any discount (item, charge type or bill level). On the Edit Provisional Bill page, **Save Bill** and **Settle Bill** stop when the Discount box is above zero. When `false` the comment is optional. The comment prints under the discount on the final bill. See issue #25699. |
+| `Inward Interim Bill - Allow Discount` | Boolean (application scope) | `false` | When `true`, the Interim Bill page (Inpatient > Interim Bill) shows a **Discount (amount)** box, a **Discount Comment** box and **Save Discount**, until the admission has a final bill. The amount and comment are saved on the admission (columns `INTERIMBILLDISCOUNT`, `INTERIMDISCOUNTCOMMENT`). Recalculating the Interim Bill and opening **Create Final Bill** read them back, so the Final Bill keeps the discount as its bill level discount and the same comment. The discount is an amount only; VAT is computed as before. When `false` the Interim Bill has no discount entry and nothing is read back. See issue #26526. |
 
 ## Inpatient Reports
 
