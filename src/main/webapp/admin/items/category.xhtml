@@ -12,7 +12,7 @@
 
         <h:panelGroup >
             <h:form  >
-                <p:growl />
+                <p:growl id="msg" />
                 <p:focus id="selectFocus" for="lstSelect" />
                 <p:focus id="detailFocus" for="gpDetail" />
 
@@ -110,7 +110,7 @@
                                             value="Save" 
                                             action="#{categoryController.saveSelected()}" 
                                             class="ui-button-warning"
-                                            update="lstSelect selectFocus"
+                                            update="lstSelect selectFocus msg gpDetail"
                                             process="btnSave txtName ddlCategoryType txtNameIn" />
                                         <p:defaultCommand target="btnSave"/>
                                     </f:facet>
