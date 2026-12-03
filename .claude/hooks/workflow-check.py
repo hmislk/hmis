@@ -267,6 +267,19 @@ def check_commit(run, args, cwd):
                  "local JNDI names. See developer_docs/deployment/persistence-verification.md.")
 
 
+def check_add(run, args, cwd):
+    if cwd is None or not is_hmis(cwd):
+        return
+    named = any(a.endswith("persistence.xml") for a in args)
+    paths = [a for a in args if not a.startswith("-")]
+    broad = "." in paths or (not paths and any(a in ("-u", "--update", "-A", "--all") for a in args))
+    if broad and not git(cwd, "diff", "--name-only", "HEAD", "--", ":/" + pc.PATH):
+        broad = False
+    if (named or broad) and worktree_literals(cwd):
+        run.warn("persistence.xml holds a literal datasource name. Do not stage the local JNDI names. "
+                 "See developer_docs/deployment/persistence-verification.md.")
+
+
 # ---------------------------------------------------------------- gh pr create
 
 def pr_options(args):
@@ -284,6 +297,8 @@ def pr_options(args):
             key, value = a.split("=", 1)
             if key in names:
                 out[names[key]] = value
+        elif not a.startswith("--") and len(a) > 2 and a[:2] in names:
+            out[names[a[:2]]] = a[3:] if a[2] == "=" else a[2:]
         i += 1
     return out
 
@@ -389,10 +404,8 @@ def walk(run, command, ps, after):
                 check_push(run, args, cwd)
             elif sub == "commit":
                 check_commit(run, args, cwd)
-            elif sub == "add" and cwd and any(a.endswith("persistence.xml") for a in args) \
-                    and worktree_literals(cwd):
-                run.warn("persistence.xml holds a literal datasource name. Do not stage the local JNDI "
-                         "names. See developer_docs/deployment/persistence-verification.md.")
+            elif sub == "add":
+                check_add(run, args, cwd)
             if sub in STATE_CHANGING:
                 run.changed = True
         elif prog == "gh" and not after:

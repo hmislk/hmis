@@ -26,6 +26,15 @@ LOCAL = "jdbc/exampleLocal"
 sys.dont_write_bytecode = True
 
 
+def is_git_checkout():
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ROOT, capture_output=True, text=True)
+    return p.returncode == 0 and os.path.normcase(os.path.realpath(p.stdout.strip())) == \
+        os.path.normcase(os.path.realpath(ROOT))
+
+
+needs_checkout = unittest.skipUnless(is_git_checkout(), "needs a git checkout of the project, not an export")
+
+
 def load_hook():
     spec = importlib.util.spec_from_file_location("workflow_check", HOOK)
     module = importlib.util.module_from_spec(spec)
@@ -157,6 +166,7 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(self.check("<persistence/>").returncode, 1)
         self.assertEqual(self.check("<persistence").returncode, 1)
 
+    @needs_checkout
     def test_committed_repository_file_passes(self):
         p = subprocess.run(["git", "show", "HEAD:" + PU], cwd=ROOT, capture_output=True, text=True,
                            encoding="utf-8")
@@ -202,6 +212,7 @@ class PushTests(Base):
         hook.check_push(state, ["origin", "HEAD:development"], repo)
         self.assertIn("literal datasource", state.warnings[0])
 
+    @needs_checkout
     def test_project_checkout_is_in_scope(self):
         self.assertTrue(load_hook().is_hmis(ROOT))
 
@@ -230,6 +241,13 @@ class CommitTests(Base):
         git(repo, "add", PU)
         self.warned("git commit -m x", repo, "literal datasource")
 
+    def test_add_of_a_changed_file_warns(self):
+        repo = make_repo()
+        self.quiet("git add -u", repo)
+        write(repo, xml(main=LOCAL))
+        for c in ("git add -u", "git add --update", "git add -A", "git add ."):
+            self.warned(c, repo, "literal datasource")
+
 
 class AfterPushTests(Base):
     def test_reminder_when_placeholders_remain(self):
@@ -247,7 +265,8 @@ class CreateTests(Base):
         repo = make_repo()
         for base in ("x-prod", "x-stg", "x-prod-migrated"):
             for c in ("gh pr create --base %s --title t" % base, "gh pr create -B %s" % base,
-                      "gh pr create --base=%s" % base, "gh pr new --base %s" % base):
+                      "gh pr create --base=%s" % base, "gh pr new --base %s" % base,
+                      "gh pr create -B%s" % base, "gh pr create -B=%s" % base):
                 self.refused(c, repo)
         self.refused("gh pr create -R hmislk/hmis --base x-prod", TMP)
 
@@ -351,8 +370,15 @@ class BranchRuleTests(unittest.TestCase):
         return subprocess.run([BASH, "-s"], input=textwrap.dedent(block).encode("utf-8"), env=env,
                               capture_output=True, timeout=60).returncode
 
+    def test_trigger_filters(self):
+        path = os.path.join(ROOT, ".github", "workflows", "branch_merge_validation.yml")
+        with open(path, encoding="utf-8") as f:
+            head = f.read().split("jobs:", 1)[0]
+        for pattern in ("*-production", "*-staging", "**-prod", "**-stg", "**-migrated"):
+            self.assertIn("- '%s'" % pattern, head)
+
     def test_rules(self):
-        for base in ("x-prod", "x-stg", "x-prod-migrated"):
+        for base in ("x-prod", "x-stg", "x-prod-migrated", "team/x-prod"):
             self.assertEqual(self.outcome("a-hotfix", base), 1, base)
         self.assertEqual(self.outcome("a-hotfix", "x-production"), 0)
         self.assertEqual(self.outcome("home-qa1", "x-staging"), 0)

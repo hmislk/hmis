@@ -15,9 +15,9 @@ on:
     branches:
       - '*-production'
       - '*-staging'
-      - '*-prod'
-      - '*-stg'
-      - '*-migrated'
+      - '**-prod'
+      - '**-stg'
+      - '**-migrated'
 
 jobs:
   check-branch:

@@ -256,7 +256,7 @@ git reset src/main/resources/META-INF/persistence.xml
 | CI `validate-jdbc-data-sources` | PR to `development` | Fails if a placeholder is missing. |
 | CI `Persistence datasource guard` | A push that changes the file, and a PR to `master` or a deploy branch | Fails if a datasource is not the correct placeholder. |
 | Git `pre-push` hook (`scripts/install-dev-hooks.sh`) | Push | Stops a push that adds a literal datasource name. |
-| Claude Code hook `workflow-check.py` | `git push` | Stops a push that adds a literal datasource name. |
+| Claude Code hook `workflow-check.py` | `git push` | Helps to catch a push that adds a literal datasource name. CI is the enforcement point. |
 | Claude Code hook `workflow-check.py` | `git commit`, or `git add` of the file | Warns about a literal datasource name. |
 | Claude Code hook `workflow-check.py` | After `git push` | Reminds you to restore the local JNDI names. It does not edit the file. |
 
