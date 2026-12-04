@@ -24,6 +24,16 @@
                             <h:outputText styleClass="fa fa-truck" />
                             <h:outputText value="Manage Pharmacy Supplier"/>
                         </div>
+                        <div class="d-flex gap-2">
+                            <p:commandButton id="btnDownload"
+                                             value="Download"
+                                             ajax="false"
+                                             immediate="true"
+                                             icon="fa-solid fa-file-excel"
+                                             title="Download all suppliers with their details as an Excel file"
+                                             action="#{dealerController.downloadSuppliersAsExcel()}"
+                                             class="ui-button-success"/>
+                        </div>
                     </div>
                 </f:facet>
                 <div class="row">
