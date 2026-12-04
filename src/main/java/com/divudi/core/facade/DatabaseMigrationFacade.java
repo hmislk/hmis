@@ -103,7 +103,10 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
                     savedSqlMode = rs.getString(1);
                 }
             } catch (Exception e) {
-                LOGGER.log(java.util.logging.Level.WARNING, "Could not read session sql_mode; it will not be restored", e);
+                throw new SQLException("Could not read the session sql_mode; no migration statement was run", e);
+            }
+            if (savedSqlMode == null) {
+                throw new SQLException("Could not read the session sql_mode; no migration statement was run");
             }
             conn.setAutoCommit(true);
             try (Statement stmt = conn.createStatement()) {
