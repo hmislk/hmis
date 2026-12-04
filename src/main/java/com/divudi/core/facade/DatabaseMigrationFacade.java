@@ -95,7 +95,16 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
             return skipMessages;
         }
         Connection conn = getRawJdbcConnection();
+        String savedSqlMode = null;
         try {
+            try (Statement modeStmt = conn.createStatement();
+                    java.sql.ResultSet rs = modeStmt.executeQuery("SELECT @@SESSION.sql_mode")) {
+                if (rs.next()) {
+                    savedSqlMode = rs.getString(1);
+                }
+            } catch (Exception e) {
+                LOGGER.log(java.util.logging.Level.WARNING, "Could not read session sql_mode; it will not be restored", e);
+            }
             conn.setAutoCommit(true);
             try (Statement stmt = conn.createStatement()) {
                 for (String sql : sqlStatements) {
@@ -115,6 +124,16 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
                 }
             }
         } finally {
+            // A script may change the session sql_mode and fail before it restores it.
+            // Put the saved mode back so the pooled connection is not left loosened.
+            if (savedSqlMode != null) {
+                try (java.sql.PreparedStatement ps = conn.prepareStatement("SET SESSION sql_mode = ?")) {
+                    ps.setString(1, savedSqlMode);
+                    ps.execute();
+                } catch (Exception e) {
+                    LOGGER.log(java.util.logging.Level.WARNING, "Could not restore session sql_mode", e);
+                }
+            }
             // Restore autoCommit=false before returning connection to Payara's JTA pool.
             try { conn.setAutoCommit(false); } catch (Exception ignored) { }
             conn.close();
