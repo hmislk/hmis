@@ -72,3 +72,7 @@ For complete reference, read:
 ## From CLAUDE.md (moved detail)
 
 Live config: apply agreed values exactly, check the deployed branch has the code, then verify a newly created record, not the config row.
+
+## Changing production settings
+
+The dev-hub team may change production settings (configuration options) without asking the user first. Report each change after. Follow the steps in [Production settings changes](../../../developer_docs/configuration/production-settings-changes.md): check the code is deployed, save the old value, apply through the admin page or configuration API, read back, verify the output, post old and new value on the hub. Never use raw SQL on the configuration table. Data writes, migrations, merges, deploys and user accounts or privileges still need the user.
