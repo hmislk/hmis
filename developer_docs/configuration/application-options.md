@@ -97,6 +97,12 @@ A print or settings dialog must use the **same** controller as the page or templ
 | --- | --- | --- | --- |
 | `Inpatient Payment - Warn When Payment Is Less Than Patient Due` | Boolean | `false` | When `true`, a warning (never a stop) shows when the payment is less than the patient's due amount by 1.00 or more. It shows on Make a Payment only: under the Cash paying amount as it is changed, and after any payment is saved. The due is the final bill due that Make a Payment uses (the credit company share is never counted); it is read from the database. The warning clears when the BHT or the payment method changes. The action always completes. Shared check: `PatientDueWarning`. See issue #26403. |
 
+## Inward Combined Payment Receipt
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward - Show Combined Payment Receipt Button` | Boolean (application scope) | `false` | When `true`, the Inpatient Dashboard shows a "Combined Payment Receipt" button beside Make a Payment, for users with the `InwardDoctorPaymentAccess` privilege (the one that guards Make a Payment). It opens a printable A4 statement of the patient payments of that admission: deposits, payments and post-final-bill payments, with their refunds as minus, and the total paid. It is a report: no bill, no bill number, no payment row and no cash flow is written. Cancelled bills and cancellation bills are both left out, and credit company payments are never included. Bill types: `INWARD_DEPOSIT`, `INWARD_PAYMENT`, `POST_FINAL_BILL_INWARD_PAYMENT` and the `_REFUND` type of each. A bill is left out when its `cancelled` flag is set or a cancellation bill points at it. When `false` nobody sees the button. |
+
 ## Inward Professional Fees
 
 | Key | Type | Default | Description |
