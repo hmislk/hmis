@@ -17,7 +17,15 @@
 
 
 
-            <p:panel header="Manage Pharmecy Supplier" >
+            <p:panel>
+                <f:facet name="header">
+                    <div class="d-flex justify-content-between align-items-center w-100">
+                        <div class="d-flex align-items-center gap-2">
+                            <h:outputText styleClass="fa fa-truck" />
+                            <h:outputText value="Manage Pharmacy Supplier"/>
+                        </div>
+                    </div>
+                </f:facet>
                 <div class="row">
                     <div class="col-5">
                         <p:commandButton id="btnAdd" value="Add" action="#{dealerController.prepareAdd()}"
@@ -55,7 +63,7 @@
                                 <p:inputText autocomplete="off" id="txtInsCode" value="#{dealerController.current.code}" class="w-100" ></p:inputText>
                                 <h:outputText id="lblCode" value="Code" ></h:outputText>
                                 <p:inputText autocomplete="off" id="txtCode" value="#{dealerController.current.institutionCode}" class="w-100" ></p:inputText>
-                                <h:outputText  value="Adress" ></h:outputText>
+                                <h:outputText  value="Address" ></h:outputText>
                                 <p:inputText autocomplete="off"  value="#{dealerController.current.address}" class="w-100" ></p:inputText>
                                 <h:outputText  value="Phone" ></h:outputText>
                                 <p:inputText autocomplete="off"  value="#{dealerController.current.phone}" class="w-100" ></p:inputText>
