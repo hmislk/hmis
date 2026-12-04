@@ -2306,7 +2306,8 @@ public class AnthropicApiService implements Serializable {
                         + "Supply only the fields to change (name, printingName, validForInpatientBills, "
                         + "validForPharmacy, validForBilledBills, validForChanneling, staffMemberRequired, "
                         + "membershipRequired, staffRequired, staffOrFamilyRequired, memberRequired, "
-                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo). "
+                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo, minimumBillValue). "
+                        + "minimumBillValue is the minimum bill gross total to qualify for the scheme discount (0 or empty = no minimum; below 0 is refused). "
                         + "Always confirm with the user before UPDATE.")
                 .add("input_schema", Json.createObjectBuilder()
                         .add("type", "object")
@@ -2367,7 +2368,10 @@ public class AnthropicApiService implements Serializable {
                                         .add("description", "true or false (UPDATE)"))
                                 .add("orderNo", Json.createObjectBuilder()
                                         .add("type", "string")
-                                        .add("description", "Integer sort order (UPDATE)")))
+                                        .add("description", "Integer sort order (UPDATE)"))
+                                .add("minimumBillValue", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Minimum bill gross total to qualify for the scheme discount; 0 = no minimum (UPDATE)")))
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
@@ -6400,6 +6404,7 @@ public class AnthropicApiService implements Serializable {
                     addBoolean(b, "seniorCitizenRequired", jsonString(input, "seniorCitizenRequired"));
                     addBoolean(b, "pregnantMotherRequired", jsonString(input, "pregnantMotherRequired"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
+                    addDouble(b, "minimumBillValue", minimumBillValueText(input));
                     body = b.build().toString();
                     break;
                 }
@@ -6458,6 +6463,22 @@ public class AnthropicApiService implements Serializable {
 
     private String jsonString(JsonObject input, String key) {
         return input.containsKey(key) && !input.isNull(key) ? input.getString(key, "").trim() : "";
+    }
+
+    // Absent field: null, so the field is not sent. Present but empty: "0", which means no minimum.
+    static String minimumBillValueText(JsonObject input) {
+        if (!input.containsKey("minimumBillValue") || input.isNull("minimumBillValue")) {
+            return null;
+        }
+        javax.json.JsonValue raw = input.get("minimumBillValue");
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.STRING) {
+            String value = ((javax.json.JsonString) raw).getString().trim();
+            return value.isEmpty() ? "0" : value;
+        }
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.NUMBER) {
+            return raw.toString();
+        }
+        return null;
     }
 
     private String defaultString(String value, String defaultValue) {

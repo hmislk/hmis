@@ -597,6 +597,9 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         return patientInvestigationFacade.findFirstByJpql(j, m);
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public String settleOpdReturnBill() {
         if (paymentMethodData != null && paymentMethod == PaymentMethod.ewallet) {
             ComponentDetail ewalletDetail = paymentMethodData.getEwallet();
@@ -729,6 +732,13 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         }
 
         calculateRefundingAmount();
+
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(originalBillToReturn, refundingTotalAmount);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            returningStarted.set(false);
+            return null;
+        }
 
         if (!configOptionApplicationController.getBooleanValueByKey("OPD Refund - Bypass the Drawer to Refund", false)) {
 
@@ -879,6 +889,19 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
 //        paymentController.save(returningPayment);
 //        returningBillPayments.add(returningPayment);
         paymentService.updateBalances(returningBillPayments);
+
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnReturn(originalBillToReturn, newlyReturnedBill,
+                    returningNetTotal, sessionController.getLoggedUser(), sessionController.getDepartment(),
+                    sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on return. Bill " + (originalBillToReturn == null ? null : originalBillToReturn.getId()), e);
+            JsfUtil.addErrorMessage("The refund is saved, but the loyalty points were not updated. Please inform the administrator.");
+        }
 
 //        if (paymentMethod == PaymentMethod.PatientDeposit) {
 //            PatientDeposit pd = patientDepositController.getDepositOfThePatient(newlyReturnedBill.getPatient(), sessionController.getDepartment());
