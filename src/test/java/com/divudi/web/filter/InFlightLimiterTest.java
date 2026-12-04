@@ -119,4 +119,27 @@ class InFlightLimiterTest {
         assertEquals(0, l.inFlightTotal());
         assertEquals(0, l.trackedKeys());
     }
+
+    @Test
+    void poolCeilingInLogOnlyModeCountsAndLetsIn() {
+        InFlightLimiter l = new InFlightLimiter();
+        assertEquals(InFlightLimiter.Result.ACQUIRED, l.tryAcquire("a", 5, 2, false));
+        assertEquals(InFlightLimiter.Result.ACQUIRED, l.tryAcquire("b", 5, 2, false));
+        assertEquals(InFlightLimiter.Result.ACQUIRED_OVER_POOL_LIMIT, l.tryAcquire("c", 5, 2, false));
+        assertEquals(3, l.inFlightTotal());
+        assertEquals(3, l.takeHighWater());
+        l.release("a");
+        l.release("b");
+        l.release("c");
+        assertEquals(0, l.inFlightTotal());
+        assertEquals(0, l.trackedKeys());
+    }
+
+    @Test
+    void keyLimitStillAppliesWhenPoolIsLogOnly() {
+        InFlightLimiter l = new InFlightLimiter();
+        assertEquals(InFlightLimiter.Result.ACQUIRED, l.tryAcquire("a", 1, 10, false));
+        assertEquals(InFlightLimiter.Result.KEY_LIMIT, l.tryAcquire("a", 1, 10, false));
+        assertEquals(1, l.inFlightTotal());
+    }
 }

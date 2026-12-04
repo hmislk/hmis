@@ -19,6 +19,7 @@ import javax.enterprise.inject.spi.CDI;
 public final class RequestLimiterSettings {
 
     public static final String KEY_REJECT = "Request Limiter - Reject Excess Requests";
+    public static final String KEY_REJECT_APP = "Request Limiter - Reject at Application Limit";
     public static final String KEY_SESSION = "Request Limiter - Max Concurrent Requests per Session";
     public static final String KEY_CLIENT = "Request Limiter - Max Concurrent Requests per Client Without Session";
     public static final String KEY_PAGES_APP = "Request Limiter - Max Concurrent Page Requests for Application";
@@ -36,6 +37,7 @@ public final class RequestLimiterSettings {
     public static final class Snapshot {
 
         public final boolean rejectExcess;
+        public final boolean rejectAtApplicationLimit;
         public final int perSession;
         public final int perClient;
         public final int pagesApp;
@@ -45,9 +47,10 @@ public final class RequestLimiterSettings {
         public final int retryAfterSeconds;
         public final List<String> trustedProxies;
 
-        public Snapshot(boolean rejectExcess, int perSession, int perClient, int pagesApp, int apiKey,
+        public Snapshot(boolean rejectExcess, boolean rejectAtApplicationLimit, int perSession, int perClient, int pagesApp, int apiKey,
                 int middlewareKey, int apiApp, int retryAfterSeconds, List<String> trustedProxies) {
             this.rejectExcess = rejectExcess;
+            this.rejectAtApplicationLimit = rejectAtApplicationLimit;
             this.perSession = perSession;
             this.perClient = perClient;
             this.pagesApp = pagesApp;
@@ -59,7 +62,7 @@ public final class RequestLimiterSettings {
         }
 
         public static Snapshot defaults(boolean rejectExcess) {
-            return new Snapshot(rejectExcess, 4, 8, 24, 8, 16, 16, 5, parseList("127.0.0.1,::1"));
+            return new Snapshot(rejectExcess, false, 4, 8, 24, 8, 16, 16, 5, parseList("127.0.0.1,::1"));
         }
     }
 
@@ -86,7 +89,8 @@ public final class RequestLimiterSettings {
     private Snapshot read() {
         ConfigOptionApplicationController config = CDI.current().select(ConfigOptionApplicationController.class).get();
         boolean reject = Boolean.TRUE.equals(config.getBooleanValueByKey(KEY_REJECT, true));
-        return new Snapshot(reject,
+        boolean rejectApp = Boolean.TRUE.equals(config.getBooleanValueByKey(KEY_REJECT_APP, false));
+        return new Snapshot(reject, rejectApp,
                 number(config.getLongValueByKey(KEY_SESSION, 4L), 4),
                 number(config.getLongValueByKey(KEY_CLIENT, 8L), 8),
                 number(config.getLongValueByKey(KEY_PAGES_APP, 24L), 24),

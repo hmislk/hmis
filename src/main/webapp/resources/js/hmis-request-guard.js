@@ -2,7 +2,7 @@
  * Browser guard against repeated form submits.
  * - A second full (non-AJAX) submit of the same form within 2 seconds is
  *   ignored. Buttons are not disabled.
- * - When the server answers an AJAX request with status 429, a short notice
+ * - When the server answers an AJAX request with status 429 or 503, a short notice
  *   is shown.
  */
 (function () {
@@ -79,7 +79,7 @@
 
     if (window.jQuery) {
         window.jQuery(document).on('pfAjaxError', function (event, xhr) {
-            if (xhr && xhr.status === 429) {
+            if (xhr && (xhr.status === 429 || xhr.status === 503)) {
                 var retry = parseInt(xhr.getResponseHeader && xhr.getResponseHeader('Retry-After'), 10);
                 showNotice(isNaN(retry) ? 5 : retry);
             }

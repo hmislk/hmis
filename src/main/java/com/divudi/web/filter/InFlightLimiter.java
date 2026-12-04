@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class InFlightLimiter {
 
     public enum Result {
-        ACQUIRED, KEY_LIMIT, POOL_LIMIT
+        ACQUIRED, KEY_LIMIT, POOL_LIMIT, ACQUIRED_OVER_POOL_LIMIT
     }
 
     private final ConcurrentHashMap<String, AtomicInteger> perKey = new ConcurrentHashMap<>();
@@ -21,8 +21,18 @@ public final class InFlightLimiter {
     private final AtomicInteger poolHighWater = new AtomicInteger();
 
     public Result tryAcquire(String key, int keyMax, int poolMax) {
+        return tryAcquire(key, keyMax, poolMax, true);
+    }
+
+    /**
+     * With enforcePool false, a request over the pool ceiling is still counted
+     * and let in; the result is ACQUIRED_OVER_POOL_LIMIT so the caller can log
+     * it. The key limit is always enforced. Both ACQUIRED results need a release.
+     */
+    public Result tryAcquire(String key, int keyMax, int poolMax, boolean enforcePool) {
         int now = pool.incrementAndGet();
-        if (poolMax > 0 && now > poolMax) {
+        boolean overPool = poolMax > 0 && now > poolMax;
+        if (overPool && enforcePool) {
             pool.decrementAndGet();
             return Result.POOL_LIMIT;
         }
@@ -43,7 +53,7 @@ public final class InFlightLimiter {
             return Result.KEY_LIMIT;
         }
         raiseHighWater(now);
-        return Result.ACQUIRED;
+        return overPool ? Result.ACQUIRED_OVER_POOL_LIMIT : Result.ACQUIRED;
     }
 
     public void release(String key) {

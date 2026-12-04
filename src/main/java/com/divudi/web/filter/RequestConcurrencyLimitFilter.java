@@ -116,8 +116,13 @@ public class RequestConcurrencyLimitFilter implements Filter {
             return;
         }
 
-        InFlightLimiter.Result result = limiter.tryAcquire(key, keyMax, poolMax);
-        if (result != InFlightLimiter.Result.ACQUIRED) {
+        boolean enforcePool = cfg.rejectExcess && cfg.rejectAtApplicationLimit;
+        InFlightLimiter.Result result = limiter.tryAcquire(key, keyMax, poolMax, enforcePool);
+        if (result == InFlightLimiter.Result.ACQUIRED_OVER_POOL_LIMIT) {
+            // Application ceiling is in log-only mode: count it, log it, let it run
+            logRefusal(request, key, kind, true, false);
+        }
+        if (result == InFlightLimiter.Result.KEY_LIMIT || result == InFlightLimiter.Result.POOL_LIMIT) {
             boolean poolHit = result == InFlightLimiter.Result.POOL_LIMIT;
             logRefusal(request, key, kind, poolHit, cfg.rejectExcess);
             if (cfg.rejectExcess) {
@@ -234,16 +239,16 @@ public class RequestConcurrencyLimitFilter implements Filter {
         return faces != null && faces.toLowerCase(Locale.ROOT).contains("partial/ajax");
     }
 
+    private static final String[] KEY_HEADERS = {"Finance", "Token", "Config", "FHIR", "Authorization"};
+
     private static String apiKey(HttpServletRequest request, RequestLimiterSettings.Snapshot cfg) {
-        String finance = request.getHeader("Finance");
-        String authorization = request.getHeader("Authorization");
-        boolean hasFinance = finance != null && !finance.isEmpty();
-        boolean hasAuthorization = authorization != null && !authorization.isEmpty();
-        if (!hasFinance && !hasAuthorization) {
-            return "apiip:" + clientIp(request, cfg);
+        for (String header : KEY_HEADERS) {
+            String value = request.getHeader(header);
+            if (value != null && !value.isEmpty()) {
+                return "api:" + sha256(header + "|" + value);
+            }
         }
-        return "api:" + sha256(
-                (hasFinance ? finance : "") + "|" + (hasAuthorization ? authorization : ""));
+        return "apiip:" + clientIp(request, cfg);
     }
 
     static String clientIp(HttpServletRequest request, RequestLimiterSettings.Snapshot cfg) {
@@ -348,8 +353,8 @@ public class RequestConcurrencyLimitFilter implements Filter {
     }
 
     private static String safePath(HttpServletRequest request) {
-        String path = pathOf(request);
-        return path.length() > 200 ? path.substring(0, 200) : path.replaceAll("[\\r\\n]", "_");
+        String path = pathOf(request).replaceAll("\\p{Cntrl}", "_");
+        return path.length() > 200 ? path.substring(0, 200) : path;
     }
 
     private void maybeLogHighWater() {
