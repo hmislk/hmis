@@ -129,6 +129,13 @@ SET @sql_add_fk = IF(@bill_table IS NOT NULL AND @fk_prevver_exists = 0,
            ' FOREIGN KEY (PREVIOUSVERSION_ID) REFERENCES ', @bill_table, '(ID)'),
     'SELECT ''FK_bill_previousversion already exists or table missing — skipping FK add'' AS info'
 );
+-- Old rows can hold zero dates (for example in INVOICEDATE). In strict mode, adding the foreign key
+-- copies the bill table and the backfill in STEP 5 updates it; both fail with "Incorrect datetime value".
+-- Take NO_ZERO_DATE and NO_ZERO_IN_DATE out of the session sql_mode for the FK add (table copy) and the
+-- backfill only. The saved mode is restored after STEP 5.
+-- The runner keeps one JDBC connection for scripts that use '@' variables, so the session setting holds.
+SET @old_sql_mode = @@SESSION.sql_mode;
+SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'NO_ZERO_DATE', ''), 'NO_ZERO_IN_DATE', ''), ',,', ','), ',,', ','), ',,', ','));
 PREPARE stmt FROM @sql_add_fk;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
@@ -152,12 +159,7 @@ SET @sql_backfill = IF(@bill_table IS NOT NULL AND @patientencounter_table IS NO
     ),
     'SELECT ''bill or patientencounter table missing — skipping confirmedFinalBill backfill'' AS info'
 );
--- Old rows can hold zero dates (for example in INVOICEDATE). In strict mode the UPDATE then fails with
--- "Incorrect datetime value". Only for this backfill, take NO_ZERO_DATE and NO_ZERO_IN_DATE out of the
--- session sql_mode, then restore the saved mode. Only the intended backfill changes data.
--- The runner keeps one JDBC connection for scripts that use '@' variables, so the session setting holds.
-SET @old_sql_mode = @@SESSION.sql_mode;
-SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'NO_ZERO_DATE', ''), 'NO_ZERO_IN_DATE', ''), ',,', ','), ',,', ','), ',,', ','));
+-- The relaxed sql_mode set in STEP 4 is still active here; it is restored right after this backfill.
 PREPARE stmt FROM @sql_backfill;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
