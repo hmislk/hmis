@@ -38,6 +38,13 @@
             .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
             .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
             .inwardFiveFiveCompact .mt-3 { margin-top: 0.15cm !important; }
+            @media print { .fiveinchbill.inwardFiveFiveCompact { height: auto !important; } }
+            .inwardFiveFiveCompact .inwardIndividualTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
+            .inwardFiveFiveCompact .inwardIndividualTable th, .inwardFiveFiveCompact .inwardIndividualTable td { padding: 1px 3px !important; word-wrap: break-word; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(1), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(1) { width: 22% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(2), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(2) { width: 28% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(3), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(3) { width: 32% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(4), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(4) { width: 18% !important; text-align: right; white-space: nowrap; }
         </style>
 
             <!-- One voucher per BHT -->
@@ -79,7 +86,7 @@
                         <div class="billline"><hr/></div>
 
                         <div class="billDetailsFiveFive">
-                            <h:dataTable value="#{vg.billItems}" var="bip" styleClass="paymentTable">
+                            <h:dataTable value="#{vg.billItems}" var="bip" styleClass="inwardIndividualTable">
 
                                 <h:column>
                                     <f:facet name="header">

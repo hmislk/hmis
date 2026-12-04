@@ -1020,24 +1020,39 @@ public class PharmacyConfigController implements Serializable {
         }
     }
 
+    /** True after the paper settings save was rejected: the dialog stays open to show the message (#26545). */
+    private boolean inwardPaperConfigRejected;
+
+    public boolean isInwardPaperConfigRejected() {
+        return inwardPaperConfigRejected;
+    }
+
+    public void clearInwardPaperConfigRejected() {
+        inwardPaperConfigRejected = false;
+    }
+
     /**
      * Save the paper types of the Inward Doctor Payment format tabs (issue #25999).
      */
     public void saveInwardDoctorPaymentTabsConfig() {
+        inwardPaperConfigRejected = false;
         if (!inwardDoctorPaymentTabsA4Paper && !inwardDoctorPaymentTabsFiveFivePaper && !inwardDoctorPaymentTabsPosPaper
                 && !inwardDoctorPaymentTabsFiveFivePrePrintedPaper && !inwardDoctorPaymentTabsFiveFiveBlankPaper) {
             // Refuse: with no paper type every format tab prints nothing. Nothing is saved.
             JsfUtil.addErrorMessage("Select at least one paper type.");
+            inwardPaperConfigRejected = true;
             return;
         }
         String topOffset = inwardFiveFiveTopOffsetSetting == null ? "" : inwardFiveFiveTopOffsetSetting.trim().toLowerCase();
         String signatureSpace = inwardFiveFiveSignatureSpaceSetting == null ? "" : inwardFiveFiveSignatureSpaceSetting.trim().toLowerCase();
         if (!isSafeCssLength(topOffset)) {
             JsfUtil.addErrorMessage("The top offset must be a length in in, mm or cm, for example 2.5cm, 63mm or 1in.");
+            inwardPaperConfigRejected = true;
             return;
         }
         if (!isSafeCssLength(signatureSpace)) {
             JsfUtil.addErrorMessage("The signature space must be a length in in, mm or cm, for example 2.5cm.");
+            inwardPaperConfigRejected = true;
             return;
         }
         try {
@@ -1054,6 +1069,7 @@ public class PharmacyConfigController implements Serializable {
             loadCurrentConfig();
         } catch (Exception e) {
             JsfUtil.addErrorMessage("Error saving Inward Doctor Payment paper settings: " + e.getMessage());
+            inwardPaperConfigRejected = true;
         }
     }
 

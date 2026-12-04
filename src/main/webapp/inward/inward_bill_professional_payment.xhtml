@@ -550,10 +550,12 @@
                           widgetVar="inwardDoctorPaymentConfigDialog"
                           rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false) and webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
                           modal="true"
+                          visible="#{pharmacyConfigController.inwardPaperConfigRejected}"
                           width="600"
                           resizable="true"
                           closeOnEscape="true">
 
+                    <p:ajax event="close" listener="#{pharmacyConfigController.clearInwardPaperConfigRejected}" process="@this" />
                     <p:ajax event="open" listener="#{pharmacyConfigController.loadCurrentConfig}" update=":#{p:resolveFirstComponentWithId('inwardDoctorPaymentCheckboxes',view).clientId}" process="@this" />
 
                     <h:form id="inwardDoctorPaymentConfigForm">
