@@ -1063,13 +1063,23 @@ public class PharmacyConfigController implements Serializable {
             return;
         }
         try {
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is A4", inwardDoctorPaymentTabsA4Paper);
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is Five Five", inwardDoctorPaymentTabsFiveFivePaper);
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is POS", inwardDoctorPaymentTabsPosPaper);
+            // Write the enabled paper flags first, then the disabled ones, so a failure part-way
+            // never leaves every paper type false.
+            String[] paperKeys = {"Inward Doctor Payment Tabs - Paper is A4", "Inward Doctor Payment Tabs - Paper is Five Five",
+                "Inward Doctor Payment Tabs - Paper is POS", KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED,
+                KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK};
+            boolean[] paperValues = {inwardDoctorPaymentTabsA4Paper, inwardDoctorPaymentTabsFiveFivePaper, inwardDoctorPaymentTabsPosPaper,
+                inwardDoctorPaymentTabsFiveFivePrePrintedPaper, inwardDoctorPaymentTabsFiveFiveBlankPaper};
+            for (int pass = 0; pass < 2; pass++) {
+                boolean enabledPass = pass == 0;
+                for (int i = 0; i < paperKeys.length; i++) {
+                    if (paperValues[i] == enabledPass) {
+                        configOptionApplicationController.setBooleanValueByKey(paperKeys[i], paperValues[i]);
+                    }
+                }
+            }
             configOptionApplicationController.setBooleanValueByKey("Hide the details on the Inward Doctor Payment Bill", inwardDoctorPaymentHideDetails);
             configOptionApplicationController.setBooleanValueByKey("Hide the Header Details on the Inward Doctor Payment 5x5 Bill", inwardDoctorPaymentHideFiveFiveHeader);
-            configOptionApplicationController.setBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED, inwardDoctorPaymentTabsFiveFivePrePrintedPaper);
-            configOptionApplicationController.setBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK, inwardDoctorPaymentTabsFiveFiveBlankPaper);
             configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_TOP_OFFSET, topOffset);
             configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE, signatureSpace);
             JsfUtil.addSuccessMessage("Inward Doctor Payment paper settings saved");
