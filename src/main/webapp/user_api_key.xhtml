@@ -89,7 +89,7 @@
                     </p:column>
                     <p:column headerText="Actions" >
                         <p:commandButton ajax="false" value="Remove" icon="fa fa-trash" styleClass="ui-button-danger" title="Remove API key #{i.keyType}" action="#{apiKeyController.delete()}" >
-                            <f:setPropertyActionListener value="#{i.id}" target="#{apiKeyController.removingId}" ></f:setPropertyActionListener>
+                            <f:param name="apiKeyId" value="#{i.id}" />
                         </p:commandButton>
                     </p:column>
 

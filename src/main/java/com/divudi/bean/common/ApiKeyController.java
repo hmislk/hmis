@@ -294,8 +294,26 @@ public class ApiKeyController implements Serializable {
             removingId = null;
             return;
         }
-        if (removingId != null) {
-            removing = getFacade().find(removingId);
+        removingId = null;
+        removing = null;
+        String idParam = FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().get("apiKeyId");
+        try {
+            if (idParam != null && !idParam.trim().isEmpty()) {
+                removingId = Long.valueOf(idParam.trim());
+            }
+        } catch (NumberFormatException e) {
+            removingId = null;
+        }
+        if (removingId == null) {
+            JsfUtil.addErrorMessage("Key not found.");
+            return;
+        }
+        removing = getFacade().findWithoutCache(removingId);
+        if (removing == null) {
+            JsfUtil.addErrorMessage("Key not found.");
+            removingId = null;
+            return;
         }
         if (removing != null && (removing.getWebUser() == null
                 || !removing.getWebUser().equals(sessionController.getLoggedUser()))) {
