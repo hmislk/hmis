@@ -4455,6 +4455,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
             bi.setDiscount(entryDis);
             bi.setGrossValue(entryGross);
+            bi.syncRateWithGrossValue();
             bi.setNetValue(entryNet);
             bi.setVat(entryVat);
             bi.setVatPlusNetValue(roundOff(entryVatPlusNet));
