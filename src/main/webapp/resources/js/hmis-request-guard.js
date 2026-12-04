@@ -1,7 +1,7 @@
 /*
  * Browser guard against repeated form submits.
- * - A second full (non-AJAX) submit of the same form within 2 seconds is
- *   ignored. Buttons are not disabled.
+ * - A second full (non-AJAX) submit of the same form by the same control
+ *   (button) within 2 seconds is ignored; a different button is not. Buttons are not disabled.
  * - When the server answers an AJAX request with status 429 or 503, a short notice
  *   is shown.
  */
@@ -19,9 +19,16 @@
         return form && form.nodeType === 1 && form.target !== '_blank';
     }
 
-    function tooSoon(form) {
+    function controlKey(submitter) {
+        if (!submitter || submitter.nodeType !== 1) {
+            return '';
+        }
+        return (submitter.id || submitter.name || '') + '|' + (submitter.value || '');
+    }
+
+    function tooSoon(form, key) {
         var last = form.__hmisLastSubmit;
-        return last && (Date.now() - last) < WINDOW_MS;
+        return last && form.__hmisLastKey === key && (Date.now() - last) < WINDOW_MS;
     }
 
     // Normal submit (button click, Enter key)
@@ -30,12 +37,14 @@
         if (!isGuarded(form)) {
             return;
         }
-        if (tooSoon(form)) {
+        var key = controlKey(event.submitter);
+        if (tooSoon(form, key)) {
             event.preventDefault();
             event.stopImmediatePropagation();
             return;
         }
         form.__hmisLastSubmit = Date.now();
+        form.__hmisLastKey = key;
         // If another handler cancels this submit, it must not count
         setTimeout(function () {
             if (event.defaultPrevented) {
@@ -48,10 +57,11 @@
     var nativeSubmit = HTMLFormElement.prototype.submit;
     HTMLFormElement.prototype.submit = function () {
         if (isGuarded(this)) {
-            if (tooSoon(this)) {
+            if (tooSoon(this, '')) {
                 return;
             }
             this.__hmisLastSubmit = Date.now();
+            this.__hmisLastKey = '';
         }
         return nativeSubmit.apply(this, arguments);
     };

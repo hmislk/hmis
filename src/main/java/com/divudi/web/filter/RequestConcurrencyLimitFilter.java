@@ -68,28 +68,31 @@ public class RequestConcurrencyLimitFilter implements Filter {
         }
         HttpServletRequest request = (HttpServletRequest) req;
         HttpServletResponse response = (HttpServletResponse) res;
-        RequestLimiterSettings.Snapshot cfg;
-        String path;
+        RequestLimiterSettings.Snapshot cfg = null;
+        String path = null;
+        boolean exempt = true;
         try {
             cfg = settings.get();
             path = pathOf(request);
-            if (isExempt(request, path)) {
-                chain.doFilter(req, res);
-                return;
-            }
+            exempt = isExempt(request, path);
         } catch (RuntimeException e) {
             // Fail open: a failure of the limiter itself never stops a request
             LOGGER.log(Level.WARNING, "Request limiter check failed; request let through", e);
+            exempt = true;
+        }
+        if (exempt) {
+            // The chain runs once, outside the limiter's own try block
             chain.doFilter(req, res);
             return;
         }
 
         boolean api = path.startsWith("/api/");
         InFlightLimiter limiter = api ? apis : pages;
-        String key;
-        int keyMax;
-        int poolMax;
-        String kind;
+        String key = null;
+        int keyMax = 0;
+        int poolMax = 0;
+        String kind = null;
+        boolean classified = false;
         try {
             if (api) {
                 key = apiKey(request, cfg);
@@ -110,21 +113,24 @@ public class RequestConcurrencyLimitFilter implements Filter {
                 }
                 poolMax = cfg.pagesApp;
             }
+            classified = true;
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "Request limiter classification failed; request let through", e);
+        }
+        if (!classified) {
             chain.doFilter(req, res);
             return;
         }
 
         boolean enforcePool = cfg.rejectExcess && cfg.rejectAtApplicationLimit;
         InFlightLimiter.Result result = limiter.tryAcquire(key, keyMax, poolMax, enforcePool);
-        if (result == InFlightLimiter.Result.ACQUIRED_OVER_POOL_LIMIT) {
-            // Application ceiling is in log-only mode: count it, log it, let it run
-            logRefusal(request, key, kind, true, false);
-        }
         if (result == InFlightLimiter.Result.KEY_LIMIT || result == InFlightLimiter.Result.POOL_LIMIT) {
             boolean poolHit = result == InFlightLimiter.Result.POOL_LIMIT;
-            logRefusal(request, key, kind, poolHit, cfg.rejectExcess);
+            try {
+                logRefusal(request, key, kind, poolHit, cfg.rejectExcess);
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Request limiter logging failed", e);
+            }
             if (cfg.rejectExcess) {
                 reject(request, response, path, api, poolHit, poolHit ? "application" : kind, cfg.retryAfterSeconds);
                 return;
@@ -136,6 +142,14 @@ public class RequestConcurrencyLimitFilter implements Filter {
         Release release = new Release(limiter, key);
         boolean handedOver = false;
         try {
+            if (result == InFlightLimiter.Result.ACQUIRED_OVER_POOL_LIMIT) {
+                // Application ceiling is in log-only mode: count it, log it, let it run
+                try {
+                    logRefusal(request, key, kind, true, false);
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Request limiter logging failed", e);
+                }
+            }
             chain.doFilter(req, res);
             if (request.isAsyncStarted()) {
                 try {
@@ -215,6 +229,10 @@ public class RequestConcurrencyLimitFilter implements Filter {
         if (path.startsWith("/javax.faces.resource/") || path.startsWith("/resources/")
                 || path.startsWith("/omnifaces.push/") || path.startsWith("/ws/") || path.startsWith("/image")) {
             return true;
+        }
+        if (path.startsWith("/api/")) {
+            // API paths are always counted, whatever their suffix
+            return false;
         }
         String lower = path.toLowerCase(Locale.ROOT);
         for (String ext : STATIC_EXTENSIONS) {
@@ -343,8 +361,12 @@ public class RequestConcurrencyLimitFilter implements Filter {
         String user = null;
         HttpSession session = request.getSession(false);
         if (session != null) {
-            Object attribute = session.getAttribute(USER_ATTRIBUTE);
-            user = attribute == null ? null : String.valueOf(attribute);
+            try {
+                Object attribute = session.getAttribute(USER_ATTRIBUTE);
+                user = attribute == null ? null : String.valueOf(attribute);
+            } catch (IllegalStateException e) {
+                // The session was invalidated meanwhile: log without a user name
+            }
         }
         LOGGER.log(Level.WARNING, "Request limiter {0}: limit by {1}, key {2}, user {3}, method {4}, path {5}",
                 new Object[]{enforced ? "refused a request" : "would refuse a request (log only)",
