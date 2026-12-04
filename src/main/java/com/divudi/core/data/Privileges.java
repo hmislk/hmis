@@ -1317,6 +1317,9 @@ public enum Privileges {
     PatientComplaintHandle("Patient Complaints - Handle (view register, assign, respond, change status, close)"),
     PatientComplaintCreate("Patient Complaints - Record On-site Complaint"),
     //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
+    LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
+    //</editor-fold>
     ;
 
     private final String label;
