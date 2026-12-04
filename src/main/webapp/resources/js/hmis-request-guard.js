@@ -26,6 +26,27 @@
         return (submitter.id || submitter.name || '') + '|' + (submitter.value || '');
     }
 
+    // Key for a script submit. The source control is not known, but the link adds
+    // its parameters to the form just before submit(): PrimeFaces adds inputs with
+    // class "ui-submit-param"; Mojarra (h:commandLink) adds a hidden input named by
+    // the link clientId. Skip JSF state fields and the form's own marker field.
+    function paramKey(form) {
+        var parts = [];
+        var inputs = form.querySelectorAll('input.ui-submit-param, input[type=hidden]');
+        for (var i = 0; i < inputs.length; i++) {
+            var input = inputs[i];
+            var name = input.name || '';
+            var isParam = input.className.indexOf('ui-submit-param') >= 0;
+            if (!name || (!isParam && (name.indexOf('javax.faces.') === 0 || name === form.id))) {
+                continue;
+            }
+            if (isParam || document.getElementById(name)) {
+                parts.push(name + '=' + input.value);
+            }
+        }
+        return parts.sort().join('&');
+    }
+
     function tooSoon(form, key) {
         var last = form.__hmisLastSubmit;
         return last && form.__hmisLastKey === key && (Date.now() - last) < WINDOW_MS;
@@ -57,11 +78,12 @@
     var nativeSubmit = HTMLFormElement.prototype.submit;
     HTMLFormElement.prototype.submit = function () {
         if (isGuarded(this)) {
-            if (tooSoon(this, '')) {
+            var key = paramKey(this);
+            if (tooSoon(this, key)) {
                 return;
             }
             this.__hmisLastSubmit = Date.now();
-            this.__hmisLastKey = '';
+            this.__hmisLastKey = key;
         }
         return nativeSubmit.apply(this, arguments);
     };
