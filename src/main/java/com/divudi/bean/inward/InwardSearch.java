@@ -1296,6 +1296,13 @@ public class InwardSearch implements Serializable {
                 return;
             }
 
+            if (hasPaidCreditCompanyBill(getBill())) {
+                JsfUtil.addErrorMessage("Cannot cancel: a credit company has paid against this final bill");
+                return;
+            }
+
+            retireCreditCompanyBills(getBill());
+
             CancelledBill cb = createCancelBill();
             //Copy & paste
             if (cb.getId() == null) {
@@ -1324,6 +1331,38 @@ public class InwardSearch implements Serializable {
             return;
         }
 
+    }
+
+    private List<Bill> fetchCreditCompanyBills(Bill finalBill) {
+        String jpql = "select b from Bill b where b.referenceBill.id = :billId and b.billTypeAtomic = :bta"
+                + " and b.retired = false and (b.cancelled = false or b.cancelled is null)";
+        Map<String, Object> params = new HashMap<>();
+        params.put("billId", finalBill.getId());
+        params.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        return getBillFacade().findByJpql(jpql, params);
+    }
+
+    private boolean hasPaidCreditCompanyBill(Bill finalBill) {
+        for (Bill ccBill : fetchCreditCompanyBills(finalBill)) {
+            if (Math.abs(ccBill.getPaidAmount()) > 0.005) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A retired or cancelled final bill version no longer claims anything from
+     * the credit company, so its commitment bills must not stay selectable for
+     * settlement or be listed by reports that do not check the version.
+     */
+    private void retireCreditCompanyBills(Bill finalBill) {
+        for (Bill ccBill : fetchCreditCompanyBills(finalBill)) {
+            ccBill.setRetired(true);
+            ccBill.setRetirer(sessionController.getLoggedUser());
+            ccBill.setRetiredAt(new Date());
+            getBillFacade().edit(ccBill);
+        }
     }
 
     public void cancelProvisionalBillPayment() {
