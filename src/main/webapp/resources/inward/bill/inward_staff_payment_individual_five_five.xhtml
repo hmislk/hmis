@@ -1,0 +1,251 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:cc="http://xmlns.jcp.org/jsf/composite"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:p="http://primefaces.org/ui">
+
+    <!--
+        Inward doctor payment, Print Individual on 5x5 paper: one voucher per BHT with the columns
+        BHT, patient name, surgery name and amount (#26545). Built from the OPD component
+        staff_payment_individual_five_five, which is not changed.
+    -->
+
+    <!-- INTERFACE -->
+    <cc:interface>
+        <cc:attribute name="controller" required="true" />
+        <cc:attribute name="bill" type="com.divudi.core.entity.Bill" required="true" />
+        <cc:attribute name="dup" type="java.lang.Boolean" />
+        <!-- true: pre-printed paper (no header, top space from the config key); false: blank paper (header printed) -->
+        <cc:attribute name="prePrinted" type="java.lang.Boolean" default="false" />
+    </cc:interface>
+
+    <!-- IMPLEMENTATION -->
+    <cc:implementation>
+        <h:outputStylesheet library="css" name="opd_five_five.css" />
+        <h:panelGroup id="gpInwardIndividualVouchersFiveFive" layout="block">
+            <style>
+                @media screen{
+                    .fiveinchbill {
+                        width: 20cm!important;
+                        height: auto!important;
+                    }
+                }
+            </style>
+        <style>
+            .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
+            .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
+            .inwardFiveFiveCompact .mt-3 { margin-top: 0.15cm !important; }
+            @media print { .fiveinchbill.inwardFiveFiveCompact { height: auto !important; min-height: 0 !important; } }
+            .inwardFiveFiveCompact .inwardIndividualTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
+            .inwardFiveFiveCompact .inwardIndividualTable th, .inwardFiveFiveCompact .inwardIndividualTable td { padding: 1px 3px !important; word-wrap: break-word; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(1), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(1) { width: 22% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(2), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(2) { width: 28% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(3), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(3) { width: 32% !important; }
+            .inwardFiveFiveCompact .inwardIndividualTable th:nth-child(4), .inwardFiveFiveCompact .inwardIndividualTable td:nth-child(4) { width: 18% !important; text-align: right; white-space: nowrap; }
+        </style>
+
+            <!-- One voucher per BHT -->
+            <ui:repeat value="#{cc.attrs.controller.individualVoucherGroups}" var="vg">
+                <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;">
+                    <div style="margin-left: 5%; margin-right: 5%">
+
+                        <h:panelGroup rendered="#{cc.attrs.prePrinted}">
+                            <div style="height: #{pharmacyConfigController.inwardFiveFiveTopOffset};"></div>
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{not cc.attrs.prePrinted}">
+                            <div class="institutionName">
+                                <h:outputText value="#{cc.attrs.bill.department.printingName}" />
+                            </div>
+                        </h:panelGroup>
+
+                        <div class="h6 my-2" style="text-align: center; font-weight: bold;">
+                            <h:outputText value="PAYMENT VOUCHER : " />
+                            <h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;"/>
+                            <br/>
+                            <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                        </div>
+
+                        <div class="billline"><hr/></div>
+
+                        <div class="billDetailsFiveFive">
+                            <div class="d-flex gap-2">
+                                <h:outputText value="Date : " />
+                                <h:outputText value="#{cc.attrs.bill.billDate}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                                </h:outputText>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <h:outputText value="Bill No : " />
+                                <h:outputText value="#{cc.attrs.bill.deptId}"  />
+                            </div>
+                        </div>
+
+                        <div class="billline"><hr/></div>
+
+                        <div class="billDetailsFiveFive">
+                            <h:dataTable value="#{vg.billItems}" var="bip" styleClass="inwardIndividualTable">
+
+                                <h:column>
+                                    <f:facet name="header">
+                                        <h:outputText value="BHT"/>
+                                    </f:facet>
+                                    <h:outputText value="#{bip.paidForBillFee.bill.patientEncounter.bhtNo}" />
+                                </h:column>
+
+                                <h:column>
+                                    <f:facet name="header">
+                                        <h:outputText value="Patient"/>
+                                    </f:facet>
+                                    <h:outputText value="#{vg.displayName}" />
+                                </h:column>
+
+                                <h:column>
+                                    <f:facet name="header">
+                                        <h:outputText value="Surgery"/>
+                                    </f:facet>
+                                    <h:outputText value="#{empty bip.referanceBillItem.bill.procedure.item.name ? bip.paidForBillFee.bill.procedure.item.name : bip.referanceBillItem.bill.procedure.item.name}" />
+                                </h:column>
+
+                                <h:column>
+                                    <f:facet name="header">
+                                        <h:outputText value="Amount"/>
+                                    </f:facet>
+                                    <h:outputText value="#{bip.netValue}">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </h:column>
+
+                            </h:dataTable>
+                        </div>
+
+                        <div class="billline"><hr/></div>
+
+                        <!-- BHT subtotal (item values are stored positive) -->
+                        <table style="width: 100%;">
+                            <tr>
+                                <td class="totalsBlock" style="text-align: left; width: 60%; font-weight: bold;">
+                                    <h:outputText value="Total" />
+                                </td>
+                                <td class="totalsBlock" style="text-align: right!important; width: 40%; font-weight: bold;">
+                                    <h:outputText value="#{vg.subtotal}">
+                                        <f:convertNumber pattern="#,##0.00" />
+                                    </h:outputText>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <div class="billline"><hr/></div>
+
+                        <div class="footer" style="margin-top: #{pharmacyConfigController.inwardFiveFiveSignatureSpace};">
+                            <div class="row">
+                                <div class="col-4">
+                                    <h:outputText value="--------------------------" /><br/>
+                                    <h:outputText value="Cashier : #{cc.attrs.bill.creater.webUserPerson.name}" />
+                                </div>
+                                <div class="col-4">
+                                    <br/>
+                                    <h:outputText value="Payment Received" />
+                                </div>
+                                <div class="col-4">
+                                    <h:outputText value="--------------------------" /><br/>
+                                    <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" />
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </ui:repeat>
+
+            <!-- Final summary page (grand totals; bill totals are stored negative) -->
+            <div class="fiveinchbill inwardFiveFiveCompact">
+                <div style="margin-left: 5%; margin-right: 5%">
+
+                    <h:panelGroup rendered="#{cc.attrs.prePrinted}">
+                        <div style="height: #{pharmacyConfigController.inwardFiveFiveTopOffset};"></div>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{not cc.attrs.prePrinted}">
+                        <div class="institutionName">
+                            <h:outputText value="#{cc.attrs.bill.department.printingName}" />
+                        </div>
+                    </h:panelGroup>
+
+                    <div class="h6 my-2" style="text-align: center; font-weight: bold;">
+                        <h:outputText value="PAYMENT VOUCHER - SUMMARY" />
+                        <h:outputText value="(#{cc.attrs.bill.deptId})" class="mx-2" />
+                        <br/>
+                        <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    </div>
+
+                    <div class="billline"><hr/></div>
+
+                    <div class="billDetailsFiveFive">
+                        <div class="d-flex gap-2">
+                            <h:outputText value="Doctor : " />
+                            <h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" />
+                        </div>
+                    </div>
+
+                    <div class="billline"><hr/></div>
+
+                    <table style="width: 100%;">
+                        <tr>
+                            <td class="totalsBlock" style="text-align: left; width: 60%; font-weight: bold;">
+                                <h:outputText value="Gross Total" />
+                            </td>
+                            <td class="totalsBlock" style="text-align: right!important; width: 40%; font-weight: bold;">
+                                <h:outputText value="#{-cc.attrs.bill.total}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="totalsBlock" style="text-align: left; width: 60%; font-weight: bold;">
+                                <h:outputText value="Withholding Tax" />
+                            </td>
+                            <td class="totalsBlock" style="text-align: right!important; width: 40%; font-weight: bold;">
+                                <h:outputText value="#{-cc.attrs.bill.tax}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="totalsBlock" style="text-align: left; width: 60%; font-weight: bold;">
+                                <h:outputText value="Net Total" />
+                            </td>
+                            <td class="totalsBlock" style="text-align: right!important; width: 40%; font-weight: bold;">
+                                <h:outputText value="#{-cc.attrs.bill.netTotal}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <div class="billline"><hr/></div>
+
+                    <div class="footer" style="margin-top: #{pharmacyConfigController.inwardFiveFiveSignatureSpace};">
+                        <div class="row">
+                            <div class="col-4">
+                                <h:outputText value="--------------------------" /><br/>
+                                <h:outputText value="Cashier : #{cc.attrs.bill.creater.webUserPerson.name}" />
+                            </div>
+                            <div class="col-4">
+                                <br/>
+                                <h:outputText value="Payment Received" />
+                            </div>
+                            <div class="col-4">
+                                <h:outputText value="--------------------------" /><br/>
+                                <h:outputText value="Professional : #{cc.attrs.bill.toStaff.person.nameWithTitle}" />
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+        </h:panelGroup>
+    </cc:implementation>
+</html>
