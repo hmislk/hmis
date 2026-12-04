@@ -556,7 +556,7 @@
                           closeOnEscape="true">
 
                     <p:ajax event="close" listener="#{pharmacyConfigController.clearInwardPaperConfigRejected}" process="@this" />
-                    <p:ajax event="open" listener="#{pharmacyConfigController.loadCurrentConfig}" update=":#{p:resolveFirstComponentWithId('inwardDoctorPaymentCheckboxes',view).clientId}" process="@this" />
+                    <p:ajax event="open" listener="#{pharmacyConfigController.onInwardPaperConfigDialogOpen}" update=":#{p:resolveFirstComponentWithId('inwardDoctorPaymentCheckboxes',view).clientId}" process="@this" />
 
                     <h:form id="inwardDoctorPaymentConfigForm">
                         <h:panelGroup id="inwardDoctorPaymentCheckboxes" layout="block">
@@ -623,7 +623,7 @@
                                 <small class="form-text text-muted d-block">Space above the signature lines on the 5x5 pre-printed and blank papers, for example 2cm.</small>
                             </div>
                         </h:panelGroup>
-                        <p:messages id="inwardDoctorPaymentConfigMessages" showDetail="true" closable="true" />
+                        <p:messages id="inwardDoctorPaymentConfigMessages" showDetail="false" closable="true" />
                         <div class="d-flex gap-2">
                             <p:commandButton title="Save the paper settings"
                                 value="Apply &amp; Close"

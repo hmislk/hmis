@@ -1027,6 +1027,13 @@ public class PharmacyConfigController implements Serializable {
         return inwardPaperConfigRejected;
     }
 
+    /** Dialog open: reload the saved values, but keep the user's entries after a rejected save. */
+    public void onInwardPaperConfigDialogOpen() {
+        if (!inwardPaperConfigRejected) {
+            loadCurrentConfig();
+        }
+    }
+
     public void clearInwardPaperConfigRejected() {
         inwardPaperConfigRejected = false;
     }
