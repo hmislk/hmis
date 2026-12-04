@@ -276,6 +276,11 @@ public class PaymentSchemeController implements Serializable {
             return;
         }
 
+        if (getCurrent().getMinimumBillValue() != null && getCurrent().getMinimumBillValue() < 0) {
+            JsfUtil.addErrorMessage("Minimum Bill Value to Qualify cannot be below 0");
+            return;
+        }
+
         if (getCurrent().getId() != null && getCurrent().getId() > 0) {
             getFacade().edit(paymentScheme);
             JsfUtil.addSuccessMessage("Updated Successfully.");

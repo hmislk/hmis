@@ -10,6 +10,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -31,6 +32,12 @@ public class ApplicationErrorService {
 
     /** Same user, page and exception inside this window count as one record. */
     public static final long REPEAT_WINDOW_MILLIS = 60_000L;
+
+    /** At most one support email in this time, for the whole application. */
+    public static final long EMAIL_INTERVAL_MILLIS = 60_000L;
+
+    /** Shared by all bean instances of this server. */
+    private static final AtomicLong LAST_EMAIL_QUEUED_AT = new AtomicLong(Long.MIN_VALUE);
 
     @EJB
     private ApplicationErrorFacade applicationErrorFacade;
@@ -158,11 +165,21 @@ public class ApplicationErrorService {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public AppEmail queueSupportEmail(String referenceNo) {
+        boolean claimed = false;
+        long claimedAt = 0L;
+        long previous = Long.MIN_VALUE;
         try {
             String to = configOptionApplicationController.getShortTextValueByKeyReadOnly(SUPPORT_EMAIL_KEY, "");
             if (!isUsableAddress(to) || referenceNo == null || referenceNo.trim().isEmpty()) {
                 return null;
             }
+            claimedAt = System.currentTimeMillis();
+            previous = LAST_EMAIL_QUEUED_AT.get();
+            if (!tryClaimEmailSlot(LAST_EMAIL_QUEUED_AT, claimedAt)) {
+                LOGGER.log(Level.INFO, "Support email not queued: the limit of one per {0} seconds is reached", EMAIL_INTERVAL_MILLIS / 1000);
+                return null;
+            }
+            claimed = true;
             AppEmail email = new AppEmail();
             email.setCreatedAt(new Date());
             email.setReceipientEmail(to.trim());
@@ -173,6 +190,9 @@ public class ApplicationErrorService {
             emailFacade.create(email);
             return email;
         } catch (Throwable t) {
+            if (claimed) {
+                releaseEmailSlot(LAST_EMAIL_QUEUED_AT, claimedAt, previous);
+            }
             try {
                 LOGGER.log(Level.WARNING, "Could not queue the support email for an error report", t);
             } catch (Throwable ignored) {
@@ -180,6 +200,22 @@ public class ApplicationErrorService {
             }
             return null;
         }
+    }
+
+    /** True when an email may be queued at nowMillis, given the time of the last one. */
+    static boolean isEmailAllowed(long nowMillis, long lastMillis) {
+        return lastMillis == Long.MIN_VALUE || nowMillis - lastMillis >= EMAIL_INTERVAL_MILLIS || nowMillis < lastMillis;
+    }
+
+    /** Takes the slot with compareAndSet; only one of many concurrent callers wins. */
+    static boolean tryClaimEmailSlot(AtomicLong last, long nowMillis) {
+        long prev = last.get();
+        return isEmailAllowed(nowMillis, prev) && last.compareAndSet(prev, nowMillis);
+    }
+
+    /** Gives the slot back when the email was not saved; does nothing if a later claim replaced it. */
+    static void releaseEmailSlot(AtomicLong last, long claimedAt, long previous) {
+        last.compareAndSet(claimedAt, previous);
     }
 
     /** One address, no spaces, no line breaks or separators (blocks header injection). */

@@ -20,11 +20,10 @@
                     class="w-100">
 
                     <f:facet name="header" >
-                        <div class="row">
-                            <div class="text-start col-3" >
-                                <h:outputLabel value="GRN Return" ></h:outputLabel>
-                            </div>
-                            <div class="text-end col-9" >
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fas fa-undo" />
+                                <h:outputText value="GRN Return" />
                                 <p:commandButton
                                     rendered="#{webUserController.hasPrivilege('Admin')}"
                                     value="Config"
@@ -32,32 +31,34 @@
                                     title="Page Configuration Management"
                                     action="#{pageAdminController.navigateToPageAdmin('pharmacy/pharmacy_grn_return_form')}"
                                     ajax="false"
-                                    styleClass="ui-button-secondary ms-5">
+                                    styleClass="ui-button-secondary ui-button-outlined">
                                 </p:commandButton>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
                                 <p:commandButton
                                     value="List GRNs To Create a new Return"
                                     action="#{grnReturnWorkflowController.navigateToCreateGrnReturn}"
                                     ajax="false"
                                     icon="fas fa-plus-circle"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     rendered="#{webUserController.hasPrivilege('CreateGrnReturn')}"
                                     title="Create a new GRN Return Request">
                                 </p:commandButton>
-                                <p:commandButton 
-                                    value="List of GRN Returns to Finalize" 
+                                <p:commandButton
+                                    value="List of GRN Returns to Finalize"
                                     action="#{grnReturnWorkflowController.navigateToFinalizeGrnReturn}"
                                     ajax="false"
-                                    icon="fas fa-tasks" 
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    icon="fas fa-tasks"
+                                    class="ui-button-info ui-button-outlined"
                                     rendered="#{webUserController.hasPrivilege('FinalizeGrnReturn')}"
                                     title="Finalize GRN Return Requests">
                                 </p:commandButton>
-                                <p:commandButton 
-                                    value="List of GRN Returns To Approve" 
+                                <p:commandButton
+                                    value="List of GRN Returns To Approve"
                                     action="#{grnReturnWorkflowController.navigateToApproveGrnReturn}"
                                     ajax="false"
-                                    icon="fas fa-check-circle" 
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    icon="fas fa-check-circle"
+                                    class="ui-button-info ui-button-outlined"
                                     rendered="#{webUserController.hasPrivilege('ApproveGrnReturn')}"
                                     title="Approve GRN Return Requests">
                                 </p:commandButton>
@@ -72,6 +73,7 @@
                                 var="ph"
                                 value="#{grnReturnWorkflowController.billItems}"
                                 id="itemList"
+                                styleClass="p-datatable-sm"
                                 rowKey="#{ph.id != null ? ph.id : ph.hashCode()}"
                                 rowStyleClass="#{ph.retired ? 'd-none' : ''}">
 
@@ -271,6 +273,7 @@
                                 <p:column headerText="Action" width="3em" styleClass="text-center" exportable="false">
                                     <p:commandButton
                                         id="btnRemoveReturnItem"
+                                        rendered="#{grnReturnWorkflowController.currentBill.checkedBy eq null}"
                                         icon="fas fa-trash-alt"
                                         class="ui-button-danger ui-button-outlined"
                                         title="Remove this item from return"
@@ -329,6 +332,23 @@
                                                 icon="fas fa-check-circle"
                                                 onclick="return confirm('Are you sure you want to approve this GRN return? This will complete the return process.')"
                                                 class="ui-button-success mx-1"
+                                                rendered="#{grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')}">
+                                            </p:commandButton>
+                                            <p:inputText
+                                                id="txtSendBackReason"
+                                                value="#{grnReturnWorkflowController.sendBackReason}"
+                                                placeholder="Reason to send back"
+                                                maxlength="200"
+                                                class="mx-1"
+                                                rendered="#{grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')}" />
+                                            <p:commandButton
+                                                id="btnSendBack"
+                                                value="Send back"
+                                                action="#{grnReturnWorkflowController.sendBack}"
+                                                ajax="false"
+                                                icon="fas fa-undo"
+                                                onclick="return confirm('Send this GRN return back to the requester for editing? It must be finalized again before approval.')"
+                                                class="ui-button-warning mx-1"
                                                 rendered="#{grnReturnWorkflowController.currentBill.checkedBy ne null and (grnReturnWorkflowController.currentBill.completed eq false or grnReturnWorkflowController.currentBill.completed eq null) and webUserController.hasPrivilege('ApproveGrnReturn')}">
                                             </p:commandButton>
                                             <p:commandButton
