@@ -1393,6 +1393,16 @@ public abstract class AbstractFacade<T> {
         }
     }
 
+    /** Single count result; any query failure propagates (findLongByJpql returns 0 instead). */
+    public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
+        TypedQuery<Long> qry = getEntityManager().createQuery(jpql, Long.class);
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            qry.setParameter(entry.getKey(), entry.getValue());
+        }
+        Long n = qry.getSingleResult();
+        return n == null ? 0L : n;
+    }
+
     public Date findDateByJpql(String jpql, Map<String, Object> parameters) {
         return findDateByJpql(jpql, parameters, TemporalType.DATE);
     }
