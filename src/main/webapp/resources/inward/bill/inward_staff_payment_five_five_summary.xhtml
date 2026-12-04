@@ -25,6 +25,7 @@
             .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
             .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
             .inwardFiveFiveCompact .mt-3 { margin-top: 0.15cm !important; }
+            .inwardFiveFiveCompact td, .inwardFiveFiveCompact th { padding-top: 1px !important; padding-bottom: 1px !important; line-height: 1.2 !important; }
         </style>
         <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;" >
             <div style="margin-left: 5%; margin-right: 5%">
@@ -35,7 +36,7 @@
 
                 <!-- Blank paper: the header is printed -->
                 <h:panelGroup rendered="#{not cc.attrs.prePrinted}">
-                    <div style="height: 1cm;" />
+                    <div style="height: 0.3cm;" />
                 </h:panelGroup>
 
                 <h:panelGroup rendered="#{not cc.attrs.prePrinted}">
@@ -185,11 +186,11 @@
                     </div>
                 </div>
 
-                <div class="footer" style="text-align: center;">
-                    <br/>
-                    <h:outputLabel value="#{sessionController.userPreference.pharmacyBillFooter}"/>
-                    <br/>
-                </div>
+                <h:panelGroup rendered="#{not empty sessionController.userPreference.pharmacyBillFooter}">
+                    <div class="footer" style="text-align: center; margin-top: 0.1cm;">
+                        <h:outputLabel value="#{sessionController.userPreference.pharmacyBillFooter}"/>
+                    </div>
+                </h:panelGroup>
             </div>
         </div>
     </cc:implementation>

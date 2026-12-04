@@ -1033,7 +1033,7 @@ public class PharmacyConfigController implements Serializable {
         String topOffset = inwardFiveFiveTopOffsetSetting == null ? "" : inwardFiveFiveTopOffsetSetting.trim().toLowerCase();
         String signatureSpace = inwardFiveFiveSignatureSpaceSetting == null ? "" : inwardFiveFiveSignatureSpaceSetting.trim().toLowerCase();
         if (!isSafeCssLength(topOffset)) {
-            JsfUtil.addErrorMessage("The top offset must be a length in in, mm or cm, for example 2.5in, 63mm or 6cm.");
+            JsfUtil.addErrorMessage("The top offset must be a length in in, mm or cm, for example 2.5cm, 63mm or 1in.");
             return;
         }
         if (!isSafeCssLength(signatureSpace)) {
@@ -2194,7 +2194,7 @@ public class PharmacyConfigController implements Serializable {
     private static final java.util.regex.Pattern SAFE_CSS_LENGTH
             = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
 
-    /** True only for a short CSS length in in, mm or cm, for example 2.5in, 63mm or 6cm. */
+    /** True only for a short CSS length in in, mm or cm, for example 2.5cm, 63mm or 1in. */
     public static boolean isSafeCssLength(String value) {
         return value != null && SAFE_CSS_LENGTH.matcher(value).matches();
     }

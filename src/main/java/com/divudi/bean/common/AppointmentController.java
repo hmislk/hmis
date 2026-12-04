@@ -1246,7 +1246,7 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     /**
      * Config key: distance from the top of the page where printing starts on
      * pre-printed five-five paper. Only a CSS length in in, mm or cm is used
-     * (for example 1.5in, 38mm or 2cm); anything else falls back to 1.5in.
+     * (for example 2.5cm, 38mm or 1.5in); anything else falls back to 1.5in.
      */
     public static final String KEY_APPOINTMENT_BILL_TOP_OFFSET
             = "Inward Appointment Bill - Five Five Pre-Printed Top Offset";

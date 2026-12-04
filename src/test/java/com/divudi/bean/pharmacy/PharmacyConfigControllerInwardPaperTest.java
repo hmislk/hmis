@@ -12,6 +12,7 @@ class PharmacyConfigControllerInwardPaperTest {
         assertTrue(PharmacyConfigController.isSafeCssLength("2.5in"));
         assertTrue(PharmacyConfigController.isSafeCssLength("63mm"));
         assertTrue(PharmacyConfigController.isSafeCssLength("6cm"));
+        assertTrue(PharmacyConfigController.isSafeCssLength("2.5cm"));
     }
 
     @Test
@@ -30,5 +31,6 @@ class PharmacyConfigControllerInwardPaperTest {
         assertEquals("1.5in", PharmacyConfigController.safeCssLengthOrDefault("bad", "1.5in"));
         assertEquals("1.5in", PharmacyConfigController.safeCssLengthOrDefault(null, "1.5in"));
         assertEquals("2.5in", PharmacyConfigController.safeCssLengthOrDefault(" 2.5IN ", "1.5in"));
+        assertEquals("2.5cm", PharmacyConfigController.safeCssLengthOrDefault(" 2.5CM ", "1.5in"));
     }
 }
