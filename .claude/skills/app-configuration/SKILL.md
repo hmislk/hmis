@@ -71,7 +71,7 @@ For complete reference, read:
 
 ## From CLAUDE.md (moved detail)
 
-Live config: apply agreed values exactly, check the deployed branch has the code, then verify a newly created record, not the config row.
+Live config: apply the value exactly, check the deployed branch has the code, then verify a newly created record, not the config row.
 
 ## Changing production settings
 
