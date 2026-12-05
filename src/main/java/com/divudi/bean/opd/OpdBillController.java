@@ -2756,6 +2756,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return null;
     }
 
+    /** True when the patient's loyalty points balance is shown on the payment step. */
+    public boolean isLoyaltyBalanceVisible() {
+        return loyaltyPointService.isBalanceShown(getPatient());
+    }
+
+    /** The patient's loyalty points balance for the payment step; read from the ledger on each render. */
+    public String getLoyaltyBalanceText() {
+        return loyaltyPointService.balanceText(getPatient());
+    }
+
     private void finishPointsAfterSettle(LoyaltyPointEntry pointsTake, boolean settled) {
         if (pointsTake == null) {
             return;

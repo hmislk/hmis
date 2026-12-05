@@ -95,6 +95,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
 
     @javax.ejb.EJB
     private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
 
     // <editor-fold defaultstate="collapsed" desc="EJBs">
     @EJB
@@ -1723,6 +1725,11 @@ public class BillPackageController implements Serializable, ControllerWithPatien
 
     private boolean performErrorChecks() {
         if (checkPatientDetails()) {
+            return true;
+        }
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
             return true;
         }
         BillValidation bv = paymentService.checkForErrorsInPaymentDetailsForInBills(getPaymentMethod(), getPaymentMethodData(), netTotal, getPatient(), sessionController.getDepartment());

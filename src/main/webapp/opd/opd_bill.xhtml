@@ -484,6 +484,10 @@
                                                     <h:outputLabel value=" : " class="mx-3" rendered="#{opdBillController.patient.person.membershipScheme ne null}"/>
                                                     <h:outputText value="#{opdBillController.patient.person.membershipScheme.name}"  rendered="#{opdBillController.patient.person.membershipScheme ne null}"/>
 
+                                                    <h:outputLabel value="Loyalty Points" class="mx-3" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
+                                                    <h:outputLabel value=" : " class="mx-3" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
+                                                    <h:outputText id="loyaltyBalanceView" value="#{opdBillController.loyaltyBalanceText}" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
+
                                                     <h:outputLabel value="Discount Scheme " class="mx-3"  rendered="#{opdBillController.patient.person.membershipScheme.paymentScheme ne null}"/>
                                                     <h:outputLabel value=" : " class="mx-3"  rendered="#{opdBillController.patient.person.membershipScheme.paymentScheme ne null}"/>
                                                     <h:outputText value="#{opdBillController.patient.person.membershipScheme.paymentScheme.name}"   rendered="#{opdBillController.patient.person.membershipScheme.paymentScheme ne null}"/>
@@ -1205,6 +1209,7 @@
                                             <h:panelGrid columns="3" class="m-1 w-100">
                                                 <p:commandButton 
                                                     value="Settle"
+                                                    title="Settle this OPD bill"
                                                     style="float: right;"
                                                     ajax="false"
                                                     icon="fa fa-check"
@@ -1219,18 +1224,20 @@
                                                 <p:commandButton 
                                                     style="float: right;"
                                                     value="Lookup" 
+                                                    title="Look up another patient"
                                                     ajax="false"
                                                     icon="fa fa-search"
-                                                    class="ui-button-warning mx-1 w-100" 
+                                                    class="ui-button-info ui-button-outlined mx-1 w-100" 
                                                     action="#{opdBillController.navigateToSearchPatients()}" 
                                                     >
                                                 </p:commandButton>
                                                 <p:commandButton 
                                                     style="float: right;"
                                                     value="Profile" 
+                                                    title="Open the patient profile"
                                                     ajax="false"
                                                     icon="fa fa-user"
-                                                    class="ui-button-warning  w-100" 
+                                                    class="ui-button-info ui-button-outlined w-100" 
                                                     action="#{patientController.navigateToOpdPatientProfile()}" 
                                                     >
                                                     <f:setPropertyActionListener 
@@ -1241,6 +1248,15 @@
                                             </h:panelGrid>
                                         </div>
                                     </div>
+
+                                    <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
+                                        <div class="col-5">
+                                            <h:outputLabel value="Patient Points balance" />
+                                        </div>
+                                        <div class="col-7">
+                                            <h:outputText id="loyaltyBalance" value="#{opdBillController.loyaltyBalanceText}" style="font-weight: bold;" />
+                                        </div>
+                                    </h:panelGroup>
 
                                     <div>
                                         <h:panelGroup id="paymentDetails"  >

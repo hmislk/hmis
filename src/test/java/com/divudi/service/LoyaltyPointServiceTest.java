@@ -1,6 +1,13 @@
 package com.divudi.service;
 
+import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.data.dataStructure.PaymentMethodData;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -64,5 +71,47 @@ class LoyaltyPointServiceTest {
     @Test
     void giveBackForAnAmountAboveTheBillIsAllPoints() {
         assertEquals(1100L, LoyaltyPointService.pointsGivenBackForReturn(1100L, 1000.0, 1500.0));
+    }
+
+    @Test
+    void pointsRefundIsRefusedWhenNoPointsAreStillSpent() {
+        assertNotNull(LoyaltyPointService.pointsRefundRefusal(true, true, 0L));
+        assertNull(LoyaltyPointService.pointsRefundRefusal(true, true, 500L));
+    }
+
+    @Test
+    void pointsRefundRuleDoesNothingWhenOffOrNotRefundedInPoints() {
+        assertNull(LoyaltyPointService.pointsRefundRefusal(false, true, 0L));
+        assertNull(LoyaltyPointService.pointsRefundRefusal(true, false, 0L));
+    }
+
+    @Test
+    void detectsPatientPointsAlone() {
+        assertTrue(LoyaltyPointService.usesPatientPoints(PaymentMethod.PatientPoints, null));
+        assertFalse(LoyaltyPointService.usesPatientPoints(PaymentMethod.Cash, null));
+        assertFalse(LoyaltyPointService.usesPatientPoints(null, null));
+    }
+
+    @Test
+    void detectsPatientPointsInMultiplePaymentMethods() {
+        ComponentDetail cash = new ComponentDetail();
+        cash.setPaymentMethod(PaymentMethod.Cash);
+        ComponentDetail points = new ComponentDetail();
+        points.setPaymentMethod(PaymentMethod.PatientPoints);
+        ComponentDetail multiple = new ComponentDetail();
+        multiple.getMultiplePaymentMethodComponentDetails().add(cash);
+        PaymentMethodData data = new PaymentMethodData();
+        data.setPaymentMethodMultiple(multiple);
+        assertFalse(LoyaltyPointService.usesPatientPoints(PaymentMethod.MultiplePaymentMethods, data));
+        multiple.getMultiplePaymentMethodComponentDetails().add(points);
+        assertTrue(LoyaltyPointService.usesPatientPoints(PaymentMethod.MultiplePaymentMethods, data));
+        assertFalse(LoyaltyPointService.usesPatientPoints(PaymentMethod.Cash, data));
+    }
+
+    @Test
+    void balanceIsFormatted() {
+        assertEquals("0 points", LoyaltyPointService.formatBalance(0L));
+        assertEquals("1 point", LoyaltyPointService.formatBalance(1L));
+        assertEquals("120 points", LoyaltyPointService.formatBalance(120L));
     }
 }
