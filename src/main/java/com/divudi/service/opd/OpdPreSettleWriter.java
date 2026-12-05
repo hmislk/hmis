@@ -74,6 +74,9 @@ public class OpdPreSettleWriter {
         if (saleBill == null || preBill == null) {
             throw new OpdPreSettleException("There is no bill to settle.");
         }
+        // First step, for every payment method: the patient may have been merged after the pre-bill was made (#26631).
+        refuseWhenRetiredInDatabase(saleBill.getPatient());
+        refuseWhenRetiredInDatabase(preBill.getPatient());
         if (request.getPaymentScheme() != null) {
             saleBill.setPaymentScheme(request.getPaymentScheme());
         }

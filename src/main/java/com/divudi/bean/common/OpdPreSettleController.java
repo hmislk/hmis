@@ -1014,6 +1014,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     public void settleOpdBatchBill() {
+        // First step, before any write: the patient may have been merged after the pre-bill was made (#26631).
+        if (patientRetiredOrUnchecked()) {
+            return;
+        }
         editingQty = null;
         if (getPreBill().getPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Please select the payment method");

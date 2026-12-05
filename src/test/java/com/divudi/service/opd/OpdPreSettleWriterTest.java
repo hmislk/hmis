@@ -152,6 +152,45 @@ class OpdPreSettleWriterTest {
     }
 
     @Test
+    void cashSettleOfRetiredPatient_isRefusedBeforeAnyWrite() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.retired = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        Bill sale = new BilledBill();
+        sale.setPatient(patient);
+        Bill pre = new PreBill();
+        pre.setPatient(patient);
+        OpdPreSettleRequest request = request(sale, pre, null); // no deposit use: the patients-to-save path is empty
+        OpdPreSettleWriter writer = writerWith(patientFacade);
+        RecordingBillFacade billFacade = (RecordingBillFacade) writer.billFacade;
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writer.settle(request));
+
+        assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, e.getMessage());
+        assertTrue(billFacade.created.isEmpty());
+        assertTrue(billFacade.edited.isEmpty());
+        assertTrue(patientFacade.edited.isEmpty());
+    }
+
+    @Test
+    void cashSettleWithFailedPatientCheck_isRefusedBeforeAnyWrite() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.fail = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        Bill sale = new BilledBill();
+        sale.setPatient(patient);
+        OpdPreSettleRequest request = request(sale, new PreBill(), null);
+        OpdPreSettleWriter writer = writerWith(patientFacade);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writer.settle(request));
+
+        assertEquals(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e.getMessage());
+        assertTrue(((RecordingBillFacade) writer.billFacade).created.isEmpty());
+    }
+
+    @Test
     void activePatientInTheDatabase_isWritten() {
         DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
         Patient patient = new Patient();
