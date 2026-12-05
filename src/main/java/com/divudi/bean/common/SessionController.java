@@ -1423,6 +1423,7 @@ public class SessionController implements Serializable, HttpSessionListener {
                     loadDashboards();
                     System.out.println("DEBUG: loadDashboards() took " + (System.currentTimeMillis() - dashboardStartTime) + "ms");
                     setLogged(true);
+                    markSessionUserForRequestLimiter(u);
                     setActivated(u.isActivated());
                     setRole(u.getRole());
 
@@ -1979,6 +1980,28 @@ public class SessionController implements Serializable, HttpSessionListener {
         paymentManagementAfterShiftStart = null;
         availableDepartmentTypesForPharmacyTransactions = null;
         twoFactorAuthController.resetForNewLogin();
+    }
+
+    /**
+     * Stores the login name on the HttpSession so the request limiter can name
+     * the user in its log lines. Called after the session id was renewed.
+     */
+    private void markSessionUserForRequestLimiter(WebUser u) {
+        try {
+            FacesContext ctx = FacesContext.getCurrentInstance();
+            if (ctx == null || u == null) {
+                return;
+            }
+            Object request = ctx.getExternalContext().getRequest();
+            if (request instanceof HttpServletRequest) {
+                HttpSession httpSession = ((HttpServletRequest) request).getSession(false);
+                if (httpSession != null) {
+                    httpSession.setAttribute(com.divudi.web.filter.RequestConcurrencyLimitFilter.USER_ATTRIBUTE, u.getName());
+                }
+            }
+        } catch (RuntimeException e) {
+            // Only used for log lines; a failure here must not affect the login
+        }
     }
 
     /**
