@@ -363,58 +363,56 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     }
 
     public void updateChangesReservation() {
-        if (reservation == null) {
-            JsfUtil.addErrorMessage("No Reservation Found");
-            return;
-        }
-
         if (currentAppointment == null) {
             JsfUtil.addErrorMessage("No Appointment Found");
             return;
         }
 
-        if (reservedRoom == null) {
-            JsfUtil.addErrorMessage("No Reserved Room Found");
+        // Only a room appointment has a reservation. Procedure, consultant and
+        // department appointments have none and save without room checks.
+        boolean roomAppointment = reservation != null && reservation.getId() != null;
+
+        boolean reservationChanged = roomAppointment
+                && InwardAppointmentUpdateRules.reservationChanged(
+                        reservation.getRoom(), reservedRoom,
+                        reservation.getReservedFrom(), reservedFromDate,
+                        reservation.getReservedTo(), reservedToDate);
+
+        String error = InwardAppointmentUpdateRules.validate(
+                roomAppointment,
+                reservedRoom != null,
+                reservedFromDate,
+                reservedToDate,
+                reservationChanged,
+                new Date(),
+                currentAppointment.getAppointmentDate() != null,
+                currentBill != null && currentBill.getReferredBy() != null,
+                isReferringDoctorOptional());
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
             return;
         }
 
-        if (reservedFromDate.before(new Date())) {
-            JsfUtil.addErrorMessage("Reserved From Date not Valid");
-            return;
-        }
+        if (roomAppointment && reservationChanged) {
+            Reservation res = checkRoomAvailability();
 
-        // reservedToDate is optional (#23618) - only validate it when set.
-        if (reservedToDate != null && reservedToDate.before(reservedFromDate)) {
-            JsfUtil.addErrorMessage("Reserved To Date not Valid");
-            return;
-        }
-
-        if (currentAppointment.getAppointmentDate() == null) {
-            JsfUtil.addErrorMessage("Appointment Date is Missing.");
-            return;
-        }
-
-        if (currentBill.getReferredBy() == null) {
-            JsfUtil.addErrorMessage("Referring Doctor is Missing.");
-            return;
-        }
-
-        Reservation res = checkRoomAvailability();
-
-        if (res != null) {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
-            String fDate = sdf.format(res.getReservedFrom());
-            // A conflicting reservation may itself have a null reservedTo (#23618).
-            Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
-            String tDate = sdf.format(resTo);
-            JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
-            return;
+            if (res != null) {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
+                String fDate = sdf.format(res.getReservedFrom());
+                // A conflicting reservation may itself have a null reservedTo (#23618).
+                Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
+                String tDate = sdf.format(resTo);
+                JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
+                return;
+            }
         }
 
         savePatient(patient);
         updateBill();
         updateAppointment();
-        updateReservation();
+        if (roomAppointment) {
+            updateReservation();
+        }
         JsfUtil.addSuccessMessage("Successfully Updated.");
     }
 
@@ -1246,7 +1244,7 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     /**
      * Config key: distance from the top of the page where printing starts on
      * pre-printed five-five paper. Only a CSS length in in, mm or cm is used
-     * (for example 1.5in, 38mm or 2cm); anything else falls back to 1.5in.
+     * (for example 2.5cm, 38mm or 1.5in); anything else falls back to 1.5in.
      */
     public static final String KEY_APPOINTMENT_BILL_TOP_OFFSET
             = "Inward Appointment Bill - Five Five Pre-Printed Top Offset";
@@ -2133,6 +2131,14 @@ public class AppointmentController implements Serializable, ControllerWithPatien
             reservation = new Reservation();
         }
         return reservation;
+    }
+
+    /**
+     * True when a saved room reservation is loaded. Unlike getReservation(),
+     * this never creates a Reservation, so pages can use it in rendered checks.
+     */
+    public boolean isRoomAppointment() {
+        return reservation != null && reservation.getId() != null;
     }
 
     public void setReservation(Reservation reservation) {
