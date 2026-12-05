@@ -94,6 +94,12 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 | `OPD Bill Display Fee Breakdown - Five Five Custom 4`           | Boolean   | `false` | When `true`, the OPD 5x5 Custom 4 bill (`ezcomp/prints/five_five_opd_bill_custom_4.xhtml`) prints each item's fees as sub-rows under the item (fee name and amount; a staff fee shows the staff name; fees collected by the doctor show the collected-by-the-doctor note). When `false`, the item row only. Independent of `OPD Bill Display Fee Breakdown`, which is read by the 5x5 with-headings bill. |
 | `OPD Bill Print - Show Doctor Name on Fee Lines`                | Boolean   | `true`  | Applies only to bills whose `billTypeAtomic.serviceType` is `OPD` (OPD, batch, package, cancel and refund bills). Inward, collecting centre, agency, channelling and any bill with no `billTypeAtomic` always show the name, even when the same print component is used. When `true`, the fee breakdown line of a doctor fee and the "Collected by the Doctor" line show the doctor name. When `false`, both lines show the fee name instead ("Fee" or "Doctor fee" if the fee has no name): `<fee name> — Collected by the Doctor` and `<fee name>: collected by the doctor`. Amounts, totals and the Ref. Doctor line do not change. The OPD test is in each of `five_five_opd_bill_custom_4`, `five_five_paper_with_headings` (staff fee sub-row) and the shared `opd_fee_collected_by_doctor_note`. |
 
+## OPD Doctor Payment Voucher
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `OPD Doctor payment bill is five five printed paper` | Boolean | `false` | When `true`, the OPD Doctor Payment voucher (Professional Payments > payment staff bill, all four tabs: Detailed, Summarised, Summary, Individual) also shows a 5x5 format for pre-printed paper. It prints no letterhead (no institution, department, address or phone). Margins and fonts follow the 5x5 OPD bill. Read in `opd/professional_payments/payment_staff_bill.xhtml`; composite `resources/bill/staff_payment_five_five_printed_paper.xhtml`. Separate from `OPD Doctor payment bill is five five paper.` (the 5x5 format with headings). Turn the other format keys off, or each format that is on shows. Set in the page Settings dialog (#26622). |
+
 ## Inward Discharge
 
 | Key                                                              | Type      | Default | Description                                                                                             |
