@@ -56,6 +56,9 @@
                                             <p:commandButton styleClass="ui-button-info ui-button-outlined w-100" icon="fa fa-angle-right" ajax="false" value="Loyalty Point Rates"
                                                              action="#{loyaltyRateController.navigateToLoyaltyRates()}"
                                                              rendered="#{webUserController.hasPrivilege('LoyaltyRatesManage')}"></p:commandButton>
+                                            <p:commandButton styleClass="ui-button-info ui-button-outlined w-100" icon="fa fa-angle-right" ajax="false" value="Loyalty Point Correction"
+                                                             action="#{loyaltyCorrectionController.navigateToCorrection()}"
+                                                             rendered="#{webUserController.hasPrivilege('LoyaltyPointsCorrect')}"></p:commandButton>
                                             <p:commandButton styleClass="ui-button-info ui-button-outlined w-100" icon="fa fa-angle-right" ajax="false" value="Channelling Discounts"
                                                              action="#{opdMemberShipDiscountController.toManageDiscountMatrixForChannellingByDepartment()}"></p:commandButton>
                                             <p:commandButton styleClass="ui-button-info ui-button-outlined w-100" icon="fa fa-angle-right"  action="/admin/pricing/membership/membership_scheme_discount_inward" value="Inward Discounts for Memberships"  ajax="false" rendered="#{webUserController.hasPrivilege('MemberShipInwardMemberShipSchemesDicounts')}"/>

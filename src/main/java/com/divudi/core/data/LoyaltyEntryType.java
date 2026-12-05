@@ -16,7 +16,9 @@ public enum LoyaltyEntryType {
     /** Redeemed points given back because the bill was cancelled (positive). */
     REDEEM_CANCEL("Redeemed points returned on cancellation"),
     /** Redeemed points given back because the refund was paid in points (positive). */
-    REDEEM_RETURN("Redeemed points returned on refund");
+    REDEEM_RETURN("Redeemed points returned on refund"),
+    /** Manual correction by a user with a reason (positive or negative). */
+    ADJUSTMENT("Manual correction");
 
     private final String label;
 
