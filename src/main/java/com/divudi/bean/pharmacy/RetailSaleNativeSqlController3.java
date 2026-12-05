@@ -12,6 +12,7 @@ import com.divudi.bean.common.ControllerWithMultiplePayments;
 import com.divudi.bean.common.ControllerWithPatient;
 import com.divudi.bean.common.PageMetadataRegistry;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.bean.common.PatientDepositController;
 import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SessionController;
@@ -130,6 +131,8 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
     private StockFacade stockFacade;
     @EJB
     private ItemFacade itemFacade;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @EJB
     private ItemBatchFacade itemBatchFacade;
     @EJB
@@ -1377,7 +1380,20 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
         }
     }
 
+    // True for a line whose item may be discounted.
+    private boolean isDiscountableLine(BillItemData bid) {
+        if (bid.getItemId() == null) {
+            return false;
+        }
+        Item item = itemFacade.find(bid.getItemId());
+        return item != null && Boolean.TRUE.equals(item.isDiscountAllowed());
+    }
+
     public void calTotal() {
+        // The rate of a flat rate scheme depends on the bill total, so it is put on all lines here (#26591).
+        if (!schemeDiscountWithheld && flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
+            flatRateDiscountService.applyToRetailLineData(billItemDataList, paymentScheme, paymentMethod, this::isDiscountableLine);
+        }
         double netTot = 0.0;
         double grossTot = 0.0;
         double discountTot = 0.0;
