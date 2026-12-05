@@ -125,6 +125,10 @@ public class PatientMergeService {
         // Lock both patients (lower id first) before any read, so the sums below are current
         lockBothPatients(primary, secondary);
         PatientMergeRecord lockedRecord = patientMergeRecordFacade.findWithLock(mergeRecord.getId());
+        if (lockedRecord != null) {
+            // The copy may be managed already: read the status from the database.
+            patientMergeRecordFacade.refresh(lockedRecord);
+        }
         if (lockedRecord == null || lockedRecord.getStatus() != PatientMergeStatus.ACTIVE) {
             throw new PatientMergeException("Merge #" + mergeRecord.getId() + " is already reversed.");
         }

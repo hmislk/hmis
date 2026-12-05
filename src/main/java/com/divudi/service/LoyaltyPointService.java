@@ -222,7 +222,7 @@ public class LoyaltyPointService {
         if (takeBack <= 0) {
             return null;
         }
-        long balance = balanceOf(original.getPatient());
+        long balance = balanceOf(holderOf(rowOf(original, LoyaltyEntryType.EARN), original.getPatient()));
         if (balance < takeBack) {
             return "This bill earned loyalty points that the patient has already used. It needs "
                     + takeBack + " points to be taken back, and the balance is " + balance
@@ -239,23 +239,29 @@ public class LoyaltyPointService {
         if (!isEnabled() || originals == null || originals.isEmpty()) {
             return null;
         }
-        long needed = 0L;
-        Patient patient = null;
+        // Points are taken back from the patient that holds the earn row of each bill.
+        Map<Long, Patient> owners = new java.util.LinkedHashMap<>();
+        Map<Long, Long> neededByOwner = new HashMap<>();
         for (Bill b : originals) {
             if (b == null || b.getPatient() == null) {
                 continue;
             }
-            patient = b.getPatient();
-            needed += takeBackPoints(b, 1.0);
+            long points = takeBackPoints(b, 1.0);
+            if (points <= 0) {
+                continue;
+            }
+            Patient owner = holderOf(rowOf(b, LoyaltyEntryType.EARN), b.getPatient());
+            owners.put(owner.getId(), owner);
+            neededByOwner.merge(owner.getId(), points, Long::sum);
         }
-        if (needed <= 0 || patient == null) {
-            return null;
-        }
-        long balance = balanceOf(patient);
-        if (balance < needed) {
-            return "These bills earned loyalty points that the patient has already used. It needs "
-                    + needed + " points to be taken back, and the balance is " + balance
-                    + ". The patient must have enough points first.";
+        for (Map.Entry<Long, Patient> e : owners.entrySet()) {
+            long needed = neededByOwner.get(e.getKey());
+            long balance = balanceOf(e.getValue());
+            if (balance < needed) {
+                return "These bills earned loyalty points that the patient has already used. It needs "
+                        + needed + " points to be taken back, and the balance is " + balance
+                        + ". The patient must have enough points first.";
+            }
         }
         return null;
     }
@@ -425,17 +431,17 @@ public class LoyaltyPointService {
         if (!isEnabled() || original == null || original.getPatient() == null) {
             return 0L;
         }
-        lockPatient(original.getPatient());
+        Patient owner = lockHolderOfRow(original.getPatient(), rowOf(original, LoyaltyEntryType.EARN));
         long takeBack = takeBackPoints(original, billValue, returnedValue);
         if (takeBack <= 0) {
             return 0L;
         }
-        long balance = balanceOf(original.getPatient());
+        long balance = balanceOf(owner);
         if (balance < takeBack) {
             throw new LoyaltyPointException("The patient has not enough loyalty points to take back. Needed "
                     + takeBack + ", balance " + balance + ".");
         }
-        writeRow(original.getPatient(), original, referenceBill, type, 0 - takeBack, creater, department, institution, null);
+        writeRow(owner, original, referenceBill, type, 0 - takeBack, creater, department, institution, null);
         return takeBack;
     }
 
@@ -512,7 +518,7 @@ public class LoyaltyPointService {
             return 0L;
         }
         Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
-        lockPatient(original.getPatient());
+        Patient holder = lockHolderOfRow(original.getPatient(), rowOf(paidBill, LoyaltyEntryType.REDEEM));
         long stillSpent = redeemedNetOfBill(paidBill);
         long points = 0L;
         if (stillSpent > 0) {
@@ -523,7 +529,7 @@ public class LoyaltyPointService {
         if (points <= 0) {
             return 0L;
         }
-        writeRow(original.getPatient(), paidBill, referenceBill,
+        writeRow(holder, paidBill, referenceBill,
                 onCancel ? LoyaltyEntryType.REDEEM_CANCEL : LoyaltyEntryType.REDEEM_RETURN,
                 points, creater, department, institution, null);
         return points;
@@ -726,6 +732,10 @@ public class LoyaltyPointService {
         // Patients are locked first, then the merge records (the order an unmerge uses).
         for (Long recordId : recordIds) {
             PatientMergeRecord r = patientMergeRecordFacade.findWithLock(recordId);
+            if (r != null) {
+                // The copy may be managed already (loaded by the chain read): read the status again.
+                patientMergeRecordFacade.refresh(r);
+            }
             if (r == null || r.getStatus() != PatientMergeStatus.ACTIVE) {
                 LOGGER.log(Level.WARNING, "Loyalty earn: a merge of the chain was reversed after the chain was read."
                         + " The points go to the original patient {0}.", original.getId());
@@ -736,6 +746,45 @@ public class LoyaltyPointService {
             return original;
         }
         return locked.get(chain.get(chain.size() - 1));
+    }
+
+    /** First points row of the bill with the type (plain read); null when none. */
+    private LoyaltyPointEntry rowOf(Bill bill, LoyaltyEntryType type) {
+        if (bill == null || bill.getId() == null) {
+            return null;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("bid", bill.getId());
+        m.put("type", type);
+        return entryFacade.findFirstByJpql(
+                "select e from LoyaltyPointEntry e where e.bill.id=:bid and e.entryType=:type order by e.id", m);
+    }
+
+    /** Patient that holds the row; the fallback when there is no row. */
+    private static Patient holderOf(LoyaltyPointEntry row, Patient fallback) {
+        return row != null && row.getPatient() != null ? row.getPatient() : fallback;
+    }
+
+    /**
+     * Locks the bill patient and the holder of the row (lower id first), then
+     * reads the row again with a lock. A merge or unmerge can move the row
+     * between the reads.
+     *
+     * @return the patient that holds the row (the bill patient when no row)
+     * @throws LoyaltyPointException when the holder changed
+     */
+    private Patient lockHolderOfRow(Patient billPatient, LoyaltyPointEntry row) {
+        Patient holder = holderOf(row, billPatient);
+        lockInIdOrder(billPatient == null ? null : billPatient.getId(), holder == null ? null : holder.getId());
+        if (row != null && row.getId() != null) {
+            LoyaltyPointEntry now = entryFacade.findWithLock(row.getId());
+            if (now != null && now.getPatient() != null && holder != null
+                    && !Objects.equals(now.getPatient().getId(), holder.getId())) {
+                throw new LoyaltyPointException("The patient of the points changed while the bill was changed."
+                        + " Check the points of the patient and inform the administrator.");
+            }
+        }
+        return holder;
     }
 
     private Long holderOf(Long entryId) {

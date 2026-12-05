@@ -171,6 +171,13 @@ class LoyaltyPointServiceTest {
         LoyaltyPointEntry current;
         long balance;
         final List<Long> holderReads = new ArrayList<>();
+        final Map<Long, Long> balanceByPatient = new java.util.HashMap<>();
+        final Map<LoyaltyEntryType, LoyaltyPointEntry> rowByType = new java.util.HashMap<>();
+
+        @Override
+        public LoyaltyPointEntry findFirstByJpql(String jpql, Map<String, Object> parameters) {
+            return rowByType.get((LoyaltyEntryType) parameters.get("type"));
+        }
 
         @Override
         public LoyaltyPointEntry findWithLock(Object id) {
@@ -181,6 +188,10 @@ class LoyaltyPointServiceTest {
         public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
             if (jpql.contains("select e.patient.id")) {
                 return holderReads.size() > 1 ? holderReads.remove(0) : holderReads.get(0);
+            }
+            Object pid = parameters == null ? null : parameters.get("pid");
+            if (pid != null && balanceByPatient.containsKey(pid)) {
+                return balanceByPatient.get(pid);
             }
             return balance;
         }
@@ -300,13 +311,22 @@ class LoyaltyPointServiceTest {
 
         final Map<Long, Long> keptBySecondary = new java.util.HashMap<>();
         final java.util.Set<Long> reversedSecondaries = new java.util.HashSet<>();
+        final java.util.Set<Long> staleSecondaries = new java.util.HashSet<>();
         List<String> events;
+
+        @Override
+        public void refresh(PatientMergeRecord r) {
+            if (reversedSecondaries.contains(r.getId() - 1000L)) {
+                r.setStatus(PatientMergeStatus.REVERSED);
+            }
+        }
 
         private PatientMergeRecord record(Long secondaryId) {
             PatientMergeRecord r = new PatientMergeRecord();
             r.setId(1000L + secondaryId);
             r.setPrimaryPatient(patientWithId(keptBySecondary.get(secondaryId)));
-            r.setStatus(reversedSecondaries.contains(secondaryId) ? PatientMergeStatus.REVERSED : PatientMergeStatus.ACTIVE);
+            r.setStatus(reversedSecondaries.contains(secondaryId) && !staleSecondaries.contains(secondaryId)
+                    ? PatientMergeStatus.REVERSED : PatientMergeStatus.ACTIVE);
             return r;
         }
 
@@ -455,13 +475,6 @@ class LoyaltyPointServiceTest {
     }
 
     @Test
-    void earnTakesNoMergeRecordLock() {
-        for (java.lang.reflect.Method m : PatientMergeRecordFacade.class.getDeclaredMethods()) {
-            assertFalse(m.getName().contains("Lock"), "earn must not lock merge records");
-        }
-    }
-
-    @Test
     void earnFollowsALongChainOfMerges() throws Exception {
         MapPatients patients = new MapPatients();
         FakeMerges merges = new FakeMerges();
@@ -508,11 +521,22 @@ class LoyaltyPointServiceTest {
     }
 
     private static LoyaltyPointService earnServiceWithBill(FakeEntries entries, List<String> events) throws Exception {
+        return earnServiceWithBill(entries, events, false);
+    }
+
+    private static LoyaltyPointService earnServiceWithBill(FakeEntries entries, List<String> events,
+            boolean merged) throws Exception {
         MapPatients patients = new MapPatients();
         patients.events = events;
-        patients.byId.put(2L, memberPatient(2L));
+        Patient two = memberPatient(2L);
+        patients.byId.put(2L, two);
         FakeMerges merges = new FakeMerges();
         merges.events = events;
+        if (merged) {
+            two.setRetired(true);
+            patients.byId.put(1L, patientWithId(1L));
+            merges.keptBySecondary.put(2L, 1L);
+        }
         LoyaltyPointService s = serviceWith(patients, entries);
         Field f = LoyaltyPointService.class.getDeclaredField("patientMergeRecordFacade");
         f.setAccessible(true);
@@ -522,8 +546,9 @@ class LoyaltyPointServiceTest {
         g.set(s, new BillFacade() {
             @Override
             public Bill findWithLock(Object id) {
+                assertEquals(earnBill().getId(), id);
                 events.add("billLock");
-                return null;
+                return earnBill();
             }
         });
         Field h = LoyaltyPointService.class.getDeclaredField("rateFacade");
@@ -572,5 +597,145 @@ class LoyaltyPointServiceTest {
         LoyaltyPointService s = earnServiceWithBill(entries, events);
         assertEquals(0L, s.earnAfterBillLock(earnBill(), memberPatient(2L), null, null, null));
         assertTrue(entries.created.isEmpty());
+    }
+
+    private static boolean isPatientLock(String e) {
+        return "patientLock".equals(e);
+    }
+
+    @Test
+    void oneHopEarnLocksEveryPatientBeforeTheMergeRecord() throws Exception {
+        List<String> events = new ArrayList<>();
+        FakeEntries entries = new FakeEntries();
+        LoyaltyPointService s = earnServiceWithBill(entries, events, true);
+        assertEquals(10L, s.earnForBill(earnBill(), memberPatient(2L), PaymentMethod.Cash, null, null, null));
+        int recordLock = events.indexOf("recordLock");
+        assertTrue(recordLock > 0, "the merge record is locked");
+        assertEquals(1, java.util.Collections.frequency(events, "recordLock"));
+        for (int i = 0; i < events.size(); i++) {
+            if (isPatientLock(events.get(i))) {
+                assertTrue(i < recordLock, "patient lock after the merge record lock");
+            }
+        }
+        assertEquals(Long.valueOf(1L), entries.created.get(0).getPatient().getId());
+    }
+
+    @Test
+    void earnWithoutAMergeTakesNoMergeRecordLock() throws Exception {
+        List<String> events = new ArrayList<>();
+        FakeEntries entries = new FakeEntries();
+        LoyaltyPointService s = earnServiceWithBill(entries, events, false);
+        assertEquals(10L, s.earnForBill(earnBill(), memberPatient(2L), PaymentMethod.Cash, null, null, null));
+        assertFalse(events.contains("recordLock"));
+    }
+
+    @Test
+    void staleMergeRecordIsRefreshedAfterTheLock() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient secondary = patientWithId(2L);
+        secondary.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, secondary);
+        patients.byId.put(1L, patientWithId(1L));
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(2L, 1L);
+        merges.reversedSecondaries.add(2L);
+        merges.staleSecondaries.add(2L); // the managed copy says ACTIVE until it is refreshed
+        assertSame(held, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    /** Bill of patient 2 (A) whose points rows sit on patient 1 (B) after a merge and an unmerge. */
+    private static LoyaltyPointService ownerService(FakeEntries entries, Bill bill, MapPatients patients) throws Exception {
+        patients.byId.put(1L, patientWithId(1L));
+        patients.byId.put(2L, patientWithId(2L));
+        LoyaltyPointService s = serviceWith(patients, entries);
+        Field c = LoyaltyPointService.class.getDeclaredField("configOptionApplicationController");
+        c.setAccessible(true);
+        c.set(s, new com.divudi.bean.common.ConfigOptionApplicationController() {
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return true;
+            }
+        });
+        return s;
+    }
+
+    private static LoyaltyPointEntry rowOn(long id, long patientId, LoyaltyEntryType type) {
+        LoyaltyPointEntry e = new LoyaltyPointEntry();
+        e.setId(id);
+        e.setPatient(patientWithId(patientId));
+        e.setEntryType(type);
+        return e;
+    }
+
+    @Test
+    void takeBackRefusalUsesTheBalanceOfTheHolderOfTheEarnRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L; // earned and still held by the bill
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 1L, LoyaltyEntryType.EARN));
+        entries.balanceByPatient.put(2L, 100L);
+        entries.balanceByPatient.put(1L, 4L);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        String refusal = s.takeBackRefusal(bill, 1.0);
+        assertNotNull(refusal);
+        assertTrue(refusal.contains("balance is 4"));
+        entries.balanceByPatient.put(1L, 20L);
+        assertNull(s.takeBackRefusal(bill, 1.0));
+        assertNull(s.takeBackRefusalForBills(Arrays.asList(bill)));
+        entries.balanceByPatient.put(1L, 4L);
+        assertNotNull(s.takeBackRefusalForBills(Arrays.asList(bill)));
+    }
+
+    @Test
+    void takeBackWritesTheNegativeRowToTheHolderOfTheEarnRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L;
+        LoyaltyPointEntry earnRow = rowOn(5L, 1L, LoyaltyEntryType.EARN);
+        entries.rowByType.put(LoyaltyEntryType.EARN, earnRow);
+        entries.current = earnRow;
+        entries.balanceByPatient.put(1L, 20L);
+        MapPatients patients = new MapPatients();
+        LoyaltyPointService s = ownerService(entries, bill, patients);
+        Bill cancel = new Bill();
+        assertEquals(10L, s.takeBackOnCancel(bill, cancel, null, null, null));
+        assertEquals(1, entries.created.size());
+        assertEquals(Long.valueOf(1L), entries.created.get(0).getPatient().getId());
+        assertEquals(-10L, entries.created.get(0).getPoints());
+        assertEquals(LoyaltyEntryType.EARN_CANCEL, entries.created.get(0).getEntryType());
+        assertEquals(Arrays.asList(1L, 2L), patients.lockOrder.subList(0, 2));
+    }
+
+    @Test
+    void takeBackRefusesWhenTheEarnRowMovedUnderTheLock() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L;
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 1L, LoyaltyEntryType.EARN));
+        entries.current = rowOn(5L, 2L, LoyaltyEntryType.EARN);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        assertThrows(LoyaltyPointException.class, () -> s.takeBackOnCancel(bill, new Bill(), null, null, null));
+        assertTrue(entries.created.isEmpty());
+    }
+
+    @Test
+    void returnRedeemedGivesPointsBackToTheHolderOfTheRedeemRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setNetTotal(30.0);
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = -30L; // the plain sum of the REDEEM rows of the bill
+        LoyaltyPointEntry redeemRow = rowOn(6L, 1L, LoyaltyEntryType.REDEEM);
+        entries.rowByType.put(LoyaltyEntryType.REDEEM, redeemRow);
+        entries.current = redeemRow;
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        assertEquals(30L, s.returnRedeemed(bill, new Bill(), 30.0, true, null, null, null));
+        assertEquals(1, entries.created.size());
+        assertEquals(Long.valueOf(1L), entries.created.get(0).getPatient().getId());
+        assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
     }
 }

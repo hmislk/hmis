@@ -324,6 +324,10 @@ public class PatientMergeServiceTest {
             public PatientMergeRecord findWithLock(Object id) {
                 return recordHolder[0];
             }
+
+            @Override
+            public void refresh(PatientMergeRecord r) {
+            }
         });
 
         PatientMergeRecord record = new PatientMergeRecord();
@@ -409,6 +413,10 @@ public class PatientMergeServiceTest {
             @Override
             public PatientMergeRecord findWithLock(Object id) {
                 return reversed;
+            }
+
+            @Override
+            public void refresh(PatientMergeRecord r) {
             }
         });
         PatientMergeException ex = assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
