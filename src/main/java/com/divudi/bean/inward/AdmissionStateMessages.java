@@ -26,6 +26,10 @@ public final class AdmissionStateMessages {
         return sb.append(". You cannot add charges.").toString();
     }
 
+    public static String checkFailed() {
+        return "The system could not check the latest state of this admission, so the step was stopped. Try again.";
+    }
+
     public static String discharged(Date dischargedAt) {
         StringBuilder sb = new StringBuilder("This patient was already discharged");
         if (dischargedAt != null) {
