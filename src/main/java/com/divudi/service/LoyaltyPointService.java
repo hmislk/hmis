@@ -593,6 +593,18 @@ public class LoyaltyPointService {
         entryFacade.edit(entry);
     }
 
+    /**
+     * undoRedeem with one retry after a deadlock or lock wait, each try in a new transaction.
+     * Call it after the failed bill save returned, with no caller transaction.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void undoRedeemWithRetry(LoyaltyPointEntry entry) {
+        withRetry(() -> {
+            self().undoRedeem(entry);
+            return 0L;
+        });
+    }
+
     /** Gives back points that were taken for a bill that was not saved. */
     public void undoRedeem(LoyaltyPointEntry entry) {
         if (entry == null || entry.getId() == null) {

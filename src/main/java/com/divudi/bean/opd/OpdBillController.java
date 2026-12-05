@@ -2939,7 +2939,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (getBatchBill() != null && getBatchBill().getId() != null) {
                 loyaltyPointService.linkRedeemToBill(pointsTake, getBatchBill());
             } else {
-                loyaltyPointService.undoRedeem(pointsTake);
+                loyaltyPointService.undoRedeemWithRetry(pointsTake);
             }
         } catch (RuntimeException e) {
             java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,

@@ -52,7 +52,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - A cancel or a return takes back earned points from the patient that holds the earn row of the bill. After a merge and an unmerge this can be another patient than the bill patient.
 - Each cancel, return and give-back row points to the row it reverses (column `reversedEntry`): an earn cancel or earn return to the earn row of the bill, a redeem cancel or return to the redeem row, a give-back after a failed save to the debit row.
 - An unmerge moves each recorded row together with the rows on the kept patient that reverse it. The balance check counts these rows too. So a bill earned by the merged-away patient and cancelled after the merge goes back with its cancel row, and the kept patient is not changed by that bill.
-- When the database stops an earn, a take-back or a give-back because of a deadlock or lock wait, the step runs once more in a new transaction, after the bill is saved. A second failure shows "the points need a check". The next bills of a batch still earn.
+- When the database stops an earn, a take-back or a give-back because of a deadlock or lock wait, the step runs once more in a new transaction, after the bill save has returned (also the give-back after a failed save). A second failure shows "the points need a check". The next bills of a batch still earn.
 - A cancel or a return gives back spent points to the patient that holds the redeem row of the paid bill.
 
 ## Privileges

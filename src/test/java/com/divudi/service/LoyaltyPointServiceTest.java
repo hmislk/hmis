@@ -995,7 +995,7 @@ class LoyaltyPointServiceTest {
         // The retrying methods suspend a caller transaction (NOT_SUPPORTED) and call the bean through
         // its business proxy, so every try is a new transaction after the bill save has committed.
         for (String name : new String[]{"earnForBills", "reverseOnCancel", "reverseEarnedOnCancel",
-            "reverseRedeemedOnCancel", "reverseOnReturn"}) {
+            "reverseRedeemedOnCancel", "reverseOnReturn", "undoRedeemWithRetry"}) {
             boolean found = false;
             for (java.lang.reflect.Method c : LoyaltyPointService.class.getDeclaredMethods()) {
                 if (c.getName().equals(name)) {
@@ -1014,5 +1014,24 @@ class LoyaltyPointServiceTest {
                 }
             }
         }
+    }
+
+    @Test
+    void undoRedeemWithRetryWritesTheRefundOnceAfterADeadlock() throws Exception {
+        Patient primary = patientWithId(1L);
+        LoyaltyPointEntry held = new LoyaltyPointEntry();
+        held.setId(7L);
+        held.setPatient(primary);
+        held.setPoints(-30L);
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 1;
+        entries.current = held;
+        entries.holderReads.add(1L);
+        LoyaltyPointService s = serviceWith(new FakePatients(primary), entries);
+        s.undoRedeemWithRetry(held);
+        assertEquals(2, entries.createCalls);
+        assertEquals(1, entries.created.size());
+        assertEquals(30L, entries.created.get(0).getPoints());
+        assertSame(held, entries.created.get(0).getReversedEntry());
     }
 }
