@@ -93,6 +93,76 @@ class OpdPreSettleWriterTest {
         return request;
     }
 
+    private static class DbCheckPatientFacade extends RecordingPatientFacade {
+
+        boolean retired;
+        boolean fail;
+        int checks;
+
+        @Override
+        public boolean isRetiredInDatabase(Long patientId) {
+            checks++;
+            if (fail) {
+                throw new IllegalStateException("query failed");
+            }
+            return retired;
+        }
+    }
+
+    private OpdPreSettleWriter writerWith(DbCheckPatientFacade patientFacade) {
+        OpdPreSettleWriter writer = new OpdPreSettleWriter();
+        writer.billFacade = new RecordingBillFacade();
+        writer.paymentFacade = new PaymentFacade() {
+            @Override
+            public void create(Payment p) {
+            }
+        };
+        writer.patientFacade = patientFacade;
+        return writer;
+    }
+
+    @Test
+    void retiredPatientInTheDatabase_stopsTheSettleWithTheBusinessException_andIsNotWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.retired = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writerWith(patientFacade).settle(request));
+
+        assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, e.getMessage());
+        assertEquals(1, patientFacade.checks);
+        assertTrue(patientFacade.edited.isEmpty());
+        assertTrue(OpdPreSettleException.class.isAnnotationPresent(javax.ejb.ApplicationException.class));
+    }
+
+    @Test
+    void failedPatientCheck_stopsTheSettle_andThePatientIsNotWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.fail = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writerWith(patientFacade).settle(request));
+
+        assertEquals(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e.getMessage());
+        assertTrue(patientFacade.edited.isEmpty());
+    }
+
+    @Test
+    void activePatientInTheDatabase_isWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        writerWith(patientFacade).settle(request);
+
+        assertEquals(1, patientFacade.edited.size());
+    }
+
     @Test
     void failureInThePaymentStepStopsTheSettleAndTheBillsAreLeftAsTheyWere() {
         Bill sale = new BilledBill();

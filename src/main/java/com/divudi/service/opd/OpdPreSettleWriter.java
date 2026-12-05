@@ -95,6 +95,7 @@ public class OpdPreSettleWriter {
             paymentFacade.create(p);
         }
         for (Patient patient : request.getPatientsToSave()) {
+            refuseWhenRetiredInDatabase(patient);
             patientFacade.edit(patient);
         }
         for (OpdPreSettleRequest.DepositUse use : request.getDepositUses()) {
@@ -115,6 +116,23 @@ public class OpdPreSettleWriter {
         }
         billFacade.edit(preBill);
         return created;
+    }
+
+    /**
+     * A patient merged or retired after it was selected must not be written (#26631).
+     * Throws the business exception, so the whole settle rolls back. A failed check
+     * also stops the settle.
+     */
+    private void refuseWhenRetiredInDatabase(Patient patient) {
+        boolean retired;
+        try {
+            retired = patientFacade.isRetiredInDatabase(patient == null ? null : patient.getId());
+        } catch (RuntimeException e) {
+            throw new OpdPreSettleException(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e);
+        }
+        if (retired) {
+            throw new OpdPreSettleException(PatientFacade.RETIRED_PATIENT_MESSAGE);
+        }
     }
 
     /**
