@@ -79,4 +79,28 @@ class OpdBillControllerTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> OpdBillController.isPatientRetiredInDb(f, p));
     }
+
+    private static OpdBillController controllerWith(FakePatientFacade f) {
+        OpdBillController c = new OpdBillController();
+        c.setPatientFacade(f);
+        Patient p = new Patient();
+        p.setId(5L);
+        c.setPatient(p);
+        return c;
+    }
+
+    @Test
+    void savePatient_returnsFalse_andWritesNothing_whenDatabaseSaysRetired() {
+        FakePatientFacade f = new FakePatientFacade();
+        f.answer = 1;
+        assertFalse(controllerWith(f).savePatient());
+        org.junit.jupiter.api.Assertions.assertEquals(1, f.calls);
+    }
+
+    @Test
+    void savePatient_returnsFalse_whenTheCheckQueryFails() {
+        FakePatientFacade f = new FakePatientFacade();
+        f.fail = true;
+        assertFalse(controllerWith(f).savePatient());
+    }
 }
