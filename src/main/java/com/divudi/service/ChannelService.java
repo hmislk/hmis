@@ -2800,6 +2800,8 @@ public class ChannelService {
                 p.setCreatedAt(new Date());
                 p.setCreater(loggedSession.getLoggedUser());
                 p.setPaymentMethod(cd.getPaymentMethod());
+                // The line amount of every method; the cases below add the details of the method
+                p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
 
                 switch (cd.getPaymentMethod()) {
                     case Card:
@@ -2822,10 +2824,15 @@ public class ChannelService {
                         p.setPaidValue(cd.getPaymentMethodData().getEwallet().getTotalValue());
                         p.setComments(cd.getPaymentMethodData().getEwallet().getComment());
                         break;
+                    case Slip:
+                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
+                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        p.setReferenceNo(cd.getPaymentMethodData().getSlip().getReferenceNo());
+                        p.setComments(cd.getPaymentMethodData().getSlip().getComment());
+                        break;
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case Slip:
                     case OnCall:
                     case OnlineSettlement:
                     case Staff:

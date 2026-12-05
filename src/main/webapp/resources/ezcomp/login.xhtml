@@ -13,6 +13,25 @@
     <cc:implementation>
         <h:outputStylesheet library="css" name="login.css" ></h:outputStylesheet>
 
+        <!-- The server forgets the login form when the session ends. Reload the page a few minutes before that,
+             so the form is always fresh. The time comes from the real session timeout of the server. -->
+        <h:panelGroup rendered="#{not twoFactorAuthController.pending and not twoFactorAuthController.accountLockedNotice}">
+            <script type="text/javascript">
+                //<![CDATA[
+                (function () {
+                    var timeoutSeconds = #{sessionController.sessionTimeoutSeconds};
+                    var marginSeconds = Math.min(600, Math.floor(timeoutSeconds / 2));
+                    var delayMs = (timeoutSeconds - marginSeconds) * 1000;
+                    if (delayMs > 0) {
+                        setTimeout(function () {
+                            window.location.replace(window.location.href.split('#')[0]);
+                        }, Math.min(delayMs, 2147483647));
+                    }
+                })();
+                //]]>
+            </script>
+        </h:panelGroup>
+
         <!-- Fixed to the viewport so the body's bottom padding (kept for the watermarks) adds no page scroll bar;
              a tall screen (e.g. authenticator setup on a small window) scrolls inside this box instead -->
         <div style="background-color: lightgray; position: fixed; top: 0; right: 0; bottom: 0; left: 0; overflow-y: auto;">
@@ -41,6 +60,9 @@
                                                     alt="logo"
                                                     />
 
+                                            </h:panelGroup>
+                                            <h:panelGroup layout="block" id="pnlSessionExpired" class="alert alert-warning" rendered="#{errorHandler.viewExpired and not twoFactorAuthController.pending}">
+                                                <h:outputText value="Your session expired. Please log in again." />
                                             </h:panelGroup>
                                             <h:panelGroup layout="block" class="alert alert-warning" rendered="#{twoFactorAuthController.loginTimedOutNotice and not twoFactorAuthController.pending}">
                                                 <h:outputText value="The sign-in took too long. Please sign in again." />

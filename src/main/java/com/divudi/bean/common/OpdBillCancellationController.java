@@ -705,6 +705,9 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         return error;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public void cancelOpdBill() {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
@@ -811,6 +814,12 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             }
         }
 
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return;
+        }
+
         CancelledBill cancellationBill = createOpdCancelBill(bill);
         billController.save(cancellationBill);
 
@@ -858,6 +867,18 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         // for each payment. A second call would create duplicate DrawerEntry records and
         // double-deduct from the drawer balance. See issue #19796.
         JsfUtil.addSuccessMessage("Cancelled");
+
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on cancel. Bill " + (getBill() == null ? null : getBill().getId()), e);
+            JsfUtil.addErrorMessage("The bill is cancelled, but the loyalty points were not updated. Please inform the administrator.");
+        }
 
         if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit
                 || cancellationBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)

@@ -47,13 +47,13 @@
                             <div class="card-header d-flex justify-content-between align-items-center">
                                 <h2 class="mb-0">Stock Take Variance Report</h2>
 
-                                <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print" ajax="false" style="margin-right: 8px;">
+                                <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print ui-button-secondary" ajax="false" style="margin-right: 8px;">
                                     <p:printer target="variancePanel" />
                                 </p:commandButton>
-                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print" ajax="false" style="margin-right: 8px;">
+                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print ui-button-success" ajax="false" style="margin-right: 8px;">
                                     <p:dataExporter type="xlsx" target="tblVariance" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
                                 </p:commandButton>
-                                <p:commandButton value="Variance Detailed Report" icon="fa fa-list-alt" styleClass="no-print" ajax="false"
+                                <p:commandButton value="Variance Detailed Report" icon="fa fa-list-alt" styleClass="no-print ui-button-info ui-button-outlined" ajax="false"
                                                   action="#{pharmacyStockTakeController.gotoViewVarianceDetailed(pharmacyStockTakeController.snapshotBill)}"/>
 
                             </div>
@@ -104,7 +104,7 @@
                                             paginatorPosition="both"
                                             paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                             rowsPerPageTemplate="10,25,50,100"
-                                            styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                            styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm">
                                             <p:column headerText="BillItem ID" width="8em" class="text-end">
                                                 <h:outputText value="#{r.billItemId}"/>
                                             </p:column>
@@ -120,7 +120,7 @@
                                             <p:column headerText="Item" width="16em">
                                                 <h:outputText value="#{r.itemName}"/>
                                             </p:column>
-                                            <p:column headerText="Batch" width="8em" class="text-center">
+                                            <p:column headerText="Batch" width="8em" class="text-center" exportValue="#{pharmacyStockTakeController.asExcelText(r.batchNo)}">
                                                 <h:outputText value="#{r.batchNo}"/>
                                             </p:column>
                                             <p:column headerText="Source" sortBy="#{r.source}" filterBy="#{r.source}" filterMatchMode="contains" width="10em">

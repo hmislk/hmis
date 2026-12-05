@@ -419,6 +419,8 @@ public class CapabilityStatementResource {
                         + "validForBilledBills, validForChanneling, and eligibility flags "
                         + "(staffMemberRequired, membershipRequired, staffRequired, staffOrFamilyRequired, "
                         + "memberRequired, memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired). "
+                        + "Also returns minimumBillValue: the minimum bill gross total to qualify for the scheme discount "
+                        + "(null or 0 = no minimum). PUT accepts minimumBillValue; a value below 0 returns 400. "
                         + "PUT /{id} performs a partial update — only fields present in the request body are changed.",
                         "API Key (Finance header)",
                         "GET", "PUT"))
