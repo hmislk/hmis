@@ -93,7 +93,7 @@
                                 <td><h:outputText value="#{empty bip.referanceBillItem.bill ? bip.paidForBillFee.bill.deptId : bip.referanceBillItem.bill.deptId}" /></td>
                                 <td><h:outputText value="#{empty bip.referanceBillItem.item ? bip.paidForBillFee.bill.procedure.item.name : bip.referanceBillItem.item.name}" /></td>
                                 <td><h:outputText value="#{bip.paidForBillFee.fee.feeType}" /></td>
-                                <td><h:outputText value="#{empty bip.referanceBillItem.bill.patientEncounter ? bip.referanceBillItem.bill.patient.person.name : bip.referanceBillItem.bill.patientEncounter.patient.person.nameWithTitle}" /></td>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.bill.patientEncounter ? bip.referanceBillItem.bill.patient.person.nameWithTitle : bip.referanceBillItem.bill.patientEncounter.patient.person.nameWithTitle}" /></td>
                                 <td class="amt"><h:outputText value="#{bip.netValue}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
                             </tr>
                         </ui:repeat>
