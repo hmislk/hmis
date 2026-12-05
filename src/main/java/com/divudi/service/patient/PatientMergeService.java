@@ -60,6 +60,10 @@ public class PatientMergeService {
 
         Date now = new Date();
 
+        // 0. Lock both patients (lower id first) before any read, so no row written
+        // meanwhile is missed
+        lockBothPatients(primary, secondary);
+
         // 1. Snapshot
         PatientMergeRecord mergeRecord = new PatientMergeRecord();
         mergeRecord.setPrimaryPatient(primary);
@@ -205,7 +209,6 @@ public class PatientMergeService {
     List<PatientMergeAffectedRecord> collectAndRepointLoyaltyEntries(
             Patient primary, Patient secondary) {
 
-        lockBothPatients(primary, secondary);
         Map<String, Object> p = new HashMap<>();
         p.put("sec", secondary);
         List<Long> ids = loyaltyPointEntryFacade.findLongValuesByJpql(

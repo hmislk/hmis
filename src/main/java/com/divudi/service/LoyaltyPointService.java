@@ -449,19 +449,21 @@ public class LoyaltyPointService {
         if (entry == null || entry.getId() == null) {
             return;
         }
-        // A merge can move the debit row to another patient: lock the held patient, then
-        // read the row fresh and refund the patient that holds it now.
-        lockPatient(entry.getPatient());
+        // A merge can move the debit row to another patient. Read the holder without a
+        // lock, lock both patients (lower id first, as a merge does), then read again.
+        Long heldId = entry.getPatient() == null ? null : entry.getPatient().getId();
+        Long holderId = holderOf(entry.getId());
+        lockInIdOrder(heldId, holderId);
+        if (holderId != null && !holderId.equals(holderOf(entry.getId()))) {
+            throw new LoyaltyPointException("The patient of the points changed while the bill was saved."
+                    + " Check the points of the patient and inform the administrator.");
+        }
         LoyaltyPointEntry current = entryFacade.findWithLock(entry.getId());
         if (current == null) {
             current = entry;
         }
         if (current.getPoints() >= 0) {
             return;
-        }
-        if (current.getPatient() != null && entry.getPatient() != null
-                && !current.getPatient().getId().equals(entry.getPatient().getId())) {
-            lockPatient(current.getPatient());
         }
         writeRow(current.getPatient(), current.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - current.getPoints(),
                 current.getCreater(), current.getDepartment(), current.getInstitution(), "Bill was not saved");
@@ -620,6 +622,27 @@ public class LoyaltyPointService {
         }
         return (List<LoyaltyLedgerRowDTO>) entryFacade.findLightsByJpqlStrict(
                 ledgerJpql(withPatient, type != null), m, TemporalType.TIMESTAMP, LEDGER_MAX_ROWS + 1);
+    }
+
+    private Long holderOf(Long entryId) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", entryId);
+        long id = entryFacade.findLongByJpqlStrict(
+                "select e.patient.id from LoyaltyPointEntry e where e.id=:id", m);
+        return id == 0L ? null : id;
+    }
+
+    private void lockInIdOrder(Long a, Long b) {
+        if (a != null && b != null) {
+            patientFacade.findWithLock(Math.min(a, b));
+            if (!a.equals(b)) {
+                patientFacade.findWithLock(Math.max(a, b));
+            }
+        } else if (a != null) {
+            patientFacade.findWithLock(a);
+        } else if (b != null) {
+            patientFacade.findWithLock(b);
+        }
     }
 
     private void lockPatient(Patient patient) {

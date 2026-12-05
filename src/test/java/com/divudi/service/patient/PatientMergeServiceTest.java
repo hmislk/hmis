@@ -6,6 +6,10 @@ import com.divudi.core.entity.PatientMergeAffectedRecord;
 import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
+import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.PatientEncounterFacade;
+import com.divudi.core.facade.PatientInvestigationFacade;
+import com.divudi.core.facade.PatientMergeRecordFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientMergeAffectedRecordFacade;
 import java.lang.reflect.Field;
@@ -55,6 +59,9 @@ public class PatientMergeServiceTest {
 
         @Override
         public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+            if (events != null) {
+                events.add("load");
+            }
             selects.add(jpql);
             return idsToReturn;
         }
@@ -103,6 +110,10 @@ public class PatientMergeServiceTest {
                 events.add("lock");
             }
             return find(id);
+        }
+
+        @Override
+        public void edit(Patient p) {
         }
 
         @Override
@@ -292,5 +303,53 @@ public class PatientMergeServiceTest {
         assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
         assertEquals(Arrays.asList("lock", "lock", "load", "sum", "sum", "sum"), events);
         assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void mergeLocksBothPatientsBeforeAnyRead() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        List<String> events = new ArrayList<>();
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.events = events;
+        FakePatientFacade patients = new FakePatientFacade(primary, secondary);
+        patients.events = events;
+        BillFacade bills = new BillFacade() {
+            @Override
+            public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+                events.add("load");
+                return new ArrayList<>();
+            }
+        };
+        PatientEncounterFacade encounters = new PatientEncounterFacade() {
+            @Override
+            public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+                events.add("load");
+                return new ArrayList<>();
+            }
+        };
+        PatientInvestigationFacade investigations = new PatientInvestigationFacade() {
+            @Override
+            public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+                events.add("load");
+                return new ArrayList<>();
+            }
+        };
+        PatientMergeRecordFacade records = new PatientMergeRecordFacade() {
+            @Override
+            public void create(PatientMergeRecord r) {
+            }
+        };
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", patients);
+        inject(service, "billFacade", bills);
+        inject(service, "patientEncounterFacade", encounters);
+        inject(service, "patientInvestigationFacade", investigations);
+        inject(service, "patientMergeRecordFacade", records);
+
+        service.merge(primary, secondary, null, "Duplicate", new WebUser());
+
+        assertEquals(Arrays.asList("lock", "lock", "load", "load", "load", "load"), events);
     }
 }

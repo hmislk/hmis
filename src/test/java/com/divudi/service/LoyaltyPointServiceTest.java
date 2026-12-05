@@ -156,6 +156,7 @@ class LoyaltyPointServiceTest {
         final List<LoyaltyPointEntry> created = new ArrayList<>();
         LoyaltyPointEntry current;
         long balance;
+        final List<Long> holderReads = new ArrayList<>();
 
         @Override
         public LoyaltyPointEntry findWithLock(Object id) {
@@ -164,6 +165,9 @@ class LoyaltyPointServiceTest {
 
         @Override
         public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
+            if (jpql.contains("select e.patient.id")) {
+                return holderReads.size() > 1 ? holderReads.remove(0) : holderReads.get(0);
+            }
             return balance;
         }
 
@@ -230,11 +234,28 @@ class LoyaltyPointServiceTest {
         fresh.setPoints(-30L);
         FakeEntries entries = new FakeEntries();
         entries.current = fresh;
+        entries.holderReads.add(1L);
         LoyaltyPointService s = serviceWith(new FakePatients(primary), entries);
         s.undoRedeem(held);
         assertEquals(1, entries.created.size());
         assertSame(primary, entries.created.get(0).getPatient());
         assertEquals(30L, entries.created.get(0).getPoints());
         assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
+    }
+
+    @Test
+    void undoRedeemRefusesWhenTheHolderChangesBetweenTheReads() throws Exception {
+        Patient secondary = patientWithId(2L);
+        LoyaltyPointEntry held = new LoyaltyPointEntry();
+        held.setId(7L);
+        held.setPatient(secondary);
+        held.setPoints(-30L);
+        FakeEntries entries = new FakeEntries();
+        entries.current = held;
+        entries.holderReads.add(2L);
+        entries.holderReads.add(1L);
+        LoyaltyPointService s = serviceWith(new FakePatients(secondary), entries);
+        assertThrows(LoyaltyPointException.class, () -> s.undoRedeem(held));
+        assertTrue(entries.created.isEmpty());
     }
 }
