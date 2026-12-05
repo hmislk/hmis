@@ -5,6 +5,7 @@ import com.divudi.core.data.MessageType;
 import com.divudi.core.data.OtpChannel;
 import com.divudi.core.data.OtpPurpose;
 import com.divudi.core.entity.OtpCode;
+import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Sms;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.OtpCodeFacade;
@@ -99,8 +100,62 @@ public class OtpService {
             otpCodeFacade.edit(old);
         }
 
-        String code = OtpCodeUtil.generateNumericCode(CODE_LENGTH);
         int validitySeconds = configOptionApplicationController.getTwoFactorSmsValiditySeconds();
+        return sendAndStore(user, null, user.getId(), purpose, mobile, signingKey, validitySeconds, cooldownSeconds,
+                MessageType.StaffTwoFactorOTP, configOptionApplicationController.getTwoFactorSmsMessageTemplate(),
+                requestIp, userAgent, now);
+    }
+
+    /**
+     * Sends a code to a patient (for example before Patient Points are spent).
+     * Earlier unused codes of the same patient and purpose stop working. The
+     * limits come from the settings, and the hourly count for all patients is
+     * kept apart from the staff two-factor count. The caller applies any
+     * patient lock before calling this.
+     *
+     * @param sender the staff user who asked for the code (shown as the creator of the SMS)
+     * @param patient the patient the code belongs to; its id is part of the code hash
+     * @param mobile the patient's mobile number
+     */
+    public OtpIssueResult issueSmsCodeToPatient(WebUser sender, Patient patient, OtpPurpose purpose, String mobile,
+            String signingKey, OtpPatientSettings settings, String requestIp, String userAgent) {
+        if (sender == null || sender.getId() == null || patient == null || patient.getId() == null
+                || purpose == null || settings == null) {
+            throw new IllegalArgumentException("Sender, patient, purpose and settings are required");
+        }
+        String e164 = OtpCodeUtil.normalizeMobile(mobile, allowedCountryCodes());
+        if (e164 == null) {
+            return OtpIssueResult.invalidMobile();
+        }
+        Date now = now();
+        long cooldownSeconds = settings.getResendWaitSeconds();
+        List<Date> recent = otpCodeFacade.findCreatedTimesForPatientSince(patient.getId(), purpose,
+                new Date(now.getTime() - ONE_HOUR_MS));
+        if (!recent.isEmpty()) {
+            long sinceLastMs = now.getTime() - recent.get(recent.size() - 1).getTime();
+            if (sinceLastMs < cooldownSeconds * 1000L) {
+                return OtpIssueResult.rateLimited(ceilSeconds(cooldownSeconds * 1000L - sinceLastMs));
+            }
+        }
+        long sentLastHour = otpCodeFacade.countByChannelAndPurposeSince(OtpChannel.SMS, purpose,
+                new Date(now.getTime() - ONE_HOUR_MS));
+        if (sentLastHour >= settings.getMaxSmsPerHour()) {
+            LOG.log(Level.WARNING, "Patient code SMS hourly limit reached ({0}); request refused", sentLastHour);
+            return OtpIssueResult.rateLimited(Math.max(cooldownSeconds, 60L));
+        }
+        for (OtpCode old : otpCodeFacade.findActiveForPatient(patient.getId(), purpose)) {
+            old.setInvalidatedAt(now);
+            otpCodeFacade.edit(old);
+        }
+        return sendAndStore(sender, patient, patient.getId(), purpose, mobile, signingKey, settings.getValiditySeconds(),
+                cooldownSeconds, settings.getMessageType(), settings.getMessageTemplate(), requestIp, userAgent, now);
+    }
+
+    private OtpIssueResult sendAndStore(WebUser user, Patient patient, Long hashSubjectId, OtpPurpose purpose,
+            String mobile, String signingKey, int validitySeconds, long cooldownSeconds, MessageType messageType,
+            String messageTemplate, String requestIp, String userAgent, Date now) {
+        String e164 = OtpCodeUtil.normalizeMobile(mobile, allowedCountryCodes());
+        String code = OtpCodeUtil.generateNumericCode(CODE_LENGTH);
         Date expiresAt = new Date(now.getTime() + validitySeconds * 1000L);
 
         String sendTo = mobile.trim();
@@ -108,9 +163,9 @@ public class OtpService {
         sms.setCreatedAt(now);
         sms.setCreater(user);
         sms.setReceipientNumber(sendTo);
-        sms.setSmsType(MessageType.StaffTwoFactorOTP);
+        sms.setSmsType(messageType);
         sms.setPending(false);
-        sms.setSendingMessage(buildMessage(code, validitySeconds));
+        sms.setSendingMessage(buildMessage(messageTemplate, code, validitySeconds));
         boolean sent;
         try {
             sent = smsManagerEjb.sendSms(sms);
@@ -119,7 +174,7 @@ public class OtpService {
             sent = false;
         }
         // The stored copy never contains the code, so SMS logs and reports cannot reveal it
-        sms.setSendingMessage(buildMessage(maskedCode(), validitySeconds));
+        sms.setSendingMessage(buildMessage(messageTemplate, maskedCode(), validitySeconds));
         sms.setSentSuccessfully(sent);
         sms.setSendingFailed(!sent);
         if (sent) {
@@ -130,16 +185,17 @@ public class OtpService {
         // Codes are logged only on a developer machine started with -Dhmis.otp.devLogCode=true
         boolean devLog = Boolean.getBoolean(DEV_LOG_PROPERTY);
         if (devLog) {
-            LOG.log(Level.WARNING, "[DEV ONLY - hmis.otp.devLogCode] OTP for user {0} ({1}): {2}",
-                    new Object[]{user.getName(), purpose, code});
+            LOG.log(Level.WARNING, "[DEV ONLY - hmis.otp.devLogCode] OTP for {0} {1} ({2}): {3}",
+                    new Object[]{patient == null ? "user" : "patient", hashSubjectId, purpose, code});
         }
 
         OtpCode otp = new OtpCode();
         otp.setWebUser(user);
+        otp.setPatient(patient);
         otp.setPurpose(purpose);
         otp.setChannel(OtpChannel.SMS);
         otp.setIdentifier(sendTo);
-        otp.setCodeHash(OtpCodeUtil.hash(signingKey, user.getId(), purpose.name(), code));
+        otp.setCodeHash(OtpCodeUtil.hash(signingKey, hashSubjectId, purpose.name(), code));
         otp.setCreatedAt(now);
         otp.setExpiresAt(expiresAt);
         otp.setRequestIp(truncate(requestIp, 255));
@@ -167,7 +223,29 @@ public class OtpService {
         if (user == null || user.getId() == null || purpose == null) {
             return OtpVerifyResult.of(OtpVerifyResult.Status.NO_ACTIVE_CODE);
         }
-        Long id = otpCodeFacade.findLatestActiveId(user.getId(), purpose);
+        return verify(otpCodeFacade.findLatestActiveId(user.getId(), purpose), user.getId(), purpose, enteredCode,
+                signingKey, MAX_ATTEMPTS_PER_CODE);
+    }
+
+    /**
+     * Checks a code against the patient's latest unused code for the purpose.
+     * Same rules as {@link #verifyCode}: row lock, single use, and a wrong entry
+     * counts as an attempt. A wrong entry is recorded and returned as a result,
+     * never thrown, so the count survives.
+     *
+     * @param maxAttempts wrong entries allowed on one code before it is closed
+     */
+    public OtpVerifyResult verifyCodeForPatient(Patient patient, OtpPurpose purpose, String enteredCode,
+            String signingKey, int maxAttempts) {
+        if (patient == null || patient.getId() == null || purpose == null) {
+            return OtpVerifyResult.of(OtpVerifyResult.Status.NO_ACTIVE_CODE);
+        }
+        return verify(otpCodeFacade.findLatestActiveIdForPatient(patient.getId(), purpose), patient.getId(), purpose,
+                enteredCode, signingKey, Math.max(1, maxAttempts));
+    }
+
+    private OtpVerifyResult verify(Long id, Long hashSubjectId, OtpPurpose purpose, String enteredCode,
+            String signingKey, int maxAttempts) {
         OtpCode otp = otpCodeFacade.findForUpdate(id);
         if (otp == null || !otp.isActive()) {
             return OtpVerifyResult.of(OtpVerifyResult.Status.NO_ACTIVE_CODE);
@@ -178,7 +256,7 @@ public class OtpService {
             otpCodeFacade.edit(otp);
             return OtpVerifyResult.of(OtpVerifyResult.Status.EXPIRED);
         }
-        if (otp.getAttempts() >= MAX_ATTEMPTS_PER_CODE) {
+        if (otp.getAttempts() >= maxAttempts) {
             otp.setInvalidatedAt(now);
             otpCodeFacade.edit(otp);
             return OtpVerifyResult.of(OtpVerifyResult.Status.TOO_MANY_ATTEMPTS);
@@ -186,13 +264,13 @@ public class OtpService {
         otp.setAttempts(otp.getAttempts() + 1);
         String code = OtpCodeUtil.cleanCode(enteredCode);
         boolean match = code != null
-                && OtpCodeUtil.hashesMatch(otp.getCodeHash(), OtpCodeUtil.hash(signingKey, user.getId(), purpose.name(), code));
+                && OtpCodeUtil.hashesMatch(otp.getCodeHash(), OtpCodeUtil.hash(signingKey, hashSubjectId, purpose.name(), code));
         if (match) {
             otp.setConsumedAt(now);
             otpCodeFacade.edit(otp);
             return OtpVerifyResult.verified(otp.getIdentifier());
         }
-        if (otp.getAttempts() >= MAX_ATTEMPTS_PER_CODE) {
+        if (otp.getAttempts() >= maxAttempts) {
             otp.setInvalidatedAt(now);
         }
         otpCodeFacade.edit(otp);
@@ -238,8 +316,7 @@ public class OtpService {
         }
     }
 
-    private String buildMessage(String code, int validitySeconds) {
-        String template = configOptionApplicationController.getTwoFactorSmsMessageTemplate();
+    private String buildMessage(String template, String code, int validitySeconds) {
         long minutes = Math.max(1, Math.round(validitySeconds / 60.0));
         return template.replace("\\n", "\n")
                 .replace("{code}", code)

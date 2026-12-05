@@ -357,3 +357,9 @@ never change the meaning of an existing config key (no added/removed `!`, no new
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Loyalty Points - Enabled` | Boolean | `false` | When `true`, OPD bills settled with a non-credit payment earn loyalty points for a patient who has a membership scheme with a rate set (Membership Administration, Loyalty Point Rates). The payment method Patient Points then spends points on OPD billing, and OPD cancel and return take back or return points. When `false`, nothing changes. See `developer_docs/billing/loyalty-points.md` and issue #25848. |
+| `Loyalty Points - SMS code before redeem` | Boolean | `false` | When `true` (and `Loyalty Points - Enabled` is on), the cashier must enter an SMS code before a Patient Points payment on OPD billing. The code goes to the mobile number of the patient. It works for 5 minutes (fixed) and once. When `false`, redeeming works as before. Decided on #25848. |
+| `Loyalty Points - SMS code resend wait seconds` | Integer | `60` | Least time between two codes for one patient. |
+| `Loyalty Points - SMS code tries per code` | Integer | `5` | Wrong entries allowed on one code. The code then closes. |
+| `Loyalty Points - SMS code bad codes before patient lock` | Integer | `3` | Number of closed codes (too many wrong entries) that lock the patient. |
+| `Loyalty Points - SMS code patient lock minutes` | Integer | `30` | How long the patient is locked, counted from the closing of the codes. No code is sent or accepted while locked. |
+| `Loyalty Points - SMS code max SMS per hour` | Integer | `100` | Codes sent to all patients in one hour. This counter is separate from the staff two-factor SMS limit. |

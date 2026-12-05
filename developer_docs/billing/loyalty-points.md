@@ -17,6 +17,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - Multiple Payment Methods never includes a credit method. Patient Points is non-credit, so the rule is not touched.
 - The patient needs enough points. There is no minimum, maximum or share limit.
 - Points never expire and are not transferred.
+- SMS code (key `Loyalty Points - SMS code before redeem`, default off): the cashier sends a code to the mobile number of the patient and enters it before settle. No mobile number: no redeem. The code works for 5 minutes and once. A wrong code counts as a try. Too many wrong tries close the code, and several closed codes lock the patient for a time. Numbers are config keys, see application-options.md.
 
 ## Ledger
 - Every movement is a row: earn, earn cancel, earn return, redeem, redeem cancel, redeem return.
