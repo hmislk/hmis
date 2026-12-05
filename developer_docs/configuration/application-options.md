@@ -159,6 +159,7 @@ The two inward Hide keys are in the Settings dialog of the settle page. The OPD 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Inward Final Bill - Discount Comment Required` | Boolean (application scope) | `false` | When `true`, a discounted inpatient bill cannot be saved without a Discount Comment. On the Inward Final Bill page, **Save Final Bill** stops when the bill has any discount (item, charge type or bill level). On the Edit Provisional Bill page, **Save Bill** and **Settle Bill** stop when the Discount box is above zero. When `false` the comment is optional. The comment prints under the discount on the final bill. See issue #25699. |
+| `Inward Final Bill - Number Without Department Code and Shared Serial` | Boolean (application scope) | `false` | When `true`, a new inward final bill number prints as `INWFINAL/<serial>/<version>`, with no department code. One counter serves all admitting departments. On first use it starts at the highest per-department INWFINAL counter, so no printed number repeats. The Institution Bill No keeps its own counter. When `false`, the number is `<department code>/INWFINAL/<serial>/<version>` from a per-department counter. Old bills keep the number they printed. See issue #25696. |
 
 ## Inpatient Reports
 
