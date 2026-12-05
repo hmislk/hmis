@@ -89,3 +89,9 @@ All rules live in `AdmissionGuardianRules` (`com.divudi.service.inward`) and ret
 | `Inward Admission - Guardian Checks Treat Whitespace-Only Values as Missing` | Boolean | `false` | Uses `trim()` for guardian name, NIC, address, mobile and home phone in every place the guardian checks run. Off keeps the original `isEmpty()` behaviour (a single space passes). |
 
 **Shared database, two servers:** each server caches config in memory, so a key changed through one server reaches the other only after **Reload Config** (Application Options page) or its next cache reload. A key with no stored row is created with the default of whichever server reads it first; `Guardian Home Phone Number is Required in Patient Admission` defaulted to `true` in older deployed code and is `false` in current `development`. Before enabling the guardian check at a hospital, save every per-field row explicitly.
+
+## Inward balance display
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward - Show Balance Below This Amount As Zero` | Double (application scope) | `1.0` | An inward balance (due or refund due) whose absolute value is below this amount is shown as 0.00. Used on the Interim Bill and Final Bill pages, the Inward Payment page Due Amount box, Custom Bill 3 and the raw-text final bill print. Display only: saved totals, bills and payment limits keep the exact value. Set `0` to show every balance as it is. |

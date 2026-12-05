@@ -183,7 +183,7 @@
                 <tr style="font-weight: bold; font-size: 13px;">
                     <td style="text-align: left;">Due Amount</td>
                     <td style="text-align: right;">
-                        <h:outputLabel value="#{cc.attrs.bill.netTotal - cc.attrs.bill.paidAmount}">
+                        <h:outputLabel value="#{inwardBalanceDisplay.shown(cc.attrs.bill.netTotal - cc.attrs.bill.paidAmount)}">
                             <f:convertNumber pattern="#,##0.00" />
                         </h:outputLabel>
                     </td>
