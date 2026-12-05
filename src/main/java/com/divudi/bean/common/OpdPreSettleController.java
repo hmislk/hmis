@@ -1004,7 +1004,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         paymentMethod = getPreBill().getPaymentMethod();
         String minimumBillValueNotice = applySchemeMinimumBillValue();
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
-            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+            JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
             return;
         }

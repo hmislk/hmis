@@ -2754,6 +2754,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         return total;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public String cancelOpdBatchBill() {
 
         batchBillCancellationStarted = true;
@@ -2832,6 +2835,13 @@ public class OpdBatchBillCancellationController implements Serializable, Control
             return "";
         }
 
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForBills(individualBills);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+
         String deptId = billNumberGenerator.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_CANCELLATION);
 
         Bill cancellationBatchBill = new CancelledBill();
@@ -2881,6 +2891,17 @@ public class OpdBatchBillCancellationController implements Serializable, Control
 
         for (Bill originalBill : bills) {
             cancelSingleBillWhenCancellingOpdBatchBill(originalBill, cancellationBatchBill);
+            String loyaltyMessage = loyaltyPointService.reverseEarnedOnCancel(originalBill, cancellationBatchBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        }
+
+        String loyaltyRedeemMessage = loyaltyPointService.reverseRedeemedOnCancel(batchBill, cancellationBatchBill,
+                sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+        if (loyaltyRedeemMessage != null) {
+            JsfUtil.addErrorMessage(loyaltyRedeemMessage);
         }
 
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
