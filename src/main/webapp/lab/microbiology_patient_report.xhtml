@@ -391,10 +391,9 @@
                                                 rendered ="#{(webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true)}"   
                                                 value="Cancel Approval"
                                                 icon="fa-solid fa-times"
-                                                onclick="if (!confirm('Are you sure you want to cancel the approval of this report?'))
-                                                            return false;"
-                                                class=" ui-button-danger"
-                                                action="#{patientReportController.reverseApprovalOfPatientReport()}" ajax="false"   >
+                                                type="button"
+                                                onclick="PF('wvConfirmCancelApproval').show();"
+                                                class=" ui-button-danger"   >
                                             </p:commandButton>
                                         </div>
 
@@ -880,6 +879,30 @@
                                         <div class="small text-muted">Please wait.</div>
                                     </div>
                                 </p:dialog>
+
+                                <!-- Yes / No confirmation for Cancel Approval. Yes submits the
+                                     form, the same as the old button. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmCancelApproval"
+                                    header="Cancel Approval"
+                                    message="Are you sure you want to cancel the approval of this report?"
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmCancelApproval').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmCancelApproval"
+                                        value="Yes, Cancel Approval"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-danger"
+                                        onclick="PF('wvConfirmCancelApproval').hide();"
+                                        action="#{patientReportController.reverseApprovalOfPatientReport()}"
+                                        ajax="false"/>
+                                </p:confirmDialog>
 
                                 <!-- Rename organism -->
                                 <p:dialog
