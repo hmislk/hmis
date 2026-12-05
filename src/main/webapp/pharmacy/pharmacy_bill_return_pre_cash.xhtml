@@ -50,9 +50,9 @@
                                         <h:outputText styleClass="fas fa-list-alt"></h:outputText>
                                         <h:outputLabel value="Bill Details" class="mx-2"></h:outputLabel>
                                     </f:facet>
-                                    <p:panelGrid columns="2">
+                                    <p:panelGrid columns="2">                     
                                         <h:outputLabel value="Bill No :" ></h:outputLabel>
-                                        <h:outputLabel value="#{pharmacyRefundForItemReturnsController.refundBill.deptId}" ></h:outputLabel>
+                                        <h:outputLabel value="#{pharmacyRefundForItemReturnsController.originalSaleBillForDisplay.deptId}" ></h:outputLabel> <!-- Display the Bill No. of the original pharmacy sale. (Changes Made: 2nd Dec 2026, 1:10 PM)-->
                                         <h:outputLabel value="Payment Method:" ></h:outputLabel>
                                         <h:outputLabel value="#{pharmacyRefundForItemReturnsController.refundBill.paymentMethod}" ></h:outputLabel>
                                         <h:outputLabel value="Total :" ></h:outputLabel>

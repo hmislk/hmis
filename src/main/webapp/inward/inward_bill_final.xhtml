@@ -165,8 +165,15 @@
                                     <h:panelGrid columns="3" class="w-100">
                                         <h:outputLabel value="Bill Level Discount        "/>
                                         <h:outputLabel value=" :     "/>
-                                        <p:inputText id="billLevelDiscountInput" value="#{bhtSummeryController.billLevelDiscount}">
-                                            <p:ajax process="@this" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscontAmmountChanged()}"/>
+                                        <p:inputText id="billLevelDiscountInput" value="#{bhtSummeryController.billLevelDiscount}"
+                                                     title="Discount amount. It falls only on charge types that allow discount.">
+                                            <p:ajax process="@this" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountAmountTyped()}"/>
+                                        </p:inputText>
+                                        <h:outputLabel value="Bill Level Discount %" for="billLevelDiscountPercentInput"/>
+                                        <h:outputLabel value=" :     "/>
+                                        <p:inputText id="billLevelDiscountPercentInput" value="#{bhtSummeryController.billLevelDiscountPercent}"
+                                                     title="Percentage of the charges that allow discount, after item and charge type discounts. It becomes the discount amount.">
+                                            <p:ajax process="@this" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountPercentChanged()}"/>
                                         </p:inputText>
                                         <h:outputLabel value="Discount Comment        " for="discountCommentInput"/>
                                         <h:outputLabel value=" :     "/>

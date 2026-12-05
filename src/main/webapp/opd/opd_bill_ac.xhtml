@@ -1433,7 +1433,7 @@
                                                     action="#{opdBillController.markAsForeigner}" 
                                                     rendered="#{!opdBillController.foreigner}" 
                                                     process="@this" 
-                                                    update="gpLocalForeign :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
+                                                    update="gpLocalForeign viewPatient :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
                                                     >
                                                 </p:commandButton>
                                                 <p:commandButton 
@@ -1442,7 +1442,7 @@
                                                     action="#{opdBillController.markAsLocal}" 
                                                     rendered="#{opdBillController.foreigner}" 
                                                     process="@this" 
-                                                    update="gpLocalForeign :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
+                                                    update="gpLocalForeign viewPatient :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
                                                     >
                                                 </p:commandButton>
 
