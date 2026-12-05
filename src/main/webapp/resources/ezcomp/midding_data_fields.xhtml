@@ -199,10 +199,8 @@
                             rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseErrors}"/>
 
 </p:panelGrid>
-<h:panelGroup id="tableSelectTab2" layout="block">
-<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
-</p:panelGrid>
 </h:panelGroup>
+<h:panelGroup id="tableSelectTab2" layout="block">
 <p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Table (from fetched DDL)" rendered="#{not empty dataAdministrationController.wikiFetchedDdlInfo}"/>
                         <h:panelGroup layout="block" class="d-flex align-items-center" rendered="#{not empty dataAdministrationController.wikiFetchedDdlInfo}">
