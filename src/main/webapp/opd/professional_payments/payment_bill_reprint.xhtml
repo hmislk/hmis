@@ -294,6 +294,14 @@
 
                                             <div class="mb-3">
                                                 <p:selectBooleanCheckbox
+                                                    id="opdDocPayReprintFiveFivePrinted"
+                                                    value="#{pharmacyConfigController.opdDoctorPaymentFiveFivePrintedPaper}" />
+                                                <p:outputLabel for="opdDocPayReprintFiveFivePrinted" value="5x5 Printed Paper Format" class="ms-2" />
+                                                <small class="form-text text-muted d-block">5x5 voucher for pre-printed paper, no letterhead (turn the other formats off)</small>
+                                            </div>
+
+                                            <div class="mb-3">
+                                                <p:selectBooleanCheckbox
                                                     id="opdDocPayReprintPos"
                                                     value="#{pharmacyConfigController.opdDoctorPaymentPosPaper}" />
                                                 <p:outputLabel for="opdDocPayReprintPos" value="POS Paper Format" class="ms-2" />
