@@ -5,6 +5,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 ## Earning
 - The patient needs a membership scheme. The membership is the card; there is no other card.
 - Set the rate for each membership scheme and bill type: Membership Administration, Loyalty Point Rates (privilege `LoyaltyRatesManage`).
+- The rates can also be read and set through the API: [API_LOYALTY_RATES.md](../api/using-apis/API_LOYALTY_RATES.md). The same privilege applies to a write.
 - Rate is a percent of the bill value. 0.1 percent means 1 point for each 1000.
 - Points earned = whole number of (bill value x rate / 100), rounded down.
 - The earn base is the full bill value, also when points pay for the bill.
