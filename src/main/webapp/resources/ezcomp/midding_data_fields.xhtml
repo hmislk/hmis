@@ -34,12 +34,12 @@
                         <p>Click 'Load Latest DDL from Wiki' to let the server download the current full DDL script directly, then click 'Update Database'. This is the recommended path: the full script is ~650 KB, and pasting it into the field below can exceed the server's maximum POST size ("Post too large" error). Use the paste field only for small hand-written DDL snippets. The guide is at <a href="https://github.com/hmislk/hmis/wiki/Database-Schema-DDL-Generation-Guide" target="_blank">Database Schema DDL Generation Guide</a>. </p>
 
                         <p:outputLabel value="Load from Wiki" />
-                        <h:panelGroup layout="block" class="d-flex align-items-center">
+                        <h:panelGroup id="wikiLoad1" layout="block" class="d-flex align-items-center">
                             <p:commandButton
                                 value="Load Latest DDL from Wiki"
                                 process="@this"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="wikiLoad1 wikiLoad2 tableSelectTab2 resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                                 action="#{dataAdministrationController.loadDdlFromWiki}"
                                 styleClass="ui-button-success mr-3"
                                 title="Server downloads the full DDL script from the wiki — avoids pasting a huge script into the form"/>
@@ -73,9 +73,12 @@
                             value="Update Database"
                             process="@this dbSel1 ddlArea"
                             partialSubmit="true"
-                            update="@form :growl"
+                            update="resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                             action="#{dataAdministrationController.createTablesAndFieldsForAllCreateStatements}" />
 
+</p:panelGrid>
+<h:panelGroup id="resultsTab1" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Execution Feedback" />
                         <h:outputText escape="false">
                             <textarea readonly="readonly" rows="6" class="form-control w-100" style="resize: none;">#{dataAdministrationController.executionFeedback}</textarea>
@@ -91,6 +94,7 @@
                             <textarea readonly="readonly" rows="6" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
                         </h:outputText>
                     </p:panelGrid>
+</h:panelGroup>
 
                 </p:tab>
                 <p:tab title="Check Missing Fields and Add Fields" rendered="#{cc.attrs.fullAccess}" >
@@ -102,7 +106,7 @@
                             <p:commandButton
                                 process="@this dbSel2"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="wikiVersion2 errorsTab2 sqlArea2 sqlArea4 :growl"
                                 action="#{dataAdministrationController.checkMissingFields()}"
                                 value="Check Missing Fields"
                                 class="w-25"
@@ -110,7 +114,7 @@
                             <p:commandButton
                                 process="@this dbSel2"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="wikiVersion2 errorsTab2 sqlArea2 sqlArea4 :growl"
                                 action="#{dataAdministrationController.checkMissingFieldsForced()}"
                                 value="Force Check (Bypass Wiki)"
                                 styleClass="ui-button-warning w-25 ml-2"
@@ -119,7 +123,7 @@
                             <p:commandButton
                                 process="@this dbSel2 ddlArea"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                                 action="#{dataAdministrationController.fixMissingFields()}"
                                 value="Fix Missing Fields"
                                 styleClass="ui-button-success w-25 ml-2"
@@ -140,15 +144,15 @@
                         </h:panelGroup>
 
                         <p:outputLabel value="Wiki DDL Version" />
-                        <h:outputText value="#{dataAdministrationController.wikiDdlVersion != null ? dataAdministrationController.wikiDdlVersion : '(not yet fetched)'}" />
+                        <h:outputText id="wikiVersion2" value="#{dataAdministrationController.wikiDdlVersion != null ? dataAdministrationController.wikiDdlVersion : '(not yet fetched)'}" />
 
                         <p:outputLabel value="Load from Wiki" />
-                        <h:panelGroup layout="block" class="d-flex align-items-center">
+                        <h:panelGroup id="wikiLoad2" layout="block" class="d-flex align-items-center">
                             <p:commandButton
                                 value="Load Latest DDL from Wiki"
                                 process="@this"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="wikiLoad1 wikiLoad2 tableSelectTab2 resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                                 action="#{dataAdministrationController.loadDdlFromWiki}"
                                 styleClass="ui-button-success mr-3"
                                 title="Server downloads the full DDL script from the wiki, so the table below can be picked without hand-pasting its CREATE TABLE statement"/>
@@ -156,18 +160,21 @@
                         </h:panelGroup>
 
                         <p:outputLabel value="Stored DB Version" />
-                        <h:panelGroup layout="block" class="d-flex align-items-center">
+                        <h:panelGroup id="storedVer2" layout="block" class="d-flex align-items-center">
                             <h:outputText value="#{dataAdministrationController.storedDdlVersion != null ? dataAdministrationController.storedDdlVersion : '(not set)'}" styleClass="me-3"/>
                             <p:commandButton
                                 value="Mark Schema as Current"
                                 process="@this"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="wikiVersion2 storedVer2 :growl"
                                 action="#{dataAdministrationController.markSchemaAsCurrent()}"
                                 rendered="#{not empty dataAdministrationController.wikiDdlVersion}"
                                 styleClass="ui-button-success" />
                         </h:panelGroup>
 
+</p:panelGrid>
+<h:panelGroup id="errorsTab2" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Combined Errors" ></p:outputLabel>
                         <p:inputTextarea
                             rows="4"
@@ -191,6 +198,12 @@
                             class="w-100"
                             rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseErrors}"/>
 
+</p:panelGrid>
+<h:panelGroup id="tableSelectTab2" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
+</p:panelGrid>
+</h:panelGroup>
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Table (from fetched DDL)" rendered="#{not empty dataAdministrationController.wikiFetchedDdlInfo}"/>
                         <h:panelGroup layout="block" class="d-flex align-items-center" rendered="#{not empty dataAdministrationController.wikiFetchedDdlInfo}">
                             <p:selectOneMenu id="wikiTableSelect" value="#{dataAdministrationController.selectedWikiTableName}" class="mr-2">
@@ -207,6 +220,9 @@
                                 title="Fills 'Data table Create SQL statement' below with this table's CREATE TABLE statement from the fetched DDL"/>
                         </h:panelGroup>
 
+</p:panelGrid>
+</h:panelGroup>
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Data table Create SQL statement" ></p:outputLabel>
                         <p:inputTextarea
                             id="createdSqlArea"
@@ -220,7 +236,7 @@
                             value="Generate Alter Statements"
                             process="@this dbSel2 createdSqlArea"
                             partialSubmit="true"
-                            update="@form :growl"
+                            update="sqlArea2 sqlArea4 :growl"
                             action="#{dataAdministrationController.generateAlterStatementFromCreateTableStatement}" ></p:commandButton>
 
                         <p:outputLabel value="SQL to Run" ></p:outputLabel>
@@ -236,9 +252,12 @@
                             value="RUN SQL"
                             process="@this dbSel2 sqlArea2"
                             partialSubmit="true"
-                            update="@form :growl"
+                            update="resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                             action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
+</p:panelGrid>
+<h:panelGroup id="resultsTab2" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
                         <p:inputTextarea
                             rows="6"
@@ -257,6 +276,7 @@
                             <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
                         </h:outputText>
                     </p:panelGrid>
+</h:panelGroup>
 
                 </p:tab>
 
@@ -269,7 +289,7 @@
                             <p:commandButton
                                 process="@this dbSel3"
                                 partialSubmit="true"
-                                update="@form :growl"
+                                update="resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                                 action="#{dataAdministrationController.fixMissingAutoIncrement()}"
                                 value="Fix AUTO_INCREMENT"
                                 styleClass="ui-button-success w-25 ml-2"
@@ -292,6 +312,9 @@
                             <h:outputText value="Audit Database (hmisAuditPU)"/>
                         </h:panelGroup>
 
+</p:panelGrid>
+<h:panelGroup id="resultsTab3" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Main Database Results" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}"/>
                         <p:inputTextarea
                             value="#{dataAdministrationController.mainDatabaseExecutionFeedback}"
@@ -310,6 +333,7 @@
                             class="w-100"
                             rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
                     </p:panelGrid>
+</h:panelGroup>
 
                 </p:tab>
 
@@ -346,9 +370,12 @@
                             value="RUN SQL"
                             process="@this dbSel4 sqlArea4"
                             partialSubmit="true"
-                            update="@form :growl"
+                            update="resultsTab1 resultsTab2 resultsTab3 resultsTab4 :growl"
                             action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
+</p:panelGrid>
+<h:panelGroup id="resultsTab4" layout="block">
+<p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
                         <p:inputTextarea
                             rows="6"
@@ -367,6 +394,7 @@
                             <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
                         </h:outputText>
                     </p:panelGrid>
+</h:panelGroup>
 
                 </p:tab>
 
