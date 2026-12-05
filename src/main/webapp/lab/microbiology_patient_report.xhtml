@@ -881,7 +881,8 @@
                                 </p:dialog>
 
                                 <!-- Yes / No confirmation for Cancel Approval. Yes submits the
-                                     form, the same as the old button. -->
+                                     form (same as the old button) and shows the processing
+                                     overlay until the page reloads. -->
                                 <p:confirmDialog
                                     widgetVar="wvConfirmCancelApproval"
                                     header="Cancel Approval"
@@ -899,10 +900,27 @@
                                         value="Yes, Cancel Approval"
                                         icon="pi pi-check"
                                         styleClass="ui-button-danger"
-                                        onclick="PF('wvConfirmCancelApproval').hide();"
+                                        onclick="PF('wvConfirmCancelApproval').hide(); PF('wvCancelApprovalProcessing').show();"
                                         action="#{patientReportController.reverseApprovalOfPatientReport()}"
                                         ajax="false"/>
                                 </p:confirmDialog>
+
+                                <!-- Processing overlay for the cancel approval process -->
+                                <p:dialog
+                                    widgetVar="wvCancelApprovalProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-danger"></i>
+                                        <div class="mt-3 fw-bold">Cancelling approval...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
 
                                 <!-- Rename organism -->
                                 <p:dialog
