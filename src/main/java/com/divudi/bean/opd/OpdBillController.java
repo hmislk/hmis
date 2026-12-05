@@ -2550,7 +2550,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action stopped because the scheme discount was removed (below minimum bill value).");
             billSettlingStarted = false;
-            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+            JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
             return null;
         }
