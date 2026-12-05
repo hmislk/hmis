@@ -21,6 +21,11 @@ public class AdmissionStateMessagesTest {
     }
 
     @Test
+    void checkFailedMessageTellsTheUserToTryAgain() {
+        assertTrue(AdmissionStateMessages.checkFailed().endsWith("Try again."));
+    }
+
+    @Test
     void dischargedMessage() {
         assertEquals("This patient was already discharged. You cannot add charges."
                 + " To add anything, first cancel all final bills, then cancel the discharge on the Interim Bill page.",

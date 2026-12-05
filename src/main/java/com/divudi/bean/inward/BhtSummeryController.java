@@ -77,6 +77,7 @@ import com.divudi.core.facade.ServiceFacade;
 import com.divudi.core.facade.TimedItemFeeFacade;
 import com.divudi.core.util.FinalBillPdfSnapshotCacheEntry;
 import com.divudi.core.util.InpatientPackagePricing;
+import com.divudi.core.util.InwardDiscountableSpread;
 import com.divudi.core.util.InwardVatCalculator;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillTypeAtomic;
@@ -258,6 +259,8 @@ public class BhtSummeryController implements Serializable {
     private double grantTotal = 0.0;
     private double discount;
     private double billLevelDiscount = 0.0;
+    /** Helper input only: the percentage the user typed; the stored discount is always the amount. */
+    private double billLevelDiscountPercent = 0.0;
     private String discountComment;
     private double itemDiscountTotal = 0.0;
     private double chargeTypeDiscountTotal = 0.0;
@@ -4777,6 +4780,13 @@ public class BhtSummeryController implements Serializable {
             return true;
         }
 
+        // The bill-level discount falls only on discountable charge types (#26527).
+        if (billLevelDiscountExceedsDiscountable()) {
+            JsfUtil.addErrorMessage("Bill level discount (" + billLevelDiscount
+                    + ") is more than the charges that allow discount (" + discountableNetOf(getChargeItemTotals()).doubleValue() + ")");
+            return true;
+        }
+
         return false;
 
     }
@@ -5121,7 +5131,11 @@ public class BhtSummeryController implements Serializable {
         getFinalBillLockBean().withFinalBillVersionLock(patientEncounter, () -> {
             int versionSerial = getBillNumberBean().computeNextFinalBillVersionSerial(patientEncounter);
             getCurrent().setFinalBillVersionSerial(versionSerial);
-            getCurrent().setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
+            boolean sharedFinalNumber = configOptionApplicationController.getBooleanValueByKey("Inward Final Bill - Number Without Department Code and Shared Serial", false);
+            String finalNumber = sharedFinalNumber
+                    ? getBillNumberBean().sharedInwardFinalBillNumberGeneratorInNewTransaction()
+                    : getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL);
+            getCurrent().setDeptId(finalNumber + "/" + versionSerial);
             getCurrent().setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
 
             if (getCurrent().getId() == null) {
@@ -5875,6 +5889,7 @@ public class BhtSummeryController implements Serializable {
         chargeItemTotals = null;
         packageAllocationsOfRows = null;
         billLevelDiscount = 0;
+        billLevelDiscountPercent = 0;
         discountComment = null;
         itemDiscountTotal = 0;
         chargeTypeDiscountTotal = 0;
@@ -6537,8 +6552,9 @@ public class BhtSummeryController implements Serializable {
      * are not taxed.</li>
      * <li>VAT is calculated after discounts: the base is the row net (total
      * less item and charge-type discounts) less the row's share of the
-     * bill-level discount. That one discount is spread over all rows (taxed or
-     * not, never the VAT row) in proportion to each row's net; a row's share falls
+     * bill-level discount. That one discount is spread over all rows of discountable
+     * charge types (taxed or not, never the VAT row; a type that is not discountable
+     * gets no share, #26527) in proportion to each row's net; a row's share falls
      * on its taxable part only: share &times; (net - own-VAT items) / net. The base never
      * goes below 0.</li>
      * <li>Items that already carry their own VAT (service items, and staff
@@ -6569,18 +6585,10 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
-        // Sum of the nets of every non-VAT row (taxed or not): the divisor for
-        // spreading the bill-level discount (rule 2).
-        BigDecimal sumOfNets = BigDecimal.ZERO;
-        for (ChargeItemTotal row : rows) {
-            if (row.getInwardChargeType() == InwardChargeType.ComputedVAT) {
-                continue;
-            }
-            BigDecimal rowNet = rowNetForVat(row);
-            if (rowNet.signum() > 0) {
-                sumOfNets = sumOfNets.add(rowNet);
-            }
-        }
+        // Sum of the nets of every discountable non-VAT row (taxed or not): the
+        // divisor for spreading the bill-level discount (rule 2). A charge type
+        // that is not discountable gets no share (#26527).
+        BigDecimal sumOfNets = discountableNetOf(rows);
         BigDecimal billDiscountExact = BigDecimal.valueOf(billLevelDiscount);
 
         Map<InwardChargeType, Double> packageAllocations = null;
@@ -6608,7 +6616,8 @@ public class BhtSummeryController implements Serializable {
                 }
             }
             // The share uses the row's full net, not the reduced base.
-            BigDecimal share = InwardVatCalculator.billDiscountShare(billDiscountExact, net, sumOfNets);
+            BigDecimal share = InwardDiscountableSpread.share(billDiscountExact, net,
+                    configOptionApplicationController.isInwardChargeTypeDiscountable(type), sumOfNets);
             BigDecimal base = InwardVatCalculator.taxableBase(net, BigDecimal.valueOf(row.getOwnVatItemsAmount()), share);
             vatSumExact = vatSumExact.add(InwardVatCalculator.vatOnBase(base, rate));
         }
@@ -6632,6 +6641,26 @@ public class BhtSummeryController implements Serializable {
         vatRow.setChargeTypeDiscount(0.0);
         vatRow.setMargin(0.0);
         vatRow.setAdjustedTotal(vatSum);
+    }
+
+    /**
+     * Sum of the nets (above zero) of the rows whose charge type is discountable,
+     * never counting the VAT row: the most a bill-level discount may be (#26527).
+     */
+    private BigDecimal discountableNetOf(List<ChargeItemTotal> rows) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (rows == null) {
+            return sum;
+        }
+        for (ChargeItemTotal row : rows) {
+            InwardChargeType type = row.getInwardChargeType();
+            if (type == InwardChargeType.ComputedVAT) {
+                continue;
+            }
+            sum = sum.add(InwardDiscountableSpread.eligibleNet(rowNetForVat(row),
+                    configOptionApplicationController.isInwardChargeTypeDiscountable(type)));
+        }
+        return sum;
     }
 
     /**
@@ -6698,6 +6727,14 @@ public class BhtSummeryController implements Serializable {
 
     public double getBillLevelDiscount() {
         return billLevelDiscount;
+    }
+
+    public double getBillLevelDiscountPercent() {
+        return billLevelDiscountPercent;
+    }
+
+    public void setBillLevelDiscountPercent(double billLevelDiscountPercent) {
+        this.billLevelDiscountPercent = billLevelDiscountPercent;
     }
 
     public void setBillLevelDiscount(double billLevelDiscount) {
@@ -7395,10 +7432,44 @@ public class BhtSummeryController implements Serializable {
         changed = true;
     }
 
+    private boolean billLevelDiscountExceedsDiscountable() {
+        return InwardDiscountableSpread.exceedsDiscountableNet(
+                BigDecimal.valueOf(billLevelDiscount), discountableNetOf(getChargeItemTotals()));
+    }
+
+    /**
+     * The user typed a percentage: it becomes an amount, the percentage of the
+     * net of the charge types that allow discount (after item and charge-type
+     * discounts, before VAT), rounded to 2 decimals. Then the normal amount
+     * checks run on that amount (#26527).
+     */
+    public void listnerDiscountPercentChanged() {
+        if (billLevelDiscountPercent < 0 || billLevelDiscountPercent > 100) {
+            billLevelDiscountPercent = 0;
+            billLevelDiscount = 0;
+            JsfUtil.addErrorMessage("Bill level discount percentage must be from 0 to 100");
+        } else {
+            billLevelDiscount = InwardDiscountableSpread.percentToAmount(billLevelDiscountPercent,
+                    discountableNetOf(getChargeItemTotals())).doubleValue();
+        }
+        listnerDiscontAmmountChanged();
+    }
+
+    /** The user typed an amount: the helper percentage no longer matches, so it is cleared. */
+    public void listnerDiscountAmountTyped() {
+        billLevelDiscountPercent = 0;
+        listnerDiscontAmmountChanged();
+    }
+
     public void listnerDiscontAmmountChanged() {
         if (billLevelDiscount < 0) {
             billLevelDiscount = 0;
             JsfUtil.addErrorMessage("Bill level discount cannot be negative");
+        }
+        if (billLevelDiscountExceedsDiscountable()) {
+            JsfUtil.addErrorMessage("Bill level discount cannot be more than the charges that allow discount ("
+                    + discountableNetOf(getChargeItemTotals()).doubleValue() + "). Charge types that do not allow discount get no discount.");
+            billLevelDiscount = 0;
         }
         // Compared with the charges before VAT: the VAT row moves with the
         // discount, so it must not decide whether the discount is too large.

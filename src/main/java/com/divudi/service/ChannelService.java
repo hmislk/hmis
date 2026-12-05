@@ -2676,6 +2676,47 @@ public class ChannelService {
 
     }
 
+    /**
+     * True when any fee of the booking was paid out (Channelling > Payment >
+     * Pay Doctor). Reads the fees fresh from the database for the booking bill
+     * and its paid and reference bills. A query error propagates, so a cancel
+     * is never allowed on an unknown state.
+     */
+    public boolean isStaffFeePaid(Bill bookingBill) {
+        Set<Long> billIds = collectBookingBillIds(bookingBill);
+        if (billIds.isEmpty()) {
+            return false;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
+    static Set<Long> collectBookingBillIds(Bill bookingBill) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (bookingBill == null) {
+            return ids;
+        }
+        addBillId(ids, bookingBill);
+        addBillId(ids, bookingBill.getPaidBill());
+        addBillId(ids, bookingBill.getReferenceBill());
+        return ids;
+    }
+
+    private static void addBillId(Set<Long> ids, Bill b) {
+        if (b != null && b.getId() != null) {
+            ids.add(b.getId());
+        }
+    }
+
+    long countPaidFees(Set<Long> billIds) {
+        String jpql = "select count(bf) from BillFee bf"
+                + " where bf.retired = false"
+                + " and bf.bill.id in :billIds"
+                + " and bf.paidValue <> 0";
+        Map<String, Object> params = new HashMap<>();
+        params.put("billIds", new ArrayList<>(billIds));
+        return getBillFeeFacade().findLongByJpqlStrict(jpql, params);
+    }
+
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
 
         BillSession bs = bill.getSingleBillSession();
@@ -2800,6 +2841,8 @@ public class ChannelService {
                 p.setCreatedAt(new Date());
                 p.setCreater(loggedSession.getLoggedUser());
                 p.setPaymentMethod(cd.getPaymentMethod());
+                // The line amount of every method; the cases below add the details of the method
+                p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
 
                 switch (cd.getPaymentMethod()) {
                     case Card:
@@ -2822,10 +2865,15 @@ public class ChannelService {
                         p.setPaidValue(cd.getPaymentMethodData().getEwallet().getTotalValue());
                         p.setComments(cd.getPaymentMethodData().getEwallet().getComment());
                         break;
+                    case Slip:
+                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
+                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        p.setReferenceNo(cd.getPaymentMethodData().getSlip().getReferenceNo());
+                        p.setComments(cd.getPaymentMethodData().getSlip().getComment());
+                        break;
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case Slip:
                     case OnCall:
                     case OnlineSettlement:
                     case Staff:
