@@ -250,6 +250,8 @@ public class BhtSummeryController implements Serializable {
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
+    private static final String INTERIM_DISCOUNT_CHANGED_MESSAGE = "The discount saved at the Interim Bill was changed in another session"
+            + " after this page was opened. Nothing was saved. Open the Final Bill again to see the current discount.";
     private static final String FINAL_BILL_SAVED_ELSEWHERE_MESSAGE = "A final bill is already saved for this admission,"
             + " possibly in another session. Nothing was changed. Open the Interim Bill again to see the current state.";
     private static final String DISCHARGED_ELSEWHERE_MESSAGE = "This admission was already discharged, possibly in another session."
@@ -3422,10 +3424,17 @@ public class BhtSummeryController implements Serializable {
         // The transaction commits before the lock is released (FinalBillLockBean).
         FinalBillSaveRollbackState rollbackState = new FinalBillSaveRollbackState(getCurrent(), getPatientEncounter(), originalBill);
         boolean saved;
+        final boolean[] interimDiscountStale = {false};
         try {
             saved = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
                 rollbackState.markLocked(committedFinalBillSaves);
                 if (getCurrent().getId() != null || (!creatingNewVersion && isFinalizedInDatabase())) {
+                    return false;
+                }
+                // A discount saved at the Interim Bill in another session after this page was
+                // opened is not on this page, so the bill would miss it: refuse and ask for a reload.
+                if (interimDiscountChangedElsewhere()) {
+                    interimDiscountStale[0] = true;
                     return false;
                 }
                 // The original bill is saved under the same lock, after the check, so a
@@ -3486,6 +3495,10 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         if (!saved) {
+            if (interimDiscountStale[0]) {
+                JsfUtil.addErrorMessage(INTERIM_DISCOUNT_CHANGED_MESSAGE);
+                return;
+            }
             JsfUtil.addErrorMessage(getCurrent().getId() != null ? "This Final Bill is already saved" : PAYMENT_FINALIZED_MESSAGE);
             return;
         }
@@ -5090,9 +5103,7 @@ public class BhtSummeryController implements Serializable {
         createTables();
 
         calculateDiscount();
-        // calculateDiscount() changes the item discounts: recheck the kept interim discount against them.
-        dropInterimDiscountIfAboveCharges();
-        updateTotal();
+        recalculateTotalsAndSplitAfterDiscount();
         // The original bill is saved at Settle / Save Provisional Bill (ensureOriginalBillSaved),
         // not when the page opens: opening it in two sessions saved two original bills (#25822).
         // errorCheck() still runs here so the cashier sees the same warnings on opening.
@@ -5101,6 +5112,19 @@ public class BhtSummeryController implements Serializable {
         refreshFinalBillPdfSnapshot();
         return "inward_bill_final?faces-redirect=true";
 
+    }
+
+    /**
+     * Run after calculateDiscount() has changed the item discounts: rechecks the kept
+     * interim discount against them, recounts the totals, and rebuilds the credit
+     * company split from the final figures. The split built earlier in createTables()
+     * used the discount as it stood before this step, so it is stale (#26526).
+     */
+    void recalculateTotalsAndSplitAfterDiscount() {
+        creatingNewVersion = false;
+        dropInterimDiscountIfAboveCharges();
+        updateTotal();
+        rebuildCreditCompanyAllocations();
     }
 
     private void saveBill() {
@@ -7478,6 +7502,32 @@ public class BhtSummeryController implements Serializable {
         }
         billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
         discountComment = patientEncounter.getInterimDiscountComment();
+        interimDiscountAtOpen = billLevelDiscount;
+    }
+
+    /** The interim discount this page loaded from the admission; compared with the database at settle. */
+    private double interimDiscountAtOpen = 0.0;
+
+    /**
+     * True when the discount saved on the admission is no longer the one this page
+     * loaded, i.e. another session saved a new one. Reads the database fresh; call it
+     * under the per-admission final bill lock. Always false when the option is off or
+     * a final bill exists (the discount is then not read from the admission).
+     */
+    private boolean interimDiscountChangedElsewhere() {
+        if (!isInterimDiscountEntryAllowed()) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        List<Object[]> rows = getPatientEncounterFacade().findObjectArrayByJpql(
+                "select pe.interimBillDiscount, pe.interimDiscountComment from PatientEncounter pe where pe.id = :id", params, null);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object saved = rows.get(0)[0];
+        double savedAmount = InterimBillDiscount.amountOrZero(saved instanceof Double ? (Double) saved : null);
+        return Math.abs(savedAmount - interimDiscountAtOpen) > 0.005;
     }
 
     /**
@@ -7490,8 +7540,9 @@ public class BhtSummeryController implements Serializable {
         if (billLevelDiscount <= 0 || !isInterimDiscountEntryAllowed()) {
             return;
         }
-        // Totals now, from the rows as they stand (item discounts may have just changed).
-        calFinalValue();
+        // Totals now, from the rows as they stand (item discounts may have just changed), with the
+        // same total the settle uses (the adjusted one when "Allow Final Bill Total Without Restrictions" is on).
+        recalculateAfterBillLevelDiscountChange();
         if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
                 billLevelDiscount, chargesTotalBeforeVat())
                 || billLevelDiscountExceedsDiscountable()) {
@@ -7560,6 +7611,15 @@ public class BhtSummeryController implements Serializable {
                 return false;
             }
             patientEncounterFacade.updateByJpql(updateJpql, params);
+            patientEncounter.setInterimBillDiscount(toStore);
+            patientEncounter.setInterimDiscountComment(comment);
+            discountComment = comment;
+            interimDiscountAtOpen = InterimBillDiscount.amountOrZero(toStore);
+            recalculateAfterBillLevelDiscountChange();
+            rebuildCreditCompanyAllocations();
+            // The saved snapshot (amount due) follows the new discount: no bill is created here, so nothing else
+            // refreshes it. Written inside the lock, so it commits before the lock is released.
+            persistLastProcessingSnapshot();
             return true;
         });
         if (!Boolean.TRUE.equals(written)) {
@@ -7567,13 +7627,6 @@ public class BhtSummeryController implements Serializable {
             JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
             return;
         }
-        patientEncounter.setInterimBillDiscount(toStore);
-        patientEncounter.setInterimDiscountComment(comment);
-        discountComment = comment;
-        recalculateAfterBillLevelDiscountChange();
-        rebuildCreditCompanyAllocations();
-        // The saved snapshot (amount due) follows the new discount: no bill is created here, so nothing else refreshes it.
-        persistLastProcessingSnapshot();
         JsfUtil.addSuccessMessage("Discount saved on the admission. The Final Bill will keep it.");
     }
 
