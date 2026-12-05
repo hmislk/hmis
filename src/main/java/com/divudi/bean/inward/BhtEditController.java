@@ -803,6 +803,11 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
 
     @Deprecated
     public void save() {
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getCurrent().getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return;
+        }
         getPatientFacade().edit(getCurrent().getPatient());
         getPersonFacade().edit(getCurrent().getPatient().getPerson());
         getPersonFacade().edit(getCurrent().getGuardian());
@@ -872,6 +877,13 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         }
         // Apply patient name capitalization based on configuration settings
         //patientController.applyPatientNameCapitalization(getCurrent().getPatient());
+
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getCurrent().getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return;
+        }
 
         // Save Person FIRST (correct order - was backwards before!)
         Person person = getCurrent().getPatient().getPerson();

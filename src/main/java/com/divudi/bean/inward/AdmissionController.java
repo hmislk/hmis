@@ -2131,7 +2131,13 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
 
     }
 
-    private void savePatient() {
+    /** Returns false when the admission must stop: the patient is retired in the database, or the check failed (#26631). */
+    private boolean savePatient() {
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return false;
+        }
         String tc = sessionController.getApplicationPreference().getChangeTextCasesPatientName();
         String updatedPersonName = CommonFunctions.changeTextCases(getPatient().getPerson().getName(), tc);
         String updatedAddress = CommonFunctions.changeTextCases(getPatient().getPerson().getAddress(), tc);
@@ -2205,6 +2211,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         if (getCurrent() != null) {
             getCurrent().setPatient(patient);
         }
+        return true;
     }
 
     private void saveGuardian() {
@@ -3632,7 +3639,10 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             applyRapidTempPlaceholders();
         }
         final boolean isNewAdmission = getCurrent().getId() == null || getCurrent().getId() <= 0;
-        savePatient();
+        if (!savePatient()) {
+            admittingProcessStarted = false;
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
@@ -3855,7 +3865,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         snapshotAppointmentBeforeSave();
         Map<String, Object> conversionBefore = admissionSnapshotMap(getCurrentNonBht());
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         // Always reserve the next BHT number from the counter
