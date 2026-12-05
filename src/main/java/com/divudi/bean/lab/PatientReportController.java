@@ -2137,6 +2137,10 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
+            JsfUtil.addErrorMessage("Cannot add an organism to an approved report");
+            return;
+        }
         // Check before the group is saved, so a refused save leaves no new group.
         if (refuseIfValuesChangedElsewhere()) {
             return;
