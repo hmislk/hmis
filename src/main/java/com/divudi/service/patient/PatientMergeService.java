@@ -113,7 +113,8 @@ public class PatientMergeService {
         Patient primary = mergeRecord.getPrimaryPatient();
         Patient secondary = mergeRecord.getSecondaryPatient();
 
-        // Restore affected records
+        // Lock both patients (lower id first) before any read, so the sums below are current
+        lockBothPatients(primary, secondary);
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
         // Refuse before any row moves when the kept patient would go below zero points
         checkLoyaltyUnmerge(primary, secondary, affected);
@@ -204,10 +205,7 @@ public class PatientMergeService {
     List<PatientMergeAffectedRecord> collectAndRepointLoyaltyEntries(
             Patient primary, Patient secondary) {
 
-        if (primary.getId() != null && secondary.getId() != null) {
-            patientFacade.findWithLock(Math.min(primary.getId(), secondary.getId()));
-            patientFacade.findWithLock(Math.max(primary.getId(), secondary.getId()));
-        }
+        lockBothPatients(primary, secondary);
         Map<String, Object> p = new HashMap<>();
         p.put("sec", secondary);
         List<Long> ids = loyaltyPointEntryFacade.findLongValuesByJpql(
@@ -220,6 +218,14 @@ public class PatientMergeService {
                     "update LoyaltyPointEntry e set e.patient = :pri where e.patient = :sec", params);
         }
         return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
+    }
+
+    void lockBothPatients(Patient a, Patient b) {
+        if (a.getId() == null || b.getId() == null) {
+            return;
+        }
+        patientFacade.findWithLock(Math.min(a.getId(), b.getId()));
+        patientFacade.findWithLock(Math.max(a.getId(), b.getId()));
     }
 
     /**
@@ -235,7 +241,7 @@ public class PatientMergeService {
     }
 
     /**
-     * Locks both patients (lower id first), then checks that the kept patient
+     * The caller has locked both patients (lockBothPatients). Checks that the kept patient
      * keeps a balance of zero or more after the recorded points rows move
      * back. Nothing is changed here.
      *
@@ -251,8 +257,15 @@ public class PatientMergeService {
         if (ids.isEmpty()) {
             return;
         }
-        patientFacade.findWithLock(Math.min(primary.getId(), secondary.getId()));
-        patientFacade.findWithLock(Math.max(primary.getId(), secondary.getId()));
+        Map<String, Object> away = new HashMap<>();
+        away.put("ids", ids);
+        away.put("kid", primary.getId());
+        long awayCount = loyaltyPointEntryFacade.findLongByJpqlStrict(
+                "select count(e) from LoyaltyPointEntry e where e.id in :ids and e.patient.id <> :kid", away);
+        if (awayCount > 0) {
+            throw new PatientMergeException("Unmerge cannot finish. Some Patient Points of this merge were moved by a later merge."
+                    + " Unmerge the later merge first.");
+        }
         Map<String, Object> moved = new HashMap<>();
         moved.put("ids", ids);
         moved.put("pri", primary);

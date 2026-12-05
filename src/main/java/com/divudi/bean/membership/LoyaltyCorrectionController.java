@@ -8,7 +8,7 @@ import com.divudi.service.LoyaltyPointException;
 import com.divudi.service.LoyaltyPointService;
 import java.io.Serializable;
 import javax.ejb.EJB;
-import javax.enterprise.context.SessionScoped;
+import javax.faces.view.ViewScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
 
@@ -18,7 +18,7 @@ import javax.inject.Named;
  * Issue #26611.
  */
 @Named
-@SessionScoped
+@ViewScoped
 public class LoyaltyCorrectionController implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -41,7 +41,6 @@ public class LoyaltyCorrectionController implements Serializable {
             JsfUtil.addErrorMessage("You have no privilege to correct loyalty points.");
             return "";
         }
-        clear();
         return "/membership/admin/loyalty_correction?faces-redirect=true";
     }
 
@@ -78,9 +77,13 @@ public class LoyaltyCorrectionController implements Serializable {
             JsfUtil.addErrorMessage(e.getMessage());
             return;
         }
-        JsfUtil.addSuccessMessage("The correction is saved. The new balance is " + getBalance() + " points.");
         points = null;
         reason = null;
+        try {
+            JsfUtil.addSuccessMessage("The correction is saved. The new balance is " + getBalance() + " points.");
+        } catch (RuntimeException e) {
+            JsfUtil.addSuccessMessage("The correction is saved. The new balance could not be read. Select the patient again to see it.");
+        }
     }
 
     public Patient getPatient() {

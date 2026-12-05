@@ -8,6 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.divudi.core.data.LoyaltyEntryType;
 import com.divudi.core.data.dto.LoyaltyLedgerRowDTO;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
+import com.divudi.core.facade.LoyaltyPointEntryFacade;
+import com.divudi.core.facade.PatientFacade;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Arrays;
 import java.util.Date;
 
@@ -125,5 +135,106 @@ class LoyaltyPointServiceTest {
         String both = LoyaltyPointService.ledgerJpql(true, true);
         assertTrue(both.contains("p.id=:pid"));
         assertTrue(both.contains("e.entryType=:et"));
+    }
+
+    private static class FakePatients extends PatientFacade {
+
+        final Patient locked;
+
+        FakePatients(Patient locked) {
+            this.locked = locked;
+        }
+
+        @Override
+        public Patient findWithLock(Object id) {
+            return locked;
+        }
+    }
+
+    private static class FakeEntries extends LoyaltyPointEntryFacade {
+
+        final List<LoyaltyPointEntry> created = new ArrayList<>();
+        LoyaltyPointEntry current;
+        long balance;
+
+        @Override
+        public LoyaltyPointEntry findWithLock(Object id) {
+            return current;
+        }
+
+        @Override
+        public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
+            return balance;
+        }
+
+        @Override
+        public void create(LoyaltyPointEntry e) {
+            created.add(e);
+        }
+    }
+
+    private static LoyaltyPointService serviceWith(PatientFacade patients, LoyaltyPointEntryFacade entries) throws Exception {
+        LoyaltyPointService s = new LoyaltyPointService();
+        Field f = LoyaltyPointService.class.getDeclaredField("patientFacade");
+        f.setAccessible(true);
+        f.set(s, patients);
+        Field g = LoyaltyPointService.class.getDeclaredField("entryFacade");
+        g.setAccessible(true);
+        g.set(s, entries);
+        return s;
+    }
+
+    private static Patient patientWithId(long id) {
+        Patient p = new Patient();
+        p.setId(id);
+        return p;
+    }
+
+    @Test
+    void correctionRefusedWhenThePatientWasMerged() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient reloaded = patientWithId(2L);
+        reloaded.setRetired(true);
+        FakeEntries entries = new FakeEntries();
+        LoyaltyPointService s = serviceWith(new FakePatients(reloaded), entries);
+        LoyaltyPointException ex = assertThrows(LoyaltyPointException.class,
+                () -> s.correct(held, 10L, "Entry error", null, null, null));
+        assertTrue(ex.getMessage().contains("merged"));
+        assertTrue(entries.created.isEmpty());
+    }
+
+    @Test
+    void correctionWritesOneAdjustmentRowForTheReloadedPatient() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient reloaded = patientWithId(2L);
+        FakeEntries entries = new FakeEntries();
+        LoyaltyPointService s = serviceWith(new FakePatients(reloaded), entries);
+        s.correct(held, 10L, " Entry error ", null, null, null);
+        assertEquals(1, entries.created.size());
+        assertEquals(LoyaltyEntryType.ADJUSTMENT, entries.created.get(0).getEntryType());
+        assertEquals("Entry error", entries.created.get(0).getComments());
+        assertSame(reloaded, entries.created.get(0).getPatient());
+    }
+
+    @Test
+    void undoRedeemRefundsThePatientThatHoldsTheDebitNow() throws Exception {
+        Patient secondary = patientWithId(2L);
+        Patient primary = patientWithId(1L);
+        LoyaltyPointEntry held = new LoyaltyPointEntry();
+        held.setId(7L);
+        held.setPatient(secondary);
+        held.setPoints(-30L);
+        LoyaltyPointEntry fresh = new LoyaltyPointEntry();
+        fresh.setId(7L);
+        fresh.setPatient(primary);
+        fresh.setPoints(-30L);
+        FakeEntries entries = new FakeEntries();
+        entries.current = fresh;
+        LoyaltyPointService s = serviceWith(new FakePatients(primary), entries);
+        s.undoRedeem(held);
+        assertEquals(1, entries.created.size());
+        assertSame(primary, entries.created.get(0).getPatient());
+        assertEquals(30L, entries.created.get(0).getPoints());
+        assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
     }
 }

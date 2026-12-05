@@ -12,7 +12,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.EJB;
-import javax.enterprise.context.SessionScoped;
+import javax.annotation.PostConstruct;
+import javax.faces.view.ViewScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
 
@@ -22,7 +23,7 @@ import javax.inject.Named;
  * the action checks it on the server. Issue #26611.
  */
 @Named
-@SessionScoped
+@ViewScoped
 public class LoyaltyLedgerReportController implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -41,18 +42,17 @@ public class LoyaltyLedgerReportController implements Serializable {
     private long total;
     private boolean limitReached;
 
+    @PostConstruct
+    public void init() {
+        fromDate = CommonFunctions.getStartOfDay();
+        toDate = CommonFunctions.getEndOfDay();
+    }
+
     public String navigateToReport() {
         if (!webUserController.hasPrivilege(PRIVILEGE)) {
             JsfUtil.addErrorMessage("You have no privilege to view the loyalty points report.");
             return "";
         }
-        fromDate = CommonFunctions.getStartOfDay();
-        toDate = CommonFunctions.getEndOfDay();
-        patient = null;
-        entryType = null;
-        rows = new ArrayList<>();
-        total = 0L;
-        limitReached = false;
         return "/membership/analytics/loyalty_ledger?faces-redirect=true";
     }
 
@@ -77,8 +77,9 @@ public class LoyaltyLedgerReportController implements Serializable {
                     + " rows. Only the newest " + LoyaltyPointService.LEDGER_MAX_ROWS
                     + " rows are shown. Use a shorter range.");
         }
+        long newTotal = LoyaltyPointService.sumPoints(found);
         rows = found;
-        total = LoyaltyPointService.sumPoints(rows);
+        total = newTotal;
     }
 
     public LoyaltyEntryType[] getEntryTypes() {

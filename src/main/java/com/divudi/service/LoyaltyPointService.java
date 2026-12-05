@@ -446,12 +446,25 @@ public class LoyaltyPointService {
 
     /** Gives back points that were taken for a bill that was not saved. */
     public void undoRedeem(LoyaltyPointEntry entry) {
-        if (entry == null || entry.getPoints() >= 0) {
+        if (entry == null || entry.getId() == null) {
             return;
         }
+        // A merge can move the debit row to another patient: lock the held patient, then
+        // read the row fresh and refund the patient that holds it now.
         lockPatient(entry.getPatient());
-        writeRow(entry.getPatient(), entry.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - entry.getPoints(),
-                entry.getCreater(), entry.getDepartment(), entry.getInstitution(), "Bill was not saved");
+        LoyaltyPointEntry current = entryFacade.findWithLock(entry.getId());
+        if (current == null) {
+            current = entry;
+        }
+        if (current.getPoints() >= 0) {
+            return;
+        }
+        if (current.getPatient() != null && entry.getPatient() != null
+                && !current.getPatient().getId().equals(entry.getPatient().getId())) {
+            lockPatient(current.getPatient());
+        }
+        writeRow(current.getPatient(), current.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - current.getPoints(),
+                current.getCreater(), current.getDepartment(), current.getInstitution(), "Bill was not saved");
     }
 
     /**
@@ -538,7 +551,11 @@ public class LoyaltyPointService {
         if (patient == null || patient.getId() == null) {
             throw new LoyaltyPointException("Select a saved patient.");
         }
-        lockPatient(patient);
+        Patient locked = patientFacade.findWithLock(patient.getId());
+        if (locked == null || locked.isRetired()) {
+            throw new LoyaltyPointException("This patient was merged into another patient. Select the patient again.");
+        }
+        patient = locked;
         String refusal = correctionRefusal(points, reason, balanceOf(patient));
         if (refusal != null) {
             throw new LoyaltyPointException(refusal);

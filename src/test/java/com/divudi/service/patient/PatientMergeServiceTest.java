@@ -7,6 +7,7 @@ import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.PatientFacade;
+import com.divudi.core.facade.PatientMergeAffectedRecordFacade;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,15 +61,26 @@ public class PatientMergeServiceTest {
 
         long movedPoints;
         long keptBalance;
+        long awayCount;
+        List<String> events;
 
         @Override
         public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
             selects.add(jpql);
+            if (events != null) {
+                events.add("sum");
+            }
+            if (jpql.contains("<>")) {
+                return awayCount;
+            }
             return jpql.contains("e.id in :ids") ? movedPoints : keptBalance;
         }
 
         @Override
         public int updateByJpql(String jpql, Map<String, Object> parameters) {
+            if (events != null) {
+                events.add("update");
+            }
             updates.add(jpql);
             updateParams.add(parameters);
             return idsToReturn.size();
@@ -79,6 +91,7 @@ public class PatientMergeServiceTest {
     private static class FakePatientFacade extends PatientFacade {
 
         final List<Patient> known;
+        List<String> events;
 
         FakePatientFacade(Patient... known) {
             this.known = Arrays.asList(known);
@@ -86,6 +99,9 @@ public class PatientMergeServiceTest {
 
         @Override
         public Patient findWithLock(Object id) {
+            if (events != null) {
+                events.add("lock");
+            }
             return find(id);
         }
 
@@ -223,6 +239,58 @@ public class PatientMergeServiceTest {
         inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
 
         service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeCheckThrowsWhenALaterMergeMovedARecordedRow() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.awayCount = 1L;
+        loyalty.movedPoints = 10L;
+        loyalty.keptBalance = 500L;
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+        assertTrue(ex.getMessage().contains("later merge"));
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeLocksBothPatientsBeforeAnyReadAndRefusesBeforeAnyUpdate() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        List<String> events = new ArrayList<>();
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 100L;
+        loyalty.keptBalance = 40L;
+        loyalty.events = events;
+        FakePatientFacade patients = new FakePatientFacade(primary, secondary);
+        patients.events = events;
+        PatientMergeAffectedRecordFacade affectedFacade = new PatientMergeAffectedRecordFacade() {
+            @Override
+            public List<PatientMergeAffectedRecord> findByJpql(String jpql, Map<String, Object> parameters) {
+                events.add("load");
+                return Arrays.asList(loyaltyRecord(11L));
+            }
+        };
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", patients);
+        inject(service, "patientMergeAffectedRecordFacade", affectedFacade);
+
+        PatientMergeRecord record = new PatientMergeRecord();
+        record.setId(5L);
+        record.setStatus(PatientMergeStatus.ACTIVE);
+        record.setPrimaryPatient(primary);
+        record.setSecondaryPatient(secondary);
+
+        assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
+        assertEquals(Arrays.asList("lock", "lock", "load", "sum", "sum", "sum"), events);
         assertTrue(loyalty.updates.isEmpty());
     }
 }

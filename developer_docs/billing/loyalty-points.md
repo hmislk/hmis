@@ -33,6 +33,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - The reason is required. There is no upper limit and no second approver.
 - A removal larger than the balance is refused. The balance never goes below zero.
 - A correction is one new ledger row of type adjustment (Manual correction), with the reason as comment. Existing rows never change.
+- A correction is refused when the patient was merged into another patient after it was selected. Select the patient again.
 - Two corrections of one patient run one after the other, so they cannot take the balance below zero.
 
 ## Ledger and balance report
@@ -44,6 +45,8 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - A merge moves the points rows of the merged-away patient to the kept patient. The rows are recorded as affected records of the merge.
 - An unmerge moves the same rows back. Rows that the kept patient earned after the merge stay with the kept patient.
 - An unmerge is refused when the kept patient would be left with less than zero points (the kept patient used some moved points). Nothing changes. Add the points back with a manual correction, then unmerge again.
+- An unmerge is also refused when a later merge moved some of the recorded points rows. Unmerge the later merge first.
+- An unmerge locks both patients first, then reads the balances.
 
 ## Privileges
 - `LoyaltyRatesManage`: set earning rates.
