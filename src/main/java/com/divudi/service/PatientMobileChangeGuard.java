@@ -241,6 +241,8 @@ public class PatientMobileChangeGuard {
             FacesContext context = FacesContext.getCurrentInstance();
             if (context != null) {
                 context.addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR, message, null));
+                // The message must survive the redirect to the patient profile.
+                context.getExternalContext().getFlash().setKeepMessages(true);
             }
         } catch (RuntimeException e) {
             LOGGER.log(Level.FINE, "No screen message for the refused mobile change.", e);
@@ -255,8 +257,16 @@ public class PatientMobileChangeGuard {
         return loyaltyPointService.isEnabled();
     }
 
+    /**
+     * The balance, read with flush mode COMMIT. The standard balance query flushes the pending
+     * (dirty) person to the database first, and then the saved mobile number would read as the new one.
+     */
     long balanceOf(Patient patient) {
-        return loyaltyPointService.balanceOf(patient);
+        List<Long> r = em.createQuery("select sum(e.points) from LoyaltyPointEntry e where e.patient.id=:pid", Long.class)
+                .setFlushMode(FlushModeType.COMMIT)
+                .setParameter("pid", patient.getId())
+                .getResultList();
+        return r.isEmpty() || r.get(0) == null ? 0L : r.get(0);
     }
 
     boolean hasPrivilege() {

@@ -34,8 +34,11 @@ class PatientMobileChangeGuardTest {
             return enabled;
         }
 
+        final List<String> events = new ArrayList<>();
+
         @Override
         long balanceOf(Patient patient) {
+            events.add("balance");
             return balance;
         }
 
@@ -58,6 +61,7 @@ class PatientMobileChangeGuardTest {
 
         @Override
         String savedMobileOfPatient(Long patientId) {
+            events.add("saved");
             return saved;
         }
 
@@ -271,6 +275,34 @@ class PatientMobileChangeGuardTest {
         assertNotNull(pending);
         g.afterSave(pending);
         assertEquals(Long.valueOf(3L), g.audits.get(0).getWebUserId());
+    }
+
+    @Test
+    void savedNumberIsReadBeforeTheBalance() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        g.privilege = true;
+        g.beforeSave(patientWithMobile("0779999999"));
+        assertTrue(g.events.indexOf("saved") >= 0);
+        assertTrue(g.events.indexOf("saved") < g.events.indexOf("balance"));
+    }
+
+    @Test
+    void apiPreCheckThenPersonSaveStillWritesTheAuditRow() {
+        // The FHIR update first runs restoreIfRefused, then saves the person.
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        WebUser apiUser = new WebUser();
+        apiUser.setId(3L);
+        PatientMobileChangeGuard.setActingUser(apiUser);
+        g.actingUserHasPrivilege = true;
+        Patient p = patientWithMobile("0779999999");
+        g.patientOfPerson = p;
+        assertNull(g.restoreIfRefused(p));
+        PatientMobileChangeGuard.Pending pending = g.beforeSave(p.getPerson());
+        assertNotNull(pending);
+        g.afterSave(pending);
+        assertEquals("Mobile number changed, patient has loyalty points", g.audits.get(0).getEventTrigger());
     }
 
     @Test
