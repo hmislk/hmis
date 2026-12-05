@@ -176,6 +176,8 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     /////////////////////////
     //   PaymentScheme paymentScheme;
     private PaymentMethodData paymentMethodData;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
     private double total;
     PaymentMethod paymentMethod;
     double cashPaid;
@@ -403,6 +405,11 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     private boolean errorCheckForSaleBill() {
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return true;
+        }
         if (getPaymentSchemeController().checkPaymentMethodError(paymentMethod, getPaymentMethodData())) {
             return true;
         }
@@ -1002,6 +1009,11 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         }
         // The page binds the method to the pre-bill; the change event may not have run, so read it here (#26324).
         paymentMethod = getPreBill().getPaymentMethod();
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(paymentMethod, getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return;
+        }
         String minimumBillValueNotice = applySchemeMinimumBillValue();
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "

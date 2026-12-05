@@ -734,6 +734,9 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         calculateRefundingAmount();
 
         String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(originalBillToReturn, refundingTotalAmount);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(originalBillToReturn, paymentMethod, paymentMethodData);
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             returningStarted.set(false);
