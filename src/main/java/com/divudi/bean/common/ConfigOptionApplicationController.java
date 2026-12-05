@@ -1637,16 +1637,18 @@ public class ConfigOptionApplicationController implements Serializable {
     /**
      * Charge type label for the final and interim bills when
      * "Inward Final and Interim Bill - Use Configured Charge Type Order and
-     * Labels" is on: the "Inward Charge Type Label - X" value when set, else
+     * Labels" is on: the "Inward Charge Type Label - X" value when set, then
+     * the old "Inward Charge Type - Name For X" value when set, else
      * {@code fallback}. The caller passes what the same surface shows with the
-     * option off, so the option on with no custom label looks the same as off.
-     * Read-only: creates no row. Does not change {@link #getInwardChargeTypeLabel}
-     * or {@link #getInwardChargeTypeFinalBillLabel}.
+     * option off, so a type with neither value looks the same as with the
+     * option off. Read-only: creates no row. Does not change
+     * {@link #getInwardChargeTypeLabel} or {@link #getInwardChargeTypeFinalBillLabel}.
      */
     public String getInwardChargeTypeConfiguredLabel(InwardChargeType type, String fallback) {
         return com.divudi.core.data.inward.InwardChargeTypeDisplay.resolveLabel(
                 getShortTextValueByKeyReadOnly("Inward Charge Type Label - " + type.name(), ""),
-                fallback, fallback);
+                getLongTextValueByKeyReadOnly("Inward Charge Type - Name For " + type.getLabel(), ""),
+                fallback);
     }
 
     /**

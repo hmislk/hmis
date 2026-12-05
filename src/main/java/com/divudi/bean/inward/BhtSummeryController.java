@@ -7561,7 +7561,7 @@ public class BhtSummeryController implements Serializable {
 
     /**
      * Charge type name for the final and interim bill prints. Key off: the
-     * enum's name, as the prints always showed. Key on: the custom label, else that name.
+     * enum's name, as the prints always showed. Key on: the custom label, then the "Name For" value, else that name.
      */
     public String getChargeTypeDisplayName(InwardChargeType type) {
         if (type == null) {
@@ -7575,7 +7575,7 @@ public class BhtSummeryController implements Serializable {
 
     /**
      * Charge type label for the interim screen and the totals panels. Key off:
-     * the label as before. Key on: the custom label, else the same label as off.
+     * the label as before. Key on: the custom label, then the "Name For" value, else the same label as off.
      */
     public String getInterimChargeTypeLabel(InwardChargeType type) {
         if (type == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
