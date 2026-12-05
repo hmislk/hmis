@@ -3800,6 +3800,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return false;
         }
+        if (mobileChangeRefused(p)) {
+            return false;
+        }
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return false;

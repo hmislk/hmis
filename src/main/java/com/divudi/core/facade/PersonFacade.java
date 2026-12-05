@@ -35,20 +35,23 @@ public class PersonFacade extends AbstractFacade<Person> {
 
     @Override
     public void edit(Person entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.edit(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
     @Override
     public void editAndFlush(Person entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.editAndFlush(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
     @Override
     public void editAndCommit(Person entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.editAndCommit(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
 }

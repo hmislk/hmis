@@ -1,15 +1,18 @@
 package com.divudi.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.divudi.core.entity.AuditEvent;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.WebUser;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class PatientMobileChangeGuardTest {
@@ -20,9 +23,11 @@ class PatientMobileChangeGuardTest {
         boolean enabled = true;
         long balance = 0L;
         boolean privilege = false;
+        boolean actingUserHasPrivilege = false;
         String saved = "0771234567";
         Patient patientOfPerson;
-        final List<String> audits = new ArrayList<>();
+        final List<AuditEvent> audits = new ArrayList<>();
+        final List<String> messages = new ArrayList<>();
 
         @Override
         boolean isEnabled() {
@@ -35,14 +40,29 @@ class PatientMobileChangeGuardTest {
         }
 
         @Override
+        boolean userHasPrivilege(WebUser user) {
+            return actingUserHasPrivilege;
+        }
+
+        @Override
         boolean hasPrivilege() {
+            // Same rule as the real guard: a named acting user replaces the session user.
+            if (actingUserIsSet()) {
+                return actingUserHasPrivilege;
+            }
             return privilege;
+        }
+
+        private boolean actingUserIsSet() {
+            return currentUser() != null;
         }
 
         @Override
         WebUser currentUser() {
-            return null;
+            return acting;
         }
+
+        WebUser acting;
 
         @Override
         String savedMobileOfPatient(Long patientId) {
@@ -60,9 +80,19 @@ class PatientMobileChangeGuardTest {
         }
 
         @Override
-        void auditChange(Long patientId, String oldMobile, String newMobile) {
-            audits.add(patientId + ":" + maskMobile(oldMobile) + ">" + maskMobile(newMobile));
+        void saveAudit(AuditEvent audit) {
+            audits.add(audit);
         }
+
+        @Override
+        void tellUser(String message) {
+            messages.add(message);
+        }
+    }
+
+    @AfterEach
+    void clearActing() {
+        PatientMobileChangeGuard.clearActingUser();
     }
 
     private static Patient patientWithMobile(String mobile) {
@@ -78,44 +108,67 @@ class PatientMobileChangeGuardTest {
     @Test
     void patientWithoutPointsMayChangeTheNumber() {
         TestGuard g = new TestGuard();
-        g.balance = 0L;
-        g.checkAndAudit(patientWithMobile("0779999999"));
-        assertTrue(g.audits.isEmpty());
-        assertNull(g.refusalFor(patientWithMobile("0779999999")));
+        Patient p = patientWithMobile("0779999999");
+        assertNull(g.beforeSave(p));
+        assertEquals("0779999999", p.getPerson().getMobile());
+        assertTrue(g.messages.isEmpty());
+        assertNull(g.refusalFor(p));
     }
 
     @Test
-    void patientWithPointsAndNoPrivilegeIsRefused() {
+    void refusedChangeKeepsTheSavedNumberAndDoesNotThrow() {
         TestGuard g = new TestGuard();
         g.balance = 120L;
         Patient p = patientWithMobile("0779999999");
-        assertThrows(PatientMobileChangeException.class, () -> g.checkAndAudit(p));
-        assertEquals(PatientMobileChangeGuard.REFUSAL, g.refusalFor(p));
+        p.getPerson().setName("other edit");
+        assertNull(g.beforeSave(p));
+        assertEquals("0771234567", p.getPerson().getMobile());
+        assertEquals(Long.valueOf(771234567L), p.getPatientMobileNumber());
+        assertEquals("other edit", p.getPerson().getName());
+        assertEquals(1, g.messages.size());
         assertTrue(g.audits.isEmpty());
+        assertEquals(PatientMobileChangeGuard.REFUSAL, g.refusalFor(patientWithMobile("0779999999")));
     }
 
     @Test
-    void patientWithPointsAndPrivilegeIsAllowedAndAudited() {
+    void allowedChangeWritesTheAuditRowAfterTheSave() {
         TestGuard g = new TestGuard();
         g.balance = 120L;
         g.privilege = true;
         Patient p = patientWithMobile("0779999999");
-        g.checkAndAudit(p);
+        PatientMobileChangeGuard.Pending pending = g.beforeSave(p);
+        assertNotNull(pending);
+        assertEquals("0779999999", p.getPerson().getMobile());
+        assertTrue(g.audits.isEmpty());
+        g.afterSave(pending);
         assertEquals(1, g.audits.size());
-        assertEquals("9:*******567>*******999", g.audits.get(0));
-        assertNull(g.refusalFor(p));
+        AuditEvent a = g.audits.get(0);
+        assertEquals(Long.valueOf(9L), a.getObjectId());
+        assertEquals("*******567", a.getBeforeJson());
+        assertEquals("*******999", a.getAfterJson());
+        assertNull(g.refusalFor(patientWithMobile("0779999999")));
     }
 
     @Test
     void sameNumberIsNotAChangeAndNotAudited() {
         TestGuard g = new TestGuard();
         g.balance = 120L;
-        g.privilege = true;
-        g.checkAndAudit(patientWithMobile("0771234567"));
-        g.checkAndAudit(patientWithMobile("077 123 4567"));
+        assertNull(g.beforeSave(patientWithMobile("0771234567")));
+        assertNull(g.beforeSave(patientWithMobile("077 123 4567")));
+        assertNull(g.beforeSave(patientWithMobile("077-123-4567")));
+        assertTrue(g.messages.isEmpty());
+        g.afterSave(null);
         assertTrue(g.audits.isEmpty());
-        g.privilege = false;
-        g.checkAndAudit(patientWithMobile("077-123-4567"));
+    }
+
+    @Test
+    void lastNineDigitsMakeOneNumber() {
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "771234567"));
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "94771234567"));
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "+94 77 123 4567"));
+        assertTrue(PatientMobileChangeGuard.sameNumber(null, " "));
+        assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", "0771234568"));
+        assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", null));
     }
 
     @Test
@@ -123,8 +176,9 @@ class PatientMobileChangeGuardTest {
         TestGuard g = new TestGuard();
         g.enabled = false;
         g.balance = 120L;
-        g.checkAndAudit(patientWithMobile("0779999999"));
-        assertTrue(g.audits.isEmpty());
+        Patient p = patientWithMobile("0779999999");
+        assertNull(g.beforeSave(p));
+        assertEquals("0779999999", p.getPerson().getMobile());
     }
 
     @Test
@@ -133,20 +187,22 @@ class PatientMobileChangeGuardTest {
         g.balance = 120L;
         Patient p = patientWithMobile("0779999999");
         p.setId(null);
-        g.checkAndAudit(p);
-        assertTrue(g.audits.isEmpty());
+        assertNull(g.beforeSave(p));
+        assertEquals("0779999999", p.getPerson().getMobile());
     }
 
     @Test
-    void personSavePathIsGuardedToo() {
+    void personSavePathRestoresOrAudits() {
         TestGuard g = new TestGuard();
         g.balance = 50L;
         Patient p = patientWithMobile("0779999999");
         g.patientOfPerson = p;
-        assertThrows(PatientMobileChangeException.class, () -> g.checkAndAudit(p.getPerson()));
+        assertNull(g.beforeSave(p.getPerson()));
+        assertEquals("0771234567", p.getPerson().getMobile());
+        p.getPerson().setMobile("0779999999");
         g.privilege = true;
-        g.checkAndAudit(p.getPerson());
-        assertEquals(1, g.audits.size());
+        assertNotNull(g.beforeSave(p.getPerson()));
+        assertEquals("0779999999", p.getPerson().getMobile());
     }
 
     @Test
@@ -156,8 +212,28 @@ class PatientMobileChangeGuardTest {
         Person person = new Person();
         person.setId(7L);
         person.setMobile("0779999999");
-        g.checkAndAudit(person);
-        assertTrue(g.audits.isEmpty());
+        assertNull(g.beforeSave(person));
+        assertEquals("0779999999", person.getMobile());
+    }
+
+    @Test
+    void namedApiUserDecidesInsteadOfTheSession() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        g.privilege = true; // the session user has it, but the named API user decides
+        WebUser apiUser = new WebUser();
+        apiUser.setId(3L);
+        g.acting = apiUser;
+        g.actingUserHasPrivilege = false;
+        Patient p = patientWithMobile("0779999999");
+        assertNull(g.beforeSave(p));
+        assertEquals("0771234567", p.getPerson().getMobile());
+        g.actingUserHasPrivilege = true;
+        Patient q = patientWithMobile("0779999999");
+        PatientMobileChangeGuard.Pending pending = g.beforeSave(q);
+        assertNotNull(pending);
+        g.afterSave(pending);
+        assertEquals(Long.valueOf(3L), g.audits.get(0).getWebUserId());
     }
 
     @Test

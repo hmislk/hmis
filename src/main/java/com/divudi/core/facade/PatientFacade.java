@@ -38,20 +38,23 @@ public class PatientFacade extends AbstractFacade<Patient> {
 
     @Override
     public void edit(Patient entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.edit(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
     @Override
     public void editAndFlush(Patient entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.editAndFlush(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
     @Override
     public void editAndCommit(Patient entity) {
-        mobileChangeGuard.checkAndAudit(entity);
+        PatientMobileChangeGuard.Pending pending = mobileChangeGuard.beforeSave(entity);
         super.editAndCommit(entity);
+        mobileChangeGuard.afterSave(pending);
     }
 
     public List<Object[]> findPatientPairsByJpql(String jpql, Map<String, Object> parameters, int maxResults) {

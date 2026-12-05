@@ -4,7 +4,8 @@
  * buddhika.ari@gmail.com
  */
 package com.divudi.service.fhir;
-
+
+import com.divudi.service.PatientMobileChangeGuard;
 import ca.uhn.fhir.context.FhirContext;
 import com.divudi.core.data.Sex;
 import com.divudi.core.data.Title;
@@ -171,6 +172,16 @@ public class PatientFhirService {
     // -------------------------------------------------------------------------
 
     public Patient updatePatient(Long id, org.hl7.fhir.r5.model.Patient fhirPt, WebUser editor) {
+        // The API-key user counts for the mobile number rule of patients with loyalty points (#25848).
+        PatientMobileChangeGuard.setActingUser(editor);
+        try {
+            return updatePatientAs(id, fhirPt, editor);
+        } finally {
+            PatientMobileChangeGuard.clearActingUser();
+        }
+    }
+
+    private Patient updatePatientAs(Long id, org.hl7.fhir.r5.model.Patient fhirPt, WebUser editor) {
         Patient patient = patientFacade.find(id);
         if (patient == null) {
             return null;
