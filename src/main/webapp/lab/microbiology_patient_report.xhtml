@@ -840,7 +840,8 @@
                                 </p:confirmDialog>
 
                                 <!-- Yes / No confirmation for Approve. Yes submits the
-                                     whole form, the same as the old Approve button. -->
+                                     whole form (same as the old Approve button) and shows
+                                     the processing overlay until the page reloads. -->
                                 <p:confirmDialog
                                     widgetVar="wvConfirmApproveReport"
                                     header="Approve Report"
@@ -858,10 +859,27 @@
                                         value="Yes, Approve"
                                         icon="pi pi-check"
                                         styleClass="ui-button-success"
-                                        onclick="PF('wvConfirmApproveReport').hide();"
+                                        onclick="PF('wvConfirmApproveReport').hide(); PF('wvApproveProcessing').show();"
                                         action="#{patientReportController.approvePatientReport()}"
                                         ajax="false"/>
                                 </p:confirmDialog>
+
+                                <!-- Processing overlay for the report approval process -->
+                                <p:dialog
+                                    widgetVar="wvApproveProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-success"></i>
+                                        <div class="mt-3 fw-bold">Approving report...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
 
                                 <!-- Rename organism -->
                                 <p:dialog
