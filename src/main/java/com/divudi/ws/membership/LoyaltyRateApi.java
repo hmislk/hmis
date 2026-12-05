@@ -62,6 +62,8 @@ public class LoyaltyRateApi {
     /** Decimal places that the rate field of the screen holds. */
     private static final int RATE_DECIMALS = 3;
 
+    private static final BigDecimal MAX_RATE = BigDecimal.valueOf(100);
+
     /**
      * Makes API writes run one at a time, so that two requests for the same
      * scheme and bill type cannot both create a row.
@@ -199,7 +201,7 @@ public class LoyaltyRateApi {
             }
 
             synchronized (WRITE_LOCK) {
-                return write(scheme, billTypeAtomic, request.ratePercent, user);
+                return write(scheme, billTypeAtomic, request.ratePercent.doubleValue(), user);
             }
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Could not set a loyalty rate", e);
@@ -263,14 +265,15 @@ public class LoyaltyRateApi {
         return null;
     }
 
-    private static String rateProblem(Double rate) {
+    /** Checks the number as it was sent: a conversion to double first can turn a tiny value into 0. */
+    private static String rateProblem(BigDecimal rate) {
         if (rate == null) {
             return "ratePercent is required";
         }
-        if (rate.isNaN() || rate.isInfinite() || rate < 0 || rate > 100) {
+        if (rate.signum() < 0 || rate.compareTo(MAX_RATE) > 0) {
             return "The rate must be from 0 to 100 percent.";
         }
-        if (BigDecimal.valueOf(rate).stripTrailingZeros().scale() > RATE_DECIMALS) {
+        if (rate.stripTrailingZeros().scale() > RATE_DECIMALS) {
             return "The rate can have at most " + RATE_DECIMALS + " decimal places.";
         }
         return null;
@@ -358,6 +361,6 @@ public class LoyaltyRateApi {
 
         Long membershipSchemeId;
         String billTypeAtomic;
-        Double ratePercent;
+        BigDecimal ratePercent;
     }
 }

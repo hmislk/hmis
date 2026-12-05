@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -181,6 +182,28 @@ class LoyaltyRateApiTest {
         assertRejected(400, KEY, body(7, OPD, "\"NaN\""));
         assertRejected(400, KEY, body(7, OPD, "null"));
         assertRejected(400, KEY, "{\"membershipSchemeId\":7,\"billTypeAtomic\":\"" + OPD + "\"}");
+    }
+
+    @Test
+    void valueThatADoubleWouldTurnIntoZeroDoesNotRetireTheRate() {
+        api.setRate(KEY, body(7, OPD, "1.5"));
+        writes = 0;
+        for (String rate : new String[]{"1e-400", "\"1e-400\"", "-1e-400", "100.0000000000000000001", "1e400"}) {
+            assertEquals(400, api.setRate(KEY, body(7, OPD, rate)).code, rate);
+        }
+        assertEquals(0, writes);
+        assertFalse(rows.get(0).isRetired());
+        assertEquals(1.5, rows.get(0).getRatePercent());
+    }
+
+    @Test
+    void everyWayToWriteZeroStillRetires() {
+        for (String zero : new String[]{"0", "0.000", "\"0\"", "0e-400", "-0.0"}) {
+            rows.clear();
+            api.setRate(KEY, body(7, OPD, "1.5"));
+            assertEquals(200, api.setRate(KEY, body(7, OPD, zero)).code, zero);
+            assertTrue(rows.get(0).isRetired(), zero);
+        }
     }
 
     @Test

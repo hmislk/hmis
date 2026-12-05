@@ -6471,7 +6471,7 @@ public class AnthropicApiService implements Serializable {
                     addLong(b, "membershipSchemeId", requireText(numberText(input, "membershipSchemeId"), "membershipSchemeId"));
                     addString(b, "billTypeAtomic", requireText(jsonString(input, "billTypeAtomic"), "billTypeAtomic"));
                     // A rate of 0 removes the rate, so a missing value must never become 0.
-                    addDouble(b, "ratePercent", requireText(numberText(input, "ratePercent"), "ratePercent"));
+                    b.add("ratePercent", exactRatePercent(input));
                     return callHmisApi(base, "POST", b.build().toString(), hmisApiKey);
                 }
                 default:
@@ -6479,6 +6479,22 @@ public class AnthropicApiService implements Serializable {
             }
         } catch (Exception e) {
             return "Loyalty rates API error: " + e.getMessage();
+        }
+    }
+
+    /**
+     * The rate exactly as given. A conversion to double can turn a tiny value
+     * into 0, and 0 removes the rate.
+     */
+    static java.math.BigDecimal exactRatePercent(JsonObject input) {
+        String text = numberText(input, "ratePercent");
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("ratePercent is required");
+        }
+        try {
+            return new java.math.BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("ratePercent must be numeric");
         }
     }
 
