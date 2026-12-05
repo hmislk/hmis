@@ -62,6 +62,19 @@ public class FlatRateDiscountService {
             + " and i.category is null"
             + " and i.item is null";
 
+    /**
+     * Condition for a lookup that asks only for "no department" on a scheme
+     * ticked Flat Rate (channelling): it keeps the rows that have some other
+     * target and so drops the flat rate ranges. It is the opposite of the
+     * target conditions of {@link #FLAT_RATE_JPQL}; change both together.
+     */
+    public static final String NOT_A_FLAT_RATE_RANGE_JPQL = " and (i.membershipScheme is not null"
+            + " or i.toInstitution is not null"
+            + " or i.institution is not null"
+            + " or i.creditCompany is not null"
+            + " or i.category is not null"
+            + " or i.item is not null)";
+
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
 
