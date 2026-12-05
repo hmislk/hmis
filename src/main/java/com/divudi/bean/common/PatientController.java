@@ -67,6 +67,7 @@ import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.MembershipService;
+import com.divudi.service.PatientMobileChangeGuard;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -128,6 +129,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
      *
      *
      */
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     PatientFacade ejbFacade;
     @EJB
@@ -3992,9 +3995,22 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
+    private boolean mobileChangeRefused(Patient p) {
+        String refusal = patientMobileChangeGuard.refusalFor(p);
+        if (refusal == null) {
+            return false;
+        }
+        patientMobileChangeGuard.restoreSavedMobile(p);
+        JsfUtil.addErrorMessage(refusal);
+        return true;
+    }
+
     public void save(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
+            return;
+        }
+        if (mobileChangeRefused(p)) {
             return;
         }
 
@@ -4048,6 +4064,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return "";
         }
+        if (mobileChangeRefused(current)) {
+            return "";
+        }
         if (current.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return "";
@@ -4093,6 +4112,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void saveSelectedPatient() {
+        if (mobileChangeRefused(getCurrent())) {
+            return;
+        }
         //applyPatientNameCapitalization(getCurrent());
 
         if (getCurrent().getPerson().getId() == null) {

@@ -66,6 +66,7 @@ import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.LoyaltyPointException;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.LoyaltyPointService;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.service.PatientDepositException;
@@ -155,6 +156,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     PatientDepositService patientDepositService;
     @EJB
     LoyaltyPointService loyaltyPointService;
+    @EJB
+    PatientMobileChangeGuard patientMobileChangeGuard;
 
     /**
      * Controllers
@@ -2552,6 +2555,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             billSettlingStarted = false;
             JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
+            return null;
+        }
+        String mobileRefusal = patientMobileChangeGuard.refusalFor(getPatient());
+        if (mobileRefusal != null) {
+            patientMobileChangeGuard.restoreSavedMobile(getPatient());
+            auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action stopped because the user may not change the mobile number of a patient with loyalty points.");
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage(mobileRefusal);
             return null;
         }
         if (validatePaymentMethodData()) {

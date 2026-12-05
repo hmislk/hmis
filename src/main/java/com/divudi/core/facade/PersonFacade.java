@@ -5,6 +5,8 @@
 package com.divudi.core.facade;
 
 import com.divudi.core.entity.Person;
+import com.divudi.service.PatientMobileChangeGuard;
+import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -25,6 +27,28 @@ public class PersonFacade extends AbstractFacade<Person> {
 
     public PersonFacade() {
         super(Person.class);
+    }
+
+    // Mobile number guard for patients with loyalty points (#25848). Every save path of the entity passes here.
+    @EJB
+    private PatientMobileChangeGuard mobileChangeGuard;
+
+    @Override
+    public void edit(Person entity) {
+        mobileChangeGuard.checkAndAudit(entity);
+        super.edit(entity);
+    }
+
+    @Override
+    public void editAndFlush(Person entity) {
+        mobileChangeGuard.checkAndAudit(entity);
+        super.editAndFlush(entity);
+    }
+
+    @Override
+    public void editAndCommit(Person entity) {
+        mobileChangeGuard.checkAndAudit(entity);
+        super.editAndCommit(entity);
     }
 
 }
