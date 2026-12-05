@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/membership/admin/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+    <ui:define name="subcontent">
+        <h:form id="frmLoyaltyRates">
+            <p:growl id="growl" showDetail="true" />
+            <p:panel id="pnlRates">
+                <f:facet name="header">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h:outputText value="Loyalty Points: Earning Rates" />
+                        <p:commandButton id="btnSave" value="Save" icon="fa fa-save"
+                                         styleClass="ui-button-success"
+                                         title="Save the rates of the selected membership scheme"
+                                         action="#{loyaltyRateController.save()}"
+                                         process="@form" update="tblRates growl"
+                                         rendered="#{webUserController.hasPrivilege('LoyaltyRatesManage')}" />
+                    </div>
+                </f:facet>
+
+                <div class="row mb-2">
+                    <div class="col-md-4">
+                        <p:outputLabel for="selScheme" value="Membership Scheme" />
+                        <p:selectOneMenu id="selScheme" value="#{loyaltyRateController.scheme}" styleClass="w-100"
+                                         filter="true" filterMatchMode="contains">
+                            <f:selectItem itemLabel="Select a membership scheme" itemValue="#{null}" noSelectionOption="true" />
+                            <f:selectItems value="#{membershipSchemeController.items}" var="ms"
+                                           itemValue="#{ms}" itemLabel="#{ms.name}" />
+                            <p:ajax event="change" listener="#{loyaltyRateController.loadRows()}" update="tblRates" />
+                        </p:selectOneMenu>
+                    </div>
+                </div>
+
+                <p:outputPanel>
+                    <h:outputText styleClass="text-muted"
+                                  value="Rate is the percent of the bill value that the patient earns as points. 0.1 means 1 point for each 1000. 0 means no points. Points are not earned on credit bills. 1 point pays 1 unit of money." />
+                </p:outputPanel>
+
+                <p:dataTable id="tblRates" value="#{loyaltyRateController.rows}" var="row"
+                             styleClass="p-datatable-sm mt-2" emptyMessage="Select a membership scheme.">
+                    <p:column headerText="Bill Type">
+                        <h:outputText value="#{row.billTypeAtomic.label}" />
+                    </p:column>
+                    <p:column headerText="Rate (% of bill value)" style="width:14em">
+                        <p:inputNumber value="#{row.ratePercent}" decimalPlaces="3" minValue="0" maxValue="100"
+                                       styleClass="w-100"
+                                       disabled="#{!webUserController.hasPrivilege('LoyaltyRatesManage')}" />
+                    </p:column>
+                </p:dataTable>
+            </p:panel>
+        </h:form>
+    </ui:define>
+</ui:composition>

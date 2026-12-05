@@ -29,6 +29,9 @@ updates:
       # until pom.xml gives annotations its own version property
       - dependency-name: "com.fasterxml.jackson*"
         versions: [">=2.20"]
+      # 1.13.0 and later need Maven 3.9; some build machines use Maven 3.8
+      - dependency-name: "org.codehaus.mojo:extra-enforcer-rules"
+        versions: [">=1.13.0"]
     groups:
       # All Jackson artifacts share ${jackson.version} in pom.xml and must move together
       jackson:
@@ -50,3 +53,7 @@ updates:
         applies-to: security-updates
         patterns:
           - "ca.uhn.hapi:*"
+      # junit-jupiter-api and junit-jupiter-engine must stay on the same version
+      junit:
+        patterns:
+          - "org.junit.jupiter:*"

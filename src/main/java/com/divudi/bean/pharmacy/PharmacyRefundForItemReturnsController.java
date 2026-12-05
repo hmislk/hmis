@@ -2327,6 +2327,28 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     }
 
     /**
+     * (Newly Added: 2nd Dec 2026, 12:50 PM, to fix the #25416 - 'Bill No' Not Displayed in Pharmacy Refund Bill Details, issue)
+     * Gets the original sale bill for displaying the Bill No.
+     *
+     * @return The original sale bill, or null if not found
+     */
+    public Bill getOriginalSaleBillForDisplay() {
+        if (getItemReturnBill() == null || getItemReturnBill().getBillItems() == null) {
+            return null;
+        }
+
+        for (BillItem item : getItemReturnBill().getBillItems()) {
+            if (item != null
+                    && item.getReferanceBillItem() != null
+                    && item.getReferanceBillItem().getBill() != null) {
+                return item.getReferanceBillItem().getBill();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Checks if the original bill used Credit payment method.
      * This can be used in the UI to restrict payment method selection.
      *
