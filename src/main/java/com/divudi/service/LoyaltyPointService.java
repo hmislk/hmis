@@ -586,7 +586,7 @@ public class LoyaltyPointService {
         if (patient == null || patient.getId() == null) {
             throw new LoyaltyPointException("Select a saved patient.");
         }
-        Patient locked = patientFacade.findWithLock(patient.getId());
+        Patient locked = lockAndRefresh(patient.getId());
         if (locked == null || locked.isRetired()) {
             throw new LoyaltyPointException("This patient was merged into another patient or is retired. Select the patient again.");
         }
@@ -707,12 +707,7 @@ public class LoyaltyPointService {
         Collections.sort(sorted);
         Map<Long, Patient> locked = new HashMap<>();
         for (Long id : sorted) {
-            Patient p = patientFacade.findWithLock(id);
-            if (p != null) {
-                // Make sure the retired flag is read from the database, not from a managed copy.
-                patientFacade.refresh(p);
-            }
-            locked.put(id, p);
+            locked.put(id, lockAndRefresh(id));
         }
         for (int i = 0; i < chain.size(); i++) {
             Patient p = locked.get(chain.get(i));
@@ -737,22 +732,34 @@ public class LoyaltyPointService {
         return id == 0L ? null : id;
     }
 
+    /**
+     * Locks the patient row and refreshes the managed copy, so the state read
+     * afterwards (retired flag and so on) comes from the database.
+     */
+    private Patient lockAndRefresh(Long id) {
+        Patient p = patientFacade.findWithLock(id);
+        if (p != null) {
+            patientFacade.refresh(p);
+        }
+        return p;
+    }
+
     private void lockInIdOrder(Long a, Long b) {
         if (a != null && b != null) {
-            patientFacade.findWithLock(Math.min(a, b));
+            lockAndRefresh(Math.min(a, b));
             if (!a.equals(b)) {
-                patientFacade.findWithLock(Math.max(a, b));
+                lockAndRefresh(Math.max(a, b));
             }
         } else if (a != null) {
-            patientFacade.findWithLock(a);
+            lockAndRefresh(a);
         } else if (b != null) {
-            patientFacade.findWithLock(b);
+            lockAndRefresh(b);
         }
     }
 
     private void lockPatient(Patient patient) {
         if (patient != null && patient.getId() != null) {
-            patientFacade.findWithLock(patient.getId());
+            lockAndRefresh(patient.getId());
         }
     }
 

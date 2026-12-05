@@ -247,6 +247,13 @@ public class PatientMergeService {
         }
         Patient low = patientFacade.findWithLock(Math.min(a.getId(), b.getId()));
         Patient high = patientFacade.findWithLock(Math.max(a.getId(), b.getId()));
+        // Read the state (retired flag) from the database, not from a managed copy
+        if (low != null) {
+            patientFacade.refresh(low);
+        }
+        if (high != null) {
+            patientFacade.refresh(high);
+        }
         return a.getId() <= b.getId() ? new Patient[]{low, high} : new Patient[]{high, low};
     }
 

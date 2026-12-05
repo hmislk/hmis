@@ -138,6 +138,10 @@ public class PatientMergeServiceTest {
         }
 
         @Override
+        public void refresh(Patient p) {
+        }
+
+        @Override
         public Patient find(Object id) {
             for (Patient p : known) {
                 if (p.getId().equals(id)) {

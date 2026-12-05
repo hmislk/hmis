@@ -148,6 +148,10 @@ class LoyaltyPointServiceTest {
         }
 
         @Override
+        public void refresh(Patient p) {
+        }
+
+        @Override
         public Patient findWithLock(Object id) {
             return locked;
         }
