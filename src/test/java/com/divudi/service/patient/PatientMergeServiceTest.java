@@ -64,7 +64,10 @@ public class PatientMergeServiceTest {
         @Override
         public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters, LockModeType mode) {
             List<LoyaltyPointEntry> rows = new ArrayList<>();
-            if (jpql.contains(":ids")) {
+            if (jpql.contains(":lids")) {
+                linkedQueries.add(parameters);
+                rows.addAll(linkedRows);
+            } else if (jpql.contains(":ids")) {
                 if (events != null) {
                     events.add("sum");
                 }
@@ -99,6 +102,8 @@ public class PatientMergeServiceTest {
             return e;
         }
 
+        final List<LoyaltyPointEntry> linkedRows = new ArrayList<>();
+        final List<Map<String, Object>> linkedQueries = new ArrayList<>();
         long movedPoints;
         long keptBalance;
         long awayCount;
@@ -448,5 +453,133 @@ public class PatientMergeServiceTest {
         inject(service, "loyaltyPointEntryFacade", failing);
         inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
         assertThrows(PatientMergeException.class, () -> service.collectAndRepointLoyaltyEntries(primary, secondary));
+    }
+
+    private static LoyaltyPointEntry linked(long id, long points) {
+        LoyaltyPointEntry e = new LoyaltyPointEntry();
+        e.setId(id);
+        Patient p = new Patient();
+        p.setId(1L);
+        e.setPatient(p);
+        e.setPoints(points);
+        return e;
+    }
+
+    private static PatientMergeService linkedService(FakeLoyaltyFacade loyalty, Patient primary, Patient secondary)
+            throws Exception {
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+        return service;
+    }
+
+    @Test
+    public void unmergeCountsTheCancelRowOfAMovedEarnAndMovesItBack() throws Exception {
+        // D1: A earned 10 (row 11, moved to B). The bill was cancelled after the merge: -10 on B (row 21).
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 10L;
+        loyalty.keptBalance = 0L; // B: +10 and -10
+        loyalty.linkedRows.add(linked(21L, -10L));
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+
+        List<Long> linkedIds = service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertEquals(Arrays.asList(21L), linkedIds);
+        assertSame(primary, loyalty.linkedQueries.get(0).get("kept"));
+        assertEquals(Arrays.asList(11L), loyalty.linkedQueries.get(0).get("lids"));
+
+        service.moveLinkedLoyaltyRowsBack(primary, secondary, linkedIds);
+        assertEquals(1, loyalty.updates.size());
+        assertTrue(loyalty.updates.get(0).contains("e.id in :ids"));
+        assertTrue(loyalty.updates.get(0).contains("e.patient = :current"));
+        assertSame(secondary, loyalty.updateParams.get(0).get("old"));
+        assertSame(primary, loyalty.updateParams.get(0).get("current"));
+        assertEquals(Arrays.asList(21L), loyalty.updateParams.get(0).get("ids"));
+    }
+
+    @Test
+    public void unmergeWithoutTheLinkedRowWouldRefuseTheSameCase() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 10L;
+        loyalty.keptBalance = 0L;
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+    }
+
+    @Test
+    public void unmergeMovesThePartialReturnRowWithTheEarnRow() throws Exception {
+        // D2: A earned 10, a partial return took back 4 on B (row 22). B holds 6 from this bill.
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 10L;
+        loyalty.keptBalance = 6L;
+        loyalty.linkedRows.add(linked(22L, -4L));
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        List<Long> linkedIds = service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertEquals(Arrays.asList(22L), linkedIds);
+    }
+
+    @Test
+    public void unmergeMovesAFailedSaveRefundWithItsDebit() throws Exception {
+        // D3: A's debit -30 (row 11) moved to B; the refund +30 was written on B (row 23).
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = -30L;
+        loyalty.keptBalance = 30L;
+        loyalty.linkedRows.add(linked(23L, 30L));
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        List<Long> linkedIds = service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertEquals(Arrays.asList(23L), linkedIds);
+    }
+
+    @Test
+    public void unmergeRefusalCountsTheLinkedRowsAndKeepsItsMessage() throws Exception {
+        // D4: moved 100 earned, 30 taken back on B; the moved net is 70 but B holds only 20.
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 100L;
+        loyalty.keptBalance = 20L;
+        loyalty.linkedRows.add(linked(24L, -30L));
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+        assertEquals(PatientMergeService.unmergeLoyaltyRefusal(20L, 70L), ex.getMessage());
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenBRedeemedTheMovedPoints() throws Exception {
+        // D8: A's 100 earned points moved to B; B redeemed 60. Moving 100 back leaves B at -60.
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 100L;
+        loyalty.keptBalance = 40L;
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+        assertTrue(ex.getMessage().contains("kept patient has already used some of the moved Patient Points"));
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void noLinkedRowsMeansNoExtraUpdate() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 10L;
+        loyalty.keptBalance = 10L;
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        List<Long> linkedIds = service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertTrue(linkedIds.isEmpty());
+        service.moveLinkedLoyaltyRowsBack(primary, secondary, linkedIds);
+        assertTrue(loyalty.updates.isEmpty());
     }
 }
