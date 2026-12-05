@@ -11,6 +11,8 @@ import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PatientMergeRecordFacade;
 import com.divudi.core.facade.PatientFacade;
+import com.divudi.core.facade.PersonFacade;
+import com.divudi.core.entity.Person;
 import com.divudi.core.facade.PatientMergeAffectedRecordFacade;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -347,6 +349,11 @@ public class PatientMergeServiceTest {
         inject(service, "patientEncounterFacade", encounters);
         inject(service, "patientInvestigationFacade", investigations);
         inject(service, "patientMergeRecordFacade", records);
+        inject(service, "personFacade", new PersonFacade() {
+            @Override
+            public void edit(Person p) {
+            }
+        });
 
         service.merge(primary, secondary, null, "Duplicate", new WebUser());
 
