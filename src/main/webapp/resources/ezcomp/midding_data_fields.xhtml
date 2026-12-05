@@ -19,7 +19,7 @@
             <p:accordionPanel
                 activeIndex="#{dataAdministrationController.tabIndexMissingFields}"
                 rendered="#{cc.attrs.fullAccess}">
-                <p:ajax process="@this" partialSubmit="true" ></p:ajax>
+                <p:ajax process="@this" partialSubmit="true" partialSubmitFilter=":not(textarea)"></p:ajax>
 
                 <p:tab
                     title="Add All Tables using create ddl file contents"  >
