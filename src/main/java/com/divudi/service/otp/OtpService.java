@@ -101,7 +101,7 @@ public class OtpService {
         }
 
         int validitySeconds = configOptionApplicationController.getTwoFactorSmsValiditySeconds();
-        return sendAndStore(user, null, user.getId(), purpose, mobile, signingKey, validitySeconds, cooldownSeconds,
+        return sendAndStore(user, null, user.getId(), purpose.name(), purpose, mobile, signingKey, validitySeconds, cooldownSeconds,
                 MessageType.StaffTwoFactorOTP, configOptionApplicationController.getTwoFactorSmsMessageTemplate(),
                 requestIp, userAgent, now);
     }
@@ -116,9 +116,11 @@ public class OtpService {
      * @param sender the staff user who asked for the code (shown as the creator of the SMS)
      * @param patient the patient the code belongs to; its id is part of the code hash
      * @param mobile the patient's mobile number
+     * @param binding extra text that is part of the code hash (for example the points the
+     * code is for), or null; the same text must be given when the code is checked
      */
     public OtpIssueResult issueSmsCodeToPatient(WebUser sender, Patient patient, OtpPurpose purpose, String mobile,
-            String signingKey, OtpPatientSettings settings, String requestIp, String userAgent) {
+            String signingKey, OtpPatientSettings settings, String binding, String requestIp, String userAgent) {
         if (sender == null || sender.getId() == null || patient == null || patient.getId() == null
                 || purpose == null || settings == null) {
             throw new IllegalArgumentException("Sender, patient, purpose and settings are required");
@@ -152,11 +154,11 @@ public class OtpService {
             old.setInvalidatedAt(now);
             otpCodeFacade.edit(old);
         }
-        return sendAndStore(sender, patient, patient.getId(), purpose, mobile, signingKey, settings.getValiditySeconds(),
+        return sendAndStore(sender, patient, patient.getId(), hashPurpose(purpose, binding), purpose, mobile, signingKey, settings.getValiditySeconds(),
                 cooldownSeconds, settings.getMessageType(), settings.getMessageTemplate(), requestIp, userAgent, now);
     }
 
-    private OtpIssueResult sendAndStore(WebUser user, Patient patient, Long hashSubjectId, OtpPurpose purpose,
+    private OtpIssueResult sendAndStore(WebUser user, Patient patient, Long hashSubjectId, String hashPurpose, OtpPurpose purpose,
             String mobile, String signingKey, int validitySeconds, long cooldownSeconds, MessageType messageType,
             String messageTemplate, String requestIp, String userAgent, Date now) {
         String e164 = OtpCodeUtil.normalizeMobile(mobile, allowedCountryCodes());
@@ -201,7 +203,7 @@ public class OtpService {
         otp.setChannel(OtpChannel.SMS);
         // A code for a patient keeps only the masked number; the sending user is in webUser
         otp.setIdentifier(patient == null ? sendTo : OtpCodeUtil.maskMobile(e164));
-        otp.setCodeHash(OtpCodeUtil.hash(signingKey, hashSubjectId, purpose.name(), code));
+        otp.setCodeHash(OtpCodeUtil.hash(signingKey, hashSubjectId, hashPurpose, code));
         otp.setCreatedAt(now);
         otp.setExpiresAt(expiresAt);
         otp.setRequestIp(truncate(requestIp, 255));
@@ -229,7 +231,7 @@ public class OtpService {
         if (user == null || user.getId() == null || purpose == null) {
             return OtpVerifyResult.of(OtpVerifyResult.Status.NO_ACTIVE_CODE);
         }
-        return verify(otpCodeFacade.findLatestActiveId(user.getId(), purpose), user.getId(), purpose, enteredCode,
+        return verify(otpCodeFacade.findLatestActiveId(user.getId(), purpose), user.getId(), purpose.name(), enteredCode,
                 signingKey, MAX_ATTEMPTS_PER_CODE);
     }
 
@@ -240,17 +242,23 @@ public class OtpService {
      * never thrown, so the count survives.
      *
      * @param maxAttempts wrong entries allowed on one code before it is closed
+     * @param binding the text given when the code was sent; a different text makes the
+     * code wrong and counts as a wrong entry
      */
     public OtpVerifyResult verifyCodeForPatient(Patient patient, OtpPurpose purpose, String enteredCode,
-            String signingKey, int maxAttempts) {
+            String signingKey, int maxAttempts, String binding) {
         if (patient == null || patient.getId() == null || purpose == null) {
             return OtpVerifyResult.of(OtpVerifyResult.Status.NO_ACTIVE_CODE);
         }
-        return verify(otpCodeFacade.findLatestActiveIdForPatient(patient.getId(), purpose), patient.getId(), purpose,
-                enteredCode, signingKey, Math.max(1, maxAttempts));
+        return verify(otpCodeFacade.findLatestActiveIdForPatient(patient.getId(), purpose), patient.getId(),
+                hashPurpose(purpose, binding), enteredCode, signingKey, Math.max(1, maxAttempts));
     }
 
-    private OtpVerifyResult verify(Long id, Long hashSubjectId, OtpPurpose purpose, String enteredCode,
+    private static String hashPurpose(OtpPurpose purpose, String binding) {
+        return binding == null ? purpose.name() : purpose.name() + ":" + binding;
+    }
+
+    private OtpVerifyResult verify(Long id, Long hashSubjectId, String hashPurpose, String enteredCode,
             String signingKey, int maxAttempts) {
         OtpCode otp = otpCodeFacade.findForUpdate(id);
         if (otp == null || !otp.isActive()) {
@@ -270,7 +278,7 @@ public class OtpService {
         otp.setAttempts(otp.getAttempts() + 1);
         String code = OtpCodeUtil.cleanCode(enteredCode);
         boolean match = code != null
-                && OtpCodeUtil.hashesMatch(otp.getCodeHash(), OtpCodeUtil.hash(signingKey, hashSubjectId, purpose.name(), code));
+                && OtpCodeUtil.hashesMatch(otp.getCodeHash(), OtpCodeUtil.hash(signingKey, hashSubjectId, hashPurpose, code));
         if (match) {
             otp.setConsumedAt(now);
             otpCodeFacade.edit(otp);

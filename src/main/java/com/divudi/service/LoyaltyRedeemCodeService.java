@@ -38,6 +38,13 @@ public class LoyaltyRedeemCodeService {
     public static final String MAX_SMS_KEY = "Loyalty Points - SMS code max SMS per hour";
     public static final String MAX_SMS_PATIENT_KEY = "Loyalty Points - SMS code max SMS per patient per hour";
 
+    /** Largest values the config is allowed to set. A larger value is read as the limit. */
+    public static final int MAX_TRIES_LIMIT = 10;
+    public static final int MAX_BAD_CODES_LIMIT = 10;
+    public static final int MAX_LOCK_MINUTES_LIMIT = 1440;
+    public static final int MAX_SMS_LIMIT = 1000;
+    public static final int MAX_SMS_PATIENT_LIMIT = 20;
+
     /** The resend wait is never shorter than this, whatever the config says. */
     public static final int MIN_RESEND_WAIT_SECONDS = 30;
 
@@ -125,7 +132,7 @@ public class LoyaltyRedeemCodeService {
             throw new LoyaltyRedeemCodeException(lockedMessage(locked));
         }
         OtpIssueResult r = otpService.issueSmsCodeToPatient(sender, patient, OtpPurpose.LOYALTY_REDEEM, mobile,
-                signingKey, settings(points), requestIp, userAgent);
+                signingKey, settings(points), pointsBinding(points), requestIp, userAgent);
         switch (r.getStatus()) {
             case SENT:
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.SENT,
@@ -158,7 +165,7 @@ public class LoyaltyRedeemCodeService {
      * @throws LoyaltyRedeemCodeException when nothing was saved: feature off, patient not
      * saved, or the patient is locked
      */
-    public LoyaltyRedeemCodeResult checkCode(Patient patient, String enteredCode, String signingKey) {
+    public LoyaltyRedeemCodeResult checkCode(Patient patient, String enteredCode, long points, String signingKey) {
         requireCodeMode(patient);
         Date now = new Date();
         long locked = lockedSecondsLeft(patient, now);
@@ -167,7 +174,7 @@ public class LoyaltyRedeemCodeService {
         }
         int tries = tries();
         OtpVerifyResult r = otpService.verifyCodeForPatient(patient, OtpPurpose.LOYALTY_REDEEM, enteredCode,
-                signingKey, tries);
+                signingKey, tries, pointsBinding(points));
         boolean closed = r.getStatus() == OtpVerifyResult.Status.TOO_MANY_ATTEMPTS
                 || (r.getStatus() == OtpVerifyResult.Status.INVALID
                 && otpCodeFacade.findLatestActiveIdForPatient(patient.getId(), OtpPurpose.LOYALTY_REDEEM) == null);
@@ -199,7 +206,7 @@ public class LoyaltyRedeemCodeService {
                             "Too many wrong codes. Send a new code.");
                 }
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.WRONG,
-                        "The code is wrong. Check it and enter it again.");
+                        "The code is wrong, or the points to pay changed after the code was sent. Check it, or send a new code.");
         }
     }
 
@@ -283,6 +290,15 @@ public class LoyaltyRedeemCodeService {
         }
     }
 
+    /** The points are part of the code hash: a code sent for one amount is wrong for another. */
+    static String pointsBinding(long points) {
+        return "points=" + Math.max(0L, points);
+    }
+
+    static int clamp(int value, int min, int max) {
+        return Math.min(max, Math.max(min, value));
+    }
+
     private OtpPatientSettings settings(long points) {
         return new OtpPatientSettings(VALIDITY_SECONDS, resendWaitSeconds(), maxSmsPerHour(), maxSmsPerPatientPerHour(),
                 MessageType.LoyaltyRedeemCode, MESSAGE_TEMPLATE.replace("{points}", String.valueOf(Math.max(0L, points))));
@@ -293,23 +309,23 @@ public class LoyaltyRedeemCodeService {
     }
 
     public int maxSmsPerPatientPerHour() {
-        return Math.max(1, intKey(MAX_SMS_PATIENT_KEY, 5));
+        return clamp(intKey(MAX_SMS_PATIENT_KEY, 5), 1, MAX_SMS_PATIENT_LIMIT);
     }
 
     public int tries() {
-        return Math.max(1, intKey(TRIES_KEY, 5));
+        return clamp(intKey(TRIES_KEY, 5), 1, MAX_TRIES_LIMIT);
     }
 
     public int badCodesBeforeLock() {
-        return Math.max(1, intKey(BAD_CODES_KEY, 3));
+        return clamp(intKey(BAD_CODES_KEY, 3), 1, MAX_BAD_CODES_LIMIT);
     }
 
     public int lockMinutes() {
-        return Math.max(1, intKey(LOCK_MINUTES_KEY, 30));
+        return clamp(intKey(LOCK_MINUTES_KEY, 30), 1, MAX_LOCK_MINUTES_LIMIT);
     }
 
     public int maxSmsPerHour() {
-        return Math.max(1, intKey(MAX_SMS_KEY, 100));
+        return clamp(intKey(MAX_SMS_KEY, 100), 1, MAX_SMS_LIMIT);
     }
 
     // A cleared or non-numeric option value comes back as null; use the default instead of unboxing it

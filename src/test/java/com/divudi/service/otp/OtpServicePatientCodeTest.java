@@ -41,10 +41,14 @@ class OtpServicePatientCodeTest {
     private WebUser cashier;
     private Patient patient;
     private OtpPatientSettings settings;
+    private String binding;
+    private String verifyBinding;
 
     @BeforeEach
     void setUp() throws Exception {
         clock = 1_700_000_000_000L;
+        binding = "points=1500";
+        verifyBinding = "points=1500";
         rows.clear();
         sentTexts.clear();
         cashier = new WebUser();
@@ -95,11 +99,11 @@ class OtpServicePatientCodeTest {
 
     private OtpIssueResult send() {
         return service.issueSmsCodeToPatient(cashier, patient, OtpPurpose.LOYALTY_REDEEM, MOBILE, KEY, settings,
-                "127.0.0.1", "test");
+                binding, "127.0.0.1", "test");
     }
 
     private OtpVerifyResult verify(String code) {
-        return service.verifyCodeForPatient(patient, OtpPurpose.LOYALTY_REDEEM, code, KEY, TRIES);
+        return service.verifyCodeForPatient(patient, OtpPurpose.LOYALTY_REDEEM, code, KEY, TRIES, verifyBinding);
     }
 
     private String lastCode() {
@@ -217,9 +221,22 @@ class OtpServicePatientCodeTest {
     }
 
     @Test
+    void codeSentForOnePointsAmountFailsForAnotherAndCountsAsAWrongTry() {
+        send();
+        String code = lastCode();
+        verifyBinding = "points=2000";
+        assertEquals(OtpVerifyResult.Status.INVALID, verify(code).getStatus());
+        assertEquals(1, rows.get(0).getAttempts());
+        assertNull(rows.get(0).getConsumedAt());
+        // the same code passes for the amount it was sent for
+        verifyBinding = "points=1500";
+        assertTrue(verify(code).isVerified());
+    }
+
+    @Test
     void invalidMobileSendsNothing() {
         OtpIssueResult r = service.issueSmsCodeToPatient(cashier, patient, OtpPurpose.LOYALTY_REDEEM, "12", KEY,
-                settings, null, null);
+                settings, binding, null, null);
         assertEquals(OtpIssueResult.Status.INVALID_MOBILE, r.getStatus());
         assertTrue(sentTexts.isEmpty());
         assertTrue(rows.isEmpty());
@@ -232,7 +249,7 @@ class OtpServicePatientCodeTest {
         Patient other = new Patient();
         other.setId(12L);
         OtpIssueResult r = service.issueSmsCodeToPatient(cashier, other, OtpPurpose.LOYALTY_REDEEM, MOBILE, KEY,
-                settings, null, null);
+                settings, binding, null, null);
         assertEquals(OtpIssueResult.Status.RATE_LIMITED, r.getStatus());
     }
 
@@ -243,7 +260,7 @@ class OtpServicePatientCodeTest {
         Patient other = new Patient();
         other.setId(12L);
         assertEquals(OtpVerifyResult.Status.NO_ACTIVE_CODE,
-                service.verifyCodeForPatient(other, OtpPurpose.LOYALTY_REDEEM, code, KEY, TRIES).getStatus());
+                service.verifyCodeForPatient(other, OtpPurpose.LOYALTY_REDEEM, code, KEY, TRIES, binding).getStatus());
         assertTrue(verify(code).isVerified());
     }
 

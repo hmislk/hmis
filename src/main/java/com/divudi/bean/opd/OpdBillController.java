@@ -2688,6 +2688,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
             pointsTake = takePointsForSettle();
             if (pointsTake == null) {
+                if (loyaltyRedeemCodeService.isCodeRequired()) {
+                    JsfUtil.addErrorMessage("The code is used up. Send a new code to the patient before you try again.");
+                }
                 return false;
             }
         }
@@ -2810,6 +2813,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         loyaltyRedeemCode = null;
         try {
             LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.checkCode(getPatient(), entered,
+                    LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
                     securityController.obtainHmacSigningKey(sessionController));
             if (r.isVerified()) {
                 return true;

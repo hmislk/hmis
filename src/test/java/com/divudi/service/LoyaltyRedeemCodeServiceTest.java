@@ -153,6 +153,8 @@ class LoyaltyRedeemCodeServiceTest {
 
     private final List<String> sentTo = new ArrayList<>();
     private final List<OtpPatientSettings> usedSettings = new ArrayList<>();
+    private final List<String> usedBindings = new ArrayList<>();
+    private final java.util.Map<String, Integer> configValues = new java.util.HashMap<>();
 
     private LoyaltyRedeemCodeService serviceWithSavedMobile(String savedMobile, Integer resendWaitConfig) throws Exception {
         LoyaltyRedeemCodeService s = new LoyaltyRedeemCodeService();
@@ -170,9 +172,10 @@ class LoyaltyRedeemCodeServiceTest {
 
             @Override
             public OtpIssueResult issueSmsCodeToPatient(WebUser sender, Patient patient, OtpPurpose purpose,
-                    String mobile, String signingKey, OtpPatientSettings settings, String requestIp, String userAgent) {
+                    String mobile, String signingKey, OtpPatientSettings settings, String binding, String requestIp, String userAgent) {
                 sentTo.add(mobile);
                 usedSettings.add(settings);
+                usedBindings.add(binding);
                 return OtpIssueResult.sent(new Date(), 60);
             }
         });
@@ -186,6 +189,9 @@ class LoyaltyRedeemCodeServiceTest {
             public Integer getIntegerValueByKey(String key, Integer defaultValue) {
                 if (LoyaltyRedeemCodeService.RESEND_WAIT_KEY.equals(key) && resendWaitConfig != null) {
                     return resendWaitConfig;
+                }
+                if (configValues.containsKey(key)) {
+                    return configValues.get(key);
                 }
                 return defaultValue;
             }
@@ -271,5 +277,46 @@ class LoyaltyRedeemCodeServiceTest {
         assertEquals(30, serviceWithSavedMobile("0771234567", 10).resendWaitSeconds());
         assertEquals(90, serviceWithSavedMobile("0771234567", 90).resendWaitSeconds());
         assertEquals(60, serviceWithSavedMobile("0771234567", null).resendWaitSeconds());
+    }
+
+    @Test
+    void codeIsSentBoundToThePointsAmount() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        Patient onPage = patientWithMobile("0771234567");
+        onPage.setId(21L);
+        s.sendCode(onPage, cashier(), 1500L, "k", null, null);
+        assertEquals(LoyaltyRedeemCodeService.pointsBinding(1500L), usedBindings.get(0));
+        assertTrue(!LoyaltyRedeemCodeService.pointsBinding(1500L).equals(LoyaltyRedeemCodeService.pointsBinding(1501L)));
+    }
+
+    @Test
+    void configValuesAreClampedToTheLargestAllowed() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        configValues.put(LoyaltyRedeemCodeService.TRIES_KEY, 500);
+        configValues.put(LoyaltyRedeemCodeService.BAD_CODES_KEY, 500);
+        configValues.put(LoyaltyRedeemCodeService.LOCK_MINUTES_KEY, 100000);
+        configValues.put(LoyaltyRedeemCodeService.MAX_SMS_KEY, 100000);
+        configValues.put(LoyaltyRedeemCodeService.MAX_SMS_PATIENT_KEY, 100000);
+        assertEquals(10, s.tries());
+        assertEquals(10, s.badCodesBeforeLock());
+        assertEquals(1440, s.lockMinutes());
+        assertEquals(1000, s.maxSmsPerHour());
+        assertEquals(20, s.maxSmsPerPatientPerHour());
+        configValues.put(LoyaltyRedeemCodeService.TRIES_KEY, 0);
+        configValues.put(LoyaltyRedeemCodeService.LOCK_MINUTES_KEY, -5);
+        configValues.put(LoyaltyRedeemCodeService.RESEND_WAIT_KEY, 1);
+        assertEquals(1, s.tries());
+        assertEquals(1, s.lockMinutes());
+        assertEquals(30, s.resendWaitSeconds());
+    }
+
+    @Test
+    void valuesInsideTheLimitsAreKept() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        configValues.put(LoyaltyRedeemCodeService.TRIES_KEY, 7);
+        configValues.put(LoyaltyRedeemCodeService.LOCK_MINUTES_KEY, 90);
+        assertEquals(7, s.tries());
+        assertEquals(90, s.lockMinutes());
+        assertEquals(3, s.badCodesBeforeLock());
     }
 }
