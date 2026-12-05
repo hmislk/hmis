@@ -29,7 +29,11 @@ public final class ConfigApiAudit {
         m.put("optionKey", key);
         m.put("scope", scope);
         m.put("valueType", valueType);
-        m.put("optionValue", ConfigOptionController.auditDisplay(key, valueType, value));
+        // The key decides masking, not the type: a secret-named option keeps no
+        // plain value, even a number or true/false (the stored type can differ
+        // from the type of the written value).
+        String maskType = ConfigOptionController.isSecretKey(key) ? "SECRET" : valueType;
+        m.put("optionValue", ConfigOptionController.auditDisplay(key, maskType, value));
         return m;
     }
 

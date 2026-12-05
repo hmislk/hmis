@@ -95,7 +95,7 @@ public class ConfigResource {
         Map<String, Object> before = currentState(key);
         configOptionApplicationController.setBooleanValueByKey(key, value);
         auditApiChange(owner, key, before,
-                ConfigApiAudit.afterState(key, "BOOLEAN", Boolean.toString(value)));
+                ConfigApiAudit.afterState(key, storedType(key, "BOOLEAN"), Boolean.toString(value)));
         return successResponse();
     }
 
@@ -112,7 +112,7 @@ public class ConfigResource {
         Map<String, Object> before = currentState(key);
         configOptionApplicationController.setLongTextValueByKey(key, value);
         auditApiChange(owner, key, before,
-                ConfigApiAudit.afterState(key, "LONG_TEXT", ConfigApiAudit.storedLongText(value)));
+                ConfigApiAudit.afterState(key, storedType(key, "LONG_TEXT"), ConfigApiAudit.storedLongText(value)));
         return successResponse();
     }
 
@@ -129,7 +129,7 @@ public class ConfigResource {
         Map<String, Object> before = currentState(key);
         configOptionApplicationController.setIntegerValueByKey(key, value);
         auditApiChange(owner, key, before,
-                ConfigApiAudit.afterState(key, "INTEGER", Integer.toString(value)));
+                ConfigApiAudit.afterState(key, storedType(key, "INTEGER"), Integer.toString(value)));
         return successResponse();
     }
 
@@ -176,7 +176,7 @@ public class ConfigResource {
         Map<String, Object> before = currentState(key);
         configOptionApplicationController.setShortTextValueByKey(key, value);
         auditApiChange(owner, key, before,
-                ConfigApiAudit.afterState(key, "SHORT_TEXT", value));
+                ConfigApiAudit.afterState(key, storedType(key, "SHORT_TEXT"), value));
         return successResponse();
     }
 
@@ -221,7 +221,7 @@ public class ConfigResource {
         Map<String, Object> before = currentState(key);
         configOptionApplicationController.setDoubleValueByKey(key, value);
         auditApiChange(owner, key, before,
-                ConfigApiAudit.afterState(key, "DOUBLE", String.valueOf(value)));
+                ConfigApiAudit.afterState(key, storedType(key, "DOUBLE"), String.valueOf(value)));
         return successResponse();
     }
 
@@ -437,6 +437,16 @@ public class ConfigResource {
                 ConfigApiAudit.state(key, scopeName(option), typeName(option), newValue));
 
         return Response.ok(toJson(option).build().toString()).build();
+    }
+
+    /**
+     * Value type of the row after the write. A setter keeps the type of an
+     * existing row, so this can differ from the type of the written value.
+     */
+    private String storedType(String key, String writtenType) {
+        ConfigOption o = configOptionApplicationController.getApplicationOption(key);
+        String t = o == null ? null : typeName(o);
+        return t == null ? writtenType : t;
     }
 
     private static String typeName(ConfigOption o) {

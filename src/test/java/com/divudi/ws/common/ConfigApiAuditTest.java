@@ -55,4 +55,16 @@ public class ConfigApiAuditTest {
     public void storedLongTextIsSanitisedLikeTheSetter() {
         Assertions.assertEquals("<b>hi</b>", ConfigApiAudit.storedLongText("<b>hi</b><script>x()</script>"));
     }
+
+    @Test
+    public void secretKeyIsMaskedWhateverTheTypeOrValue() {
+        for (String type : new String[]{"INTEGER", "SHORT_TEXT", "DOUBLE", "BOOLEAN", null}) {
+            for (String v : new String[]{"123456", "12.5", "true"}) {
+                Object shown = ConfigApiAudit.state("Payment Gateway - API Key", "APPLICATION", type, v).get("optionValue");
+                Assertions.assertNotEquals(v, shown, type + "/" + v);
+            }
+        }
+        Assertions.assertEquals("123456",
+                ConfigApiAudit.afterState("Some Feature", "INTEGER", "123456").get("optionValue"));
+    }
 }
