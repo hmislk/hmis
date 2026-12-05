@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.OnlineBooking;
@@ -60,5 +61,48 @@ class EChannellingSessionCancelStatusTest {
         int end = src.indexOf("\n    }", start);
         assertTrue(start >= 0);
         assertFalse(src.substring(start, end).contains("cancelAllOnlineBookings"));
+    }
+
+    @Test
+    void originOfRescheduleReturnsFirstSession() {
+        BillSession first = new BillSession();
+        BillSession second = new BillSession();
+        second.setRescheduledFromBillSession(first);
+        assertSame(first, BillSession.originOfReschedule(second));
+        assertSame(first, BillSession.originOfReschedule(first));
+    }
+
+    @Test
+    void onlineOriginBillFoundFromRescheduledSession() {
+        Bill completed = new Bill();
+        completed.setBillTypeAtomic(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+        BillSession first = new BillSession();
+        first.setBill(completed);
+        BillSession second = new BillSession();
+        second.setBill(new Bill());
+        second.setRescheduledFromBillSession(first);
+        assertSame(completed, BillSession.onlineOriginBill(second));
+    }
+
+    @Test
+    void onlineOriginBillIsNullForWalkInBooking() {
+        BillSession walkIn = new BillSession();
+        Bill bill = new Bill();
+        bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
+        walkIn.setBill(bill);
+        assertNull(BillSession.onlineOriginBill(walkIn));
+    }
+
+    @Test
+    void agentCancelFollowsRescheduleToCurrentSession() throws Exception {
+        String svc = new String(Files.readAllBytes(
+                Paths.get("src/main/java/com/divudi/service/ChannelService.java")), StandardCharsets.UTF_8);
+        int start = svc.indexOf("public BillSession cancelBookingBill(");
+        int end = svc.indexOf("\n    }", start);
+        assertTrue(svc.substring(start, end).contains("BillSession.followReschedule("));
+        String api = new String(Files.readAllBytes(
+                Paths.get("src/main/java/com/divudi/ws/channel/ChannelApi.java")), StandardCharsets.UTF_8);
+        int a = api.indexOf("channelService.cancelBookingBill(");
+        assertTrue(api.lastIndexOf("BillSession.followReschedule(completedSaveBill", a) > 0);
     }
 }

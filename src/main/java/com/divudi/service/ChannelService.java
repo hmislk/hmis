@@ -2679,10 +2679,12 @@ public class ChannelService {
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
 
         BillSession bs = bill.getSingleBillSession();
+        // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
+        BillSession currentBs = BillSession.followReschedule(bs);
         CancelledBill cb = createCancelBill1(bill);
 
         BillItem cItem = cancelBillItems(bs.getBillItem(), cb);
-        BillSession cbs = cancelBillSession(bs, cb, cItem);
+        BillSession cbs = cancelBillSession(currentBs, cb, cItem);
         bill.setCancelled(true);
         bill.getReferenceBill().setCancelled(true);
 
@@ -2696,10 +2698,21 @@ public class ChannelService {
         getBillFacade().edit(bill.getReferenceBill());
         bs.setReferenceBillSession(cbs);
         billSessionFacade.edit(bs);
+        if (currentBs != bs) {
+            currentBs.setReferenceBillSession(cbs);
+            billSessionFacade.edit(currentBs);
+            if (currentBs.getBill() != null) {
+                currentBs.getBill().setCancelled(true);
+                getBillFacade().edit(currentBs.getBill());
+            }
+        }
 
         cancelOnlineBooking(bill.getReferenceBill().getOnlineBooking());
 
-        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bill.getSingleBillSession().getSessionInstance());
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bs.getSessionInstance());
+        if (currentBs != bs) {
+            fillBillSessionsAndUpdateBookingsCountInSessionInstance(currentBs.getSessionInstance());
+        }
 
         return cbs;
 
