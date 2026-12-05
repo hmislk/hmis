@@ -1909,6 +1909,11 @@ public class ChannelApi {
 
         }
 
+        if (channelService.isStaffFeePaid(completedSaveBill)) {
+            JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
+
         BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData);
 
         SessionInstance session = bs.getSessionInstance();
