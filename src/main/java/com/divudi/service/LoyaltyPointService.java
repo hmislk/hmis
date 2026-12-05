@@ -11,9 +11,11 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.core.entity.membership.LoyaltyRate;
 import com.divudi.core.entity.membership.MembershipScheme;
+import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.LoyaltyRateFacade;
 import com.divudi.core.facade.PatientFacade;
@@ -29,7 +31,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.persistence.LockModeType;
 import javax.persistence.TemporalType;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -63,6 +64,8 @@ public class LoyaltyPointService {
     private PatientFacade patientFacade;
     @EJB
     private PatientMergeRecordFacade patientMergeRecordFacade;
+    @EJB
+    private BillFacade billFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
 
@@ -145,23 +148,6 @@ public class LoyaltyPointService {
                 "select sum(e.points) from LoyaltyPointEntry e where e.bill.id=:bid and e.entryType in :types", m);
     }
 
-    /**
-     * Same as grossEarnedOfBill, as a locking read: it sees EARN rows committed
-     * before the patient lock was granted, not an older snapshot.
-     */
-    private long grossEarnedOfBillLocked(Bill bill) {
-        Map<String, Object> m = new HashMap<>();
-        m.put("bid", bill.getId());
-        m.put("type", LoyaltyEntryType.EARN);
-        long sum = 0L;
-        for (LoyaltyPointEntry e : entryFacade.findByJpqlWithLock(
-                "select e from LoyaltyPointEntry e where e.bill.id=:bid and e.entryType=:type", m,
-                LockModeType.PESSIMISTIC_READ)) {
-            sum += e.getPoints();
-        }
-        return sum;
-    }
-
     private long grossEarnedOfBill(Bill bill) {
         Map<String, Object> m = new HashMap<>();
         m.put("bid", bill.getId());
@@ -189,9 +175,19 @@ public class LoyaltyPointService {
         if (patient.getPerson() == null) {
             return 0L;
         }
+        // The bill row lock is the first database statement. It serialises earns of one
+        // bill, and the reads after it start their snapshot after the lock was granted,
+        // so a second earn sees the first EARN row. The row exists, so there is no gap lock
+        // (a locking read on the empty EARN range of a new bill would take one and deadlock).
+        billFacade.findWithLock(bill.getId());
+        return earnAfterBillLock(bill, patient, creater, department, institution);
+    }
+
+    long earnAfterBillLock(Bill bill, Patient patient, WebUser creater,
+            Department department, Institution institution) {
         if (patient.getPerson().getMembershipScheme() == null
-                && mergeChain(patient.getId()).size() == 1) {
-            // No scheme and not merged: nothing to earn, and no lock is needed.
+                && mergeChain(patient.getId(), new ArrayList<>()).size() == 1) {
+            // No scheme and not merged: nothing to earn, and no patient lock is needed.
             return 0L;
         }
         Patient target = resolveEarnTarget(patient);
@@ -201,7 +197,7 @@ public class LoyaltyPointService {
         if (points <= 0) {
             return 0L;
         }
-        if (grossEarnedOfBillLocked(bill) > 0) {
+        if (grossEarnedOfBill(bill) > 0) {
             return 0L;
         }
         writeRow(target, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
@@ -671,20 +667,26 @@ public class LoyaltyPointService {
         return original.getPerson() == null ? null : original.getPerson().getMembershipScheme();
     }
 
-    private List<Long> mergeChain(Long startId) {
+    /**
+     * Patient ids of the merge chain, starting with startId (plain read). The
+     * ids of the merge records that were followed are added to recordIds.
+     */
+    private List<Long> mergeChain(Long startId, List<Long> recordIds) {
         List<Long> chain = new ArrayList<>();
         chain.add(startId);
         for (int hop = 0; hop < MAX_MERGE_HOPS; hop++) {
             Map<String, Object> m = new HashMap<>();
             m.put("sid", chain.get(chain.size() - 1));
             m.put("st", PatientMergeStatus.ACTIVE);
-            List<Long> keptIds = patientMergeRecordFacade.findLongValuesByJpql(
-                    "select r.primaryPatient.id from PatientMergeRecord r"
+            List<PatientMergeRecord> records = patientMergeRecordFacade.findByJpql(
+                    "select r from PatientMergeRecord r"
                     + " where r.secondaryPatient.id=:sid and r.status=:st order by r.id desc", m);
-            if (keptIds == null || keptIds.isEmpty() || chain.contains(keptIds.get(0))) {
+            if (records == null || records.isEmpty() || records.get(0).getPrimaryPatient() == null
+                    || chain.contains(records.get(0).getPrimaryPatient().getId())) {
                 return chain;
             }
-            chain.add(keptIds.get(0));
+            chain.add(records.get(0).getPrimaryPatient().getId());
+            recordIds.add(records.get(0).getId());
         }
         return chain;
     }
@@ -696,13 +698,15 @@ public class LoyaltyPointService {
      * read first, every patient of it is locked in ascending id order (the
      * order a merge and an unmerge use), and the chain is then checked with the
      * patient rows read under the locks: every patient except the last must be
-     * retired, and the last must not be. No merge record is locked, so no lock
-     * is taken after a merge record. When the check fails (a merge or unmerge
-     * committed in between), the original patient is returned and a warning is
-     * logged. The earn is never refused.
+     * retired, and the last must not be. Then each merge record of the chain
+     * is locked by id (it exists, so there is no gap lock) and must still be
+     * ACTIVE: patients first, then records, the order an unmerge uses. When a
+     * check fails (a merge or unmerge committed in between), the original
+     * patient is returned and a warning is logged. The earn is never refused.
      */
     Patient resolveEarnTarget(Patient original) {
-        List<Long> chain = mergeChain(original.getId());
+        List<Long> recordIds = new ArrayList<>();
+        List<Long> chain = mergeChain(original.getId(), recordIds);
         List<Long> sorted = new ArrayList<>(chain);
         Collections.sort(sorted);
         Map<Long, Patient> locked = new HashMap<>();
@@ -713,8 +717,18 @@ public class LoyaltyPointService {
             Patient p = locked.get(chain.get(i));
             boolean isLast = i == chain.size() - 1;
             if (p == null || p.isRetired() == isLast) {
-                LOGGER.log(Level.WARNING, "Loyalty earn: merge state changed or missing for patient {0}",
-                        original.getId());
+                LOGGER.log(Level.WARNING, "Loyalty earn: a merge or unmerge committed after the chain was read"
+                        + " (or a patient is missing). The points go to the original patient {0}."
+                        + " They stay on that patient if it is merged away.", original.getId());
+                return original;
+            }
+        }
+        // Patients are locked first, then the merge records (the order an unmerge uses).
+        for (Long recordId : recordIds) {
+            PatientMergeRecord r = patientMergeRecordFacade.findWithLock(recordId);
+            if (r == null || r.getStatus() != PatientMergeStatus.ACTIVE) {
+                LOGGER.log(Level.WARNING, "Loyalty earn: a merge of the chain was reversed after the chain was read."
+                        + " The points go to the original patient {0}.", original.getId());
                 return original;
             }
         }

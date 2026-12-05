@@ -19,7 +19,15 @@ import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.divudi.core.data.PatientMergeStatus;
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.PatientMergeRecord;
+import com.divudi.core.entity.Person;
+import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.LoyaltyRateFacade;
+import com.divudi.core.entity.membership.LoyaltyRate;
 import com.divudi.core.facade.PatientMergeRecordFacade;
+import com.divudi.core.data.PaymentMethod;
 import java.util.Arrays;
 import java.util.Date;
 
@@ -272,6 +280,7 @@ class LoyaltyPointServiceTest {
 
         final Map<Long, Patient> byId = new java.util.HashMap<>();
         final List<Long> lockOrder = new ArrayList<>();
+        List<String> events;
 
         @Override
         public void refresh(Patient p) {
@@ -279,6 +288,9 @@ class LoyaltyPointServiceTest {
 
         @Override
         public Patient findWithLock(Object id) {
+            if (events != null) {
+                events.add("patientLock");
+            }
             lockOrder.add((Long) id);
             return byId.get(id);
         }
@@ -287,11 +299,38 @@ class LoyaltyPointServiceTest {
     private static class FakeMerges extends PatientMergeRecordFacade {
 
         final Map<Long, Long> keptBySecondary = new java.util.HashMap<>();
+        final java.util.Set<Long> reversedSecondaries = new java.util.HashSet<>();
+        List<String> events;
+
+        private PatientMergeRecord record(Long secondaryId) {
+            PatientMergeRecord r = new PatientMergeRecord();
+            r.setId(1000L + secondaryId);
+            r.setPrimaryPatient(patientWithId(keptBySecondary.get(secondaryId)));
+            r.setStatus(reversedSecondaries.contains(secondaryId) ? PatientMergeStatus.REVERSED : PatientMergeStatus.ACTIVE);
+            return r;
+        }
 
         @Override
-        public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
-            Long kept = keptBySecondary.get((Long) parameters.get("sid"));
-            return kept == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(kept));
+        public List<PatientMergeRecord> findByJpql(String jpql, Map<String, Object> parameters) {
+            if (events != null) {
+                events.add("chain");
+            }
+            Long sid = (Long) parameters.get("sid");
+            List<PatientMergeRecord> out = new ArrayList<>();
+            if (keptBySecondary.containsKey(sid)) {
+                PatientMergeRecord r = record(sid);
+                r.setStatus(PatientMergeStatus.ACTIVE);
+                out.add(r);
+            }
+            return out;
+        }
+
+        @Override
+        public PatientMergeRecord findWithLock(Object id) {
+            if (events != null) {
+                events.add("recordLock");
+            }
+            return record(((Long) id) - 1000L);
         }
     }
 
@@ -435,5 +474,103 @@ class LoyaltyPointServiceTest {
             }
         }
         assertSame(patients.byId.get(1L), earnService(patients, merges).resolveEarnTarget(patientWithId(7L)));
+    }
+
+    @Test
+    void reversedMergeOfTheChainSendsTheEarnToTheOriginal() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient secondary = patientWithId(2L);
+        secondary.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, secondary);
+        patients.byId.put(1L, patientWithId(1L));
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(2L, 1L);
+        merges.reversedSecondaries.add(2L);
+        // findByJpql returns the record as ACTIVE (plain read); the locked read sees REVERSED
+        assertSame(held, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    private static Bill earnBill() {
+        Bill b = new Bill();
+        b.setId(50L);
+        b.setNetTotal(1000.0);
+        b.setBillTypeAtomic(com.divudi.core.data.BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+        return b;
+    }
+
+    private static Patient memberPatient(long id) {
+        Patient p = patientWithId(id);
+        MembershipScheme ms = new MembershipScheme();
+        ms.setId(9L);
+        p.getPerson().setMembershipScheme(ms);
+        return p;
+    }
+
+    private static LoyaltyPointService earnServiceWithBill(FakeEntries entries, List<String> events) throws Exception {
+        MapPatients patients = new MapPatients();
+        patients.events = events;
+        patients.byId.put(2L, memberPatient(2L));
+        FakeMerges merges = new FakeMerges();
+        merges.events = events;
+        LoyaltyPointService s = serviceWith(patients, entries);
+        Field f = LoyaltyPointService.class.getDeclaredField("patientMergeRecordFacade");
+        f.setAccessible(true);
+        f.set(s, merges);
+        Field g = LoyaltyPointService.class.getDeclaredField("billFacade");
+        g.setAccessible(true);
+        g.set(s, new BillFacade() {
+            @Override
+            public Bill findWithLock(Object id) {
+                events.add("billLock");
+                return null;
+            }
+        });
+        Field h = LoyaltyPointService.class.getDeclaredField("rateFacade");
+        h.setAccessible(true);
+        h.set(s, new LoyaltyRateFacade() {
+            @Override
+            public LoyaltyRate findFirstByJpql(String jpql, Map<String, Object> parameters) {
+                LoyaltyRate r = new LoyaltyRate();
+                r.setRatePercent(1.0);
+                return r;
+            }
+        });
+        Field c = LoyaltyPointService.class.getDeclaredField("configOptionApplicationController");
+        c.setAccessible(true);
+        c.set(s, new com.divudi.bean.common.ConfigOptionApplicationController() {
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return true;
+            }
+        });
+        return s;
+    }
+
+    @Test
+    void earnLocksTheBillRowFirstAndUsesNoLockingReadOnTheEarnRange() throws Exception {
+        List<String> events = new ArrayList<>();
+        FakeEntries entries = new FakeEntries() {
+            @Override
+            public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters,
+                    javax.persistence.LockModeType mode) {
+                throw new AssertionError("no locking read on the empty EARN range");
+            }
+        };
+        LoyaltyPointService s = earnServiceWithBill(entries, events);
+        long points = s.earnForBill(earnBill(), memberPatient(2L), PaymentMethod.Cash, null, null, null);
+        assertEquals(10L, points);
+        assertEquals(1, entries.created.size());
+        assertEquals("billLock", events.get(0));
+    }
+
+    @Test
+    void secondEarnOfTheSameBillWritesNothing() throws Exception {
+        List<String> events = new ArrayList<>();
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L; // the plain sum of EARN rows of the bill is already 10
+        LoyaltyPointService s = earnServiceWithBill(entries, events);
+        assertEquals(0L, s.earnAfterBillLock(earnBill(), memberPatient(2L), null, null, null));
+        assertTrue(entries.created.isEmpty());
     }
 }
