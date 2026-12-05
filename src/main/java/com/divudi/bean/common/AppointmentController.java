@@ -363,58 +363,56 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     }
 
     public void updateChangesReservation() {
-        if (reservation == null) {
-            JsfUtil.addErrorMessage("No Reservation Found");
-            return;
-        }
-
         if (currentAppointment == null) {
             JsfUtil.addErrorMessage("No Appointment Found");
             return;
         }
 
-        if (reservedRoom == null) {
-            JsfUtil.addErrorMessage("No Reserved Room Found");
+        // Only a room appointment has a reservation. Procedure, consultant and
+        // department appointments have none and save without room checks.
+        boolean roomAppointment = reservation != null && reservation.getId() != null;
+
+        boolean reservationChanged = roomAppointment
+                && InwardAppointmentUpdateRules.reservationChanged(
+                        reservation.getRoom(), reservedRoom,
+                        reservation.getReservedFrom(), reservedFromDate,
+                        reservation.getReservedTo(), reservedToDate);
+
+        String error = InwardAppointmentUpdateRules.validate(
+                roomAppointment,
+                reservedRoom != null,
+                reservedFromDate,
+                reservedToDate,
+                reservationChanged,
+                new Date(),
+                currentAppointment.getAppointmentDate() != null,
+                currentBill != null && currentBill.getReferredBy() != null,
+                isReferringDoctorOptional());
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
             return;
         }
 
-        if (reservedFromDate.before(new Date())) {
-            JsfUtil.addErrorMessage("Reserved From Date not Valid");
-            return;
-        }
+        if (roomAppointment && reservationChanged) {
+            Reservation res = checkRoomAvailability();
 
-        // reservedToDate is optional (#23618) - only validate it when set.
-        if (reservedToDate != null && reservedToDate.before(reservedFromDate)) {
-            JsfUtil.addErrorMessage("Reserved To Date not Valid");
-            return;
-        }
-
-        if (currentAppointment.getAppointmentDate() == null) {
-            JsfUtil.addErrorMessage("Appointment Date is Missing.");
-            return;
-        }
-
-        if (currentBill.getReferredBy() == null) {
-            JsfUtil.addErrorMessage("Referring Doctor is Missing.");
-            return;
-        }
-
-        Reservation res = checkRoomAvailability();
-
-        if (res != null) {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
-            String fDate = sdf.format(res.getReservedFrom());
-            // A conflicting reservation may itself have a null reservedTo (#23618).
-            Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
-            String tDate = sdf.format(resTo);
-            JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
-            return;
+            if (res != null) {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy.MM.dd hh:mm a");
+                String fDate = sdf.format(res.getReservedFrom());
+                // A conflicting reservation may itself have a null reservedTo (#23618).
+                Date resTo = (res.getReservedTo() != null) ? res.getReservedTo() : res.getReservedFrom();
+                String tDate = sdf.format(resTo);
+                JsfUtil.addErrorMessage("This room is already booked from " + fDate + " to " + tDate + ".");
+                return;
+            }
         }
 
         savePatient(patient);
         updateBill();
         updateAppointment();
-        updateReservation();
+        if (roomAppointment) {
+            updateReservation();
+        }
         JsfUtil.addSuccessMessage("Successfully Updated.");
     }
 
@@ -1231,6 +1229,74 @@ public class AppointmentController implements Serializable, ControllerWithPatien
 
     public boolean isReferringDoctorOptional() {
         return configOptionApplicationController.getBooleanValueByKey(KEY_ALLOW_APPOINTMENT_WITHOUT_REFERRING_DOCTOR, false);
+    }
+
+    /**
+     * Config key: paper type of the inward appointment bill print. Allowed
+     * values: A4 (default, the original layout), FiveFivePrePrinted (five-five
+     * paper that already has the header: no header is printed and printing
+     * starts below the top offset) and FiveFiveBlank (five-five blank paper:
+     * the header is printed). Any other value is treated as A4.
+     */
+    public static final String KEY_APPOINTMENT_BILL_PAPER_TYPE
+            = "Inward Appointment Bill - Paper Type";
+
+    /**
+     * Config key: distance from the top of the page where printing starts on
+     * pre-printed five-five paper. Only a CSS length in in, mm or cm is used
+     * (for example 2.5cm, 38mm or 1.5in); anything else falls back to 1.5in.
+     */
+    public static final String KEY_APPOINTMENT_BILL_TOP_OFFSET
+            = "Inward Appointment Bill - Five Five Pre-Printed Top Offset";
+
+    public static final String PAPER_A4 = "A4";
+    public static final String PAPER_FIVE_FIVE_PRE_PRINTED = "FiveFivePrePrinted";
+    public static final String PAPER_FIVE_FIVE_BLANK = "FiveFiveBlank";
+    public static final String DEFAULT_TOP_OFFSET = "1.5in";
+
+    private static final java.util.regex.Pattern SAFE_CSS_LENGTH
+            = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
+
+    public String getAppointmentBillPaperType() {
+        String v = configOptionApplicationController.getShortTextValueByKey(KEY_APPOINTMENT_BILL_PAPER_TYPE, PAPER_A4);
+        v = v == null ? "" : v.trim();
+        if (PAPER_FIVE_FIVE_PRE_PRINTED.equalsIgnoreCase(v)) {
+            return PAPER_FIVE_FIVE_PRE_PRINTED;
+        }
+        if (PAPER_FIVE_FIVE_BLANK.equalsIgnoreCase(v)) {
+            return PAPER_FIVE_FIVE_BLANK;
+        }
+        return PAPER_A4;
+    }
+
+    public boolean isAppointmentBillFiveFive() {
+        return !PAPER_A4.equals(getAppointmentBillPaperType());
+    }
+
+    /** The header is printed on A4 and on blank five-five paper, never on pre-printed paper. */
+    public boolean isAppointmentBillHeaderPrinted() {
+        return !PAPER_FIVE_FIVE_PRE_PRINTED.equals(getAppointmentBillPaperType());
+    }
+
+    /** A safe CSS length for the top offset; "0" when the paper type is not pre-printed. */
+    public String getAppointmentBillTopOffset() {
+        if (!PAPER_FIVE_FIVE_PRE_PRINTED.equals(getAppointmentBillPaperType())) {
+            return "0";
+        }
+        String v = configOptionApplicationController.getShortTextValueByKey(KEY_APPOINTMENT_BILL_TOP_OFFSET, DEFAULT_TOP_OFFSET);
+        v = v == null ? "" : v.trim().toLowerCase();
+        return SAFE_CSS_LENGTH.matcher(v).matches() ? v : DEFAULT_TOP_OFFSET;
+    }
+
+    /**
+     * True when the appointment bill must print no payment details: the
+     * configuration allows saving without payment and the bill has no payment
+     * method. When a payment was taken, the print keeps the payment details.
+     */
+    public boolean isAppointmentBillPaymentHidden(Bill bill) {
+        return bill != null
+                && bill.getPaymentMethod() == null
+                && configOptionApplicationController.getBooleanValueByKey(KEY_ALLOW_APPOINTMENT_WITHOUT_PAYMENT, false);
     }
 
     /**
@@ -2065,6 +2131,14 @@ public class AppointmentController implements Serializable, ControllerWithPatien
             reservation = new Reservation();
         }
         return reservation;
+    }
+
+    /**
+     * True when a saved room reservation is loaded. Unlike getReservation(),
+     * this never creates a Reservation, so pages can use it in rendered checks.
+     */
+    public boolean isRoomAppointment() {
+        return reservation != null && reservation.getId() != null;
     }
 
     public void setReservation(Reservation reservation) {

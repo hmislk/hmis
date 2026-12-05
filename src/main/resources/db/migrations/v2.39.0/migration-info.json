@@ -1,0 +1,18 @@
+{
+  "version": "v2.39.0",
+  "description": "Add PAYMENTSCHEME.MINIMUMBILLVALUE (minimum bill value to qualify for a discount scheme)",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-02",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["paymentscheme"],
+  "affectedModules": ["Discount schemes", "OPD billing", "Pharmacy retail sale"],
+  "preRequisites": [
+    "Idempotent; changes no data. Where the column already exists, the script does nothing.",
+    "Run before deploying the build that maps PaymentScheme.minimumBillValue."
+  ],
+  "migrationSteps": [
+    {"description": "Add the nullable MINIMUMBILLVALUE column to PAYMENTSCHEME"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the column and the minimum values saved on schemes."]
+}

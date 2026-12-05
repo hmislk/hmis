@@ -1174,6 +1174,24 @@ public class EnumController implements Serializable {
         return p;
     }
 
+    /**
+     * Methods a cashier can pick when a channelling booking is cancelled or
+     * refunded, and for each line of a Multiple Payment Methods cancel or
+     * refund. Non-credit methods that the channel cancel and refund code
+     * can reverse, switched by the "is available for Channeling" options.
+     * Credit methods (Staff Credit, Credit) are never in this list.
+     */
+    public List<PaymentMethod> getPaymentMethodsForChannelRefundLines() {
+        List<PaymentMethod> built = new ArrayList<>();
+        PaymentMethod[] candidates = {PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.ewallet};
+        for (PaymentMethod pm : candidates) {
+            if (configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true)) {
+                built.add(pm);
+            }
+        }
+        return built;
+    }
+
     public PaymentMethod[] getPaymentMethodsForMakingProfessionalPayments() {
         PaymentMethod[] p = {PaymentMethod.Cash, PaymentMethod.Cheque, PaymentMethod.Slip};
         return p;

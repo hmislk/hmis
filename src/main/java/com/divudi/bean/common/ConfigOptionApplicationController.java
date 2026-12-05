@@ -1718,6 +1718,38 @@ public class ConfigOptionApplicationController implements Serializable {
         setDoubleValueByKey(inwardVatPercentageKey(type), percentage > 0 ? percentage : 0.0);
     }
 
+    /**
+     * Key holding the "discountable" flag of one inward charge type (issue
+     * #26527). Uses the enum {@code name()}, not the label. Default true.
+     */
+    public static String inwardChargeTypeDiscountableKey(InwardChargeType type) {
+        return "Inward Charge Type Discountable - " + type.name();
+    }
+
+    /**
+     * True when the bill-level discount of the final bill may fall on this
+     * charge type. Read-only: never creates the ConfigOption row. A type with
+     * no key (or a non-boolean row) is discountable, so nothing changes until an
+     * admin unticks a type. The computed VAT row is never discounted.
+     */
+    public boolean isInwardChargeTypeDiscountable(InwardChargeType type) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return false;
+        }
+        return getBooleanValueByKeyReadOnly(inwardChargeTypeDiscountableKey(type), true);
+    }
+
+    /** Saves the flag; a type that is still on the default and stays discountable writes no row. */
+    public void saveInwardChargeTypeDiscountable(InwardChargeType type, boolean discountable) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return;
+        }
+        if (isInwardChargeTypeDiscountable(type) == discountable) {
+            return;
+        }
+        setBooleanValueByKey(inwardChargeTypeDiscountableKey(type), discountable);
+    }
+
     public String getColorValueByKey(String key) {
         ConfigOption option = getApplicationOption(key);
         if (option == null || option.getValueType() != OptionValueType.COLOR) {
