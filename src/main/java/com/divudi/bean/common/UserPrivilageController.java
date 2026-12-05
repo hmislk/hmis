@@ -664,6 +664,7 @@ public class UserPrivilageController implements Serializable {
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipDiscountManagement, "Membership Discount Management"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipAdministration, "Membership Administration"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyRatesManage, "Loyalty Points - Set Earning Rates"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPatientMobileChange, "Change mobile number of a patient with loyalty points"), membershipNode);
         TreeNode otherNode = new DefaultTreeNode(new PrivilegeHolder(null, "Other"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipSchemes, "Membership Schemes"), otherNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MemberShipInwardMemberShip, "Inward Membership Menu"), otherNode);

@@ -67,6 +67,7 @@ import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.MembershipService;
+import com.divudi.service.PatientMobileChangeGuard;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -128,6 +129,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
      *
      *
      */
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     PatientFacade ejbFacade;
     @EJB
@@ -3797,6 +3800,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return false;
         }
+        applyMobileChangeRule(p);
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return false;
@@ -3992,11 +3996,20 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
+    /**
+     * Restores the saved mobile number of a patient with loyalty points when the user may not
+     * change it, and shows the message. The rest of the save goes on.
+     */
+    private void applyMobileChangeRule(Patient p) {
+        patientMobileChangeGuard.applyRule(p);
+    }
+
     public void save(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return;
         }
+        applyMobileChangeRule(p);
 
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
@@ -4048,6 +4061,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return "";
         }
+        applyMobileChangeRule(current);
         if (current.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return "";
@@ -4093,6 +4107,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void saveSelectedPatient() {
+        applyMobileChangeRule(getCurrent());
         //applyPatientNameCapitalization(getCurrent());
 
         if (getCurrent().getPerson().getId() == null) {
