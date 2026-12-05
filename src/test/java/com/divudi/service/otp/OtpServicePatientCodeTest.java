@@ -234,6 +234,33 @@ class OtpServicePatientCodeTest {
     }
 
     @Test
+    void firstTryRedemptionsLeaveNoWrongEntriesAndAMixCountsOnlyTheWrongOnes() {
+        // three codes, each used on the first try: no wrong entries
+        for (int i = 0; i < 3; i++) {
+            send();
+            assertTrue(verify(lastCode()).isVerified());
+            clock += 61_000L;
+        }
+        int wrong = 0;
+        for (OtpCode o : rows) {
+            wrong += com.divudi.service.LoyaltyRedeemCodeService.wrongEntries(o.getAttempts(), o.getConsumedAt() != null);
+        }
+        assertEquals(0, wrong);
+        // a code with two wrong entries and then the right code: two wrong entries
+        send();
+        String right = lastCode();
+        String bad = "000000".equals(right) ? "111111" : "000000";
+        verify(bad);
+        verify(bad);
+        assertTrue(verify(right).isVerified());
+        wrong = 0;
+        for (OtpCode o : rows) {
+            wrong += com.divudi.service.LoyaltyRedeemCodeService.wrongEntries(o.getAttempts(), o.getConsumedAt() != null);
+        }
+        assertEquals(2, wrong);
+    }
+
+    @Test
     void invalidMobileSendsNothing() {
         OtpIssueResult r = service.issueSmsCodeToPatient(cashier, patient, OtpPurpose.LOYALTY_REDEEM, "12", KEY,
                 settings, binding, null, null);

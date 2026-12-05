@@ -234,10 +234,17 @@ public class LoyaltyRedeemCodeService {
         List<Integer> attempts = new ArrayList<>();
         for (Object[] row : otpCodeFacade.findAttemptsForPatientSince(patient.getId(), OtpPurpose.LOYALTY_REDEEM, since)) {
             times.add((Date) row[0]);
-            attempts.add(((Number) row[1]).intValue());
+            attempts.add(wrongEntries(((Number) row[1]).intValue(), row[2] != null));
         }
         long byWrongEntries = lockedSecondsByWrongEntries(times, attempts, now, (long) tries() * badCodes, lockMs);
         return Math.max(byClosedCodes, byWrongEntries);
+    }
+
+    /**
+     * Wrong entries on a code. A used code has one right entry among its entries.
+     */
+    public static int wrongEntries(int entries, boolean used) {
+        return Math.max(0, used ? entries - 1 : entries);
     }
 
     /**

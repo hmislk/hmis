@@ -144,12 +144,13 @@ public class OtpCodeFacade extends AbstractFacade<OtpCode> {
     }
 
     /**
-     * Creation time and wrong entries of each code sent to the patient for the purpose
-     * since the given time (codes with at least one wrong entry, used or not), oldest first.
-     * Each row is {Date createdAt, Integer attempts}.
+     * Creation time, entries and use time of each code sent to the patient for the purpose
+     * since the given time (codes with at least one entry, used or not), oldest first.
+     * Each row is {Date createdAt, Integer attempts, Date consumedAt}. The entries of a used
+     * code include its one right entry.
      */
     public List<Object[]> findAttemptsForPatientSince(Long patientId, OtpPurpose purpose, Date since) {
-        return em.createQuery("select o.createdAt, o.attempts from OtpCode o"
+        return em.createQuery("select o.createdAt, o.attempts, o.consumedAt from OtpCode o"
                 + " where o.patient.id=:pid and o.purpose=:p and o.createdAt>=:since"
                 + " and o.attempts>0"
                 + " order by o.createdAt", Object[].class)

@@ -267,6 +267,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private String loyaltyRedeemCode;
     // True only when the last check accepted a code, which is then used up
     private boolean loyaltyCodeConsumed;
+    // Points the accepted code was bound to; compared with the bill just before the points are taken
+    private Long loyaltyVerifiedPoints;
     private String indication;
     private double opdPaymentCredit;
     private Date fromDate;
@@ -2814,12 +2816,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         String entered = loyaltyRedeemCode;
         loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
         try {
-            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.checkCode(getPatient(), entered,
-                    LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
+            long points = LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue());
+            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.checkCode(getPatient(), entered, points,
                     securityController.obtainHmacSigningKey(sessionController));
             if (r.isVerified()) {
                 loyaltyCodeConsumed = true;
+                loyaltyVerifiedPoints = points;
                 return true;
             }
             JsfUtil.addErrorMessage(r.getMessage());
@@ -2851,6 +2855,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private LoyaltyPointEntry takePointsForSettle() {
+        if (loyaltyRedeemCodeService.isCodeRequired()) {
+            Long verified = loyaltyVerifiedPoints;
+            loyaltyVerifiedPoints = null;
+            if (verified == null
+                    || verified.longValue() != LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue())) {
+                loyaltyCodeConsumed = false;
+                JsfUtil.addErrorMessage("The bill changed after the code check. The code is used up. Send a new code.");
+                return null;
+            }
+        }
         try {
             return loyaltyPointService.redeem(getPatient(), patientPointsPayable().doubleValue(), sessionController.getLoggedUser(),
                     sessionController.getDepartment(), sessionController.getInstitution());
@@ -5043,6 +5057,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void makeNull() {
+        loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
+        loyaltyCodeConsumed = false;
         clearBillItemValues();
         clearBillValues();
         currentPatientMembershipScheme = null;

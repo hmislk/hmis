@@ -152,6 +152,7 @@ class LoyaltyRedeemCodeServiceTest {
     }
 
     private int verifyCalls;
+    private final List<Object[]> attemptRows = new ArrayList<>();
     private final List<String> sentTo = new ArrayList<>();
     private final List<OtpPatientSettings> usedSettings = new ArrayList<>();
     private final List<String> usedBindings = new ArrayList<>();
@@ -218,7 +219,7 @@ class LoyaltyRedeemCodeServiceTest {
 
             @Override
             public List<Object[]> findAttemptsForPatientSince(Long p, OtpPurpose o, Date since) {
-                return new ArrayList<>();
+                return attemptRows;
             }
         });
         return s;
@@ -346,5 +347,46 @@ class LoyaltyRedeemCodeServiceTest {
         onPage.setId(21L);
         assertTrue(s.checkCode(onPage, "123456", 1500L, "k").isVerified());
         assertEquals(1, verifyCalls);
+    }
+
+    private static Object[] row(long minutesAgo, int entries, boolean used) {
+        Date t = new Date(System.currentTimeMillis() - minutesAgo * 60_000L);
+        return new Object[]{t, entries, used ? t : null};
+    }
+
+    @Test
+    void wrongEntriesLeaveOutTheRightEntryOfAUsedCode() {
+        assertEquals(0, LoyaltyRedeemCodeService.wrongEntries(1, true));
+        assertEquals(2, LoyaltyRedeemCodeService.wrongEntries(3, true));
+        assertEquals(3, LoyaltyRedeemCodeService.wrongEntries(3, false));
+        assertEquals(0, LoyaltyRedeemCodeService.wrongEntries(0, true));
+    }
+
+    @Test
+    void threeFirstTryRedemptionsDoNotLockWithOneTryPerCode() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        configValues.put(LoyaltyRedeemCodeService.TRIES_KEY, 1);
+        configValues.put(LoyaltyRedeemCodeService.BAD_CODES_KEY, 3);
+        attemptRows.add(row(20, 1, true));
+        attemptRows.add(row(10, 1, true));
+        attemptRows.add(row(5, 1, true));
+        Patient p = patientWithMobile("0771234567");
+        p.setId(21L);
+        assertEquals(0L, s.lockedSecondsLeft(p, new Date()));
+    }
+
+    @Test
+    void mixOfUsedAndOpenCodesLocksOnlyAtTheLimit() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        Patient p = patientWithMobile("0771234567");
+        p.setId(21L);
+        // limit 5 x 3 = 15. Wrong entries: used 3 -> 2, used 5 -> 4, open 5 -> 5: total 11
+        attemptRows.add(row(25, 3, true));
+        attemptRows.add(row(20, 5, true));
+        attemptRows.add(row(10, 5, false));
+        assertEquals(0L, s.lockedSecondsLeft(p, new Date()));
+        // 4 more wrong entries on an open code: total 15
+        attemptRows.add(row(5, 4, false));
+        assertTrue(s.lockedSecondsLeft(p, new Date()) > 0);
     }
 }
