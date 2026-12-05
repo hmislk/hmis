@@ -47,6 +47,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - An unmerge is refused when the kept patient would be left with less than zero points (the kept patient used some moved points). Nothing changes. Add the points back with a manual correction, then unmerge again.
 - An unmerge is also refused when a later merge moved some of the recorded points rows. Unmerge the later merge first.
 - An unmerge locks both patients first, then reads the balances.
+- When a merge commits while a bill earns points, the earn row goes to the kept patient of the merge, not to the merged-away patient.
 
 ## Privileges
 - `LoyaltyRatesManage`: set earning rates.

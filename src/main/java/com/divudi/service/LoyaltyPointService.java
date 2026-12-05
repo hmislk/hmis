@@ -17,6 +17,8 @@ import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.LoyaltyRateFacade;
 import com.divudi.core.facade.PatientFacade;
+import com.divudi.core.facade.PatientMergeRecordFacade;
+import com.divudi.core.data.PatientMergeStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Arrays;
@@ -55,6 +57,8 @@ public class LoyaltyPointService {
     private LoyaltyRateFacade rateFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    private PatientMergeRecordFacade patientMergeRecordFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
 
@@ -169,11 +173,11 @@ public class LoyaltyPointService {
         if (points <= 0) {
             return 0L;
         }
-        lockPatient(patient);
+        Patient target = resolveEarnTarget(patient);
         if (grossEarnedOfBill(bill) > 0) {
             return 0L;
         }
-        writeRow(patient, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
+        writeRow(target, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
         return points;
     }
 
@@ -622,6 +626,45 @@ public class LoyaltyPointService {
         }
         return (List<LoyaltyLedgerRowDTO>) entryFacade.findLightsByJpqlStrict(
                 ledgerJpql(withPatient, type != null), m, TemporalType.TIMESTAMP, LEDGER_MAX_ROWS + 1);
+    }
+
+    private static final int MAX_MERGE_HOPS = 5;
+
+    /**
+     * Locks the patient and returns the patient that must receive an earn row.
+     * When a merge committed while the caller waited for the lock, the patient
+     * is retired: the row goes to the kept patient of the active merge (a chain
+     * of merges is followed for a few hops). With no active merge found, the
+     * original patient is returned.
+     */
+    Patient resolveEarnTarget(Patient original) {
+        Patient current = patientFacade.findWithLock(original.getId());
+        if (current == null || !current.isRetired()) {
+            return original;
+        }
+        for (int hop = 0; hop < MAX_MERGE_HOPS; hop++) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("sid", current.getId());
+            m.put("st", PatientMergeStatus.ACTIVE);
+            List<Long> keptIds = patientMergeRecordFacade.findLongValuesByJpql(
+                    "select r.primaryPatient.id from PatientMergeRecord r"
+                    + " where r.secondaryPatient.id=:sid and r.status=:st order by r.id desc", m);
+            if (keptIds == null || keptIds.isEmpty()) {
+                return original;
+            }
+            Long keptId = keptIds.get(0);
+            lockInIdOrder(current.getId(), keptId);
+            Patient kept = patientFacade.findWithLock(keptId);
+            if (kept == null) {
+                return original;
+            }
+            if (!kept.isRetired()) {
+                return kept;
+            }
+            current = kept;
+        }
+        LOGGER.log(Level.WARNING, "Loyalty earn: merge chain too long for patient {0}", original.getId());
+        return original;
     }
 
     private Long holderOf(Long entryId) {

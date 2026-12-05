@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.divudi.core.facade.PatientMergeRecordFacade;
 import java.util.Arrays;
 import java.util.Date;
 
@@ -257,5 +258,84 @@ class LoyaltyPointServiceTest {
         LoyaltyPointService s = serviceWith(new FakePatients(secondary), entries);
         assertThrows(LoyaltyPointException.class, () -> s.undoRedeem(held));
         assertTrue(entries.created.isEmpty());
+    }
+
+    private static class MapPatients extends PatientFacade {
+
+        final Map<Long, Patient> byId = new java.util.HashMap<>();
+
+        @Override
+        public Patient findWithLock(Object id) {
+            return byId.get(id);
+        }
+    }
+
+    private static class FakeMerges extends PatientMergeRecordFacade {
+
+        final Map<Long, Long> keptBySecondary = new java.util.HashMap<>();
+
+        @Override
+        public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+            Long kept = keptBySecondary.get((Long) parameters.get("sid"));
+            return kept == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(kept));
+        }
+    }
+
+    private static LoyaltyPointService earnService(MapPatients patients, FakeMerges merges) throws Exception {
+        LoyaltyPointService s = serviceWith(patients, new FakeEntries());
+        Field f = LoyaltyPointService.class.getDeclaredField("patientMergeRecordFacade");
+        f.setAccessible(true);
+        f.set(s, merges);
+        return s;
+    }
+
+    @Test
+    void earnGoesToTheKeptPatientWhenTheHeldPatientWasMerged() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient secondary = patientWithId(2L);
+        secondary.setRetired(true);
+        Patient kept = patientWithId(1L);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, secondary);
+        patients.byId.put(1L, kept);
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(2L, 1L);
+        assertSame(kept, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnFollowsAChainOfMerges() throws Exception {
+        Patient held = patientWithId(3L);
+        Patient p3 = patientWithId(3L);
+        p3.setRetired(true);
+        Patient p2 = patientWithId(2L);
+        p2.setRetired(true);
+        Patient p1 = patientWithId(1L);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(3L, p3);
+        patients.byId.put(2L, p2);
+        patients.byId.put(1L, p1);
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(3L, 2L);
+        merges.keptBySecondary.put(2L, 1L);
+        assertSame(p1, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnKeepsTheHeldPatientWhenNoActiveMergeIsFound() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient retired = patientWithId(2L);
+        retired.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, retired);
+        assertSame(held, earnService(patients, new FakeMerges()).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnKeepsTheHeldPatientWhenItIsNotRetired() throws Exception {
+        Patient held = patientWithId(2L);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, patientWithId(2L));
+        assertSame(held, earnService(patients, new FakeMerges()).resolveEarnTarget(held));
     }
 }
