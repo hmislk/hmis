@@ -526,6 +526,13 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             JsfUtil.addErrorMessage("Invalid allergy selection");
             return;
         }
+        if (pa.getId() == null) {
+            // Not saved yet: nothing is stored, so only drop the clicked entry.
+            // equals() is true for any two entries without an id, so match the object itself.
+            getPatientAllergies().removeIf(a -> a == pa);
+            JsfUtil.addSuccessMessage("Allergy removed successfully");
+            return;
+        }
         try {
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("allergyType", pa.getAllergyTypeLabel());
@@ -540,7 +547,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             auditService.logEncounterAudit(current, "Patient Allergy Removed",
                     before, after, getSessionController().getLoggedUser(),
                     "ClinicalFindingValue", pa.getId());
-            getPatientAllergies().remove(pa);
+            getPatientAllergies().removeIf(a -> a == pa || pa.getId().equals(a.getId()));
             JsfUtil.addSuccessMessage("Allergy removed successfully");
         } catch (Exception e) {
             logger.log(Level.SEVERE, "Failed to remove patient allergy with ID: " + (pa != null ? pa.getId() : "null"), e);
