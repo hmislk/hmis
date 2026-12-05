@@ -1371,6 +1371,10 @@
                                                         update="messages msg"
                                                         action="#{opdBillController.sendLoyaltyRedeemCode()}"
                                                         styleClass="ui-button-warning"/>
+                                                    <h:outputText
+                                                        id="loyaltyCodeTarget"
+                                                        value="#{opdBillController.loyaltyRedeemCodeTarget}"
+                                                        title="The code goes to this saved number"/>
                                                 </div>
                                             </h:panelGroup>
                                             <h:panelGroup 
