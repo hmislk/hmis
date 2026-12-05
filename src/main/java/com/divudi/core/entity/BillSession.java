@@ -133,6 +133,20 @@ public class BillSession implements Serializable, RetirableEntity  {
     private boolean reservedBooking = false;
     private boolean recheduledSession = false;
 
+    /**
+     * Returns the bill session that now holds the booking. After a reschedule
+     * the old bill session points to the new one; follow that link.
+     */
+    public static BillSession followReschedule(BillSession start) {
+        BillSession current = start;
+        int guard = 0;
+        while (current != null && current.getRescheduledToBillSession() != null && guard < 10) {
+            current = current.getRescheduledToBillSession();
+            guard++;
+        }
+        return current;
+    }
+
     public void copy(BillSession billSession) {
         packege = billSession.getPackege();
         item = billSession.getItem();

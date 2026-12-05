@@ -1746,7 +1746,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         selectedSessionInstance.setCancelledAt(new Date());
         selectedSessionInstance.setCancelledBy(sessionController.getLoggedUser());
         sessionInstanceController.save(selectedSessionInstance);
-        cancelAllOnlineBookings(getBillSessions(), true);
+        // eChannelling bookings stay ACTIVE here. Staff then reschedule each booking or
+        // cancel it with a refund; the single-booking cancel sets DOCTOR_CANCELED.
         sendSmsChannelSessionCancelNotification();
         JsfUtil.addSuccessMessage((selectedSessionInstance != null ? selectedSessionInstance.getName() + "is" : "") + " Cancelled");
 
@@ -1775,6 +1776,17 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     }
 
+    /**
+     * A re-open only undoes a cancel that an older session cancel set on the booking.
+     * A booking that staff cancelled with a refund (its bill is cancelled) stays cancelled.
+     */
+    public static boolean shouldReopenOnlineBooking(OnlineBooking booking, Bill referenceBill) {
+        if (booking == null || !booking.isCanceled()) {
+            return false;
+        }
+        return referenceBill == null || !referenceBill.isCancelled();
+    }
+
     public void cancelAllOnlineBookings(List<BillSession> allBillSessions, boolean cancelStatus) {
         for (BillSession bs : allBillSessions) {
             if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
@@ -1793,7 +1805,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     booking.setOnlineBookingStatus(OnlineBookingStatus.DOCTOR_CANCELED);
                     getOnlineBookingFacade().edit(booking);
                 } else {
-                    if (!booking.isCanceled()) {
+                    if (!shouldReopenOnlineBooking(booking, bs.getBill().getReferenceBill())) {
                         continue;
                     }
                     booking.setCanceled(false);
