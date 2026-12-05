@@ -176,12 +176,8 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
             return true;
         }
 
-        if (getBatchBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Final Payment is Finalized");
-            return true;
-        }
-
-        if (inwardBean.blockIfDischarged(getBatchBill().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return true;
         }
 
