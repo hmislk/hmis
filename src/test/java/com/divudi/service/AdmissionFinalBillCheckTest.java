@@ -15,6 +15,12 @@ public class AdmissionFinalBillCheckTest {
     }
 
     @Test
+    void checkFailedMessageNamesTheStep() {
+        assertEquals("The system could not check the final bill for this patient, so you cannot remove a room now. Try again.",
+                AdmissionFinalBillCheck.checkFailedMessage("remove a room"));
+    }
+
+    @Test
     void messageDropsMissingParts() {
         assertEquals("The final bill for this patient was saved. You cannot discharge the room.",
                 AdmissionFinalBillCheck.message(" ", null, "discharge the room"));

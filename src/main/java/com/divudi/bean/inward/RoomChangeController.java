@@ -220,11 +220,44 @@ public class RoomChangeController implements Serializable {
         if (!inwardBean.refuseChargesOnLatestState(admission)) {
             return false;
         }
-        PatientEncounter fresh = inwardBean.reloadAdmission(admission);
-        if (fresh instanceof Admission && admission == current) {
-            current = (Admission) fresh;
+        if (isShownAs(current, admission)) {
+            reloadCurrent();
         }
         return true;
+    }
+
+    private static boolean isShownAs(PatientEncounter shown, PatientEncounter refused) {
+        return shown != null && refused != null && shown.getId() != null
+                && shown.getId().equals(refused.getId());
+    }
+
+    private void reloadCurrent() {
+        PatientEncounter fresh = inwardBean.reloadAdmission(current);
+        if (fresh instanceof Admission) {
+            current = (Admission) fresh;
+        }
+    }
+
+    /**
+     * After a refused room step, loads the admission and its rooms again on the
+     * room change pages and on the pages that list rooms from the BHT summary.
+     */
+    private void reloadAfterRefusal(PatientRoom pR) {
+        PatientEncounter own = pR.getPatientEncounter();
+        PatientEncounter parent = own.getParentEncounter();
+        if (isShownAs(current, own) || isShownAs(current, parent)) {
+            reloadCurrent();
+            if (pR instanceof GuardianRoom) {
+                createGuardianRoom();
+            } else {
+                createPatientRoom();
+            }
+        }
+        PatientEncounter summary = bhtSummeryController.getPatientEncounter();
+        if (isShownAs(summary, own) || isShownAs(summary, parent)) {
+            bhtSummeryController.setPatientEncounter(inwardBean.reloadAdmission(summary));
+            bhtSummeryController.setPatientRooms(null);
+        }
     }
 
     /**
@@ -240,7 +273,11 @@ public class RoomChangeController implements Serializable {
         if (encounter.getParentEncounter() != null) {
             encounter = encounter.getParentEncounter();
         }
-        return admissionFinalBillCheck.refuseAfterFinalBill(encounter, step);
+        if (!admissionFinalBillCheck.refuseAfterFinalBill(encounter, step)) {
+            return false;
+        }
+        reloadAfterRefusal(pR);
+        return true;
     }
 
     public void update(PatientRoom pR) {
@@ -730,9 +767,6 @@ public class RoomChangeController implements Serializable {
     }
 
     public void addNewRoom() {
-        if (getInwardBean().blockIfDischarged(current)) {
-            return;
-        }
         if (refuseNewRoomCharges(current)) {
             return;
         }
@@ -817,9 +851,6 @@ public class RoomChangeController implements Serializable {
     }
 
     public void addNewGuardianRoom() {
-        if (getInwardBean().blockIfDischarged(current)) {
-            return;
-        }
         if (refuseNewRoomCharges(current)) {
             return;
         }

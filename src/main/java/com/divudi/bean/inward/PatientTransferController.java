@@ -360,12 +360,17 @@ public class PatientTransferController implements Serializable {
         if (admission == null || !inwardBean.refuseChargesOnLatestState(admission)) {
             return false;
         }
+        reloadShownAdmission(admission);
+        return true;
+    }
+
+    /** Loads the admission again when it is the one the page shows. */
+    private void reloadShownAdmission(Admission admission) {
         PatientEncounter fresh = inwardBean.reloadAdmission(admission);
         if (fresh instanceof Admission && current != null && current.getId() != null
                 && current.getId().equals(fresh.getId())) {
             current = (Admission) fresh;
         }
-        return true;
     }
 
     public void acceptTransfer(PatientTransferRequest req) {
@@ -910,6 +915,7 @@ public class PatientTransferController implements Serializable {
             return;
         }
         if (admissionFinalBillCheck.refuseAfterFinalBill(persisted.getAdmission(), "return the patient from theatre")) {
+            reloadShownAdmission(persisted.getAdmission());
             loadPendingForTheatre();
             loadInTheatreRequests();
             return;
