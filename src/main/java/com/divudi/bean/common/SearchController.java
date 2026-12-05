@@ -4188,16 +4188,6 @@ public class SearchController implements Serializable {
 
     }
 
-    public void createStoreTableIssue() {
-        createTableBht(BillType.StoreIssue);
-    }
-
-    public void createStoreTableBht() {
-        Date startTime = new Date();
-        createTableBht(BillType.StoreBhtPre);
-
-    }
-
     public void createTableBht(BillType btp) {
 
         Map m = new HashMap();

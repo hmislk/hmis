@@ -1543,8 +1543,6 @@
                                         icon="fas fa-file-invoice"
                                         rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtBilling')}"
                                         actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                            <p:menuitem  ajax="false" action="/store/store_search_sale_bill_bht?faces-redirect=true"
-                                         actionListener="#{searchController.makeListNull}"  value="Search Issue Bill" icon="fas fa-search" rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBill')}"/>
                             <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
                                          value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBillItem')}"/>
                         </p:submenu>
@@ -1601,8 +1599,6 @@
                                     rendered="#{webUserController.hasPrivilege('StoreIssueInwardBilling')}"
                                     icon="fas fa-file-invoice"
                                     actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                        <p:menuitem  ajax="false" action="/store/store_search_sale_bill_bht?faces-redirect=true"
-                                     actionListener="#{searchController.makeListNull}"  value="Search Issue Bill" icon="fas fa-search" rendered="#{webUserController.hasPrivilege('StoreIssueSearchBill')}"/>
                         <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
                                      value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('StoreIssueBillItems')}"/>
                     </p:submenu>
