@@ -1209,6 +1209,7 @@
                                             <h:panelGrid columns="3" class="m-1 w-100">
                                                 <p:commandButton 
                                                     value="Settle"
+                                                    title="Settle this OPD bill"
                                                     style="float: right;"
                                                     ajax="false"
                                                     icon="fa fa-check"
@@ -1223,18 +1224,20 @@
                                                 <p:commandButton 
                                                     style="float: right;"
                                                     value="Lookup" 
+                                                    title="Look up another patient"
                                                     ajax="false"
                                                     icon="fa fa-search"
-                                                    class="ui-button-warning mx-1 w-100" 
+                                                    class="ui-button-info ui-button-outlined mx-1 w-100" 
                                                     action="#{opdBillController.navigateToSearchPatients()}" 
                                                     >
                                                 </p:commandButton>
                                                 <p:commandButton 
                                                     style="float: right;"
                                                     value="Profile" 
+                                                    title="Open the patient profile"
                                                     ajax="false"
                                                     icon="fa fa-user"
-                                                    class="ui-button-warning  w-100" 
+                                                    class="ui-button-info ui-button-outlined w-100" 
                                                     action="#{patientController.navigateToOpdPatientProfile()}" 
                                                     >
                                                     <f:setPropertyActionListener 
