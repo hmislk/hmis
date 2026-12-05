@@ -10,11 +10,12 @@
 ### Working
 - **🚨 No worktrees.** Never use `isolation: "worktree"`; edit in the main checkout; if under `.claude/worktrees/*`, stop and move out. [+](developer_docs/rules/working.md)
 - **🚨 No Artifact tool for deliverables.** Write `.md` in `tmp/`, `developer_docs/` or `../hmis.wiki/`. [+](developer_docs/rules/working.md)
-- **🚨 Discuss with the user only** decisions about PRODUCTION (merges, live data, live config), MONEY, CLINICAL meaning, and FLOW, DESIGN or BUSINESS-PROCESS changes. Decide every other (non-production, implementation-level) choice yourself, say so, and keep working. [+](developer_docs/rules/working.md)
+- **🚨 Discuss with the user only** decisions about PRODUCTION (merges, live data), MONEY, CLINICAL meaning, and FLOW, DESIGN or BUSINESS-PROCESS changes. Decide every other (non-production, implementation-level) choice yourself, say so, and keep working. [+](developer_docs/rules/working.md)
 - **🚨 Finish everything the request covers before stopping.** Never end a turn asking whether to do the next in-scope item. [+](developer_docs/rules/working.md)
 - **🚨 Removing or hiding a feature? Query production usage on every production DB first,** before coding. [+](developer_docs/rules/working.md)
 - **🚨 Before calling a long task done,** re-read the request, recount every number you report, and check no stale entity copy is saved after a recount or lock. [+](developer_docs/rules/working.md)
-- **🚨 Live config: apply agreed values exactly,** check the deployed branch has the code, verify a new record. [+](.claude/skills/app-configuration/SKILL.md)
+- **🚨 Live config: apply the value exactly,** check the deployed branch has the code, verify a new record. [+](.claude/skills/app-configuration/SKILL.md)
+- **🚨 Production settings (configuration options): the dev-hub team may change them without asking the user first.** Save the old value, apply through the admin page or configuration API, read back, verify, then report old and new value on the hub. Data writes, migrations, merges, deploys and user accounts or privileges still need the user. This covers any setting. If a change makes a new decision about money, clinical meaning or a business flow that no issue or earlier user answer covers, ask the user first. [+](developer_docs/configuration/production-settings-changes.md)
 - **🚨 Retrospect after nontrivial work.** Propose the CLAUDE.md/doc/skill fix as a short rule and open the PR. [+](developer_docs/process/continuous-improvement-retrospective.md)
 - **🚨 Write short and plain, in Simplified Technical English (ASD-STE100):** all text that a person reads (replies, asks, Telegram, email, GitHub issues, PRs and comments, wiki, docs). Text between agents only can use any format. Technical terms the team normally uses are OK. Lead with the point, use screen words, ask one question at a time. Business-rule docs state current practice only; history and decisions go in issues/PRs. [+](developer_docs/process/writing-style.md)
 
@@ -67,7 +68,7 @@
 - **🚨 Deploy branches are `<hospital>-production` / `<hospital>-staging`;** never target `*-prod`, `*-stg` or `*-migrated`. A branch that targets one ends in `-hotfix`. [+](developer_docs/deployment/ci-cd-pipeline-overview.md) [+](developer_docs/rules/git.md)
 - **🚨 One open PR per production/staging branch;** add to its branch instead of opening another. [+](developer_docs/rules/git.md)
 - **🚨 Before pushing to an existing PR's branch, run `gh pr view <N> --json state`;** if MERGED, use a new branch. [+](developer_docs/rules/git.md)
-- **🚨 Dev-hub team sessions may open a PR unasked; merge into `development` only under the merge gate** (non-author `REV OK <sha> — <member>`, CI green, CodeRabbit on the head sha or `CR skipped`, threads resolved, `--match-head-commit`, never `--admin`). Agree pass/fail "done" criteria before the code; one failed criterion fails the e2e. [+](developer_docs/git/merge-rules.md)
+- **🚨 Dev-hub team sessions may open a PR unasked; merge into `development` only under the merge gate** (non-author `REV OK <sha> — <member>`, CI green, CodeRabbit on the head sha or `CR skipped`, threads resolved; a REV OK, delta REVs too, comes only after the reviewer reads every open CR thread, `--match-head-commit`, never `--admin`). Agree pass/fail "done" criteria before the code; one failed criterion fails the e2e. [+](developer_docs/git/merge-rules.md)
 - **🚨 Never merge into `master` or any `*-production` / `*-staging` branch;** merging deploys, the user decides. Opening hotfix PRs is fine.
 - **🚨 Mirror every merged hotfix into `development`** unless cherry-picked from it. [+](.claude/skills/hotfix-deploy/SKILL.md)
 - **🚨 Dependabot PRs: green CI isn't enough;** triage with the dependabot-triage skill. [+](.claude/skills/dependabot-triage/SKILL.md)
@@ -75,6 +76,5 @@
 - **🚨 Decline bot suggestions that change design or flow, or use an off-pattern;** reply and resolve. [+](developer_docs/git/pr-review-workflow.md)
 
 ## Reference (read when relevant)
-- Index of deploy, database, inward and wiki docs: [developer_docs/rules/reference-index.md](developer_docs/rules/reference-index.md)
-- Migrations must detect table-name case: [guide](developer_docs/database/migration-development-guide.md)
+- Index of deploy, database, inward and wiki docs: [developer_docs/rules/reference-index.md](developer_docs/rules/reference-index.md). Migrations must detect table-name case: [guide](developer_docs/database/migration-development-guide.md)
 - Wiki (`../hmis.wiki`) is for end users: [wiki rules](developer_docs/rules/wiki.md). "TIA" = Thanks In Advance.

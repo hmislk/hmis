@@ -217,6 +217,11 @@ public class PharmacyConfigController implements Serializable {
     private boolean inwardDoctorPaymentTabsPosPaper;
     private boolean inwardDoctorPaymentHideDetails;
     private boolean inwardDoctorPaymentHideFiveFiveHeader;
+    // Inward Doctor Payment 5x5 pre-printed and blank paper (issue #26545)
+    private boolean inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    private boolean inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    private String inwardFiveFiveTopOffsetSetting;
+    private String inwardFiveFiveSignatureSpaceSetting;
 
     // Inward BHT Direct Issue Bill Settings
     private boolean bhtIssuePosPaper;
@@ -447,6 +452,10 @@ public class PharmacyConfigController implements Serializable {
         inwardDoctorPaymentTabsPosPaper = configOptionApplicationController.getBooleanValueByKey("Inward Doctor Payment Tabs - Paper is POS", false);
         inwardDoctorPaymentHideDetails = configOptionApplicationController.getBooleanValueByKey("Hide the details on the Inward Doctor Payment Bill", false);
         inwardDoctorPaymentHideFiveFiveHeader = configOptionApplicationController.getBooleanValueByKey("Hide the Header Details on the Inward Doctor Payment 5x5 Bill", false);
+        inwardDoctorPaymentTabsFiveFivePrePrintedPaper = configOptionApplicationController.getBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED, false);
+        inwardDoctorPaymentTabsFiveFiveBlankPaper = configOptionApplicationController.getBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK, false);
+        inwardFiveFiveTopOffsetSetting = getInwardFiveFiveTopOffset();
+        inwardFiveFiveSignatureSpaceSetting = getInwardFiveFiveSignatureSpace();
 
         // Inward BHT Direct Issue Bill Settings
         bhtIssuePosPaper = configOptionController.getBooleanValueByKey("Pharmacy Inward Direct Issue Bill is POS Paper", false);
@@ -1011,25 +1020,73 @@ public class PharmacyConfigController implements Serializable {
         }
     }
 
+    /** True after the paper settings save was rejected: the dialog stays open to show the message (#26545). */
+    private boolean inwardPaperConfigRejected;
+
+    public boolean isInwardPaperConfigRejected() {
+        return inwardPaperConfigRejected;
+    }
+
+    /** Dialog open: reload the saved values, but keep the user's entries after a rejected save. */
+    public void onInwardPaperConfigDialogOpen() {
+        if (!inwardPaperConfigRejected) {
+            loadCurrentConfig();
+        }
+    }
+
+    public void clearInwardPaperConfigRejected() {
+        inwardPaperConfigRejected = false;
+    }
+
     /**
      * Save the paper types of the Inward Doctor Payment format tabs (issue #25999).
      */
     public void saveInwardDoctorPaymentTabsConfig() {
-        if (!inwardDoctorPaymentTabsA4Paper && !inwardDoctorPaymentTabsFiveFivePaper && !inwardDoctorPaymentTabsPosPaper) {
+        inwardPaperConfigRejected = false;
+        if (!inwardDoctorPaymentTabsA4Paper && !inwardDoctorPaymentTabsFiveFivePaper && !inwardDoctorPaymentTabsPosPaper
+                && !inwardDoctorPaymentTabsFiveFivePrePrintedPaper && !inwardDoctorPaymentTabsFiveFiveBlankPaper) {
             // Refuse: with no paper type every format tab prints nothing. Nothing is saved.
             JsfUtil.addErrorMessage("Select at least one paper type.");
+            inwardPaperConfigRejected = true;
+            return;
+        }
+        String topOffset = inwardFiveFiveTopOffsetSetting == null ? "" : inwardFiveFiveTopOffsetSetting.trim().toLowerCase();
+        String signatureSpace = inwardFiveFiveSignatureSpaceSetting == null ? "" : inwardFiveFiveSignatureSpaceSetting.trim().toLowerCase();
+        if (!isSafeCssLength(topOffset)) {
+            JsfUtil.addErrorMessage("The top offset must be a length in in, mm or cm, for example 2.5cm, 63mm or 1in.");
+            inwardPaperConfigRejected = true;
+            return;
+        }
+        if (!isSafeCssLength(signatureSpace)) {
+            JsfUtil.addErrorMessage("The signature space must be a length in in, mm or cm, for example 2.5cm.");
+            inwardPaperConfigRejected = true;
             return;
         }
         try {
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is A4", inwardDoctorPaymentTabsA4Paper);
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is Five Five", inwardDoctorPaymentTabsFiveFivePaper);
-            configOptionApplicationController.setBooleanValueByKey("Inward Doctor Payment Tabs - Paper is POS", inwardDoctorPaymentTabsPosPaper);
+            // Write the enabled paper flags first, then the disabled ones, so a failure part-way
+            // never leaves every paper type false.
+            String[] paperKeys = {"Inward Doctor Payment Tabs - Paper is A4", "Inward Doctor Payment Tabs - Paper is Five Five",
+                "Inward Doctor Payment Tabs - Paper is POS", KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED,
+                KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK};
+            boolean[] paperValues = {inwardDoctorPaymentTabsA4Paper, inwardDoctorPaymentTabsFiveFivePaper, inwardDoctorPaymentTabsPosPaper,
+                inwardDoctorPaymentTabsFiveFivePrePrintedPaper, inwardDoctorPaymentTabsFiveFiveBlankPaper};
+            for (int pass = 0; pass < 2; pass++) {
+                boolean enabledPass = pass == 0;
+                for (int i = 0; i < paperKeys.length; i++) {
+                    if (paperValues[i] == enabledPass) {
+                        configOptionApplicationController.setBooleanValueByKey(paperKeys[i], paperValues[i]);
+                    }
+                }
+            }
             configOptionApplicationController.setBooleanValueByKey("Hide the details on the Inward Doctor Payment Bill", inwardDoctorPaymentHideDetails);
             configOptionApplicationController.setBooleanValueByKey("Hide the Header Details on the Inward Doctor Payment 5x5 Bill", inwardDoctorPaymentHideFiveFiveHeader);
+            configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_TOP_OFFSET, topOffset);
+            configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE, signatureSpace);
             JsfUtil.addSuccessMessage("Inward Doctor Payment paper settings saved");
             loadCurrentConfig();
         } catch (Exception e) {
             JsfUtil.addErrorMessage("Error saving Inward Doctor Payment paper settings: " + e.getMessage());
+            inwardPaperConfigRejected = true;
         }
     }
 
@@ -2149,6 +2206,84 @@ public class PharmacyConfigController implements Serializable {
     public void setInwardDoctorPaymentHideDetails(boolean inwardDoctorPaymentHideDetails) {
         this.inwardDoctorPaymentHideDetails = inwardDoctorPaymentHideDetails;
     }
+
+    // <editor-fold defaultstate="collapsed" desc="Inward Doctor Payment 5x5 pre-printed and blank paper (issue #26545)">
+    /**
+     * Opt-in paper types of the inward doctor payment voucher, default off.
+     * The first two keys are read when the bill format tabs are on, the next
+     * two when they are off (the older key style of this print).
+     */
+    public static final String KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED
+            = "Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed";
+    public static final String KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK
+            = "Inward Doctor Payment Tabs - Paper is Five Five Blank";
+    public static final String KEY_INWARD_FIVE_FIVE_TOP_OFFSET
+            = "Inward Doctor Payment - Five Five Pre-Printed Top Offset";
+    public static final String KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE
+            = "Inward Doctor Payment - Five Five Signature Space";
+    public static final String DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET = "1.5in";
+    public static final String DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE = "2cm";
+
+    private static final java.util.regex.Pattern SAFE_CSS_LENGTH
+            = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
+
+    /** True only for a short CSS length in in, mm or cm, for example 2.5cm, 63mm or 1in. */
+    public static boolean isSafeCssLength(String value) {
+        return value != null && SAFE_CSS_LENGTH.matcher(value).matches();
+    }
+
+    /** The value when it is a safe CSS length (trimmed, lower case); otherwise the default. */
+    public static String safeCssLengthOrDefault(String value, String defaultValue) {
+        String v = value == null ? "" : value.trim().toLowerCase();
+        return isSafeCssLength(v) ? v : defaultValue;
+    }
+
+    /** Safe top offset of the pre-printed paper; read from the key on every print. */
+    public String getInwardFiveFiveTopOffset() {
+        return safeCssLengthOrDefault(
+                configOptionApplicationController.getShortTextValueByKey(KEY_INWARD_FIVE_FIVE_TOP_OFFSET, DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET),
+                DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET);
+    }
+
+    /** Safe signature space of the new 5x5 papers; read from the key on every print. */
+    public String getInwardFiveFiveSignatureSpace() {
+        return safeCssLengthOrDefault(
+                configOptionApplicationController.getShortTextValueByKey(KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE, DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE),
+                DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE);
+    }
+
+    public boolean isInwardDoctorPaymentTabsFiveFivePrePrintedPaper() {
+        return inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    }
+
+    public void setInwardDoctorPaymentTabsFiveFivePrePrintedPaper(boolean inwardDoctorPaymentTabsFiveFivePrePrintedPaper) {
+        this.inwardDoctorPaymentTabsFiveFivePrePrintedPaper = inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    }
+
+    public boolean isInwardDoctorPaymentTabsFiveFiveBlankPaper() {
+        return inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    }
+
+    public void setInwardDoctorPaymentTabsFiveFiveBlankPaper(boolean inwardDoctorPaymentTabsFiveFiveBlankPaper) {
+        this.inwardDoctorPaymentTabsFiveFiveBlankPaper = inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    }
+
+    public String getInwardFiveFiveTopOffsetSetting() {
+        return inwardFiveFiveTopOffsetSetting;
+    }
+
+    public void setInwardFiveFiveTopOffsetSetting(String inwardFiveFiveTopOffsetSetting) {
+        this.inwardFiveFiveTopOffsetSetting = inwardFiveFiveTopOffsetSetting;
+    }
+
+    public String getInwardFiveFiveSignatureSpaceSetting() {
+        return inwardFiveFiveSignatureSpaceSetting;
+    }
+
+    public void setInwardFiveFiveSignatureSpaceSetting(String inwardFiveFiveSignatureSpaceSetting) {
+        this.inwardFiveFiveSignatureSpaceSetting = inwardFiveFiveSignatureSpaceSetting;
+    }
+    // </editor-fold>
 
     public boolean isInwardDoctorPaymentHideFiveFiveHeader() {
         return inwardDoctorPaymentHideFiveFiveHeader;
