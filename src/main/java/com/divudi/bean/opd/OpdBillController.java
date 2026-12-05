@@ -2187,6 +2187,38 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         savePatient();
     }
 
+    static final String PATIENT_RETIRED_MESSAGE = "This patient was merged into another patient or is retired. Select the patient again.";
+
+    /**
+     * Reads the retired flag of the patient from the database, not from the
+     * session copy. A patient without an id is new and is never retired.
+     * A query failure propagates, so the caller decides how to fail.
+     */
+    static boolean isPatientRetiredInDb(PatientFacade facade, Patient patient) {
+        if (patient == null || patient.getId() == null) {
+            return false;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", patient.getId());
+        return facade.findLongByJpqlStrict("select count(p) from Patient p where p.id=:id and p.retired=true", m) > 0;
+    }
+
+    /** Same check for the write steps: logs and answers true when the write must be skipped. */
+    private boolean skipPatientWriteWhenRetiredInDb(String step) {
+        try {
+            if (isPatientRetiredInDb(getPatientFacade(), getPatient())) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                        "Patient write skipped, the patient is retired in the database. Step: {0}, patient id {1}",
+                        new Object[]{step, getPatient().getId()});
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                    "Patient retired check failed at step " + step, e);
+        }
+        return false;
+    }
+
     private void savePatient() {
         if (getPatient().getId() == null) {
             // New patient
@@ -2223,6 +2255,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         } else {
             // Existing patient
+            // Do not write a patient that was merged or retired after it was selected
+            if (skipPatientWriteWhenRetiredInDb("savePatient")) {
+                return;
+            }
             // Save Person first (no flush yet)
             if (getPatient().getPerson().getId() != null) {
                 getPersonFacade().edit(getPatient().getPerson());
@@ -2972,7 +3008,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             } else {
                 getPatient().setRunningBalance(0.0 - netTotal);
             }
-            getPatientFacade().edit(getPatient());
+            if (!skipPatientWriteWhenRetiredInDb("deposit balance")) {
+                getPatientFacade().edit(getPatient());
+            }
         } catch (RuntimeException e) {
             log.log(java.util.logging.Level.WARNING, "Patient balance update failed. Bill " + billId + ", deposit " + depositId, e);
         }
@@ -3774,6 +3812,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private boolean errorCheck() {
+        try {
+            if (isPatientRetiredInDb(getPatientFacade(), getPatient())) {
+                JsfUtil.addErrorMessage(PATIENT_RETIRED_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage("The patient could not be checked. Try again.");
+            return true;
+        }
         if (getLstBillEntries().isEmpty()) {
             JsfUtil.addErrorMessage("No Items are added to the bill to settle");
             return true;
@@ -5159,7 +5207,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         } else {
                             getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         }
-                        getPatientFacade().edit(getPatient());
+                        if (!skipPatientWriteWhenRetiredInDb("multiple payment deposit balance")) {
+                            getPatientFacade().edit(getPatient());
+                        }
                         p.setPaidValue(cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         break;
                     case Slip:
