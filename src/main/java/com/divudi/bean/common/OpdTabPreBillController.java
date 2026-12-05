@@ -1372,6 +1372,7 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 
             bi.setDiscount(entryDis);
             bi.setGrossValue(entryGross);
+            bi.syncRateWithGrossValue();
             bi.setNetValue(entryNet);
 
             //////// // System.out.println("item is " + bi.getItem().getName());

@@ -864,7 +864,7 @@ public class ChannelApi {
         sessionData.put("vatDocCharge", null);
         sessionData.put("docFee", hosAndDocLocalFees != null ? hosAndDocLocalFees.get("docFee") : (Object) 0);
         sessionData.put("hosName", session.getInstitution().getName());
-        sessionData.put("startTime", forTime.format(session.getSessionTime()));
+        sessionData.put("startTime", forTime.format(session.getStartingTime()));
         sessionData.put("vatHosCharge", null);
         sessionData.put("amount", session.getOriginatingSession().getTotal());
         sessionData.put("hosForeignFee", hosAndDocForeignFees != null ? hosAndDocForeignFees.get("hosForeignFee") : 0);
@@ -1162,7 +1162,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", session.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1339,7 +1339,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", temporaryBill.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1907,6 +1907,11 @@ public class ChannelApi {
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
 
+        }
+
+        if (channelService.isStaffFeePaid(completedSaveBill)) {
+            JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData);

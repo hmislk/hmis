@@ -890,6 +890,7 @@ public enum Privileges {
     BillRefund("Bill Refund"), //</editor-fold>
     AiChat("AI Chat"),
     ClientPortalCreateAccount("Create Client Portal Account"),
+    ClientPortalApproveRegistrations("Approve Client Portal Registrations"),
     //<editor-fold defaultstate="collapsed" desc="Pharmacy Analytics Reports">
     PharmacyAnalyticsPharmacyIncomeReport("Pharmacy Analytics - Pharmacy Income Report"),
     PharmacyAnalyticsIncomeSummaryCategory("Pharmacy Analytics - Income Summary Category"),
@@ -1823,6 +1824,7 @@ public enum Privileges {
             case AdminInactivePatients:
             case MergePatients:
             case ClientPortalCreateAccount:
+            case ClientPortalApproveRegistrations:
                 return "Admin";
 
             case PharmacyAnalyticsPharmacyIncomeReport:

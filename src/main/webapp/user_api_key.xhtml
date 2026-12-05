@@ -72,7 +72,7 @@
             </h:form>
 
             <h:form >
-                <p:dataTable id="tblMyApiKeys" widgetVar="tblMyApiKeys" value="#{apiKeyController.items}" var="i" rowKey="#{i.id}" styleClass="p-datatable-sm" >
+                <p:dataTable id="tblMyApiKeys" widgetVar="tblMyApiKeys" value="#{apiKeyController.items}" var="i" rowKey="#{i.id}" styleClass="p-datatable-sm" stickyHeader="true" emptyMessage="No active API keys" >
                     <f:facet name="header" >
                         <p:outputLabel value="My Active API Keys" ></p:outputLabel>
                     </f:facet>
@@ -89,7 +89,7 @@
                     </p:column>
                     <p:column headerText="Actions" >
                         <p:commandButton ajax="false" value="Remove" icon="fa fa-trash" styleClass="ui-button-danger" title="Remove API key #{i.keyType}" action="#{apiKeyController.delete()}" >
-                            <f:setPropertyActionListener value="#{i}" target="#{apiKeyController.removing}" ></f:setPropertyActionListener>
+                            <f:param name="apiKeyId" value="#{i.id}" />
                         </p:commandButton>
                     </p:column>
 
