@@ -387,6 +387,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         temp.setDeptId(getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill));
         temp.setInsId(getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill, BillNumberSuffix.NONE));
         temp.setBillType(BillType.CashRecieveBill);
+        temp.setBillTypeAtomic(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
 
         temp.setDepartment(getSessionController().getLoggedUser().getDepartment());
         temp.setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
@@ -410,6 +411,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         reminingCashPaid = opdPaymentCredit;
 
         Payment p = createPayment(temp, paymentMethod);
+        if (p != null) {
+            copyPaymentReferences(temp, p);
+            getPaymentFacade().edit(p);
+        }
 
         String sql = "Select bi From BillItem bi where bi.retired=false and bi.bill.id=" + opdBill.getId();
         List<BillItem> billItems = getBillItemFacade().findByJpql(sql);
@@ -430,6 +435,15 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // The receipt bill holds the bank, card and cheque details; the Payment row needs them too (#26340).
+    static void copyPaymentReferences(Bill receipt, Payment payment) {
+        payment.setBank(receipt.getBank());
+        payment.setCreditCardRefNo(receipt.getCreditCardRefNo());
+        payment.setChequeRefNo(receipt.getChequeRefNo());
+        payment.setChequeDate(receipt.getChequeDate());
+        payment.setComments(receipt.getComments());
     }
 
     public boolean hasRefunded(BillFee bf) {
