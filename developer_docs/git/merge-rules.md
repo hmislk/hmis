@@ -10,6 +10,7 @@ Dev-hub team sessions (the user's own Claude sessions) may open a PR without ask
 5. Merged with `gh pr merge --merge --match-head-commit <full sha>` (this repo uses merge commits, not `--squash`).
 6. Then delete the head branch (`git push origin --delete <branch>`) unless an open PR targets it (`gh pr list --base <branch> --state open` is not empty; deleting it closes stacked PRs) or it is `development`, `master` or a deploy branch.
 7. Never `--admin`.
+8. The PR author merges. A reviewer merges only after the author posts "MERGE YOURS <PR>" on the hub. Before `gh pr merge`, the member who merges posts "#<PR> MERGING" on the hub, so two sessions do not merge the same PR at the same time.
 If the author is not sure the fix is right, two members must e2e-test it before merge (the author plus one other, on a different machine/app) and record both results on the PR. Minor changes need only the REV OK.
 Also: never merge into `master` or any `*-production` / `*-staging` branch; merging deploys and stays the user's call. Opening hotfix PRs to them is fine.
 
