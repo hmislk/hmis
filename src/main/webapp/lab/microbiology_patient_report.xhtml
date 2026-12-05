@@ -357,9 +357,9 @@
                                                 rendered="#{!patientReportController.currentPatientReport.approved}"
                                                 icon="fa-solid fa-check"
                                                 disabled ="#{!(webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true)}"   
-                                                value="Approve" 
-                                                action="#{patientReportController.approvePatientReport()}" 
-                                                ajax="false"   >
+                                                value="Approve"
+                                                type="button"
+                                                onclick="PF('wvConfirmApproveReport').show();"   >
                                             </p:commandButton>
 
                                             <!-- Button to Send SMS -->
@@ -837,6 +837,30 @@
                                                      styleClass="ui-confirmdialog-no ui-button-secondary"/>
                                     <p:commandButton value="Yes" type="button" icon="pi pi-check"
                                                      styleClass="ui-confirmdialog-yes ui-button-danger"/>
+                                </p:confirmDialog>
+
+                                <!-- Yes / No confirmation for Approve. Yes submits the
+                                     whole form, the same as the old Approve button. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmApproveReport"
+                                    header="Approve Report"
+                                    message="Are you sure you want to approve this report? After approval, you cannot edit the results unless the approval is cancelled."
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmApproveReport').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmApprove"
+                                        value="Yes, Approve"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-success"
+                                        onclick="PF('wvConfirmApproveReport').hide();"
+                                        action="#{patientReportController.approvePatientReport()}"
+                                        ajax="false"/>
                                 </p:confirmDialog>
 
                                 <!-- Rename organism -->
