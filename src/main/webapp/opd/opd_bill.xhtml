@@ -1350,33 +1350,7 @@
                                                 id="credit" rendered="#{opdBillController.paymentMethod eq 'Credit'}" >
                                                 <pa:credit paymentMethodData="#{opdBillController.paymentMethodData}"/>
                                             </h:panelGroup>
-                                            <h:panelGroup
-                                                class="row my-1"
-                                                layout="block"
-                                                id="patientPointsCode" rendered="#{opdBillController.loyaltyRedeemCodeRequired}" >
-                                                <div class="col-12 d-flex gap-2 align-items-center">
-                                                    <p:inputText
-                                                        id="loyaltyRedeemCode"
-                                                        value="#{opdBillController.loyaltyRedeemCode}"
-                                                        placeholder="SMS code from the patient"
-                                                        autocomplete="off"
-                                                        maxlength="10"
-                                                        class="w-50"/>
-                                                    <p:commandButton
-                                                        id="btnSendLoyaltyCode"
-                                                        value="Send code"
-                                                        icon="fa fa-comment-sms"
-                                                        title="Send a Patient Points code to the mobile number of the patient"
-                                                        process="@this"
-                                                        update="messages msg"
-                                                        action="#{opdBillController.sendLoyaltyRedeemCode()}"
-                                                        styleClass="ui-button-warning"/>
-                                                    <h:outputText
-                                                        id="loyaltyCodeTarget"
-                                                        value="#{opdBillController.loyaltyRedeemCodeTarget}"
-                                                        title="The code goes to this saved number"/>
-                                                </div>
-                                            </h:panelGroup>
+                                            <ui:include src="/opd/opd_bill_patient_points_code.xhtml" />
                                             <h:panelGroup 
                                                 class="row my-1"
                                                 layout="block" 

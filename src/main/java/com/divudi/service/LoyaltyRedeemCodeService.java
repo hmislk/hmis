@@ -172,6 +172,14 @@ public class LoyaltyRedeemCodeService {
         if (locked > 0) {
             throw new LoyaltyRedeemCodeException(lockedMessage(locked));
         }
+        // The code was sent to the saved number only. If the number on the page differs, refuse before the code is used.
+        String saved = savedMobileOf(patient);
+        String onPage = patient.getPerson() == null ? null : patient.getPerson().getMobile();
+        if (saved == null || !sameMobile(onPage, saved)) {
+            throw new LoyaltyRedeemCodeException("The mobile number on the page is not the saved number"
+                    + (saved == null ? "" : " " + OtpCodeUtil.maskMobile(saved))
+                    + ". Save the patient first, or restore the saved number.");
+        }
         int tries = tries();
         OtpVerifyResult r = otpService.verifyCodeForPatient(patient, OtpPurpose.LOYALTY_REDEEM, enteredCode,
                 signingKey, tries, pointsBinding(points));

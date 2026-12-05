@@ -265,6 +265,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private String comment;
     // SMS code the patient gave before Patient Points are spent (#25848); never stored on a bill
     private String loyaltyRedeemCode;
+    // True only when the last check accepted a code, which is then used up
+    private boolean loyaltyCodeConsumed;
     private String indication;
     private double opdPaymentCredit;
     private Date fromDate;
@@ -2688,7 +2690,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
             pointsTake = takePointsForSettle();
             if (pointsTake == null) {
-                if (loyaltyRedeemCodeService.isCodeRequired()) {
+                if (loyaltyCodeConsumed) {
                     JsfUtil.addErrorMessage("The code is used up. Send a new code to the patient before you try again.");
                 }
                 return false;
@@ -2806,6 +2808,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
      * never kept in the session after one check (#25848).
      */
     private boolean checkLoyaltyRedeemCode() {
+        loyaltyCodeConsumed = false;
         if (!loyaltyRedeemCodeService.isCodeRequired()) {
             return true;
         }
@@ -2816,6 +2819,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
                     securityController.obtainHmacSigningKey(sessionController));
             if (r.isVerified()) {
+                loyaltyCodeConsumed = true;
                 return true;
             }
             JsfUtil.addErrorMessage(r.getMessage());

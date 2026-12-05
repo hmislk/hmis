@@ -151,6 +151,7 @@ class LoyaltyRedeemCodeServiceTest {
         }
     }
 
+    private int verifyCalls;
     private final List<String> sentTo = new ArrayList<>();
     private final List<OtpPatientSettings> usedSettings = new ArrayList<>();
     private final List<String> usedBindings = new ArrayList<>();
@@ -168,6 +169,13 @@ class LoyaltyRedeemCodeServiceTest {
             @Override
             public boolean isMobileAcceptable(String mobile) {
                 return true;
+            }
+
+            @Override
+            public com.divudi.service.otp.OtpVerifyResult verifyCodeForPatient(Patient patient, OtpPurpose purpose,
+                    String enteredCode, String signingKey, int maxAttempts, String binding) {
+                verifyCalls++;
+                return com.divudi.service.otp.OtpVerifyResult.verified("x");
             }
 
             @Override
@@ -318,5 +326,25 @@ class LoyaltyRedeemCodeServiceTest {
         assertEquals(7, s.tries());
         assertEquals(90, s.lockMinutes());
         assertEquals(3, s.badCodesBeforeLock());
+    }
+
+    @Test
+    void checkIsRefusedBeforeTheCodeIsUsedWhenThePageNumberChanged() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        Patient onPage = patientWithMobile("0779999999");
+        onPage.setId(21L);
+        LoyaltyRedeemCodeException e = assertThrows(LoyaltyRedeemCodeException.class,
+                () -> s.checkCode(onPage, "123456", 1500L, "k"));
+        assertTrue(e.getMessage().contains("not the saved number"));
+        assertEquals(0, verifyCalls);
+    }
+
+    @Test
+    void checkRunsWhenThePageNumberIsTheSavedNumber() throws Exception {
+        LoyaltyRedeemCodeService s = serviceWithSavedMobile("0771234567", null);
+        Patient onPage = patientWithMobile("077 123 4567");
+        onPage.setId(21L);
+        assertTrue(s.checkCode(onPage, "123456", 1500L, "k").isVerified());
+        assertEquals(1, verifyCalls);
     }
 }
