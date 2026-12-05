@@ -7543,21 +7543,34 @@ public class BhtSummeryController implements Serializable {
         }
         // The same ordered list must come back on every request. The table sorts its
         // value list in place when a column header is clicked; a fresh list per request
-        // would drop that sort. Rebuild only when the source list or its size changes.
-        if (displayOrderedChargeItemTotals == null
-                || displayOrderedSource != rows
-                || displayOrderedSourceSize != rows.size()) {
+        // would drop that sort. Rebuild only when a source row (same objects, same
+        // order) or a configured order value changes.
+        List<ChargeItemTotal> sourceSnapshot = new ArrayList<>(rows);
+        List<Integer> orderSignature = new ArrayList<>(sourceSnapshot.size());
+        for (ChargeItemTotal row : sourceSnapshot) {
+            orderSignature.add(row.getInwardChargeType() == null ? null
+                    : configOptionApplicationController.getInwardChargeTypeFinalBillOrderIfSet(row.getInwardChargeType()));
+        }
+        boolean sameRows = displayOrderedSource != null
+                && displayOrderedSource.size() == sourceSnapshot.size();
+        for (int i = 0; sameRows && i < sourceSnapshot.size(); i++) {
+            sameRows = displayOrderedSource.get(i) == sourceSnapshot.get(i);
+        }
+        if (displayOrderedChargeItemTotals == null || !sameRows
+                || !orderSignature.equals(displayOrderedSignature)) {
             displayOrderedChargeItemTotals = InwardChargeTypeDisplay.orderRows(rows, ChargeItemTotal::getInwardChargeType,
                     configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
-            displayOrderedSource = rows;
-            displayOrderedSourceSize = rows.size();
+            displayOrderedSource = sourceSnapshot;
+            displayOrderedSignature = orderSignature;
         }
         return displayOrderedChargeItemTotals;
     }
 
     private transient List<ChargeItemTotal> displayOrderedChargeItemTotals;
+    /** Source rows, in order, that the cached list was built from. */
     private transient List<ChargeItemTotal> displayOrderedSource;
-    private transient int displayOrderedSourceSize;
+    /** Configured order value of each source row when the cached list was built. */
+    private transient List<Integer> displayOrderedSignature;
 
     /**
      * Charge type name for the final and interim bill prints. Key off: the
