@@ -397,15 +397,26 @@
 
                 <h:panelGroup rendered="#{billBhtController.printPreview}" >
                     <div class="nonPrintBlock" >
-                        <p:commandButton value="Print" ajax="false" action="#" >
-                            <p:printer target="gpBillPreview" ></p:printer>
-                        </p:commandButton>
-                        <p:commandButton value="New Bill" ajax="false" action="#{billBhtController.resetBillData()}"  >
-                        </p:commandButton>
-                        <p:commandButton ajax="false" value="Batch Cancel" action="#{billBhtController.cancellAll}" style="float: right;"
-                                         disabled="#{not billBhtController.hasCancellableBills}"
-                                         onclick="if (!confirm('Are you sure you want to Cancel This Bill ?'))
-                                                     return false;"/>
+                        <div class="d-flex gap-2 align-items-center m-2" >
+                            <p:commandButton value="Print" ajax="false" action="#"
+                                             icon="fa fa-print"
+                                             title="Print the bills"
+                                             styleClass="ui-button-info" >
+                                <p:printer target="gpBillPreview" ></p:printer>
+                            </p:commandButton>
+                            <p:commandButton value="New Bill" ajax="false" action="#{billBhtController.resetBillData()}"
+                                             icon="fa fa-plus"
+                                             title="Create a new bill"
+                                             styleClass="ui-button-warning" >
+                            </p:commandButton>
+                            <p:commandButton ajax="false" value="Batch Cancel" action="#{billBhtController.cancellAll}"
+                                             icon="fa fa-times"
+                                             title="Cancel all bills in this batch"
+                                             styleClass="ui-button-danger ms-auto"
+                                             disabled="#{not billBhtController.hasCancellableBills}"
+                                             onclick="if (!confirm('Are you sure you want to Cancel This Bill ?'))
+                                                         return false;"/>
+                        </div>
                     </div>
                     <div >
 
