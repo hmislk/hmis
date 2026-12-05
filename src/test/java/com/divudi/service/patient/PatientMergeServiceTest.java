@@ -3,6 +3,8 @@ package com.divudi.service.patient;
 import com.divudi.core.data.PatientMergeStatus;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientMergeAffectedRecord;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
+import javax.persistence.LockModeType;
 import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
@@ -60,30 +62,47 @@ public class PatientMergeServiceTest {
         }
 
         @Override
-        public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
-            if (events != null) {
-                events.add("load");
+        public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters, LockModeType mode) {
+            List<LoyaltyPointEntry> rows = new ArrayList<>();
+            if (jpql.contains(":ids")) {
+                if (events != null) {
+                    events.add("sum");
+                }
+                rows.add(row(null, 1L, movedPoints));
+                for (long i = 0; i < awayCount; i++) {
+                    rows.add(row(null, 99L, 0L));
+                }
+            } else if (jpql.contains(":pri")) {
+                if (events != null) {
+                    events.add("sum");
+                }
+                rows.add(row(null, 1L, keptBalance));
+            } else {
+                if (events != null) {
+                    events.add("load");
+                }
+                selects.add(jpql);
+                for (Long id : idsToReturn) {
+                    rows.add(row(id, 2L, 0L));
+                }
             }
-            selects.add(jpql);
-            return idsToReturn;
+            return rows;
+        }
+
+        private static LoyaltyPointEntry row(Long id, long patientId, long points) {
+            LoyaltyPointEntry e = new LoyaltyPointEntry();
+            e.setId(id);
+            Patient p = new Patient();
+            p.setId(patientId);
+            e.setPatient(p);
+            e.setPoints(points);
+            return e;
         }
 
         long movedPoints;
         long keptBalance;
         long awayCount;
         List<String> events;
-
-        @Override
-        public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
-            selects.add(jpql);
-            if (events != null) {
-                events.add("sum");
-            }
-            if (jpql.contains("<>")) {
-                return awayCount;
-            }
-            return jpql.contains("e.id in :ids") ? movedPoints : keptBalance;
-        }
 
         @Override
         public int updateByJpql(String jpql, Map<String, Object> parameters) {
@@ -311,7 +330,7 @@ public class PatientMergeServiceTest {
 
         recordHolder[0] = record;
         assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
-        assertEquals(Arrays.asList("lock", "lock", "load", "sum", "sum", "sum"), events);
+        assertEquals(Arrays.asList("lock", "lock", "load", "sum", "sum"), events);
         assertTrue(loyalty.updates.isEmpty());
     }
 
@@ -401,5 +420,21 @@ public class PatientMergeServiceTest {
         inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
         assertThrows(PatientMergeException.class,
                 () -> service.merge(primary, secondary, null, "Duplicate", new WebUser()));
+    }
+
+    @Test
+    public void mergeAbortsWhenTheLoyaltyLookupFails() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        LoyaltyPointEntryFacade failing = new LoyaltyPointEntryFacade() {
+            @Override
+            public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters, LockModeType mode) {
+                throw new IllegalStateException("query failed");
+            }
+        };
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", failing);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+        assertThrows(PatientMergeException.class, () -> service.collectAndRepointLoyaltyEntries(primary, secondary));
     }
 }

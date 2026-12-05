@@ -8,6 +8,7 @@ import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.PatientMergeAffectedRecord;
 import com.divudi.core.entity.PatientMergeRecord;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.PatientInvestigation;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
+import javax.persistence.LockModeType;
 
 @Stateless
 public class PatientMergeService {
@@ -218,8 +220,16 @@ public class PatientMergeService {
 
         Map<String, Object> p = new HashMap<>();
         p.put("sec", secondary);
-        List<Long> ids = loyaltyPointEntryFacade.findLongValuesByJpql(
-                "select e.id from LoyaltyPointEntry e where e.patient = :sec", p);
+        List<Long> ids = new ArrayList<>();
+        try {
+            for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                    "select e from LoyaltyPointEntry e where e.patient = :sec", p, LockModeType.PESSIMISTIC_WRITE)) {
+                ids.add(e.getId());
+            }
+        } catch (RuntimeException ex) {
+            // A failed lookup must not read as "no points to move": abort and roll back the merge.
+            throw new PatientMergeException("Merge cannot finish. The Patient Points could not be read. Try again.");
+        }
         if (!ids.isEmpty()) {
             Map<String, Object> params = new HashMap<>();
             params.put("pri", primary);
@@ -269,24 +279,30 @@ public class PatientMergeService {
         if (ids.isEmpty()) {
             return;
         }
-        Map<String, Object> away = new HashMap<>();
-        away.put("ids", ids);
-        away.put("kid", primary.getId());
-        long awayCount = loyaltyPointEntryFacade.findLongByJpqlStrict(
-                "select count(e) from LoyaltyPointEntry e where e.id in :ids and e.patient.id <> :kid", away);
+        // Locking reads: they see rows committed before the patient locks were taken.
+        Map<String, Object> recorded = new HashMap<>();
+        recorded.put("ids", ids);
+        long movedPoints = 0L;
+        long awayCount = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.id in :ids", recorded, LockModeType.PESSIMISTIC_READ)) {
+            if (e.getPatient() != null && primary.getId().equals(e.getPatient().getId())) {
+                movedPoints += e.getPoints();
+            } else {
+                awayCount++;
+            }
+        }
         if (awayCount > 0) {
             throw new PatientMergeException("Unmerge cannot finish. Some Patient Points of this merge were moved by a later merge."
                     + " Unmerge the later merge first.");
         }
-        Map<String, Object> moved = new HashMap<>();
-        moved.put("ids", ids);
-        moved.put("pri", primary);
-        long movedPoints = loyaltyPointEntryFacade.findLongByJpqlStrict(
-                "select sum(e.points) from LoyaltyPointEntry e where e.id in :ids and e.patient = :pri", moved);
         Map<String, Object> bal = new HashMap<>();
         bal.put("pri", primary);
-        long keptBalance = loyaltyPointEntryFacade.findLongByJpqlStrict(
-                "select sum(e.points) from LoyaltyPointEntry e where e.patient = :pri", bal);
+        long keptBalance = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.patient = :pri", bal, LockModeType.PESSIMISTIC_READ)) {
+            keptBalance += e.getPoints();
+        }
         String refusal = unmergeLoyaltyRefusal(keptBalance, movedPoints);
         if (refusal != null) {
             throw new PatientMergeException(refusal);
