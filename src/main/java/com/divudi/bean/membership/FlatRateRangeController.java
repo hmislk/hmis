@@ -99,7 +99,7 @@ public class FlatRateRangeController implements Serializable {
     }
 
     public void saveRange() {
-        if (!isSchemeOnScreenSelected()) {
+        if (!isChangeAllowed() || !isSchemeOnScreenSelected()) {
             return;
         }
         boolean isNew = editingRangeId == null;
@@ -117,7 +117,7 @@ public class FlatRateRangeController implements Serializable {
      * Puts the range of the clicked row in the entry fields.
      */
     public void editRange() {
-        if (!isSchemeOnScreenSelected()) {
+        if (!isChangeAllowed() || !isSchemeOnScreenSelected()) {
             return;
         }
         Long rangeId = requestId("rangeId");
@@ -136,7 +136,7 @@ public class FlatRateRangeController implements Serializable {
     }
 
     public void removeRange() {
-        if (!isSchemeOnScreenSelected()) {
+        if (!isChangeAllowed() || !isSchemeOnScreenSelected()) {
             return;
         }
         String error = flatRateDiscountService.retireFlatRateRange(paymentSchemeController.getCurrent(),
@@ -151,6 +151,15 @@ public class FlatRateRangeController implements Serializable {
 
     public boolean hasUpperLimit(PaymentSchemeDiscount range) {
         return range.getToPrice() != null && range.getToPrice() > FlatRateDiscountService.NO_UPPER_LIMIT;
+    }
+
+    // Every action checks again what the page checks before it shows the section.
+    private boolean isChangeAllowed() {
+        if (isFlatRateAvailable()) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You cannot change Flat Rate ranges. Check your privilege and the application option.");
+        return false;
     }
 
     // The selected scheme is held in the session, so another browser tab can
