@@ -4,7 +4,8 @@
  * buddhika.ari@gmail.com
  */
 package com.divudi.service.fhir;
-
+
+import com.divudi.service.PatientMobileChangeException;
 import com.divudi.service.PatientMobileChangeGuard;
 import ca.uhn.fhir.context.FhirContext;
 import com.divudi.core.data.Sex;
@@ -44,6 +45,9 @@ public class PatientFhirService {
 
     @EJB
     private PersonFacade personFacade;
+
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
 
     @EJB
     private PatientService patientService;
@@ -194,6 +198,11 @@ public class PatientFhirService {
         }
 
         mapFhirToPerson(fhirPt, person);
+        // A refused mobile number change refuses the whole call; nothing is saved (#25848).
+        String mobileRefusal = patientMobileChangeGuard.restoreIfRefused(patient);
+        if (mobileRefusal != null) {
+            throw new PatientMobileChangeException(mobileRefusal);
+        }
 //        person.setEditer(editor);
 //        person.setEditedAt(new Date());
         personFacade.edit(person);

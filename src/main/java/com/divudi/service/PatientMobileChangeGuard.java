@@ -7,8 +7,9 @@ import com.divudi.core.entity.AuditEvent;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.WebUser;
-import com.divudi.core.facade.AuditEventFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.otp.OtpCodeUtil;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.logging.Level;
@@ -27,16 +28,27 @@ import javax.persistence.PersistenceContext;
  * The number is the target of the SMS code, so changing it needs the privilege
  * {@code LoyaltyPatientMobileChange}.
  *
- * The check is active only when the loyalty feature is on and the patient has a
- * balance above zero. The facades of Patient and Person call {@link #beforeSave}
- * and {@link #afterSave} around each save, so every save path is covered.
+ * The guard is off when "Loyalty Points - Enabled" is off. It is active when the
+ * patient has a balance above zero and the number differs from the saved number.
+ * Numbers are compared in E.164 with default country +94, so 0 / 94 / 0094 / +94
+ * forms of a Sri Lankan number are one number; any other number is compared by
+ * its digits. Only the mobile field is guarded; {@code Person.phone} is not,
+ * because the loyalty code goes to the mobile field.
  *
- * A refused change never throws. The saved number is put back on the entity, the
- * rest of the record is saved, a warning goes to the log and (when a screen is
- * active) an error message goes to the user. An allowed change writes an audit
- * event after the save, in the same transaction. A call with no user (for example
- * an API call) has no privilege; an API call can name its user with
- * {@link #setActingUser}.
+ * The facades of Patient and Person call {@link #beforeSave} and {@link #afterSave}
+ * around each save, so every save path is covered. A refused change never throws
+ * from a facade: the saved number is put back (on the person and on the derived
+ * {@code patientMobileNumber}), the rest of the record is saved, a warning goes to
+ * the log, an error message goes to the user when a screen is active, and the
+ * refused attempt is audited. An allowed change is audited after the save. Each
+ * audit row is written in its own transaction, and a failed audit write is logged
+ * and never aborts the save.
+ *
+ * Privilege of the user: a session user needs the grant in the logged department
+ * (like other privilege checks). An API user named with {@link #setActingUser}
+ * counts with a grant in any department. A call with no user has no privilege.
+ * An API call that must refuse the whole call uses {@link #restoreIfRefused} and
+ * throws {@link PatientMobileChangeException}.
  */
 @Stateless
 public class PatientMobileChangeGuard {
@@ -44,6 +56,8 @@ public class PatientMobileChangeGuard {
     private static final Logger LOGGER = Logger.getLogger(PatientMobileChangeGuard.class.getName());
 
     public static final String PRIVILEGE = "LoyaltyPatientMobileChange";
+    private static final List<String> DEFAULT_COUNTRY = Arrays.asList("+94");
+
     public static final String REFUSAL = "This patient has loyalty points. You need the privilege "
             + "\"Change mobile number of a patient with loyalty points\" to change the mobile number. "
             + "The saved mobile number was kept.";
@@ -73,7 +87,7 @@ public class PatientMobileChangeGuard {
     @EJB
     private LoyaltyPointService loyaltyPointService;
     @EJB
-    private AuditEventFacade auditEventFacade;
+    private PatientMobileAuditWriter auditWriter;
     @Inject
     private WebUserController webUserController;
     @Inject
@@ -119,53 +133,62 @@ public class PatientMobileChangeGuard {
     }
 
     /**
-     * After the save, in the same transaction: writes the audit row of an allowed change.
+     * After the save: writes the audit row of an allowed change.
      */
     public void afterSave(Pending pending) {
         if (pending == null) {
             return;
         }
-        AuditEvent audit = new AuditEvent();
-        audit.setEventDataTime(new Date());
-        audit.setWebUserId(pending.user == null ? null : pending.user.getId());
-        audit.setEntityType("Patient");
-        audit.setEventTrigger("Mobile number changed, patient has loyalty points");
-        audit.setObjectId(pending.patientId);
-        audit.setBeforeJson(maskMobile(pending.oldMobile));
-        audit.setAfterJson(maskMobile(pending.newMobile));
-        audit.setEventStatus("Completed");
-        saveAudit(audit);
+        writeAudit("Mobile number changed, patient has loyalty points",
+                pending.patientId, pending.oldMobile, pending.newMobile, pending.user);
     }
 
     /**
-     * The refusal text if saving the patient now would be refused, else null. Writes nothing.
+     * Before an API call saves the patient: if the change is refused, puts the saved number back,
+     * audits the attempt and returns the refusal text. Returns null when the change is allowed.
+     * The caller must then refuse the whole call.
      */
-    public String refusalFor(Patient patient) {
+    public String restoreIfRefused(Patient patient) {
         if (patient == null || patient.getId() == null || patient.getPerson() == null) {
             return null;
         }
-        if (!needsPrivilege(patient, patient.getPerson().getMobile())) {
-            return null;
-        }
-        return hasPrivilege() ? null : REFUSAL;
+        return refusalAfterRestore(patient);
     }
 
-    /**
-     * Puts the saved number back into the in-memory patient, after a refusal.
-     */
-    public void restoreSavedMobile(Patient patient) {
-        if (patient == null || patient.getId() == null || patient.getPerson() == null) {
-            return;
+    private String refusalAfterRestore(Patient patient) {
+        boolean[] refused = new boolean[1];
+        decide(patient, patient.getPerson().getMobile(), patient.getPerson(), patient, refused);
+        return refused[0] ? REFUSAL : null;
+    }
+
+    private void writeAudit(String trigger, Long patientId, String oldMobile, String newMobile, WebUser user) {
+        try {
+            AuditEvent audit = new AuditEvent();
+            audit.setEventDataTime(new Date());
+            audit.setWebUserId(user == null ? null : user.getId());
+            audit.setEntityType("Patient");
+            audit.setEventTrigger(trigger);
+            audit.setObjectId(patientId);
+            audit.setBeforeJson(maskMobile(oldMobile));
+            audit.setAfterJson(maskMobile(newMobile));
+            audit.setEventStatus("Completed");
+            saveAudit(audit);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "The audit row of a mobile number change of patient id " + patientId + " was not written.", e);
         }
-        restore(patient, patient.getPerson(), savedMobileOfPatient(patient.getId()));
     }
 
     private Pending decide(Patient patient, String newMobile, Person person, Patient entityPatient) {
+        return decide(patient, newMobile, person, entityPatient, new boolean[1]);
+    }
+
+    private Pending decide(Patient patient, String newMobile, Person person, Patient entityPatient, boolean[] refused) {
         if (!isEnabled()) {
             return null;
         }
         String saved = savedMobileOfPatient(patient.getId());
         if (sameNumber(saved, newMobile)) {
+            repairDerivedNumber(patient, entityPatient, person);
             return null;
         }
         if (balanceOf(patient) <= 0) {
@@ -173,11 +196,26 @@ public class PatientMobileChangeGuard {
         }
         if (!hasPrivilege()) {
             restore(entityPatient, person, saved);
+            refused[0] = true;
             LOGGER.log(Level.WARNING, "Mobile number change refused for patient id {0}: the user has no privilege.", patient.getId());
+            writeAudit("Patient mobile change refused", patient.getId(), saved, newMobile, currentUser());
             tellUser(REFUSAL);
             return null;
         }
         return new Pending(patient.getId(), saved, newMobile, currentUser());
+    }
+
+    /**
+     * After a refused Person save, the Patient still holds the new derived number. Resets it from the mobile.
+     */
+    private void repairDerivedNumber(Patient patient, Patient entityPatient, Person person) {
+        if (entityPatient == null || person == null || entityPatient.getPatientMobileNumber() == null) {
+            return;
+        }
+        Long derived = CommonFunctions.removeSpecialCharsInPhonenumber(person.getMobile());
+        if (derived != null && !derived.equals(entityPatient.getPatientMobileNumber()) && balanceOf(patient) > 0) {
+            entityPatient.setPatientMobileNumber(derived);
+        }
     }
 
     private void restore(Patient patient, Person person, String savedMobile) {
@@ -189,14 +227,12 @@ public class PatientMobileChangeGuard {
         }
     }
 
-    private boolean needsPrivilege(Patient patient, String newMobile) {
-        if (!isEnabled()) {
-            return false;
-        }
-        if (sameNumber(savedMobileOfPatient(patient.getId()), newMobile)) {
-            return false;
-        }
-        return balanceOf(patient) > 0;
+    /**
+     * For a screen: puts the saved number back when the change is refused, shows the message and
+     * lets the rest of the save go on. An allowed change is left for the facade to audit.
+     */
+    public void applyRule(Patient patient) {
+        restoreIfRefused(patient);
     }
 
     // The members below read the database, the session and the config. Tests replace them.
@@ -212,7 +248,7 @@ public class PatientMobileChangeGuard {
     }
 
     void saveAudit(AuditEvent audit) {
-        auditEventFacade.create(audit);
+        auditWriter.write(audit);
     }
 
     boolean isEnabled() {
@@ -228,6 +264,10 @@ public class PatientMobileChangeGuard {
         if (acting != null) {
             return userHasPrivilege(acting);
         }
+        return sessionHasPrivilege();
+    }
+
+    boolean sessionHasPrivilege() {
         try {
             return webUserController.hasPrivilege(PRIVILEGE);
         } catch (RuntimeException e) {
@@ -238,9 +278,10 @@ public class PatientMobileChangeGuard {
 
     WebUser currentUser() {
         WebUser acting = ACTING_USER.get();
-        if (acting != null) {
-            return acting;
-        }
+        return acting != null ? acting : sessionUser();
+    }
+
+    WebUser sessionUser() {
         try {
             return sessionController.getLoggedUser();
         } catch (RuntimeException e) {
@@ -289,20 +330,21 @@ public class PatientMobileChangeGuard {
     }
 
     /**
-     * Two numbers are the same when their last 9 digits are the same, so 07X, 7X, 947X and +947X
-     * are one number. Blank and null are the same.
+     * Two numbers are the same when their E.164 forms (default country +94) are the same, so 0 / 94 /
+     * 0094 / +94 forms of a Sri Lankan number are one number. A number that does not normalise is
+     * compared by all its digits. Blank and null are the same.
      */
     static boolean sameNumber(String a, String b) {
-        return lastNineDigits(a).equals(lastNineDigits(b));
+        String na = OtpCodeUtil.normalizeMobile(a, DEFAULT_COUNTRY);
+        String nb = OtpCodeUtil.normalizeMobile(b, DEFAULT_COUNTRY);
+        if (na != null && nb != null) {
+            return na.equals(nb);
+        }
+        return digitsOf(a).equals(digitsOf(b));
     }
 
     private static String digitsOf(String s) {
         return s == null ? "" : s.replaceAll("[^0-9]", "");
-    }
-
-    private static String lastNineDigits(String s) {
-        String d = digitsOf(s);
-        return d.length() > 9 ? d.substring(d.length() - 9) : d;
     }
 
     /**

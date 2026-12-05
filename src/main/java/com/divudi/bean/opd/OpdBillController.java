@@ -2557,14 +2557,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
             return null;
         }
-        String mobileRefusal = patientMobileChangeGuard.refusalFor(getPatient());
-        if (mobileRefusal != null) {
-            patientMobileChangeGuard.restoreSavedMobile(getPatient());
-            auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action stopped because the user may not change the mobile number of a patient with loyalty points.");
-            billSettlingStarted = false;
-            JsfUtil.addErrorMessage(mobileRefusal);
-            return null;
-        }
+        patientMobileChangeGuard.applyRule(getPatient());
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;

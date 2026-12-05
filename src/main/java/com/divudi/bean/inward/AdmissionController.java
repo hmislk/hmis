@@ -3587,12 +3587,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             return;
         }
 
-        String mobileRefusal = patientMobileChangeGuard.refusalFor(getPatient());
-        if (mobileRefusal != null) {
-            patientMobileChangeGuard.restoreSavedMobile(getPatient());
-            JsfUtil.addErrorMessage(mobileRefusal);
-            return;
-        }
+        patientMobileChangeGuard.applyRule(getPatient());
 
         admittingProcessStarted = true;
 

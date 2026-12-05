@@ -3800,9 +3800,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return false;
         }
-        if (mobileChangeRefused(p)) {
-            return false;
-        }
+        applyMobileChangeRule(p);
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return false;
@@ -3998,14 +3996,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
-    private boolean mobileChangeRefused(Patient p) {
-        String refusal = patientMobileChangeGuard.refusalFor(p);
-        if (refusal == null) {
-            return false;
-        }
-        patientMobileChangeGuard.restoreSavedMobile(p);
-        JsfUtil.addErrorMessage(refusal);
-        return true;
+    /**
+     * Restores the saved mobile number of a patient with loyalty points when the user may not
+     * change it, and shows the message. The rest of the save goes on.
+     */
+    private void applyMobileChangeRule(Patient p) {
+        patientMobileChangeGuard.applyRule(p);
     }
 
     public void save(Patient p) {
@@ -4013,9 +4009,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return;
         }
-        if (mobileChangeRefused(p)) {
-            return;
-        }
+        applyMobileChangeRule(p);
 
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
@@ -4067,9 +4061,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return "";
         }
-        if (mobileChangeRefused(current)) {
-            return "";
-        }
+        applyMobileChangeRule(current);
         if (current.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return "";
@@ -4115,9 +4107,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void saveSelectedPatient() {
-        if (mobileChangeRefused(getCurrent())) {
-            return;
-        }
+        applyMobileChangeRule(getCurrent());
         //applyPatientNameCapitalization(getCurrent());
 
         if (getCurrent().getPerson().getId() == null) {

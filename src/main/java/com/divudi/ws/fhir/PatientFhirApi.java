@@ -10,6 +10,7 @@ import com.divudi.bean.common.ApiKeyController;
 import com.divudi.core.entity.ApiKey;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.WebUser;
+import com.divudi.service.PatientMobileChangeException;
 import com.divudi.service.fhir.PatientFhirService;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -192,7 +193,12 @@ public class PatientFhirApi {
             return errorResponse("Invalid FHIR Patient JSON: " + e.getMessage(), 400);
         }
 
-        Patient updated = patientFhirService.updatePatient(id, fhirPt, user);
+        Patient updated;
+        try {
+            updated = patientFhirService.updatePatient(id, fhirPt, user);
+        } catch (PatientMobileChangeException e) {
+            return errorResponse(e.getMessage(), 422);
+        }
         if (updated == null) {
             return errorResponse("Patient not found: " + id, 404);
         }

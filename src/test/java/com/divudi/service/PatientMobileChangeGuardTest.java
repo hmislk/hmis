@@ -45,24 +45,16 @@ class PatientMobileChangeGuardTest {
         }
 
         @Override
-        boolean hasPrivilege() {
-            // Same rule as the real guard: a named acting user replaces the session user.
-            if (actingUserIsSet()) {
-                return actingUserHasPrivilege;
-            }
+        boolean sessionHasPrivilege() {
             return privilege;
         }
 
-        private boolean actingUserIsSet() {
-            return currentUser() != null;
-        }
-
         @Override
-        WebUser currentUser() {
-            return acting;
+        WebUser sessionUser() {
+            return sessionUser;
         }
 
-        WebUser acting;
+        WebUser sessionUser;
 
         @Override
         String savedMobileOfPatient(Long patientId) {
@@ -112,7 +104,7 @@ class PatientMobileChangeGuardTest {
         assertNull(g.beforeSave(p));
         assertEquals("0779999999", p.getPerson().getMobile());
         assertTrue(g.messages.isEmpty());
-        assertNull(g.refusalFor(p));
+        assertNull(g.restoreIfRefused(p));
     }
 
     @Test
@@ -126,8 +118,10 @@ class PatientMobileChangeGuardTest {
         assertEquals(Long.valueOf(771234567L), p.getPatientMobileNumber());
         assertEquals("other edit", p.getPerson().getName());
         assertEquals(1, g.messages.size());
-        assertTrue(g.audits.isEmpty());
-        assertEquals(PatientMobileChangeGuard.REFUSAL, g.refusalFor(patientWithMobile("0779999999")));
+        assertEquals(1, g.audits.size());
+        assertEquals("Patient mobile change refused", g.audits.get(0).getEventTrigger());
+        assertEquals("*******999", g.audits.get(0).getAfterJson());
+        assertEquals(PatientMobileChangeGuard.REFUSAL, g.restoreIfRefused(patientWithMobile("0779999999")));
     }
 
     @Test
@@ -146,7 +140,7 @@ class PatientMobileChangeGuardTest {
         assertEquals(Long.valueOf(9L), a.getObjectId());
         assertEquals("*******567", a.getBeforeJson());
         assertEquals("*******999", a.getAfterJson());
-        assertNull(g.refusalFor(patientWithMobile("0779999999")));
+        assertNull(g.restoreIfRefused(patientWithMobile("0779999999")));
     }
 
     @Test
@@ -162,13 +156,56 @@ class PatientMobileChangeGuardTest {
     }
 
     @Test
-    void lastNineDigitsMakeOneNumber() {
-        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "771234567"));
+    void sriLankanFormsAreOneNumber() {
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "+94771234567"));
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "0094771234567"));
         assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "94771234567"));
+        assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "771234567"));
         assertTrue(PatientMobileChangeGuard.sameNumber("0771234567", "+94 77 123 4567"));
         assertTrue(PatientMobileChangeGuard.sameNumber(null, " "));
+    }
+
+    @Test
+    void otherNumbersAreNotTheSameAsASriLankanNumber() {
+        assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", "+44 771234567"));
+        assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", "9771234567"));
         assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", "0771234568"));
         assertFalse(PatientMobileChangeGuard.sameNumber("0771234567", null));
+    }
+
+    @Test
+    void staleDerivedNumberIsResetAfterAPersonRefusal() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        Patient p = patientWithMobile("0771234567"); // person already restored by the Person save
+        p.setPatientMobileNumber(779999999L);        // the patient still holds the new derived number
+        assertNull(g.beforeSave(p));
+        assertEquals(Long.valueOf(771234567L), p.getPatientMobileNumber());
+    }
+
+    @Test
+    void derivedNumberIsKeptWhenThePatientHasNoPoints() {
+        TestGuard g = new TestGuard();
+        g.balance = 0L;
+        Patient p = patientWithMobile("0771234567");
+        p.setPatientMobileNumber(779999999L);
+        assertNull(g.beforeSave(p));
+        assertEquals(Long.valueOf(779999999L), p.getPatientMobileNumber());
+    }
+
+    @Test
+    void apiCallIsRefusedAsAWholeWhenTheApiUserHasNoPrivilege() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        WebUser apiUser = new WebUser();
+        apiUser.setId(3L);
+        PatientMobileChangeGuard.setActingUser(apiUser);
+        Patient p = patientWithMobile("0779999999");
+        assertEquals(PatientMobileChangeGuard.REFUSAL, g.restoreIfRefused(p));
+        assertEquals("0771234567", p.getPerson().getMobile());
+        assertEquals(Long.valueOf(3L), g.audits.get(0).getWebUserId());
+        g.actingUserHasPrivilege = true;
+        assertNull(g.restoreIfRefused(patientWithMobile("0779999999")));
     }
 
     @Test
@@ -223,7 +260,7 @@ class PatientMobileChangeGuardTest {
         g.privilege = true; // the session user has it, but the named API user decides
         WebUser apiUser = new WebUser();
         apiUser.setId(3L);
-        g.acting = apiUser;
+        PatientMobileChangeGuard.setActingUser(apiUser);
         g.actingUserHasPrivilege = false;
         Patient p = patientWithMobile("0779999999");
         assertNull(g.beforeSave(p));
