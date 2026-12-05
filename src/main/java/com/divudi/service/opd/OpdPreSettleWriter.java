@@ -74,6 +74,19 @@ public class OpdPreSettleWriter {
         if (saleBill == null || preBill == null) {
             throw new OpdPreSettleException("There is no bill to settle.");
         }
+        if (request.getPaymentScheme() != null) {
+            saleBill.setPaymentScheme(request.getPaymentScheme());
+        }
+        // Pre-bill fees, items and bills with a withheld scheme discount: saved here so they roll back with the settle.
+        for (BillFee fee : request.getFeesToSave()) {
+            billFeeFacade.edit(fee);
+        }
+        for (BillItem item : request.getItemsToSave()) {
+            billItemFacade.edit(item);
+        }
+        for (Bill b : request.getBillsToSave()) {
+            billFacade.edit(b);
+        }
         if (saleBill.getId() == null) {
             billFacade.create(saleBill);
         }
@@ -130,6 +143,9 @@ public class OpdPreSettleWriter {
         out.copy(individualPreBill);
         out.copyValue(individualPreBill);
         out.setBalance(0.0);
+        if (request.getPaymentScheme() != null) {
+            out.setPaymentScheme(request.getPaymentScheme());
+        }
         out.setBillClassType(BillClassType.BilledBill);
         out.setBillType(BillType.OpdBill);
         out.setBillTypeAtomic(BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);

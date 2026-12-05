@@ -12,7 +12,9 @@ import javax.servlet.http.HttpServletRequest;
 import java.util.Date;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import com.divudi.core.entity.AppEmail;
 import com.divudi.core.entity.ApplicationError;
+import com.divudi.ejb.EmailManagerEjb;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.ApplicationErrorService;
@@ -29,6 +31,8 @@ public class ErrorHandler implements Serializable {
 
     @EJB
     private ApplicationErrorService applicationErrorService;
+    @EJB
+    private EmailManagerEjb emailManagerEjb;
     @Inject
     private SessionController sessionController;
 
@@ -75,6 +79,28 @@ public class ErrorHandler implements Serializable {
         Throwable t = (Throwable) FacesContext.getCurrentInstance().getExternalContext()
                 .getRequestMap().get("javax.servlet.error.exception");
         return t != null ? t.toString() : "N/A";
+    }
+
+    /**
+     * True when the error page is shown because the server could not restore
+     * the view (the session ended). The container may pass a wrapper exception
+     * to the error page, so the cause chain is checked too.
+     */
+    public boolean isViewExpired() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return false;
+        }
+        Object o = fc.getExternalContext().getRequestMap().get("javax.servlet.error.exception");
+        int depth = 0;
+        Throwable t = o instanceof Throwable ? (Throwable) o : null;
+        while (t != null && depth++ < 20) {
+            if (t instanceof javax.faces.application.ViewExpiredException) {
+                return true;
+            }
+            t = t.getCause() == t ? null : t.getCause();
+        }
+        return false;
     }
 
     public String getStackTrace() {
@@ -191,6 +217,15 @@ public class ErrorHandler implements Serializable {
             if (result == ApplicationErrorService.ReportResult.REPORTED) {
                 reported = true;
                 reportMessage = "Thank you. Your report for " + ref + " was sent to support.";
+                try {
+                    AppEmail email = applicationErrorService.queueSupportEmail(ref);
+                    if (email != null) {
+                        emailManagerEjb.sendAppEmailAsync(email);
+                    }
+                } catch (Throwable emailFailure) {
+                    // the report is already saved; an email failure must not change its result
+                    LOGGER.log(Level.WARNING, "Support email for an error report failed", emailFailure);
+                }
             } else if (result == ApplicationErrorService.ReportResult.ALREADY_REPORTED) {
                 reportMessage = "This error was already reported.";
             } else {

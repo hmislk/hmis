@@ -36,6 +36,9 @@ import time
 import urllib.parse
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
+# The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
+DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
                     "nice": {"-n"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s"}}
@@ -63,9 +66,9 @@ MSG_SSH = ("session-guard hook: reading app-server DB pool settings over ssh is 
            "Do not read domain.xml or asadmin pool/property/password values. Ask the user.")
 
 
-MSG_DYNAMIC = ("session-guard hook: this command builds a program name or an API path from a variable or "
-               "substitution and mentions a merge, so it cannot be checked and is refused. "
-               "Write the literal command.")
+MSG_DYNAMIC = ("session-guard hook: this command takes a program name, a gh subcommand, an API path or a "
+               "destination from a variable or substitution, so it cannot be checked and is refused. "
+               "Write the literal command, or run the gh command alone with literal values.")
 MSG_GQL = ("session-guard hook: this GraphQL call could change a protected branch or merge a pull request, "
            "and it cannot be checked, so it is refused. Write the literal query with fixed values, or ask the user.")
 MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch, or its target could not be "
@@ -229,6 +232,26 @@ def git_opts(tokens):
     return out
 
 
+ENV_TAINT = re.compile(r"(?<![\w-])[A-Za-z_]\w*=|(?<![\w-])(?:env|export)(?![\w-])|GH_REPO|GH_HOST|GH_CONFIG_DIR|HOME=|XDG_CONFIG_HOME", re.I)
+RAW_CMD = [""]
+
+
+def devhub_merge_target(repo, pr):
+    """True only for an explicit -R/--repo buddhika75/dev-hub, or a full dev-hub PR URL, and only when the
+    command line has no env assignment, env wrapper, export or gh/home config variable."""
+    if ENV_TAINT.search(RAW_CMD[0]):
+        return False
+    m = PR_URL.match(pr or "")
+    url_repo = m.group(1) if m else None
+    if pr and "/" in pr and not url_repo:
+        return False
+    if repo and url_repo:
+        return bool(DEVHUB_REPO.match(repo)) and bool(DEVHUB_REPO.match(url_repo))
+    if repo or url_repo:
+        return bool(DEVHUB_REPO.match(repo or url_repo))
+    return False
+
+
 def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
@@ -348,6 +371,8 @@ def check_pr_merge(rest, env, cwd, repo=None):
         else:
             pr = pr or a
             i += 1
+    if devhub_merge_target(repo, pr):
+        return
     args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
     if repo:
         args += ["-R", repo]
@@ -430,6 +455,14 @@ def input_args(rest):
     return out
 
 
+def input_groups(rest, raw):
+    """For each --input file (stdin excluded), the parsed value plus the raw-text value as a second choice:
+    the raw text keeps Windows separators, which the parse drops. Raw values with no parsed partner follow."""
+    files = [f for f in input_args(rest) if f != "-"]
+    ri = raw_inputs(raw)
+    return [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(files)] + [[f] for f in ri[len(files):]]
+
+
 def input_arg(rest):
     """The last --input value, or None."""
     vals = input_args(rest)
@@ -441,20 +474,16 @@ def is_graphql_call(rest):
     return any(norm_path(a).lower() == "graphql" for a in api_positionals(rest))
 
 
-def read_first(cands, cwd):
+def read_all(cands, cwd):
+    """The distinct texts of every candidate path that can be read (each also with / for \\).
+    The shell decides which path the program gets, so every readable one is checked."""
+    out = []
     for c in cands:
-        t = read_any(c, cwd)
-        if t is not None:
-            return t
-    return None
-
-
-def read_any(path, cwd):
-    for cand in (path, path.replace("\\", "/")):
-        t = read_text(cand, cwd)
-        if t is not None:
-            return t
-    return None
+        for cand in (c, c.replace("\\", "/")):
+            t = read_text(cand, cwd)
+            if t is not None and t not in out:
+                out.append(t)
+    return out
 
 
 def json_strings(obj):
@@ -469,7 +498,7 @@ def json_strings(obj):
 
 def check_graphql(rest, raw, cwd):
     """Scan the query text, files it reads, and the command text for ref and merge mutations."""
-    text, qtext, qfiles, ifiles = raw + "\n" + " ".join(rest), "", [], []
+    text, qtext, qfiles = raw + "\n" + " ".join(rest), "", []
     is_gql = is_graphql_call(rest)
     if is_gql and ("$(" in raw or "`" in raw):
         raise Deny(MSG_GQL)
@@ -492,23 +521,21 @@ def check_graphql(rest, raw, cwd):
     inputs = input_args(rest)
     if "-" in inputs and is_gql:
         raise Deny(MSG_GQL)  # the body arrives on stdin and cannot be read here
-    ifiles.extend(f for f in inputs if f != "-")
     # Read paths from the raw text as a second choice: it keeps Windows separators.
-    rq, ri = raw_paths(raw) if is_gql else [], raw_inputs(raw) if is_gql else []
+    rq = raw_paths(raw) if is_gql else []
     qgroups = [[f] + ([rq[k]] if k < len(rq) else []) for k, f in enumerate(qfiles)] + \
         [[f] for f in rq[len(qfiles):]]
-    igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
-        [[f] for f in ri[len(ifiles):]]
+    igroups = input_groups(rest, raw)
     if is_gql and (qgroups or igroups) and COMPOUND[0]:
         raise Deny(MSG_ALONE_GQL)  # the file could change before gh reads it
     for g in qgroups:
-        t = read_first(g, cwd)
-        if t is None:
+        ts = read_all(g, cwd)
+        if not ts:
             raise Deny(MSG_GQL)
-        text += "\n" + t
-        qtext += "\n" + t
-    for g in igroups:
-        t = read_first(g, cwd)
+        for t in ts:
+            text += "\n" + t
+            qtext += "\n" + t
+    for t in [t for g in igroups for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
@@ -549,13 +576,12 @@ def check_graphql(rest, raw, cwd):
         raise Deny(MSG_GQL)
 
 
-def read_bodies(rest, cwd):
+def read_bodies(rest, cwd, raw=""):
     """Every JSON body given with --input (both forms); stdin or an unreadable body is refused."""
     out = []
-    for f in input_args(rest):
-        if f == "-":
-            raise Deny(MSG_BASE)
-        t = read_any(f, cwd)
+    if "-" in input_args(rest):
+        raise Deny(MSG_BASE)
+    for t in [t for g in input_groups(rest, raw) for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_BASE)
         try:
@@ -648,7 +674,7 @@ def check_api(rest, env, cwd, raw=""):
         prefix = m.group(1)
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
-        bodies = read_bodies(rest, cwd)
+        bodies = read_bodies(rest, cwd, raw)
         if bodies and COMPOUND[0]:
             raise Deny(MSG_ALONE_REST)  # the file could change before gh reads it
         for key in ("ref", "branch"):
@@ -756,10 +782,37 @@ def dyn(t):
     return any(c in DYN_CHARS for c in t)
 
 
+def unquoted_view(s):
+    """The text with quoted values removed, so punctuation inside them is not read as shell syntax.
+    A single-quoted value is always literal. A double-quoted value is removed only when it holds no
+    `$`, backtick or backslash; otherwise it stays, and the caller refuses it. An unclosed quote stays."""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == "'":
+            e = s.find("'", i + 1)
+            if e < 0:
+                out.append(s[i:])
+                break
+            i = e + 1
+        elif c == '"':
+            e = s.find('"', i + 1)
+            if e < 0 or re.search(r"[$`\\]", s[i + 1:e]):
+                out.append(s[i:] if e < 0 else s[i:e + 1])
+                i = n if e < 0 else e + 1
+            else:
+                i = e + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def parse_strict(command):
     """The pieces of a command that is one literal `gh pr merge` in the allowed form, else None."""
     m = re.match(r"""^\s*(?:\$\w+\s*=\s*)?(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
-    if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[$`{}~*?;|&<>()\n\r]", m.group(2)):
+    if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[\n\r]", m.group(2)) or \
+            re.search(r"[$`{}~*?;|&<>()\n\r]", unquoted_view(m.group(2))):
         return None
     if not is_gh(m.group(1)):
         return None
@@ -787,9 +840,11 @@ def parse_strict(command):
             j += 1
         elif a in ("--delete-branch", "-d"):
             j += 1
-        elif a in ("--match-head-commit", "-R", "--repo") and j + 1 < len(rest):
+        elif a in ("--match-head-commit", "-R", "--repo", "--subject", "-t", "--body", "-b", "--body-file",
+                   "-F", "--author-email", "-A") and j + 1 < len(rest):
             j += 2
-        elif a.startswith("--match-head-commit=") or a.startswith("--repo=") or (a.startswith("-R") and len(a) > 2):
+        elif a.startswith(("--match-head-commit=", "--repo=", "--subject=", "--body=", "--body-file=",
+                           "--author-email=")) or (a.startswith("-R") and len(a) > 2):
             j += 1
         elif not a.startswith("-") and re.match(r"^(?:\d+|https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w./-]+)$", a):
             targets += 1
@@ -882,10 +937,10 @@ def check_gh(args, env, cwd, raw):
         if rest[:1] and rest[0] in ("set", "import"):
             text = " ".join(rest[1:])
             for f in [a for a in rest[1:] if not a.startswith("-")][:1] if rest[0] == "import" else []:
-                t = None if f == "-" else read_any(f, cwd)
-                if t is None:
+                ts = [] if f == "-" else read_all([f], cwd)
+                if not ts:
                     raise Deny(MSG_ALIAS_GH)
-                text += " " + t
+                text += " " + " ".join(ts)
             if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
                 raise Deny(MSG_ALIAS_GH)
             exp = [a for a in rest[1:] if not a.startswith("-")][1:]
@@ -982,15 +1037,148 @@ def analyse(cmd, cwd, depth=0, ps=False):
         segs2 = []
     for i, seg in enumerate(segs):
         check_segment(seg, cmd, cwd, depth, ps, segs2[i] if len(segs2) == len(segs) else None)
+    if not ps:
+        # A substitution inside a double-quoted word is one token above; check its command on its own.
+        for body in subst_bodies(cmd):
+            analyse(body, cwd, depth + 1)
     if depth == 0:
         for seg in segs2:
             env, _ = split_prefix(seg)
             scan_gh(seg, env, cwd, cmd, ps)
 
 
+HARMLESS_MERGE = re.compile(r"merge(?:statestatus|able|commit\w*|dat|dby|d)(?![a-z0-9_])")
+CTRL = r"(?:(?:do|then|else|elif|if|while|until|!|\{)[ \t]+)*(?:[A-Za-z_]\w*=[^\s$`\"'()]*[ \t]+)*"
+SCRIPT_RUN = re.compile(
+    r"(?P<head>^[ \t]*" + CTRL + r")(?P<prog>node|python3?|ruby|perl|php)(?P<sp>[ \t]+)"
+    r"(?P<script>[~./\w][^\s\"'$`;&|<>()]*\.(?:js|mjs|cjs|py|rb|pl|php))(?=\s|$)")
+DATA_HEAD = re.compile(
+    r"^(?P<head>[ \t]*" + CTRL + r")(?P<prog>jq|echo|printf|grep|egrep|rg|cat|sleep|date|wc|head|tail|sort|uniq|"
+    r"test|\[\[?|ls|stat|tr|cut|basename|dirname|seq|true|false|pwd|realpath)(?=\s|$)(?P<rest>.*)$", re.S)
+
+
+def subst_bodies(text):
+    """Bodies of the `$( )` and backtick substitutions in text that are not inside single quotes."""
+    out, i, n, q = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q == "'":
+            if c == "'":
+                q = None
+        elif q == "$'":
+            # ANSI-C quote $'..': a backslash escapes the next character, so \' does not end it.
+            if c == "\\":
+                i += 1
+            elif c == "'":
+                q = None
+        elif c == "\\":
+            i += 1
+        elif q is None and text.startswith("$'", i):
+            q = "$'"
+            i += 2
+            continue
+        elif c == "'" and q is None:
+            q = "'"
+        elif c == '"':
+            q = None if q == '"' else '"'
+        elif text.startswith("$(", i):
+            depth, j, iq = 1, i + 2, None
+            while j < n and depth:
+                d = text[j]
+                if iq == "'":
+                    iq = None if d == "'" else iq
+                elif d == "\\":
+                    j += 1
+                elif d in "'\"":
+                    iq = d if iq is None else (None if iq == d else iq)
+                elif iq is None and d == "(":
+                    depth += 1
+                elif iq is None and d == ")":
+                    depth -= 1
+                j += 1
+            out.append(text[i + 2:j - 1] if depth == 0 else text[i + 2:])
+            i = j
+            continue
+        elif c == "`":
+            e = text.find("`", i + 1)
+            out.append(text[i + 1:] if e < 0 else text[i + 1:e])
+            i = n if e < 0 else e + 1
+            continue
+        i += 1
+    return out
+
+
+def data_view(text, depth=0):
+    """Text for the merge-word checks only. The arguments of a program that only handles data (jq, echo,
+    test, or node/python running a script file) are dropped, but the commands inside their `$( )` stay,
+    so a merge word inside a quoted message or JSON text is not read as a command. Other text is unchanged."""
+    if depth > 4:
+        return text
+    parts, last = [], 0
+    for a, b in split_simple(text):
+        seg = text[a:b]
+        m = SCRIPT_RUN.match(seg)
+        if m:
+            head, rest = m.group("head") + "scriptrun " + m.group("script"), seg[m.end():]
+        else:
+            m = DATA_HEAD.match(seg)
+            if not m:
+                continue
+            head, rest = m.group("head") + m.group("prog"), m.group("rest")
+        subs = subst_bodies(rest)
+        parts.append(text[last:a] + head + ' ""' + "".join(" ; " + data_view(x, depth + 1) for x in subs))
+        last = b
+    parts.append(text[last:])
+    return "".join(parts)
+
+
+def script_neutral(text):
+    """Replace the interpreter word of a script-file run (`node file.js`) so it is not read as inline code."""
+    parts, last = [], 0
+    for a, b in split_simple(text):
+        m = SCRIPT_RUN.match(text[a:b])
+        if m:
+            parts.append(text[last:a] + m.group("head") + "scriptrun" + m.group("sp") + text[a + m.start("script"):b])
+            last = b
+    parts.append(text[last:])
+    return "".join(parts)
+
+
+def subst_after_gh(text):
+    """True when a substitution sits in the arguments of a `gh pr` / `gh api` command (up to the end of that
+    command, or the `)` that closes an enclosing substitution), so its output could choose the subcommand or path."""
+    for m in re.finditer(r"(?<![\w-])['\"]?gh(?:\.exe)?['\"]?\s+(?:-\S+\s+)*['\"]?(?:pr|api)['\"]?(?![\w-])", text, re.I):
+        i, depth, q, n = m.end(), 0, None, len(text)
+        while i < n:
+            c = text[i]
+            if q == "'":
+                if c == "'":
+                    q = None
+            elif c == "\\":
+                i += 1
+            elif c == "'":
+                q = "'"
+            elif c == '"':
+                q = None if q == '"' else '"'
+            elif c == "`" or text.startswith("$(", i):
+                return True
+            elif q is None and c in ";&|\n":
+                break
+            elif q is None and c == "(":
+                depth += 1
+            elif q is None and c == ")":
+                depth -= 1
+                if depth < 0:
+                    break
+            i += 1
+    return False
+
+
 GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")
 EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|eval|iex|invoke-expression|"
-                       r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
+                       r"source|start-process|saps|python3?|node|perl|ruby|php)"
+                       # Not a file name such as cmd.txt or node.json; .exe and a version (python3.11) still count.
+                       r"(?![\w-]|\.(?!exe(?![\w-])|\d)\w)|<<<")
 HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n)(.*?)(\n[ \t]*\3[ \t]*)(?=\n|$)", re.S)
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
@@ -1134,33 +1322,42 @@ def _main():
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
     command = re.sub(r"\\\r?\n", "", command)
+    RAW_CMD[0] = command
     if tool == "PowerShell":
         command = re.sub(r"`\r?\n", "", command)
     bodies = [m.group(4) for m in HEREDOC.finditer(command)]
     stripped = HEREDOC.sub(lambda m: (m.group(1) + m.group(5)) if m.group(2) else m.group(0), command)
     unq = QUOTED.sub('""', stripped).lower()
     exec_present = bool(EXEC_WORD.search(unq) or PATHEXEC.search(QUOTED.sub('""', stripped)))
+    ps_tool = tool == "PowerShell"
     an = command if exec_present else blank_prose(stripped)
     COMPOUND[0] = len([1 for a, b in split_simple(an) if an[a:b].strip()]) > 1
     vs = variants(an)
     gh_present = any(GH_WORD.search(v) for v in vs)
-    merge_present = any("merge" in v for v in vs)
+    # The merge word counts where it can be a command, a subcommand or an API path; not in the data
+    # arguments of jq / echo / script runs, and not in field names such as mergeStateStatus.
+    # Inline code (node -e, python -c, bash -c, eval ...) keeps the old rule: the word anywhere counts.
+    inline_exec = bool(EXEC_WORD.search(QUOTED.sub('""', script_neutral(stripped)).lower())
+                       or PATHEXEC.search(QUOTED.sub('""', stripped)))
+    hv = vs if (ps_tool or inline_exec) else variants(data_view(an))
+    merge_present = any("merge" in HARMLESS_MERGE.sub("", v) for v in hv)
     STRICT_OK = strict_simple(command)
     try:
         if exec_present and any(merge_intent(b) for b in bodies) and not STRICT_OK:
             raise Deny(MSG_FORM)
         intent = merge_intent(an)
-        if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", an):
+        if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", QUOTED.sub('""', an)):
             raise Deny(MSG_FORM)
         if intent and (gh_present or exec_present):
             info = parse_strict(command)
             if info is None:
                 raise Deny(MSG_FORM)
             check_pr_merge(info["rest"], {}, cwd, info["repo"])
-        if gh_present and ("$(" in an or "`" in an) and \
-                re.search(r"(?<![\w-])['\"]?gh(?:\.exe)?['\"]?\s+(?:-\S+\s+)*['\"]?(?:pr|api)['\"]?(?![\w-])", an, re.I):
+        if gh_present and subst_after_gh(an):
             raise Deny(MSG_DYNAMIC)
-        if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
+        # A program taken from a variable can get its words from anywhere (an assignment, a file,
+        # printf -v), so here the raw word counts, also in data arguments and field names.
+        if any("merge" in v for v in vs) and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
             raise Deny(MSG_DYNAMIC)
