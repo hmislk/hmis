@@ -1916,7 +1916,7 @@ public class ChannelApi {
 
         }
 
-        if (channelService.isStaffFeePaid(completedSaveBill)) {
+        if (channelService.isStaffFeePaidForCurrentBooking(completedSaveBill)) {
             JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }

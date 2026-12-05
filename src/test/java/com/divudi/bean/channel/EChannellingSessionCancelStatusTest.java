@@ -105,4 +105,13 @@ class EChannellingSessionCancelStatusTest {
         int a = api.indexOf("channelService.cancelBookingBill(");
         assertTrue(api.lastIndexOf("BillSession.followReschedule(completedSaveBill", a) > 0);
     }
+
+    @Test
+    void paidFeeCheckRunsOnCurrentBookingBeforeCancel() throws Exception {
+        String api = new String(Files.readAllBytes(
+                Paths.get("src/main/java/com/divudi/ws/channel/ChannelApi.java")), StandardCharsets.UTF_8);
+        int check = api.indexOf("channelService.isStaffFeePaidForCurrentBooking(");
+        int cancel = api.indexOf("channelService.cancelBookingBill(");
+        assertTrue(check > 0 && check < cancel);
+    }
 }

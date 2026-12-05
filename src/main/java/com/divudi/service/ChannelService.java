@@ -2690,6 +2690,24 @@ public class ChannelService {
         return countPaidFees(billIds) > 0;
     }
 
+    /**
+     * Same check, for the booking as it stands now: after a staff reschedule it also
+     * covers the bills of the current (rescheduled-to) bill session.
+     */
+    public boolean isStaffFeePaidForCurrentBooking(Bill bookingBill) {
+        Set<Long> billIds = collectBookingBillIds(bookingBill);
+        if (bookingBill != null) {
+            BillSession current = BillSession.followReschedule(bookingBill.getSingleBillSession());
+            if (current != null && current.getBill() != null && current.getBill() != bookingBill) {
+                billIds.addAll(collectBookingBillIds(current.getBill()));
+            }
+        }
+        if (billIds.isEmpty()) {
+            return false;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
     static Set<Long> collectBookingBillIds(Bill bookingBill) {
         Set<Long> ids = new LinkedHashSet<>();
         if (bookingBill == null) {
