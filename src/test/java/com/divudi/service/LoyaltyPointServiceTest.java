@@ -798,4 +798,221 @@ class LoyaltyPointServiceTest {
         assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
         assertEquals(Arrays.asList(2L, 1L), patients.lockOrder.subList(0, 2));
     }
+
+    // ---- Issue #26626: links to the reversed row, retry after a deadlock ----
+
+    private static RuntimeException deadlock() {
+        return new javax.ejb.EJBException(new javax.persistence.PersistenceException(
+                new java.sql.SQLException("Deadlock found", "40001", 1213)));
+    }
+
+    @Test
+    void takeBackOnCancelLinksTheRowToTheEarnRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L;
+        LoyaltyPointEntry earnRow = rowOn(5L, 2L, LoyaltyEntryType.EARN);
+        entries.rowByType.put(LoyaltyEntryType.EARN, earnRow);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        s.takeBackOnCancel(bill, new Bill(), null, null, null);
+        assertSame(earnRow, entries.created.get(0).getReversedEntry());
+    }
+
+    @Test
+    void takeBackOnReturnLinksTheRowToTheEarnRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L;
+        LoyaltyPointEntry earnRow = rowOn(5L, 2L, LoyaltyEntryType.EARN);
+        entries.rowByType.put(LoyaltyEntryType.EARN, earnRow);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        s.takeBackOnReturn(bill, new Bill(), 1000.0, null, null, null);
+        assertEquals(LoyaltyEntryType.EARN_RETURN, entries.created.get(0).getEntryType());
+        assertSame(earnRow, entries.created.get(0).getReversedEntry());
+    }
+
+    @Test
+    void giveBackLinksTheRowToTheRedeemRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setNetTotal(30.0);
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = -30L;
+        LoyaltyPointEntry redeemRow = rowOn(6L, 2L, LoyaltyEntryType.REDEEM);
+        entries.rowByType.put(LoyaltyEntryType.REDEEM, redeemRow);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        s.returnRedeemed(bill, new Bill(), 30.0, true, null, null, null);
+        assertSame(redeemRow, entries.created.get(0).getReversedEntry());
+    }
+
+    @Test
+    void failedSaveRefundIsLinkedToItsDebitRow() throws Exception {
+        Patient primary = patientWithId(1L);
+        LoyaltyPointEntry held = new LoyaltyPointEntry();
+        held.setId(7L);
+        held.setPatient(primary);
+        held.setPoints(-30L);
+        FakeEntries entries = new FakeEntries();
+        entries.current = held;
+        entries.holderReads.add(1L);
+        LoyaltyPointService s = serviceWith(new FakePatients(primary), entries);
+        s.undoRedeem(held);
+        assertSame(held, entries.created.get(0).getReversedEntry());
+        assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
+    }
+
+    @Test
+    void earnRowHasNoReversedEntry() throws Exception {
+        FakeEntries entries = new FakeEntries();
+        LoyaltyPointService s = earnServiceWithBill(entries, new ArrayList<>());
+        s.earnForBill(earnBill(), memberPatient(2L), PaymentMethod.Cash, null, null, null);
+        assertNull(entries.created.get(0).getReversedEntry());
+    }
+
+    /** Entries that fail the first create calls with a deadlock. */
+    private static class DeadlockEntries extends FakeEntries {
+
+        int failures;
+        int createCalls;
+        RuntimeException error = deadlock();
+
+        @Override
+        public void create(LoyaltyPointEntry e) {
+            createCalls++;
+            if (createCalls <= failures) {
+                throw error;
+            }
+            super.create(e);
+        }
+    }
+
+    @Test
+    void earnRunsAgainOnceAfterADeadlock() throws Exception {
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 1;
+        LoyaltyPointService s = earnServiceWithBill(entries, new ArrayList<>());
+        LoyaltyPointService.EarnResult r = s.earnForBills(Arrays.asList(earnBill()), memberPatient(2L),
+                PaymentMethod.Cash, null, null, null);
+        assertEquals(10L, r.getPoints());
+        assertNull(r.getMessage());
+        assertEquals(2, entries.createCalls);
+        assertEquals(1, entries.created.size());
+    }
+
+    @Test
+    void secondDeadlockGivesAMessageAndTheNextBillStillEarns() throws Exception {
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 2; // both tries of the first bill
+        LoyaltyPointService s = earnServiceWithBill(entries, new ArrayList<>());
+        LoyaltyPointService.EarnResult r = s.earnForBills(Arrays.asList(earnBill(), earnBill()), memberPatient(2L),
+                PaymentMethod.Cash, null, null, null);
+        assertNotNull(r.getMessage());
+        assertTrue(r.getMessage().contains("need a check"));
+        assertEquals(10L, r.getPoints());
+        assertEquals(3, entries.createCalls);
+        assertEquals(1, entries.created.size());
+    }
+
+    @Test
+    void earnIsNotRetriedForAnOtherError() throws Exception {
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 5;
+        entries.error = new IllegalStateException("broken");
+        LoyaltyPointService s = earnServiceWithBill(entries, new ArrayList<>());
+        LoyaltyPointService.EarnResult r = s.earnForBills(Arrays.asList(earnBill()), memberPatient(2L),
+                PaymentMethod.Cash, null, null, null);
+        assertNotNull(r.getMessage());
+        assertEquals(1, entries.createCalls);
+    }
+
+    @Test
+    void takeBackOnCancelRunsAgainOnceAfterADeadlock() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 1;
+        entries.balance = 10L;
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 2L, LoyaltyEntryType.EARN));
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        assertNull(s.reverseEarnedOnCancel(bill, new Bill(), null, null, null));
+        assertEquals(2, entries.createCalls);
+        assertEquals(1, entries.created.size());
+    }
+
+    @Test
+    void takeBackOnCancelGivesAMessageAfterASecondDeadlock() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 2;
+        entries.balance = 10L;
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 2L, LoyaltyEntryType.EARN));
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        String message = s.reverseEarnedOnCancel(bill, new Bill(), null, null, null);
+        assertNotNull(message);
+        assertTrue(message.contains("need a check"));
+        assertEquals(2, entries.createCalls);
+        assertTrue(entries.created.isEmpty());
+    }
+
+    @Test
+    void takeBackOnReturnRunsAgainOnceAfterADeadlock() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        DeadlockEntries entries = new DeadlockEntries();
+        entries.failures = 1;
+        entries.balance = 10L;
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 2L, LoyaltyEntryType.EARN));
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        Bill refund = new Bill();
+        refund.setPaymentMethod(PaymentMethod.Cash);
+        assertNull(s.reverseOnReturn(bill, refund, 1000.0, null, null, null));
+        assertEquals(2, entries.createCalls);
+        assertEquals(1, entries.created.size());
+    }
+
+    @Test
+    void aLoyaltyExceptionIsNotRetried() {
+        assertFalse(LoyaltyPointService.isRetryable(new LoyaltyPointException("Not enough points")));
+        assertFalse(LoyaltyPointService.isRetryable(null));
+    }
+
+    @Test
+    void deadlockAndLockWaitAreFoundInTheCauseChain() {
+        assertTrue(LoyaltyPointService.isRetryable(deadlock()));
+        assertTrue(LoyaltyPointService.isRetryable(new RuntimeException(
+                new java.sql.SQLException("Lock wait timeout exceeded", "HY000", 1205))));
+        assertTrue(LoyaltyPointService.isRetryable(new javax.persistence.PessimisticLockException()));
+        assertTrue(LoyaltyPointService.isRetryable(new javax.persistence.LockTimeoutException()));
+        assertFalse(LoyaltyPointService.isRetryable(new RuntimeException(
+                new java.sql.SQLException("Duplicate", "23000", 1062))));
+    }
+
+    @Test
+    void theRetryRunsOutsideAnyTransactionAndEachTryStartsItsOwn() {
+        // The retrying methods suspend a caller transaction (NOT_SUPPORTED) and call the bean through
+        // its business proxy, so every try is a new transaction after the bill save has committed.
+        for (String name : new String[]{"earnForBills", "reverseOnCancel", "reverseEarnedOnCancel",
+            "reverseRedeemedOnCancel", "reverseOnReturn"}) {
+            boolean found = false;
+            for (java.lang.reflect.Method c : LoyaltyPointService.class.getDeclaredMethods()) {
+                if (c.getName().equals(name)) {
+                    found = true;
+                    javax.ejb.TransactionAttribute ta = c.getAnnotation(javax.ejb.TransactionAttribute.class);
+                    assertNotNull(ta, name);
+                    assertEquals(javax.ejb.TransactionAttributeType.NOT_SUPPORTED, ta.value(), name);
+                }
+            }
+            assertTrue(found, name);
+        }
+        for (String name : new String[]{"earnForBill", "takeBackOnCancel", "takeBackOnReturn", "returnRedeemed"}) {
+            for (java.lang.reflect.Method c : LoyaltyPointService.class.getDeclaredMethods()) {
+                if (c.getName().equals(name)) {
+                    assertNull(c.getAnnotation(javax.ejb.TransactionAttribute.class), name);
+                }
+            }
+        }
+    }
 }
