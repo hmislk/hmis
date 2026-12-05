@@ -775,7 +775,9 @@ public class LoyaltyPointService {
      * patient already. When the holder is another patient (after an unmerge),
      * this locks the holder too and reads the row again with a lock. The holder
      * lock comes after the bill patient lock, not in id order, only in this rare
-     * case. A deadlock there fails the step with the "needs a check" message.
+     * case. A deadlock there fails the step with a LoyaltyPointException, and the caller
+     * shows its message (a cancel shows "The bill is cancelled, but the loyalty points
+     * need a check ...").
      *
      * @return the bill patient itself when it holds the row or there is no row
      * @throws LoyaltyPointException when the holder changed
@@ -788,6 +790,11 @@ public class LoyaltyPointService {
         lockPatient(holder);
         if (row.getId() != null) {
             LoyaltyPointEntry now = entryFacade.findWithLock(row.getId());
+            if (now != null) {
+                // rowOf loaded the row into the persistence context, so the locked find can
+                // return the managed copy: read the holder from the database.
+                entryFacade.refresh(now);
+            }
             if (now != null && now.getPatient() != null
                     && !Objects.equals(now.getPatient().getId(), holder.getId())) {
                 throw new LoyaltyPointException("The patient of the points changed while the bill was changed."

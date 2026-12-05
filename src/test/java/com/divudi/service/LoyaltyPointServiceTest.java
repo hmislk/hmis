@@ -175,6 +175,14 @@ class LoyaltyPointServiceTest {
         final Map<LoyaltyEntryType, LoyaltyPointEntry> rowByType = new java.util.HashMap<>();
         List<String> events;
         int lockedBalanceReads;
+        Patient holderAfterRefresh;
+
+        @Override
+        public void refresh(LoyaltyPointEntry e) {
+            if (holderAfterRefresh != null) {
+                e.setPatient(holderAfterRefresh);
+            }
+        }
 
         @Override
         public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters,
@@ -758,6 +766,21 @@ class LoyaltyPointServiceTest {
     }
 
     @Test
+    void takeBackUsesTheRefreshedHolderOfTheLockedRow() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        FakeEntries entries = new FakeEntries();
+        entries.balance = 10L;
+        LoyaltyPointEntry row = rowOn(5L, 1L, LoyaltyEntryType.EARN);
+        entries.rowByType.put(LoyaltyEntryType.EARN, row);
+        entries.current = row; // the locked find returns the same managed instance
+        entries.holderAfterRefresh = patientWithId(3L);
+        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        assertThrows(LoyaltyPointException.class, () -> s.takeBackOnCancel(bill, new Bill(), null, null, null));
+        assertTrue(entries.created.isEmpty());
+    }
+
+    @Test
     void returnRedeemedGivesPointsBackToTheHolderOfTheRedeemRow() throws Exception {
         Bill bill = earnBill();
         bill.setNetTotal(30.0);
@@ -767,10 +790,12 @@ class LoyaltyPointServiceTest {
         LoyaltyPointEntry redeemRow = rowOn(6L, 1L, LoyaltyEntryType.REDEEM);
         entries.rowByType.put(LoyaltyEntryType.REDEEM, redeemRow);
         entries.current = redeemRow;
-        LoyaltyPointService s = ownerService(entries, bill, new MapPatients());
+        MapPatients patients = new MapPatients();
+        LoyaltyPointService s = ownerService(entries, bill, patients);
         assertEquals(30L, s.returnRedeemed(bill, new Bill(), 30.0, true, null, null, null));
         assertEquals(1, entries.created.size());
         assertEquals(Long.valueOf(1L), entries.created.get(0).getPatient().getId());
         assertEquals(LoyaltyEntryType.REDEEM_CANCEL, entries.created.get(0).getEntryType());
+        assertEquals(Arrays.asList(2L, 1L), patients.lockOrder.subList(0, 2));
     }
 }
