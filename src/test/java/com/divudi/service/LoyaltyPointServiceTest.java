@@ -276,6 +276,13 @@ class LoyaltyPointServiceTest {
     private static class FakeMerges extends PatientMergeRecordFacade {
 
         final Map<Long, Long> keptBySecondary = new java.util.HashMap<>();
+        Map<Long, Long> keptLocked;
+
+        @Override
+        public List<Long> findKeptPatientIdsWithLock(Long secondaryId) {
+            Long kept = (keptLocked == null ? keptBySecondary : keptLocked).get(secondaryId);
+            return kept == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(kept));
+        }
 
         @Override
         public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
@@ -367,5 +374,56 @@ class LoyaltyPointServiceTest {
         kept.getPerson().setMembershipScheme(keptScheme);
         assertSame(keptScheme, LoyaltyPointService.schemeFor(original, kept));
         assertSame(originalScheme, LoyaltyPointService.schemeFor(original, original));
+    }
+
+    @Test
+    void earnUsesTheLockingReadWhenAMergeCommittedAfterThePlainRead() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient secondary = patientWithId(2L);
+        secondary.setRetired(true);
+        Patient kept = patientWithId(5L);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, secondary);
+        patients.byId.put(5L, kept);
+        FakeMerges merges = new FakeMerges();
+        merges.keptLocked = new java.util.HashMap<>();
+        merges.keptLocked.put(2L, 5L);
+        assertSame(kept, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnFallsBackToTheOriginalWhenTheChangedChainNeedsALowerLock() throws Exception {
+        Patient held = patientWithId(5L);
+        Patient secondary = patientWithId(5L);
+        secondary.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(5L, secondary);
+        patients.byId.put(1L, patientWithId(1L));
+        FakeMerges merges = new FakeMerges();
+        merges.keptLocked = new java.util.HashMap<>();
+        merges.keptLocked.put(5L, 1L);
+        assertSame(held, earnService(patients, merges).resolveEarnTarget(held));
+        assertEquals(Arrays.asList(5L), patients.lockOrder);
+    }
+
+    @Test
+    void earnFallsBackToTheOriginalWhenTheChainChangesAtTheLockingRead() throws Exception {
+        Patient held = patientWithId(2L);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, patientWithId(2L));
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(2L, 9L);
+        merges.keptLocked = new java.util.HashMap<>();
+        assertSame(held, earnService(patients, merges).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnWritesToTheOriginalWhenItIsRetiredWithoutAnActiveMerge() throws Exception {
+        Patient held = patientWithId(2L);
+        Patient retired = patientWithId(2L);
+        retired.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(2L, retired);
+        assertSame(held, earnService(patients, new FakeMerges()).resolveEarnTarget(held));
     }
 }
