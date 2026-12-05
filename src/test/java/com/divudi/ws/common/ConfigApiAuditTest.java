@@ -41,4 +41,18 @@ public class ConfigApiAuditTest {
         Assertions.assertEquals("Unknown", ConfigApiAudit.clientIp(" "));
         Assertions.assertEquals("10.1.2.3", ConfigApiAudit.clientIp("10.1.2.3"));
     }
+
+    @Test
+    public void afterStateIsApplicationScopedAndMasksSecrets() {
+        Map<String, Object> s = ConfigApiAudit.afterState("Some Feature", "BOOLEAN", "false");
+        Assertions.assertEquals("APPLICATION", s.get("scope"));
+        Assertions.assertEquals("false", s.get("optionValue"));
+        Assertions.assertNotEquals("abc123-secret",
+                ConfigApiAudit.afterState("Payment Gateway - API Key", "SHORT_TEXT", "abc123-secret").get("optionValue"));
+    }
+
+    @Test
+    public void storedLongTextIsSanitisedLikeTheSetter() {
+        Assertions.assertEquals("<b>hi</b>", ConfigApiAudit.storedLongText("<b>hi</b><script>x()</script>"));
+    }
 }

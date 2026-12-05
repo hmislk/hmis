@@ -3,6 +3,8 @@ package com.divudi.ws.common;
 import com.divudi.bean.common.ConfigOptionController;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jsoup.Jsoup;
+import org.jsoup.safety.Safelist;
 
 /**
  * Pure helpers that build the audit record for a configuration change made
@@ -29,6 +31,19 @@ public final class ConfigApiAudit {
         m.put("valueType", valueType);
         m.put("optionValue", ConfigOptionController.auditDisplay(key, valueType, value));
         return m;
+    }
+
+    /**
+     * State a request wrote to an application-scoped option. The value must
+     * already have the normalisation the setter applies (see storedLongText).
+     */
+    public static Map<String, Object> afterState(String key, String valueType, String value) {
+        return state(key, "APPLICATION", valueType, value);
+    }
+
+    /** The LONG_TEXT value as the setter stores it: Jsoup basic safelist. */
+    public static String storedLongText(String value) {
+        return Jsoup.clean(value, Safelist.basic());
     }
 
     /** A new key has no earlier state, so the event is a create. */
