@@ -22,6 +22,10 @@
                            not collapsed while entering the result. */
                         .micMemoEditor .ql-editor {
                             white-space: pre-wrap;
+                            /* Break a long word with no spaces onto the next
+                               line instead of letting it overflow the box. */
+                            overflow-wrap: anywhere;
+                            word-break: break-word;
                         }
                         .mic-field-label {
                             display: block;
