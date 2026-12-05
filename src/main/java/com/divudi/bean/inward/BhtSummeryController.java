@@ -137,6 +137,8 @@ public class BhtSummeryController implements Serializable {
     @EJB
     private PatientRoomFacade patientRoomFacade;
     @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
+    @EJB
     private PatientRoomTimedItemChargeFacade patientRoomTimedItemChargeFacade;
     @EJB
     private PatientTransferRequestFacade patientTransferRequestFacade;
@@ -3099,6 +3101,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientRoom(PatientRoom patientRoom) {
+        if (refuseRoomStepAfterFinalBill("change the room")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3137,6 +3142,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (refuseRoomStepAfterFinalBill("change the room charges")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -4684,6 +4692,20 @@ public class BhtSummeryController implements Serializable {
 
         setPatientEncounter((PatientEncounter) outcome);
         createTables();
+    }
+
+    /**
+     * Refuses a room step when the final bill is saved, with the same message the room change pages show. The admission is reloaded after a refusal.
+     */
+    private boolean refuseRoomStepAfterFinalBill(String step) {
+        if (!admissionFinalBillCheck.refuseAfterFinalBill(patientEncounter, step)) {
+            return false;
+        }
+        patientEncounter = freshAdmission(patientEncounter);
+        patientRooms = null;
+        childPatientEncouters = null;
+        recalculateTables();
+        return true;
     }
 
     /**
