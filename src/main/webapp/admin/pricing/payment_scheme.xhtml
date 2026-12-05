@@ -63,7 +63,7 @@
                                     style="min-width:120px"
                                     action="#{paymentSchemeController.prepareAdd()}"
                                     process="btnAdd"
-                                    update="gpDetail"/>
+                                    update="gpDetail :#{p:resolveFirstComponentWithId('pnlFlatRate',view).clientId}"/>
                             </div>
                         </div>
                     </f:facet>
@@ -76,7 +76,9 @@
                                 scrollHeight="500" 
                                 value="#{paymentSchemeController.current}">
                                 <f:selectItems  value="#{paymentSchemeController.items}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
-                                <f:ajax render="gpDetail" execute="lstSelect" >
+                                <f:ajax render="gpDetail :#{p:resolveFirstComponentWithId('pnlFlatRate',view).clientId}"
+                                        execute="lstSelect"
+                                        listener="#{flatRateRangeController.reset()}">
                                 </f:ajax>
                             </p:selectOneListbox>
                         </div>
@@ -96,7 +98,7 @@
                                             class="ui-button-success m-0"
                                             action="#{paymentSchemeController.saveSelected()}"
                                             process="btnSave gpDetail"
-                                            update="lstSelect growl selectFocus gpDetail"
+                                            update="lstSelect growl selectFocus gpDetail :#{p:resolveFirstComponentWithId('pnlFlatRate',view).clientId}"
                                             >
                                         </p:commandButton>
                                     </div>
@@ -124,8 +126,13 @@
                                                     class="w-100"
                                                     inputStyleClass="form-control">
                                                 </p:calendar>
-                                                
-                                                
+
+                                                <h:outputText value="Flat Rate" rendered="#{flatRateRangeController.flatRateAvailable}"/>
+                                                <h:panelGroup layout="block" class="my-1" rendered="#{flatRateRangeController.flatRateAvailable}">
+                                                    <p:selectBooleanCheckbox id="chkFlatRate" value="#{paymentSchemeController.current.flatRate}" />
+                                                    <h:outputText class="d-block text-muted small" value="The discount rate depends on the gross total of the bill. Save the scheme, then select it again to enter the ranges. If you remove the tick and save, the ranges are removed." />
+                                                </h:panelGroup>
+
                                             </p:panelGrid>
                                         </p:tab>
 
@@ -197,6 +204,110 @@
 
 
                 </p:panel>
+            </h:form>
+
+            <!-- A form of its own, so that Enter in a range field adds the range and does not save the scheme. -->
+            <h:form id="frmFlatRate">
+                <h:panelGroup id="pnlFlatRate" layout="block">
+                    <p:panel rendered="#{flatRateRangeController.rangesShown}" class="mt-2">
+                        <f:facet name="header">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fas fa-layer-group" />
+                                <h:outputText value="Flat Rate Ranges of #{paymentSchemeController.current.name}" />
+                            </div>
+                        </f:facet>
+
+                        <div class="row g-2 align-items-end mb-2">
+                            <div class="col-md-3">
+                                <p:outputLabel for="cmbRangeMethod" value="Payment Method" class="d-block" />
+                                <p:selectOneMenu id="cmbRangeMethod" value="#{flatRateRangeController.paymentMethod}" class="w-100">
+                                    <f:selectItem itemLabel="Select" itemValue="#{null}" />
+                                    <f:selectItems value="#{enumController.allPaymentMethods}" var="pm" itemValue="#{pm}" itemLabel="#{pm.label}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="col-md-2">
+                                <p:outputLabel for="txtRangeFrom" value="From (above)" class="d-block" />
+                                <p:inputNumber id="txtRangeFrom" value="#{flatRateRangeController.fromAmount}" decimalPlaces="2" class="w-100" inputStyleClass="w-100" />
+                            </div>
+                            <div class="col-md-2">
+                                <p:outputLabel for="txtRangeTo" value="To (empty: no limit)" class="d-block" />
+                                <p:inputNumber id="txtRangeTo" value="#{flatRateRangeController.toAmount}" decimalPlaces="2" class="w-100" inputStyleClass="w-100" />
+                            </div>
+                            <div class="col-md-2">
+                                <p:outputLabel for="txtRangePercent" value="Discount %" class="d-block" />
+                                <p:inputNumber id="txtRangePercent" value="#{flatRateRangeController.percentage}" decimalPlaces="2" class="w-100" inputStyleClass="w-100" />
+                            </div>
+                            <div class="col-md-3 d-flex gap-2">
+                                <p:commandButton id="btnSaveRange"
+                                                 value="#{flatRateRangeController.editing ? 'Update Range' : 'Add Range'}"
+                                                 icon="#{flatRateRangeController.editing ? 'fas fa-save' : 'fas fa-plus'}"
+                                                 class="ui-button-success m-0"
+                                                 action="#{flatRateRangeController.saveRange()}"
+                                                 process="@form"
+                                                 update="@form :#{p:resolveFirstComponentWithId('growl',view).clientId}">
+                                    <f:param name="flatRateSchemeId" value="#{flatRateRangeController.schemeId}" />
+                                </p:commandButton>
+                                <p:commandButton id="btnClearRange"
+                                                 value="Clear"
+                                                 icon="fas fa-eraser"
+                                                 class="ui-button-secondary m-0"
+                                                 action="#{flatRateRangeController.clearEntry()}"
+                                                 process="@this"
+                                                 update="@form" />
+                            </div>
+                        </div>
+
+                        <p:dataTable id="tblRanges" value="#{flatRateRangeController.ranges}" var="r"
+                                     class="p-datatable-sm"
+                                     emptyMessage="No ranges. A bill of this scheme gets no discount.">
+                            <p:column headerText="Payment Method">
+                                <h:outputText value="#{r.paymentMethod.label}" />
+                            </p:column>
+                            <p:column headerText="From (above)" class="text-end">
+                                <h:outputText value="#{r.fromPrice}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="To (up to and including)" class="text-end">
+                                <h:outputText value="#{r.toPrice}" rendered="#{flatRateRangeController.hasUpperLimit(r)}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                                <h:outputText value="No upper limit" rendered="#{!flatRateRangeController.hasUpperLimit(r)}" />
+                            </p:column>
+                            <p:column headerText="Discount %" class="text-end">
+                                <h:outputText value="#{r.discountPercent}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Actions" style="width: 8rem;" class="text-center">
+                                <p:commandButton id="btnEditRange"
+                                                 icon="fas fa-edit"
+                                                 title="Change this range"
+                                                 class="ui-button-warning m-0 me-1"
+                                                 action="#{flatRateRangeController.editRange()}"
+                                                 process="@this"
+                                                 update="@form :#{p:resolveFirstComponentWithId('growl',view).clientId}">
+                                    <f:param name="flatRateSchemeId" value="#{flatRateRangeController.schemeId}" />
+                                    <f:param name="rangeId" value="#{r.id}" />
+                                </p:commandButton>
+                                <p:commandButton id="btnRemoveRange"
+                                                 icon="fas fa-trash"
+                                                 title="Remove this range"
+                                                 class="ui-button-danger m-0"
+                                                 onclick="if (!confirm('Are you sure you want to remove this range?'))
+                                                             return false;"
+                                                 action="#{flatRateRangeController.removeRange()}"
+                                                 process="@this"
+                                                 update="@form :#{p:resolveFirstComponentWithId('growl',view).clientId}">
+                                    <f:param name="flatRateSchemeId" value="#{flatRateRangeController.schemeId}" />
+                                    <f:param name="rangeId" value="#{r.id}" />
+                                </p:commandButton>
+                            </p:column>
+                        </p:dataTable>
+
+                        <p:defaultCommand target="btnSaveRange" />
+                    </p:panel>
+                </h:panelGroup>
             </h:form>
 
         </h:panelGroup>

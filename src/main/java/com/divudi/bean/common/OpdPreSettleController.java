@@ -321,7 +321,6 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             return;
         }
         double wholeGross = 0.0;
-        double discountableGross = 0.0;
         for (Bill b : billsOfBatchBillPre) {
             loadFeesIfMissing(b);
             for (BillFee bff : b.getBillFees()) {
@@ -329,12 +328,9 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
                     continue;
                 }
                 wholeGross += bff.getFeeGrossValue();
-                if (bff.getBillItem().getItem().isDiscountAllowed()) {
-                    discountableGross += bff.getFeeGrossValue();
-                }
             }
         }
-        PaymentSchemeDiscount rate = flatRateDiscountService.fetchFlatRate(scheme, getPreBill().getPaymentMethod(), wholeGross, discountableGross);
+        PaymentSchemeDiscount rate = flatRateDiscountService.fetchFlatRate(scheme, getPreBill().getPaymentMethod(), wholeGross);
         double billGross = 0.0;
         double billDiscount = 0.0;
         double billNet = 0.0;

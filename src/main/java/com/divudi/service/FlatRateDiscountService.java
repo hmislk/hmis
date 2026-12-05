@@ -7,14 +7,18 @@ import com.divudi.core.data.dto.BillItemData;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.PaymentScheme;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.facade.PaymentSchemeDiscountFacade;
+import com.divudi.core.facade.PaymentSchemeFacade;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,10 +54,9 @@ public class FlatRateDiscountService {
      */
     public static final double NO_UPPER_LIMIT = 0.0;
 
-    static final String FLAT_RATE_JPQL = "select i from PaymentSchemeDiscount i"
+    private static final String FLAT_RATE_ROWS_JPQL = "select i from PaymentSchemeDiscount i"
             + " where i.retired=false"
             + " and i.paymentScheme=:scheme"
-            + " and i.paymentMethod=:method"
             + " and i.membershipScheme is null"
             + " and i.department is null"
             + " and i.toInstitution is null"
@@ -62,11 +65,17 @@ public class FlatRateDiscountService {
             + " and i.category is null"
             + " and i.item is null";
 
+    static final String FLAT_RATE_JPQL = FLAT_RATE_ROWS_JPQL + " and i.paymentMethod=:method";
+
+    static final String ALL_FLAT_RATE_JPQL = FLAT_RATE_ROWS_JPQL + " and i.paymentMethod is not null";
+
+    private static final String UNTICKED_COMMENT = "Flat Rate tick removed from the discount scheme";
+
     /**
      * Condition for a lookup that asks only for "no department" on a scheme
      * ticked Flat Rate (channelling): it keeps the rows that have some other
      * target and so drops the flat rate ranges. It is the opposite of the
-     * target conditions of {@link #FLAT_RATE_JPQL}; change both together.
+     * target conditions of {@link #FLAT_RATE_ROWS_JPQL}; change both together.
      */
     public static final String NOT_A_FLAT_RATE_RANGE_JPQL = " and (i.membershipScheme is not null"
             + " or i.toInstitution is not null"
@@ -80,6 +89,9 @@ public class FlatRateDiscountService {
 
     @EJB
     PaymentSchemeDiscountFacade paymentSchemeDiscountFacade;
+
+    @EJB
+    PaymentSchemeFacade paymentSchemeFacade;
 
     /**
      * True when the scheme discounts by its flat rate ranges: the application
@@ -119,21 +131,13 @@ public class FlatRateDiscountService {
     /**
      * The range that gives the rate of a bill, or null when the bill gets no
      * discount.
+     *
+     * @param wholeBillGross gross of every line of the bill, also the lines of
+     * items that are not discountable
      */
     public PaymentSchemeDiscount fetchFlatRate(PaymentScheme scheme, PaymentMethod paymentMethod,
-            double wholeBillGross, double discountableGross) {
-        return selectRange(fetchFlatRateRanges(scheme, paymentMethod), rangeGross(wholeBillGross, discountableGross));
-    }
-
-    /**
-     * The one place that decides which gross total is compared with the ranges:
-     * the gross of the whole bill, as the bill shows it.
-     *
-     * @param wholeBillGross gross of every line of the bill
-     * @param discountableGross gross of the lines of discountable items only
-     */
-    static double rangeGross(double wholeBillGross, double discountableGross) {
-        return wholeBillGross;
+            double wholeBillGross) {
+        return selectRange(fetchFlatRateRanges(scheme, paymentMethod), wholeBillGross);
     }
 
     /**
@@ -184,6 +188,169 @@ public class FlatRateDiscountService {
         return null;
     }
 
+    /**
+     * The saved ranges of the scheme for every payment method, ordered by
+     * payment method and then lowest range first.
+     */
+    public List<PaymentSchemeDiscount> fetchAllFlatRateRanges(PaymentScheme scheme) {
+        List<PaymentSchemeDiscount> ranges = new ArrayList<>();
+        if (scheme == null || scheme.getId() == null) {
+            return ranges;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("scheme", scheme);
+        List<PaymentSchemeDiscount> found = paymentSchemeDiscountFacade.findByJpql(ALL_FLAT_RATE_JPQL, params);
+        if (found != null) {
+            ranges.addAll(found);
+        }
+        ranges.sort(Comparator.<PaymentSchemeDiscount, PaymentMethod>comparing(PaymentSchemeDiscount::getPaymentMethod,
+                Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingDouble(FlatRateDiscountService::lowerLimit)
+                .thenComparing(PaymentSchemeDiscount::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+        return ranges;
+    }
+
+    /**
+     * Why the values of a range cannot be saved, or null when they can. This
+     * does not look at the saved ranges.
+     *
+     * @param toPrice upper limit, null for none
+     */
+    public static String rangeInputError(PaymentMethod paymentMethod, Double fromPrice, Double toPrice,
+            Double percent) {
+        if (paymentMethod == null) {
+            return "Please select a Payment Method.";
+        }
+        if (fromPrice == null) {
+            return "Please enter the From amount.";
+        }
+        if (fromPrice < 0) {
+            return "The From amount cannot be below 0.";
+        }
+        if (toPrice != null && !(toPrice > fromPrice)) {
+            return "The To amount must be above the From amount. Leave it empty for no upper limit.";
+        }
+        if (percent == null) {
+            return "Please enter the discount percentage.";
+        }
+        if (!(percent >= 0 && percent <= 100)) {
+            return "The discount percentage must be from 0 to 100.";
+        }
+        return null;
+    }
+
+    /**
+     * Adds a range to a scheme saved with the Flat Rate tick, or changes one of
+     * its ranges. Nothing is saved when a message is returned.
+     *
+     * @param rangeId id of the range to change, or null for a new range
+     * @param toPrice upper limit, null for none
+     * @return why the range was not saved, or null when it was saved
+     */
+    public String saveFlatRateRange(PaymentScheme scheme, PaymentMethod paymentMethod, Long rangeId,
+            Double fromPrice, Double toPrice, Double percent, WebUser user) {
+        String error = rangeInputError(paymentMethod, fromPrice, toPrice, percent);
+        if (error != null) {
+            return error;
+        }
+        // The lock makes two users who save ranges of one scheme take turns,
+        // so that both cannot pass the overlap check.
+        PaymentScheme stored = scheme == null || scheme.getId() == null
+                ? null : paymentSchemeFacade.findWithLock(scheme.getId());
+        if (stored == null || stored.isRetired() || !stored.isFlatRate()) {
+            return "Save the Discount Scheme with Flat Rate ticked before you add ranges.";
+        }
+        PaymentSchemeDiscount range = null;
+        if (rangeId != null) {
+            range = findRange(stored, rangeId);
+            if (range == null) {
+                return "The range was not found. Select the Discount Scheme again.";
+            }
+        }
+        double upper = toPrice == null ? NO_UPPER_LIMIT : toPrice;
+        PaymentSchemeDiscount overlap = findOverlappingRange(stored, paymentMethod, fromPrice, upper, rangeId);
+        if (overlap != null) {
+            return "This range overlaps the saved range " + describe(overlap) + ". Nothing was saved.";
+        }
+        boolean isNew = range == null;
+        if (isNew) {
+            range = new PaymentSchemeDiscount();
+            range.setPaymentScheme(stored);
+            range.setCreater(user);
+            range.setCreatedAt(new Date());
+        }
+        range.setPaymentMethod(paymentMethod);
+        range.setFromPrice(fromPrice);
+        range.setToPrice(upper);
+        range.setDiscountPercent(percent);
+        if (isNew) {
+            paymentSchemeDiscountFacade.create(range);
+        } else {
+            paymentSchemeDiscountFacade.edit(range);
+        }
+        return null;
+    }
+
+    /**
+     * Retires one range of the scheme.
+     *
+     * @return why nothing was removed, or null when the range was retired
+     */
+    public String retireFlatRateRange(PaymentScheme scheme, Long rangeId, WebUser user) {
+        PaymentSchemeDiscount range = rangeId == null ? null : findRange(scheme, rangeId);
+        if (range == null) {
+            return "The range was not found. Select the Discount Scheme again.";
+        }
+        retire(range, user, null);
+        return null;
+    }
+
+    /**
+     * Saves the changes of an existing scheme. When this removes the Flat Rate
+     * tick, the ranges of the scheme are retired in the same transaction:
+     * channelling would otherwise read them as ordinary rates.
+     *
+     * @return the number of ranges retired
+     */
+    public int updateScheme(PaymentScheme scheme, WebUser user) {
+        PaymentScheme stored = paymentSchemeFacade.findWithLock(scheme.getId());
+        boolean tickRemoved = stored != null && stored.isFlatRate() && !scheme.isFlatRate();
+        int retired = 0;
+        if (tickRemoved) {
+            for (PaymentSchemeDiscount range : fetchAllFlatRateRanges(scheme)) {
+                retire(range, user, UNTICKED_COMMENT);
+                retired++;
+            }
+        }
+        paymentSchemeFacade.edit(scheme);
+        return retired;
+    }
+
+    private PaymentSchemeDiscount findRange(PaymentScheme scheme, Long rangeId) {
+        for (PaymentSchemeDiscount range : fetchAllFlatRateRanges(scheme)) {
+            if (rangeId.equals(range.getId())) {
+                return range;
+            }
+        }
+        return null;
+    }
+
+    private void retire(PaymentSchemeDiscount range, WebUser user, String comment) {
+        range.setRetired(true);
+        range.setRetirer(user);
+        range.setRetiredAt(new Date());
+        range.setRetireComments(comment);
+        paymentSchemeDiscountFacade.edit(range);
+    }
+
+    private static String describe(PaymentSchemeDiscount range) {
+        DecimalFormat amount = new DecimalFormat("#,##0.00");
+        double upper = upperLimit(range.getToPrice());
+        return "from " + amount.format(lowerLimit(range))
+                + (upper == Double.MAX_VALUE ? " with no upper limit" : " to " + amount.format(upper))
+                + " (" + amount.format(range.getDiscountPercent()) + "%)";
+    }
+
     private static double lowerLimit(PaymentSchemeDiscount range) {
         return range.getFromPrice() == null ? 0.0 : range.getFromPrice();
     }
@@ -200,17 +367,13 @@ public class FlatRateDiscountService {
      */
     public void applyToRetailLines(Collection<BillItem> lines, PaymentScheme scheme, PaymentMethod paymentMethod) {
         double whole = 0.0;
-        double discountable = 0.0;
         for (BillItem line : lines) {
             if (line.isRetired()) {
                 continue;
             }
             whole += Math.abs(line.getGrossValue());
-            if (isDiscountable(line)) {
-                discountable += Math.abs(line.getGrossValue());
-            }
         }
-        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole, discountable);
+        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole);
         for (BillItem line : lines) {
             if (line.isRetired()) {
                 continue;
@@ -239,17 +402,12 @@ public class FlatRateDiscountService {
             return;
         }
         double whole = 0.0;
-        double discountable = 0.0;
         List<Boolean> allowed = new ArrayList<>();
         for (BillItemData line : lines) {
-            boolean lineAllowed = discountableLine.test(line);
-            allowed.add(lineAllowed);
+            allowed.add(discountableLine.test(line));
             whole += Math.abs(line.getGrossValue());
-            if (lineAllowed) {
-                discountable += Math.abs(line.getGrossValue());
-            }
         }
-        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole, discountable);
+        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole);
         for (int i = 0; i < lines.size(); i++) {
             BillItemData line = lines.get(i);
             double percent = allowed.get(i) && range != null ? range.getDiscountPercent() : 0.0;

@@ -88,7 +88,7 @@ class FlatRateDiscountServiceTest {
     }
 
     private PaymentSchemeDiscount cashRangeOf(double gross) {
-        return service.fetchFlatRate(scheme(true), PaymentMethod.Cash, gross, gross);
+        return service.fetchFlatRate(scheme(true), PaymentMethod.Cash, gross);
     }
 
     private static BillItem line(double rate, double qty, boolean discountAllowed) {
@@ -160,10 +160,12 @@ class FlatRateDiscountServiceTest {
         assertNull(cashRangeOf(0));
         assertNull(cashRangeOf(1000));
         assertSame(two, cashRangeOf(1000.01));
+        assertSame(two, cashRangeOf(1001));
         assertSame(two, cashRangeOf(3000));
         assertSame(three, cashRangeOf(3000.50));
         assertSame(three, cashRangeOf(5000));
         assertSame(four, cashRangeOf(5000.01));
+        assertSame(four, cashRangeOf(6000));
         assertSame(four, cashRangeOf(1000000));
     }
 
@@ -218,12 +220,7 @@ class FlatRateDiscountServiceTest {
 
     @Test
     void methodWithoutRangesGetsNoDiscount() {
-        assertNull(service.fetchFlatRate(scheme(true), PaymentMethod.Card, 4000, 4000));
-    }
-
-    @Test
-    void theWholeBillGrossIsCompared() {
-        assertSame(three, service.fetchFlatRate(scheme(true), PaymentMethod.Cash, 4000, 500));
+        assertNull(service.fetchFlatRate(scheme(true), PaymentMethod.Card, 4000));
     }
 
     @Test

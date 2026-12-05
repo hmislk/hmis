@@ -1476,17 +1476,13 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     // Works out the gross of the bill without a discount and returns the flat rate range of that total.
     private PaymentSchemeDiscount flatRateOfBillEntries() {
         double gross = 0.0;
-        double discountableGross = 0.0;
         for (BillEntry be : getLstBillEntries()) {
             for (BillFee bf : be.getLstBillFees()) {
                 getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, null, null);
                 gross += bf.getFeeGrossValue();
-                if (bf.getBillItem().getItem().isDiscountAllowed()) {
-                    discountableGross += bf.getFeeGrossValue();
-                }
             }
         }
-        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, gross, discountableGross);
+        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, gross);
     }
 
     public void reloadCurrentlyWorkingStaff() {
