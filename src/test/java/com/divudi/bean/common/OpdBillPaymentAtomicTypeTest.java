@@ -6,10 +6,14 @@ import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.PaymentCategory;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Payment;
+import java.util.Date;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 public class OpdBillPaymentAtomicTypeTest {
 
@@ -31,5 +35,26 @@ public class OpdBillPaymentAtomicTypeTest {
         assertNotNull(receiptBill.getBillTypeAtomic(), "BillTypeAtomic must not be null on receipt bill");
         assertEquals(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT, receiptBill.getBillTypeAtomic());
         assertEquals(BillFinanceType.CASH_IN, receiptBill.getBillTypeAtomic().getBillFinanceType());
+    }
+
+    @Test
+    public void paymentRowTakesTheReferencesOfTheReceipt() {
+        Institution bank = new Institution();
+        Date chequeDate = new Date();
+        BilledBill receiptBill = new BilledBill();
+        receiptBill.setBank(bank);
+        receiptBill.setCreditCardRefNo("card-ref");
+        receiptBill.setChequeRefNo("cheque-ref");
+        receiptBill.setChequeDate(chequeDate);
+        receiptBill.setComments("note");
+        Payment payment = new Payment();
+
+        BillController.copyPaymentReferences(receiptBill, payment);
+
+        assertSame(bank, payment.getBank());
+        assertEquals("card-ref", payment.getCreditCardRefNo());
+        assertEquals("cheque-ref", payment.getChequeRefNo());
+        assertEquals(chequeDate, payment.getChequeDate());
+        assertEquals("note", payment.getComments());
     }
 }
