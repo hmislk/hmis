@@ -664,7 +664,7 @@ public class BhtSummeryController implements Serializable {
                 if (type == InwardChargeType.ProfessionalCharge || bi.getAdjustedValue() == 0.0) {
                     continue;
                 }
-                ordered.merge(getChargeTypeDisplayName(type), bi.getAdjustedValue(), Double::sum);
+                ordered.merge(getInterimChargeTypeLabel(type), bi.getAdjustedValue(), Double::sum);
             }
             return new ArrayList<>(ordered.entrySet());
         }
@@ -7541,13 +7541,27 @@ public class BhtSummeryController implements Serializable {
         if (rows == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
             return rows;
         }
-        return InwardChargeTypeDisplay.orderRows(rows, ChargeItemTotal::getInwardChargeType,
-                configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+        // The same ordered list must come back on every request. The table sorts its
+        // value list in place when a column header is clicked; a fresh list per request
+        // would drop that sort. Rebuild only when the source list or its size changes.
+        if (displayOrderedChargeItemTotals == null
+                || displayOrderedSource != rows
+                || displayOrderedSourceSize != rows.size()) {
+            displayOrderedChargeItemTotals = InwardChargeTypeDisplay.orderRows(rows, ChargeItemTotal::getInwardChargeType,
+                    configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+            displayOrderedSource = rows;
+            displayOrderedSourceSize = rows.size();
+        }
+        return displayOrderedChargeItemTotals;
     }
+
+    private transient List<ChargeItemTotal> displayOrderedChargeItemTotals;
+    private transient List<ChargeItemTotal> displayOrderedSource;
+    private transient int displayOrderedSourceSize;
 
     /**
      * Charge type name for the final and interim bill prints. Key off: the
-     * enum's name, as the prints always showed. Key on: the configured label.
+     * enum's name, as the prints always showed. Key on: the custom label, else that name.
      */
     public String getChargeTypeDisplayName(InwardChargeType type) {
         if (type == null) {
@@ -7556,17 +7570,18 @@ public class BhtSummeryController implements Serializable {
         if (!isUseConfiguredChargeTypeOrderAndLabels()) {
             return type.getName();
         }
-        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type);
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, type.getName());
     }
 
     /**
-     * Charge type label for the interim screen. Key off: the label as before.
+     * Charge type label for the interim screen and the totals panels. Key off:
+     * the label as before. Key on: the custom label, else the same label as off.
      */
     public String getInterimChargeTypeLabel(InwardChargeType type) {
         if (type == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
             return type == null ? null : getChargeTypeLabel(type);
         }
-        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type);
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, getChargeTypeLabel(type));
     }
 
     /**
