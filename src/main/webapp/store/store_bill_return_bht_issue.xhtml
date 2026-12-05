@@ -13,25 +13,34 @@
             <h:panelGroup rendered="#{!storeBhtIssueReturnController.printPreview}" styleClass="alignTop" >
                 <p:panel>
 
-                    <f:facet name="header" >      
-
-                        <h:panelGrid columns="15"  >                                                     
-
-                            <p:commandButton  value="Return" 
-                                             action="#{storeBhtIssueReturnController.settle}" 
-                                            ajax="false" 
-                                              style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;"  >
-                            </p:commandButton>
-                            <p:outputLabel  value="Recievable Amount" rendered="#{webUserController.hasPrivilege('ShowInwardFee')}" /> 
-                            <p:outputLabel id="total"  value="#{storeBhtIssueReturnController.returnBill.total}" style="float: right;"
-                                           rendered="#{webUserController.hasPrivilege('ShowInwardFee')}"/> 
-                        </h:panelGrid>
+                    <f:facet name="header" >
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-undo" />
+                                <h:outputText value="Store Issue Return" />
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <p:outputLabel  value="Recievable Amount" rendered="#{webUserController.hasPrivilege('ShowInwardFee')}" />
+                                <p:outputLabel id="total"  value="#{storeBhtIssueReturnController.returnBill.total}"
+                                               rendered="#{webUserController.hasPrivilege('ShowInwardFee')}"/>
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <p:commandButton  value="Return"
+                                                  action="#{storeBhtIssueReturnController.settle}"
+                                                  ajax="false"
+                                                  icon="fa fa-check"
+                                                  styleClass="ui-button-success"
+                                                  style="min-width:120px" >
+                                </p:commandButton>
+                            </div>
+                        </div>
                     </f:facet>
                 </p:panel>
 
                 <p:dataTable var="ph" value="#{storeBhtIssueReturnController.billItems}"
                              scrollable="true" scrollHeight="250"
-                             id="itemList" >  
+                             styleClass="p-datatable-sm"
+                             id="itemList" >
 
                     <f:facet name="header">  
                         Returning Item 
@@ -73,12 +82,16 @@
             </h:panelGroup>
 
             <p:panel rendered="#{storeBhtIssueReturnController.printPreview}">
-                <p:commandButton value="Print Return Bill" ajax="false" action="#"  >
-                    <p:printer target="gpBillPreview1" ></p:printer>
-                </p:commandButton>
-                <p:commandButton value="Print Sale Bill" ajax="false" action="#">
-                    <p:printer target="gpBillPreview2" ></p:printer>
-                </p:commandButton>
+                <div class="d-flex justify-content-end gap-2">
+                    <p:commandButton value="Print Return Bill" ajax="false" action="#"
+                                     icon="fa-solid fa-print" styleClass="ui-button-info" >
+                        <p:printer target="gpBillPreview1" ></p:printer>
+                    </p:commandButton>
+                    <p:commandButton value="Print Sale Bill" ajax="false" action="#"
+                                     icon="fa-solid fa-print" styleClass="ui-button-info">
+                        <p:printer target="gpBillPreview2" ></p:printer>
+                    </p:commandButton>
+                </div>
                 <p:panel   id="gpBillPreview1">
                     <ph:returnBill bill="#{storeBhtIssueReturnController.returnBill}"/>                
                 </p:panel>
