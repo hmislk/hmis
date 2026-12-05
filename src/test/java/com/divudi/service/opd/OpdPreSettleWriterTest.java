@@ -101,6 +101,9 @@ class OpdPreSettleWriterTest {
 
         @Override
         public boolean isRetiredInDatabase(Long patientId) {
+            if (patientId == null) {
+                return false; // the real check treats a patient without an id as not retired
+            }
             checks++;
             if (fail) {
                 throw new IllegalStateException("query failed");
