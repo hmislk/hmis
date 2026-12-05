@@ -1746,7 +1746,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         selectedSessionInstance.setCancelledAt(new Date());
         selectedSessionInstance.setCancelledBy(sessionController.getLoggedUser());
         sessionInstanceController.save(selectedSessionInstance);
-        cancelAllOnlineBookings(getBillSessions(), true);
+        // eChannelling bookings stay ACTIVE here. Staff then reschedule each booking or
+        // cancel it with a refund; the single-booking cancel sets DOCTOR_CANCELED.
         sendSmsChannelSessionCancelNotification();
         JsfUtil.addSuccessMessage((selectedSessionInstance != null ? selectedSessionInstance.getName() + "is" : "") + " Cancelled");
 
@@ -1775,6 +1776,17 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     }
 
+    /**
+     * A re-open only undoes a cancel that an older session cancel set on the booking.
+     * A booking that staff cancelled with a refund (its bill is cancelled) stays cancelled.
+     */
+    public static boolean shouldReopenOnlineBooking(OnlineBooking booking, Bill referenceBill) {
+        if (booking == null || !booking.isCanceled()) {
+            return false;
+        }
+        return referenceBill == null || !referenceBill.isCancelled();
+    }
+
     public void cancelAllOnlineBookings(List<BillSession> allBillSessions, boolean cancelStatus) {
         for (BillSession bs : allBillSessions) {
             if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
@@ -1793,7 +1805,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     booking.setOnlineBookingStatus(OnlineBookingStatus.DOCTOR_CANCELED);
                     getOnlineBookingFacade().edit(booking);
                 } else {
-                    if (!booking.isCanceled()) {
+                    if (!shouldReopenOnlineBooking(booking, bs.getBill().getReferenceBill())) {
                         continue;
                     }
                     booking.setCanceled(false);
@@ -3639,15 +3651,26 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
-        if (getBillSession().getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-            getBillSession().getBill().getReferenceBill().setCancelled(true);
-            getBillSession().getBill().getCancelledBill().setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
-            OnlineBooking booking = getBillSession().getBill().getReferenceBill().getOnlineBooking();
+        // An eChannelling booking that staff rescheduled has a new bill; its online origin bill still owns the booking.
+        Bill onlineOriginBill = BillSession.onlineOriginBill(getBillSession());
+        if (onlineOriginBill != null) {
+            Bill refundBill = getBillSession().getBill().getCancelledBill();
+            if (onlineOriginBill != getBillSession().getBill()) {
+                onlineOriginBill.setCancelled(true);
+                if (onlineOriginBill.getCancelledBill() == null) {
+                    onlineOriginBill.setCancelledBill(refundBill);
+                }
+                getBillFacade().edit(onlineOriginBill);
+            }
+            onlineOriginBill.getReferenceBill().setCancelled(true);
+            refundBill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
+            OnlineBooking booking = onlineOriginBill.getReferenceBill().getOnlineBooking();
             booking.setOnlineBookingStatus(OnlineBookingStatus.DOCTOR_CANCELED);
             booking.setCanceled(true);
             booking.setCancelledBy("From system : " + getSessionController().getLoggedUser().getName());
             onlineBookingFacade.edit(booking);
-            getBillFacade().edit(getBillSession().getBill().getReferenceBill());
+            getBillFacade().edit(onlineOriginBill.getReferenceBill());
+            getBillFacade().edit(refundBill);
         }
         sendSmsOnChannelCancellationBookings();
         cancelPaymentMethod = null;

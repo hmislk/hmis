@@ -133,6 +133,51 @@ public class BillSession implements Serializable, RetirableEntity  {
     private boolean reservedBooking = false;
     private boolean recheduledSession = false;
 
+    /**
+     * Returns the bill session that now holds the booking. After a reschedule
+     * the old bill session points to the new one; follow that link.
+     */
+    public static BillSession followReschedule(BillSession start) {
+        BillSession current = start;
+        int guard = 0;
+        while (current != null && current.getRescheduledToBillSession() != null && guard < 10) {
+            current = current.getRescheduledToBillSession();
+            guard++;
+        }
+        return current;
+    }
+
+    /**
+     * Returns the first bill session of a rescheduled chain: the one the booking
+     * was first made on. Returns the same session when it was not rescheduled.
+     */
+    public static BillSession originOfReschedule(BillSession start) {
+        BillSession current = start;
+        int guard = 0;
+        while (current != null && current.getRescheduledFromBillSession() != null && guard < 10) {
+            current = current.getRescheduledFromBillSession();
+            guard++;
+        }
+        return current;
+    }
+
+    /**
+     * The completed online (agent) payment bill that a bill session came from, or
+     * null when the booking is not an eChannelling booking. Works for a booking
+     * that staff rescheduled to another session.
+     */
+    public static Bill onlineOriginBill(BillSession session) {
+        BillSession origin = originOfReschedule(session);
+        if (origin == null || origin.getBill() == null) {
+            return null;
+        }
+        Bill b = origin.getBill();
+        if (b.getBillTypeAtomic() != com.divudi.core.data.BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+            return null;
+        }
+        return b;
+    }
+
     public void copy(BillSession billSession) {
         packege = billSession.getPackege();
         item = billSession.getItem();
