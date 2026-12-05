@@ -66,7 +66,11 @@ import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.LoyaltyPointException;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.LoyaltyPointService;
+import com.divudi.service.LoyaltyRedeemCodeException;
+import com.divudi.service.LoyaltyRedeemCodeResult;
+import com.divudi.service.LoyaltyRedeemCodeService;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.service.PatientDepositException;
 import com.divudi.service.PatientDepositTake;
@@ -155,6 +159,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     PatientDepositService patientDepositService;
     @EJB
     LoyaltyPointService loyaltyPointService;
+    @EJB
+    PatientMobileChangeGuard patientMobileChangeGuard;
+    @EJB
+    LoyaltyRedeemCodeService loyaltyRedeemCodeService;
 
     /**
      * Controllers
@@ -167,6 +175,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private BillController billController;
     @Inject
     private SessionController sessionController;
+    @Inject
+    private SecurityController securityController;
     @Inject
     private ItemController itemController;
     @Inject
@@ -256,6 +266,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private String opdEncounterComments = "";
     private int patientSearchTab = 0;
     private String comment;
+    // SMS code the patient gave before Patient Points are spent (#25848); never stored on a bill
+    private String loyaltyRedeemCode;
+    // True only when the last check accepted a code, which is then used up
+    private boolean loyaltyCodeConsumed;
+    // Points the accepted code was bound to; compared with the bill just before the points are taken
+    private Long loyaltyVerifiedPoints;
     private String indication;
     private double opdPaymentCredit;
     private Date fromDate;
@@ -2554,6 +2570,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
             return null;
         }
+        patientMobileChangeGuard.applyRule(getPatient());
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;
@@ -2674,8 +2691,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         LoyaltyPointEntry pointsTake = null;
         if (paymentMethod == PaymentMethod.PatientPoints && loyaltyPointService.isEnabled()) {
+            if (!checkLoyaltyRedeemCode()) {
+                return false;
+            }
             pointsTake = takePointsForSettle();
             if (pointsTake == null) {
+                if (loyaltyCodeConsumed) {
+                    JsfUtil.addErrorMessage("The code is used up. Send a new code to the patient before you try again.");
+                }
                 return false;
             }
         }
@@ -2724,6 +2747,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (balance < needed) {
                 return "Not enough Patient Points. Needed " + needed + ", balance " + balance + ".";
             }
+            if (loyaltyRedeemCodeService.isCodeRequired()
+                    && (loyaltyRedeemCode == null || loyaltyRedeemCode.trim().isEmpty())) {
+                return "Enter the code the patient received by SMS. Send a code first if the patient has none.";
+            }
         } else if (paymentMethod == PaymentMethod.MultiplePaymentMethods
                 && getPaymentMethodData() != null
                 && getPaymentMethodData().getPaymentMethodMultiple() != null
@@ -2744,7 +2771,104 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return BigDecimal.valueOf(netTotal + vat).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * True when the Patient Points payment needs an SMS code: the feature is on and
+     * Patient Points is the selected method. The page shows the code box with this.
+     */
+    public boolean isLoyaltyRedeemCodeRequired() {
+        return paymentMethod == PaymentMethod.PatientPoints && patientEncounter == null
+                && loyaltyRedeemCodeService.isCodeRequired();
+    }
+
+    /**
+     * The saved mobile number of the patient with the middle digits hidden. The code goes
+     * only to this number (#25848).
+     */
+    public String getLoyaltyRedeemCodeTarget() {
+        return loyaltyRedeemCodeService.maskedTargetOf(getPatient());
+    }
+
+    /**
+     * Sends a Patient Points code by SMS to the saved mobile number of the patient (#25848).
+     */
+    public void sendLoyaltyRedeemCode() {
+        try {
+            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.sendCode(getPatient(), sessionController.getLoggedUser(),
+                    LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
+                    securityController.obtainHmacSigningKey(sessionController), requestIpForLoyaltyCode(), userAgentForLoyaltyCode());
+            if (r.isSent()) {
+                JsfUtil.addSuccessMessage(r.getMessage());
+            } else {
+                JsfUtil.addErrorMessage(r.getMessage());
+            }
+        } catch (LoyaltyRedeemCodeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The code could not be sent. Please try again.");
+        }
+    }
+
+    /**
+     * Checks the SMS code before the points are taken. Returns true when no code is
+     * needed or the code is right. The entered code is cleared at once, so a code is
+     * never kept in the session after one check (#25848).
+     */
+    private boolean checkLoyaltyRedeemCode() {
+        loyaltyCodeConsumed = false;
+        if (!loyaltyRedeemCodeService.isCodeRequired()) {
+            return true;
+        }
+        String entered = loyaltyRedeemCode;
+        loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
+        try {
+            long points = LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue());
+            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.checkCode(getPatient(), entered, points,
+                    securityController.obtainHmacSigningKey(sessionController));
+            if (r.isVerified()) {
+                loyaltyCodeConsumed = true;
+                loyaltyVerifiedPoints = points;
+                return true;
+            }
+            JsfUtil.addErrorMessage(r.getMessage());
+        } catch (LoyaltyRedeemCodeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The code could not be checked. Nothing was saved. Please try again.");
+        }
+        return false;
+    }
+
+    private static javax.servlet.http.HttpServletRequest requestForLoyaltyCode() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        return fc == null ? null : (javax.servlet.http.HttpServletRequest) fc.getExternalContext().getRequest();
+    }
+
+    private static String requestIpForLoyaltyCode() {
+        javax.servlet.http.HttpServletRequest req = requestForLoyaltyCode();
+        if (req == null) {
+            return null;
+        }
+        String forwarded = req.getHeader("X-FORWARDED-FOR");
+        return forwarded == null ? req.getRemoteAddr() : forwarded;
+    }
+
+    private static String userAgentForLoyaltyCode() {
+        javax.servlet.http.HttpServletRequest req = requestForLoyaltyCode();
+        return req == null ? null : req.getHeader("User-Agent");
+    }
+
     private LoyaltyPointEntry takePointsForSettle() {
+        if (loyaltyRedeemCodeService.isCodeRequired()) {
+            Long verified = loyaltyVerifiedPoints;
+            loyaltyVerifiedPoints = null;
+            if (verified == null
+                    || verified.longValue() != LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue())) {
+                loyaltyCodeConsumed = false;
+                JsfUtil.addErrorMessage("The bill changed after the code check. The code is used up. Send a new code.");
+                return null;
+            }
+        }
         try {
             return loyaltyPointService.redeem(getPatient(), patientPointsPayable().doubleValue(), sessionController.getLoggedUser(),
                     sessionController.getDepartment(), sessionController.getInstitution());
@@ -4937,6 +5061,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void makeNull() {
+        loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
+        loyaltyCodeConsumed = false;
         clearBillItemValues();
         clearBillValues();
         currentPatientMembershipScheme = null;
@@ -5645,6 +5772,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     public void setInstitutionFacade(InstitutionFacade institutionFacade) {
         this.institutionFacade = institutionFacade;
+    }
+
+    public String getLoyaltyRedeemCode() {
+        return loyaltyRedeemCode;
+    }
+
+    public void setLoyaltyRedeemCode(String loyaltyRedeemCode) {
+        this.loyaltyRedeemCode = loyaltyRedeemCode;
     }
 
     public String getComment() {
