@@ -80,6 +80,8 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -2656,6 +2658,7 @@ public class InwardBeanController implements Serializable {
      * admission has a saved final bill or is discharged. The session's copy of
      * the admission can predate both, so it is not used (issue #26407). No
      * config option allows adding charges after discharge today.
+     * A state that cannot be read also refuses.
      * After a refusal the caller reloads the admission with
      * {@link #reloadAdmission(PatientEncounter)}.
      *
@@ -2665,20 +2668,17 @@ public class InwardBeanController implements Serializable {
         if (encounter == null || encounter.getId() == null) {
             return false;
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put("id", encounter.getId());
-        List<Object[]> rows = patientEncounterFacade.findRawResultsByJpql(
+        Object[] r = readAdmissionState(
                 "select pe.paymentFinalized, fb.id, fb.createdAt, p.name, u.name,"
                 + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge,"
                 + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge"
                 + " from PatientEncounter pe left join pe.finalBill fb"
                 + " left join fb.creater u left join u.webUserPerson p"
                 + " left join pe.parentEncounter parent"
-                + " where pe.id = :id", params, TemporalType.TIMESTAMP);
-        if (rows == null || rows.isEmpty()) {
-            return false;
+                + " where pe.id = :id", encounter.getId());
+        if (r == null) {
+            return true;
         }
-        Object[] r = rows.get(0);
         if (Boolean.TRUE.equals(r[0])) {
             String who = r[3] != null ? (String) r[3] : (String) r[4];
             JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[2]));
@@ -2696,14 +2696,39 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
-     * Reads the admission again from the database, so a page shows the latest state.
+     * The state row of one admission. A failed query and a missing row both
+     * return null after showing the error, so the caller refuses the step.
+     */
+    private Object[] readAdmissionState(String jpql, Long encounterId) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", encounterId);
+        try {
+            List<?> rows = patientEncounterFacade.findLightsByJpqlStrict(jpql, params);
+            if (!rows.isEmpty()) {
+                return (Object[]) rows.get(0);
+            }
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission state lookup failed", e);
+        }
+        JsfUtil.addErrorMessage(AdmissionStateMessages.checkFailed());
+        return null;
+    }
+
+    /**
+     * Reads the admission again from the database, so a page shows the latest
+     * state. Returns the given copy when the admission cannot be read.
      */
     public PatientEncounter reloadAdmission(PatientEncounter encounter) {
         if (encounter == null || encounter.getId() == null) {
             return encounter;
         }
-        PatientEncounter fresh = patientEncounterFacade.findWithoutCache(encounter.getId());
-        return fresh != null ? fresh : encounter;
+        try {
+            PatientEncounter fresh = patientEncounterFacade.findWithoutCache(encounter.getId());
+            return fresh != null ? fresh : encounter;
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission reload failed", e);
+            return encounter;
+        }
     }
 
     /**

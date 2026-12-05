@@ -1356,12 +1356,14 @@ public class SessionController implements Serializable, HttpSessionListener {
         String jpql;
         jpql = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:un";
         Map m = new HashMap();
-        m.put("un", userName.toLowerCase());
+        // A space typed before or after the user name must not fail the login
+        String typedUserName = userName == null ? "" : userName.trim();
+        m.put("un", typedUserName.toLowerCase());
         
         long queryStartTime = System.currentTimeMillis();
         List<WebUser> allUsers = getFacede().findByJpql(jpql, m);
         for (WebUser u : allUsers) {
-            if ((u.getName()).equalsIgnoreCase(userName)) {
+            if ((u.getName()).equalsIgnoreCase(typedUserName)) {
                 boolean passwordIsOk;
                 if (webUserController.isGrantAllPrivilegesToAllUsersForTesting()) {
                     passwordIsOk = true;
@@ -1498,6 +1500,7 @@ public class SessionController implements Serializable, HttpSessionListener {
                     loadDashboards();
                     System.out.println("DEBUG: loadDashboards() took " + (System.currentTimeMillis() - dashboardStartTime) + "ms");
                     setLogged(true);
+                    markSessionUserForRequestLimiter(u);
                     setActivated(u.isActivated());
                     setRole(u.getRole());
 
@@ -2094,6 +2097,28 @@ public class SessionController implements Serializable, HttpSessionListener {
     }
 
     /**
+     * Stores the login name on the HttpSession so the request limiter can name
+     * the user in its log lines. Called after the session id was renewed.
+     */
+    private void markSessionUserForRequestLimiter(WebUser u) {
+        try {
+            FacesContext ctx = FacesContext.getCurrentInstance();
+            if (ctx == null || u == null) {
+                return;
+            }
+            Object request = ctx.getExternalContext().getRequest();
+            if (request instanceof HttpServletRequest) {
+                HttpSession httpSession = ((HttpServletRequest) request).getSession(false);
+                if (httpSession != null) {
+                    httpSession.setAttribute(com.divudi.web.filter.RequestConcurrencyLimitFilter.USER_ATTRIBUTE, u.getName());
+                }
+            }
+        } catch (RuntimeException e) {
+            // Only used for log lines; a failure here must not affect the login
+        }
+    }
+
+    /**
      * Gives the current HttpSession a new id, keeping its attributes, so an
      * id set or seen before login cannot be used after it (session
      * fixation).
@@ -2182,6 +2207,23 @@ public class SessionController implements Serializable, HttpSessionListener {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    /**
+     * Session timeout of the server in seconds (from the live session, so it
+     * follows the deployed setting). Used by the login page to reload itself
+     * before the session ends. Returns 0 if there is no session.
+     */
+    public int getSessionTimeoutSeconds() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return 0;
+        }
+        HttpSession hs = (HttpSession) fc.getExternalContext().getSession(false);
+        if (hs == null) {
+            return 0;
+        }
+        return Math.max(hs.getMaxInactiveInterval(), 0);
     }
 
     public String getUserName() {
