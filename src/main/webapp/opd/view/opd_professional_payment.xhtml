@@ -50,9 +50,9 @@
                                                     </p:commandButton>
                                                 </div>
 
-                                                <div class="d-flex gap-2" style="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false) ? 'display: none;' : ''}">
+                                                <h:panelGroup layout="block" styleClass="d-flex gap-2" rendered="#{not configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
                                                     <bi:A4PaperPamentOPDDoctor controller="#{billSearch}" bill="#{billSearch.bill}" dup="false"/>
-                                                </div>
+                                                </h:panelGroup>
                                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
                                                     <bi:staff_payment_five_five_printed_paper controller="#{billSearch}" bill="#{billSearch.bill}" dup="false" variant="detailed"/>
                                                 </h:panelGroup>
