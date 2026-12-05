@@ -56,6 +56,7 @@ import com.divudi.core.facade.PatientRoomFacade;
 import com.divudi.core.facade.PatientTransferRequestFacade;
 import com.divudi.core.entity.inward.PatientTransferRequest;
 import com.divudi.core.data.inward.EncounterRegistrationFlag;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.inward.AdmissionGuardianRules;
 import com.divudi.core.data.inward.TransferRequestStatus;
 import com.divudi.core.facade.PersonFacade;
@@ -138,6 +139,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     WebUserController webUserController;
 
     ////////////
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     private com.divudi.service.AuditService auditService;
     @EJB
@@ -3590,6 +3593,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             JsfUtil.addErrorMessage("This patient is blacklisted from the system.");
             return;
         }
+
+        patientMobileChangeGuard.applyRule(getPatient());
 
         admittingProcessStarted = true;
 

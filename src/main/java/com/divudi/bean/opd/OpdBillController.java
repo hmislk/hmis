@@ -66,6 +66,7 @@ import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.LoyaltyPointException;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.LoyaltyPointService;
 import com.divudi.service.LoyaltyRedeemCodeException;
 import com.divudi.service.LoyaltyRedeemCodeResult;
@@ -158,6 +159,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     PatientDepositService patientDepositService;
     @EJB
     LoyaltyPointService loyaltyPointService;
+    @EJB
+    PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     LoyaltyRedeemCodeService loyaltyRedeemCodeService;
 
@@ -2567,6 +2570,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
             return null;
         }
+        patientMobileChangeGuard.applyRule(getPatient());
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;
