@@ -809,7 +809,8 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return;
         }
 
@@ -986,7 +987,8 @@ public class InwardProfessionalBillController implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 
