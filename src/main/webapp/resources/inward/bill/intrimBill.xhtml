@@ -192,11 +192,11 @@
                                  worked. This is the Interim Bill; charge-type grouping was not
                                  requested here, only the dead code. -->
                             <h:panelGroup>
-                                <ui:repeat value="#{cc.attrs.bill.billItems}" var="bip">
+                                <ui:repeat value="#{bhtSummeryController.getDisplayOrderedBillItems(cc.attrs.bill.billItems)}" var="bip">
                                     <h:panelGroup rendered="#{bip.adjustedValue !=0}">
                                         <tr>
                                             <td style="text-align: left;" >
-                                                <h:outputLabel value="#{not empty bip.descreption ? bip.descreption : bip.inwardChargeType.name}" />
+                                                <h:outputLabel value="#{not empty bip.descreption ? bip.descreption : bhtSummeryController.getChargeTypeDisplayName(bip.inwardChargeType)}" />
                                             </td>
                                             <td style="text-align: right;" >
                                                 <h:outputLabel value="#{bip.adjustedValue}">
