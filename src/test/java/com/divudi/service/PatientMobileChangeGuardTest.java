@@ -35,6 +35,12 @@ class PatientMobileChangeGuardTest {
         }
 
         final List<String> events = new ArrayList<>();
+        final java.util.Set<String> txKeys = new java.util.HashSet<>();
+
+        @Override
+        boolean firstInTransaction(String key) {
+            return txKeys.add(key);
+        }
 
         @Override
         long balanceOf(Patient patient) {
@@ -303,6 +309,28 @@ class PatientMobileChangeGuardTest {
         assertNotNull(pending);
         g.afterSave(pending);
         assertEquals("Mobile number changed, patient has loyalty points", g.audits.get(0).getEventTrigger());
+    }
+
+    @Test
+    void personSaveThenPatientSaveOfTheSameChangeWritesOneAuditRow() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        g.privilege = true;
+        Patient p = patientWithMobile("0779999999");
+        g.patientOfPerson = p;
+        g.afterSave(g.beforeSave(p.getPerson()));   // personFacade.edit
+        g.afterSave(g.beforeSave(p));               // patientFacade.editAndFlush, database still shows the old number
+        assertEquals(1, g.audits.size());
+    }
+
+    @Test
+    void aSecondDifferentChangeInTheSameTransactionIsAuditedAgain() {
+        TestGuard g = new TestGuard();
+        g.balance = 50L;
+        g.privilege = true;
+        g.afterSave(g.beforeSave(patientWithMobile("0779999999")));
+        g.afterSave(g.beforeSave(patientWithMobile("0778888888")));
+        assertEquals(2, g.audits.size());
     }
 
     @Test

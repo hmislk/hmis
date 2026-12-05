@@ -82,6 +82,10 @@ public class PatientMobileChangeGuard {
         }
     }
 
+    private static final String TX_KEY = PatientMobileChangeGuard.class.getName() + ".audited";
+
+    @javax.annotation.Resource
+    private javax.transaction.TransactionSynchronizationRegistry txRegistry;
     @PersistenceContext(unitName = "hmisPU")
     private EntityManager em;
     @EJB
@@ -157,7 +161,7 @@ public class PatientMobileChangeGuard {
 
     private String refusalAfterRestore(Patient patient) {
         boolean[] refused = new boolean[1];
-        decide(patient, patient.getPerson().getMobile(), patient.getPerson(), patient, refused);
+        decide(patient, patient.getPerson().getMobile(), patient.getPerson(), patient, refused, false);
         return refused[0] ? REFUSAL : null;
     }
 
@@ -179,10 +183,10 @@ public class PatientMobileChangeGuard {
     }
 
     private Pending decide(Patient patient, String newMobile, Person person, Patient entityPatient) {
-        return decide(patient, newMobile, person, entityPatient, new boolean[1]);
+        return decide(patient, newMobile, person, entityPatient, new boolean[1], true);
     }
 
-    private Pending decide(Patient patient, String newMobile, Person person, Patient entityPatient, boolean[] refused) {
+    private Pending decide(Patient patient, String newMobile, Person person, Patient entityPatient, boolean[] refused, boolean forAudit) {
         if (!isEnabled()) {
             return null;
         }
@@ -202,7 +206,36 @@ public class PatientMobileChangeGuard {
             tellUser(REFUSAL);
             return null;
         }
+        if (forAudit && !firstInTransaction(patient.getId() + "|" + keyOf(saved) + "|" + keyOf(newMobile))) {
+            // The same change was already audited in this transaction (Person save, then Patient save).
+            return null;
+        }
         return new Pending(patient.getId(), saved, newMobile, currentUser());
+    }
+
+    private static String keyOf(String mobile) {
+        String e164 = OtpCodeUtil.normalizeMobile(mobile, DEFAULT_COUNTRY);
+        return e164 != null ? e164 : digitsOf(mobile);
+    }
+
+    /**
+     * True the first time a key is seen in the current transaction. With no transaction it is always true.
+     */
+    boolean firstInTransaction(String key) {
+        try {
+            if (txRegistry == null || txRegistry.getTransactionStatus() != javax.transaction.Status.STATUS_ACTIVE) {
+                return true;
+            }
+            @SuppressWarnings("unchecked")
+            java.util.Set<String> seen = (java.util.Set<String>) txRegistry.getResource(TX_KEY);
+            if (seen == null) {
+                seen = new java.util.HashSet<>();
+                txRegistry.putResource(TX_KEY, seen);
+            }
+            return seen.add(key);
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     /**
