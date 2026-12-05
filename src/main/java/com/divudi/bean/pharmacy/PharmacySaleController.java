@@ -89,6 +89,7 @@ import com.divudi.core.facade.UserStockFacade;
 import com.divudi.service.AuditService;
 import com.divudi.service.BillService;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 
 import java.io.Serializable;
@@ -130,6 +131,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     private UserStockController userStockController;
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @Inject
     private PaymentSchemeController PaymentSchemeController;
     @Inject
@@ -1723,6 +1726,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void calculatePreBillTotals() {
+        if (!schemeDiscountWithheld && flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPaymentScheme(), getPaymentMethod());
+        }
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -4417,6 +4423,12 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 //            }
 //        }
 //
+        // FLAT RATE SCHEME (#26591): the rate depends on the bill total, so it is put on all lines with the totals.
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
+
         //PAYMENTSCHEME DISCOUNT
 
         if (getPaymentScheme() != null && discountAllowed) {

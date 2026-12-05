@@ -28,6 +28,8 @@ import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.*;
 import com.divudi.service.StaffService;
+import com.divudi.service.FlatRateDiscountService;
+import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.entity.hr.WorkingTime;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
@@ -759,6 +761,10 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     }
 
     public String settleBill() {
+        if (flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
+            // The rate of a flat rate scheme is final at Settle (#26591).
+            calTotals();
+        }
         if (errorCheck()) {
             return null;
         }
@@ -1362,6 +1368,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 
     @Inject
     PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
 
     public PriceMatrixController getPriceMatrixController() {
         return priceMatrixController;
@@ -1389,6 +1397,10 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         double billGross = 0.0;
         double billNet = 0.0;
 
+        // A flat rate scheme (#26591): one rate for the whole bill, chosen by its gross total.
+        boolean flatRate = flatRateDiscountService.isFlatRateApplied(paymentScheme);
+        PaymentSchemeDiscount flatRateOfBill = flatRate ? flatRateOfBillEntries() : null;
+
         for (BillEntry be : getLstBillEntries()) {
             //////// // System.out.println("bill item entry");
             double entryGross = 0.0;
@@ -1408,8 +1420,10 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
                     item = bf.getBillItem().getItem();
                 }
 
-                priceMatrix = getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
-                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, getCreditCompany(), priceMatrix);
+                priceMatrix = flatRate ? flatRateOfBill
+                        : getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
+                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme,
+                        flatRate ? null : getCreditCompany(), priceMatrix);
 
                 entryGross += bf.getFeeGrossValue();
                 entryNet += bf.getFeeValue();
@@ -1457,6 +1471,18 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 //            cashRemain = cashPaid;
 //        }
         //      //////// // System.out.println("bill tot is " + billGross);
+    }
+
+    // Works out the gross of the bill without a discount and returns the flat rate range of that total.
+    private PaymentSchemeDiscount flatRateOfBillEntries() {
+        double gross = 0.0;
+        for (BillEntry be : getLstBillEntries()) {
+            for (BillFee bf : be.getLstBillFees()) {
+                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, null, null);
+                gross += bf.getFeeGrossValue();
+            }
+        }
+        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, gross);
     }
 
     public void reloadCurrentlyWorkingStaff() {
