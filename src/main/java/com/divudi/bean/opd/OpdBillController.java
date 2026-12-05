@@ -2770,11 +2770,20 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     /**
-     * Sends a Patient Points code by SMS to the mobile number of the patient (#25848).
+     * The saved mobile number of the patient with the middle digits hidden. The code goes
+     * only to this number (#25848).
+     */
+    public String getLoyaltyRedeemCodeTarget() {
+        return loyaltyRedeemCodeService.maskedTargetOf(getPatient());
+    }
+
+    /**
+     * Sends a Patient Points code by SMS to the saved mobile number of the patient (#25848).
      */
     public void sendLoyaltyRedeemCode() {
         try {
             LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.sendCode(getPatient(), sessionController.getLoggedUser(),
+                    LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
                     securityController.obtainHmacSigningKey(sessionController), requestIpForLoyaltyCode(), userAgentForLoyaltyCode());
             if (r.isSent()) {
                 JsfUtil.addSuccessMessage(r.getMessage());

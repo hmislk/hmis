@@ -6,10 +6,13 @@ import com.divudi.core.data.OtpPurpose;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.OtpCodeFacade;
+import com.divudi.core.facade.PatientFacade;
+import com.divudi.service.otp.OtpCodeUtil;
 import com.divudi.service.otp.OtpIssueResult;
 import com.divudi.service.otp.OtpPatientSettings;
 import com.divudi.service.otp.OtpService;
 import com.divudi.service.otp.OtpVerifyResult;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.EJB;
@@ -33,17 +36,24 @@ public class LoyaltyRedeemCodeService {
     public static final String BAD_CODES_KEY = "Loyalty Points - SMS code bad codes before patient lock";
     public static final String LOCK_MINUTES_KEY = "Loyalty Points - SMS code patient lock minutes";
     public static final String MAX_SMS_KEY = "Loyalty Points - SMS code max SMS per hour";
+    public static final String MAX_SMS_PATIENT_KEY = "Loyalty Points - SMS code max SMS per patient per hour";
+
+    /** The resend wait is never shorter than this, whatever the config says. */
+    public static final int MIN_RESEND_WAIT_SECONDS = 30;
 
     /** Fixed: a code works for 5 minutes. It is not the two-factor login setting. */
     public static final int VALIDITY_SECONDS = 5 * 60;
 
-    static final String MESSAGE_TEMPLATE = "{code} is your {app_name} Patient Points code. Valid for {minutes} minutes."
-            + " Give it to our cashier only when you spend your points. If you did not ask for it, ignore this SMS.";
+    /** {points} is filled in before sending; {code}, {app_name} and {minutes} by the OTP service. */
+    static final String MESSAGE_TEMPLATE = "Code {code} to pay {points} Patient Points at {app_name}. Valid {minutes} minutes."
+            + " Give it to our cashier only. If you did not ask for it, ignore this SMS.";
 
     @EJB
     private OtpService otpService;
     @EJB
     private OtpCodeFacade otpCodeFacade;
+    @EJB
+    private PatientFacade patientFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
     @EJB
@@ -59,34 +69,68 @@ public class LoyaltyRedeemCodeService {
     }
 
     /**
-     * Sends a new code to the patient's mobile number.
-     *
-     * @throws LoyaltyRedeemCodeException when nothing was saved: feature off, patient not
-     * saved, no valid mobile number, or the patient is locked
+     * The saved mobile number of the patient, read from the database. The number on
+     * the page can be edited, so it is never used to send a code.
      */
-    public LoyaltyRedeemCodeResult sendCode(Patient patient, WebUser sender, String signingKey,
+    String savedMobileOf(Patient patient) {
+        if (patient == null || patient.getId() == null) {
+            return null;
+        }
+        Patient saved = patientFacade.find(patient.getId());
+        if (saved == null || saved.getPerson() == null) {
+            return null;
+        }
+        String m = saved.getPerson().getMobile();
+        return m == null || m.trim().isEmpty() ? null : m.trim();
+    }
+
+    /**
+     * The saved mobile number of the patient with the middle digits hidden, for the
+     * screen. Empty when the patient has no saved mobile number.
+     */
+    public String maskedTargetOf(Patient patient) {
+        String m = savedMobileOf(patient);
+        return m == null ? "" : OtpCodeUtil.maskMobile(m);
+    }
+
+    /**
+     * Sends a new code to the saved mobile number of the patient. The text shows the
+     * points the patient approves.
+     *
+     * @param points whole points the code is for (shown in the SMS)
+     * @throws LoyaltyRedeemCodeException when nothing was saved: feature off, patient not
+     * saved, no valid saved mobile number, the number on the page differs from the saved
+     * one, or the patient is locked
+     */
+    public LoyaltyRedeemCodeResult sendCode(Patient patient, WebUser sender, long points, String signingKey,
             String requestIp, String userAgent) {
         requireCodeMode(patient);
         if (sender == null || sender.getId() == null) {
             throw new LoyaltyRedeemCodeException("Log in again to send the code.");
         }
-        String mobile = patient.getPerson() == null ? null : patient.getPerson().getMobile();
-        if (mobile == null || mobile.trim().isEmpty()) {
-            throw new LoyaltyRedeemCodeException("The patient has no mobile number. Add one to the patient first.");
+        String mobile = savedMobileOf(patient);
+        if (mobile == null) {
+            throw new LoyaltyRedeemCodeException("The patient has no saved mobile number. Save one on the patient first.");
+        }
+        String onPage = patient.getPerson() == null ? null : patient.getPerson().getMobile();
+        if (!sameMobile(onPage, mobile)) {
+            throw new LoyaltyRedeemCodeException("The mobile number on the page is not the saved number "
+                    + OtpCodeUtil.maskMobile(mobile) + ". Save the patient first, or restore the saved number.");
         }
         if (!otpService.isMobileAcceptable(mobile)) {
-            throw new LoyaltyRedeemCodeException("The mobile number of the patient is not valid. Correct it first.");
+            throw new LoyaltyRedeemCodeException("The saved mobile number of the patient is not valid. Correct it first.");
         }
         long locked = lockedSecondsLeft(patient, new Date());
         if (locked > 0) {
             throw new LoyaltyRedeemCodeException(lockedMessage(locked));
         }
         OtpIssueResult r = otpService.issueSmsCodeToPatient(sender, patient, OtpPurpose.LOYALTY_REDEEM, mobile,
-                signingKey, settings(), requestIp, userAgent);
+                signingKey, settings(points), requestIp, userAgent);
         switch (r.getStatus()) {
             case SENT:
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.SENT,
-                        "Code sent to the patient. It works for " + (VALIDITY_SECONDS / 60) + " minutes.");
+                        "Code sent to " + OtpCodeUtil.maskMobile(mobile) + ". It works for "
+                        + (VALIDITY_SECONDS / 60) + " minutes.");
             case RATE_LIMITED:
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.WAIT,
                         "Wait " + r.getRetryAfterSeconds() + " seconds before sending another code.");
@@ -95,8 +139,16 @@ public class LoyaltyRedeemCodeService {
                         "The SMS was not sent. Try again, or pay with another payment method.");
             default:
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.SEND_FAILED,
-                        "The mobile number of the patient is not valid. Correct it first.");
+                        "The saved mobile number of the patient is not valid. Correct it first.");
         }
+    }
+
+    /** Same number, ignoring spaces and dashes. */
+    static boolean sameMobile(String a, String b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.replaceAll("[\\s\\-().]", "").equals(b.replaceAll("[\\s\\-().]", ""));
     }
 
     /**
@@ -159,9 +211,49 @@ public class LoyaltyRedeemCodeService {
     long lockedSecondsLeft(Patient patient, Date now) {
         int badCodes = badCodesBeforeLock();
         long lockMs = lockMinutes() * 60_000L;
+        Date since = new Date(now.getTime() - lockMs);
         List<Date> bad = otpCodeFacade.findBadCodeTimesForPatientSince(patient.getId(), OtpPurpose.LOYALTY_REDEEM,
-                tries(), new Date(now.getTime() - lockMs));
-        return lockedSecondsLeft(bad, now, badCodes, lockMs);
+                tries(), since);
+        long byClosedCodes = lockedSecondsLeft(bad, now, badCodes, lockMs);
+        List<Date> times = new ArrayList<>();
+        List<Integer> attempts = new ArrayList<>();
+        for (Object[] row : otpCodeFacade.findAttemptsForPatientSince(patient.getId(), OtpPurpose.LOYALTY_REDEEM, since)) {
+            times.add((Date) row[0]);
+            attempts.add(((Number) row[1]).intValue());
+        }
+        long byWrongEntries = lockedSecondsByWrongEntries(times, attempts, now, (long) tries() * badCodes, lockMs);
+        return Math.max(byClosedCodes, byWrongEntries);
+    }
+
+    /**
+     * Seconds the patient stays locked because of the total of wrong entries on all
+     * codes inside the lock window, 0 when not locked. Sending a new code does not
+     * reset this total. The lock ends when enough of the oldest codes leave the window
+     * to bring the total under the limit.
+     *
+     * @param createdTimes creation times of the codes in the window, oldest first
+     * @param attempts wrong entries of each code, same order
+     * @param limit total wrong entries that lock the patient
+     */
+    static long lockedSecondsByWrongEntries(List<Date> createdTimes, List<Integer> attempts, Date now,
+            long limit, long lockMs) {
+        if (createdTimes == null || attempts == null || createdTimes.size() != attempts.size()) {
+            return 0L;
+        }
+        long total = 0;
+        for (Integer a : attempts) {
+            total += a == null ? 0 : a;
+        }
+        if (total < limit) {
+            return 0L;
+        }
+        int i = 0;
+        while (i < createdTimes.size() && total >= limit) {
+            total -= attempts.get(i) == null ? 0 : attempts.get(i);
+            i++;
+        }
+        long leftMs = createdTimes.get(i - 1).getTime() + lockMs - now.getTime();
+        return leftMs <= 0 ? 0L : (leftMs + 999) / 1000;
     }
 
     /**
@@ -191,13 +283,17 @@ public class LoyaltyRedeemCodeService {
         }
     }
 
-    private OtpPatientSettings settings() {
-        return new OtpPatientSettings(VALIDITY_SECONDS, resendWaitSeconds(), maxSmsPerHour(),
-                MessageType.LoyaltyRedeemCode, MESSAGE_TEMPLATE);
+    private OtpPatientSettings settings(long points) {
+        return new OtpPatientSettings(VALIDITY_SECONDS, resendWaitSeconds(), maxSmsPerHour(), maxSmsPerPatientPerHour(),
+                MessageType.LoyaltyRedeemCode, MESSAGE_TEMPLATE.replace("{points}", String.valueOf(Math.max(0L, points))));
     }
 
     public int resendWaitSeconds() {
-        return Math.max(0, intKey(RESEND_WAIT_KEY, 60));
+        return Math.max(MIN_RESEND_WAIT_SECONDS, intKey(RESEND_WAIT_KEY, 60));
+    }
+
+    public int maxSmsPerPatientPerHour() {
+        return Math.max(1, intKey(MAX_SMS_PATIENT_KEY, 5));
     }
 
     public int tries() {

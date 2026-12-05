@@ -14,6 +14,7 @@ public class OtpPatientSettings implements Serializable {
     private final int validitySeconds;
     private final int resendWaitSeconds;
     private final int maxSmsPerHour;
+    private final int maxSmsPerPatientPerHour;
     private final MessageType messageType;
     private final String messageTemplate;
 
@@ -21,14 +22,16 @@ public class OtpPatientSettings implements Serializable {
      * @param validitySeconds how long a code works
      * @param resendWaitSeconds minimum time between two codes for one patient
      * @param maxSmsPerHour codes of this purpose sent in one hour, all patients together
+     * @param maxSmsPerPatientPerHour codes sent to one patient in one hour
      * @param messageType type stored on the SMS record
      * @param messageTemplate SMS text with {code}, {app_name} and {minutes}
      */
     public OtpPatientSettings(int validitySeconds, int resendWaitSeconds, int maxSmsPerHour,
-            MessageType messageType, String messageTemplate) {
+            int maxSmsPerPatientPerHour, MessageType messageType, String messageTemplate) {
         this.validitySeconds = validitySeconds;
         this.resendWaitSeconds = resendWaitSeconds;
         this.maxSmsPerHour = maxSmsPerHour;
+        this.maxSmsPerPatientPerHour = maxSmsPerPatientPerHour;
         this.messageType = messageType;
         this.messageTemplate = messageTemplate;
     }
@@ -43,6 +46,10 @@ public class OtpPatientSettings implements Serializable {
 
     public int getMaxSmsPerHour() {
         return maxSmsPerHour;
+    }
+
+    public int getMaxSmsPerPatientPerHour() {
+        return maxSmsPerPatientPerHour;
     }
 
     public MessageType getMessageType() {

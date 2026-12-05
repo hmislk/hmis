@@ -51,7 +51,7 @@ class OtpServicePatientCodeTest {
         cashier.setId(7L);
         patient = new Patient();
         patient.setId(11L);
-        settings = new OtpPatientSettings(300, 60, 100, MessageType.LoyaltyRedeemCode,
+        settings = new OtpPatientSettings(300, 60, 100, 5, MessageType.LoyaltyRedeemCode,
                 "{code} for {app_name}, {minutes} minutes");
 
         service = new OtpService() {
@@ -195,6 +195,28 @@ class OtpServicePatientCodeTest {
     }
 
     @Test
+    void perPatientHourlyCapStopsTheSend() {
+        settings = new OtpPatientSettings(300, 60, 100, 2, MessageType.LoyaltyRedeemCode, "{code}");
+        assertTrue(send().isSent());
+        clock += 61_000L;
+        assertTrue(send().isSent());
+        clock += 61_000L;
+        OtpIssueResult r = send();
+        assertEquals(OtpIssueResult.Status.RATE_LIMITED, r.getStatus());
+        assertEquals(2, sentTexts.size());
+        // the first code leaves the hour window after 3600 s from its creation
+        assertEquals(3600L - 122L, r.getRetryAfterSeconds());
+    }
+
+    @Test
+    void storedNumberIsMaskedAndTheSenderIsRecorded() {
+        send();
+        OtpCode row = rows.get(0);
+        assertFalse(row.getIdentifier().contains("771234"));
+        assertEquals(cashier, row.getWebUser());
+    }
+
+    @Test
     void invalidMobileSendsNothing() {
         OtpIssueResult r = service.issueSmsCodeToPatient(cashier, patient, OtpPurpose.LOYALTY_REDEEM, "12", KEY,
                 settings, null, null);
@@ -205,7 +227,7 @@ class OtpServicePatientCodeTest {
 
     @Test
     void hourlyLimitForAllPatientsStopsTheSend() {
-        settings = new OtpPatientSettings(300, 60, 1, MessageType.LoyaltyRedeemCode, "{code}");
+        settings = new OtpPatientSettings(300, 60, 1, 5, MessageType.LoyaltyRedeemCode, "{code}");
         assertTrue(send().isSent());
         Patient other = new Patient();
         other.setId(12L);

@@ -144,6 +144,22 @@ public class OtpCodeFacade extends AbstractFacade<OtpCode> {
     }
 
     /**
+     * Creation time and wrong entries of each code sent to the patient for the purpose
+     * since the given time (codes with at least one wrong entry), oldest first.
+     * Each row is {Date createdAt, Integer attempts}.
+     */
+    public List<Object[]> findAttemptsForPatientSince(Long patientId, OtpPurpose purpose, Date since) {
+        return em.createQuery("select o.createdAt, o.attempts from OtpCode o"
+                + " where o.patient.id=:pid and o.purpose=:p and o.createdAt>=:since"
+                + " and o.attempts>0 and o.consumedAt is null"
+                + " order by o.createdAt", Object[].class)
+                .setParameter("pid", patientId)
+                .setParameter("p", purpose)
+                .setParameter("since", since, TemporalType.TIMESTAMP)
+                .getResultList();
+    }
+
+    /**
      * Times at which the patient's codes were closed after too many wrong entries
      * (never used, entries at or above the limit), since the given time, oldest first.
      */

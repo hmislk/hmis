@@ -136,6 +136,11 @@ public class OtpService {
             if (sinceLastMs < cooldownSeconds * 1000L) {
                 return OtpIssueResult.rateLimited(ceilSeconds(cooldownSeconds * 1000L - sinceLastMs));
             }
+            int maxPerPatient = Math.max(1, settings.getMaxSmsPerPatientPerHour());
+            if (recent.size() >= maxPerPatient) {
+                long freeAtMs = recent.get(recent.size() - maxPerPatient).getTime() + ONE_HOUR_MS;
+                return OtpIssueResult.rateLimited(ceilSeconds(freeAtMs - now.getTime()));
+            }
         }
         long sentLastHour = otpCodeFacade.countByChannelAndPurposeSince(OtpChannel.SMS, purpose,
                 new Date(now.getTime() - ONE_HOUR_MS));
@@ -194,7 +199,8 @@ public class OtpService {
         otp.setPatient(patient);
         otp.setPurpose(purpose);
         otp.setChannel(OtpChannel.SMS);
-        otp.setIdentifier(sendTo);
+        // A code for a patient keeps only the masked number; the sending user is in webUser
+        otp.setIdentifier(patient == null ? sendTo : OtpCodeUtil.maskMobile(e164));
         otp.setCodeHash(OtpCodeUtil.hash(signingKey, hashSubjectId, purpose.name(), code));
         otp.setCreatedAt(now);
         otp.setExpiresAt(expiresAt);
