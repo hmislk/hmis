@@ -68,7 +68,11 @@ import com.divudi.service.FlatRateDiscountService;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.LoyaltyPointException;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.LoyaltyPointService;
+import com.divudi.service.LoyaltyRedeemCodeException;
+import com.divudi.service.LoyaltyRedeemCodeResult;
+import com.divudi.service.LoyaltyRedeemCodeService;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.service.PatientDepositException;
 import com.divudi.service.PatientDepositTake;
@@ -157,6 +161,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     PatientDepositService patientDepositService;
     @EJB
     LoyaltyPointService loyaltyPointService;
+    @EJB
+    PatientMobileChangeGuard patientMobileChangeGuard;
+    @EJB
+    LoyaltyRedeemCodeService loyaltyRedeemCodeService;
 
     /**
      * Controllers
@@ -169,6 +177,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private BillController billController;
     @Inject
     private SessionController sessionController;
+    @Inject
+    private SecurityController securityController;
     @Inject
     private ItemController itemController;
     @Inject
@@ -260,6 +270,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private String opdEncounterComments = "";
     private int patientSearchTab = 0;
     private String comment;
+    // SMS code the patient gave before Patient Points are spent (#25848); never stored on a bill
+    private String loyaltyRedeemCode;
+    // True only when the last check accepted a code, which is then used up
+    private boolean loyaltyCodeConsumed;
+    // Points the accepted code was bound to; compared with the bill just before the points are taken
+    private Long loyaltyVerifiedPoints;
     private String indication;
     private double opdPaymentCredit;
     private Date fromDate;
@@ -2175,7 +2191,51 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         savePatient();
     }
 
-    private void savePatient() {
+    static final String PATIENT_RETIRED_MESSAGE = "This patient was merged into another patient or is retired. Select the patient again.";
+
+    /**
+     * Reads the retired flag of the patient from the database, not from the
+     * session copy. A patient without an id is new and is never retired.
+     * A query failure propagates, so the caller decides how to fail.
+     */
+    static boolean isPatientRetiredInDb(PatientFacade facade, Patient patient) {
+        if (patient == null || patient.getId() == null) {
+            return false;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", patient.getId());
+        return facade.findLongByJpqlStrict("select count(p) from Patient p where p.id=:id and p.retired=true", m) > 0;
+    }
+
+    /** Same check for the write steps: logs and answers true when the write must be skipped. */
+    private boolean skipPatientWriteWhenRetiredInDb(String step) {
+        return skipPatientWriteWhenRetiredInDb(step, false);
+    }
+
+    /**
+     * failClosed true: a failed check also answers true (stop). Use it where the
+     * caller can still abort the settle. failClosed false: a failed check answers
+     * false (write as before). Use it only after the bill is saved, where an abort
+     * is impossible.
+     */
+    private boolean skipPatientWriteWhenRetiredInDb(String step, boolean failClosed) {
+        try {
+            if (isPatientRetiredInDb(getPatientFacade(), getPatient())) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                        "Patient write skipped, the patient is retired in the database. Step: {0}, patient id {1}",
+                        new Object[]{step, getPatient().getId()});
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                    "Patient retired check failed at step " + step, e);
+            return failClosed;
+        }
+        return false;
+    }
+
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    boolean savePatient() {
         if (getPatient().getId() == null) {
             // New patient
             if (getPatient().getPerson().getName() != null) {
@@ -2211,6 +2271,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         } else {
             // Existing patient
+            // Do not write a patient that was merged or retired after it was selected
+            if (skipPatientWriteWhenRetiredInDb("savePatient", true)) {
+                return false;
+            }
             // Save Person first (no flush yet)
             if (getPatient().getPerson().getId() != null) {
                 getPersonFacade().edit(getPatient().getPerson());
@@ -2223,6 +2287,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             // Save Patient with immediate flush (THIS WAS MISSING!)
             getPatientFacade().editAndFlush(getPatient());
         }
+        return true;
     }
 
     public void sendSmsOnOpdBillSettling(UserPreference ap, String smsMessage) {
@@ -2558,6 +2623,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     + String.format("%.2f", netTotal + vat) + ". Enter the payment again and click Settle.");
             return null;
         }
+        patientMobileChangeGuard.applyRule(getPatient());
         if (validatePaymentMethodData()) {
             auditEventController.failAuditEvent(audirEvent, "Execute Settle Bill Action Failed because of Payment Method Validation Error.");
             billSettlingStarted = false;
@@ -2678,8 +2744,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         LoyaltyPointEntry pointsTake = null;
         if (paymentMethod == PaymentMethod.PatientPoints && loyaltyPointService.isEnabled()) {
+            if (!checkLoyaltyRedeemCode()) {
+                return false;
+            }
             pointsTake = takePointsForSettle();
             if (pointsTake == null) {
+                if (loyaltyCodeConsumed) {
+                    JsfUtil.addErrorMessage("The code is used up. Send a new code to the patient before you try again.");
+                }
                 return false;
             }
         }
@@ -2728,6 +2800,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (balance < needed) {
                 return "Not enough Patient Points. Needed " + needed + ", balance " + balance + ".";
             }
+            if (loyaltyRedeemCodeService.isCodeRequired()
+                    && (loyaltyRedeemCode == null || loyaltyRedeemCode.trim().isEmpty())) {
+                return "Enter the code the patient received by SMS. Send a code first if the patient has none.";
+            }
         } else if (paymentMethod == PaymentMethod.MultiplePaymentMethods
                 && getPaymentMethodData() != null
                 && getPaymentMethodData().getPaymentMethodMultiple() != null
@@ -2748,7 +2824,104 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return BigDecimal.valueOf(netTotal + vat).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * True when the Patient Points payment needs an SMS code: the feature is on and
+     * Patient Points is the selected method. The page shows the code box with this.
+     */
+    public boolean isLoyaltyRedeemCodeRequired() {
+        return paymentMethod == PaymentMethod.PatientPoints && patientEncounter == null
+                && loyaltyRedeemCodeService.isCodeRequired();
+    }
+
+    /**
+     * The saved mobile number of the patient with the middle digits hidden. The code goes
+     * only to this number (#25848).
+     */
+    public String getLoyaltyRedeemCodeTarget() {
+        return loyaltyRedeemCodeService.maskedTargetOf(getPatient());
+    }
+
+    /**
+     * Sends a Patient Points code by SMS to the saved mobile number of the patient (#25848).
+     */
+    public void sendLoyaltyRedeemCode() {
+        try {
+            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.sendCode(getPatient(), sessionController.getLoggedUser(),
+                    LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
+                    securityController.obtainHmacSigningKey(sessionController), requestIpForLoyaltyCode(), userAgentForLoyaltyCode());
+            if (r.isSent()) {
+                JsfUtil.addSuccessMessage(r.getMessage());
+            } else {
+                JsfUtil.addErrorMessage(r.getMessage());
+            }
+        } catch (LoyaltyRedeemCodeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The code could not be sent. Please try again.");
+        }
+    }
+
+    /**
+     * Checks the SMS code before the points are taken. Returns true when no code is
+     * needed or the code is right. The entered code is cleared at once, so a code is
+     * never kept in the session after one check (#25848).
+     */
+    private boolean checkLoyaltyRedeemCode() {
+        loyaltyCodeConsumed = false;
+        if (!loyaltyRedeemCodeService.isCodeRequired()) {
+            return true;
+        }
+        String entered = loyaltyRedeemCode;
+        loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
+        try {
+            long points = LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue());
+            LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.checkCode(getPatient(), entered, points,
+                    securityController.obtainHmacSigningKey(sessionController));
+            if (r.isVerified()) {
+                loyaltyCodeConsumed = true;
+                loyaltyVerifiedPoints = points;
+                return true;
+            }
+            JsfUtil.addErrorMessage(r.getMessage());
+        } catch (LoyaltyRedeemCodeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+        } catch (EJBException e) {
+            JsfUtil.addErrorMessage("The code could not be checked. Nothing was saved. Please try again.");
+        }
+        return false;
+    }
+
+    private static javax.servlet.http.HttpServletRequest requestForLoyaltyCode() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        return fc == null ? null : (javax.servlet.http.HttpServletRequest) fc.getExternalContext().getRequest();
+    }
+
+    private static String requestIpForLoyaltyCode() {
+        javax.servlet.http.HttpServletRequest req = requestForLoyaltyCode();
+        if (req == null) {
+            return null;
+        }
+        String forwarded = req.getHeader("X-FORWARDED-FOR");
+        return forwarded == null ? req.getRemoteAddr() : forwarded;
+    }
+
+    private static String userAgentForLoyaltyCode() {
+        javax.servlet.http.HttpServletRequest req = requestForLoyaltyCode();
+        return req == null ? null : req.getHeader("User-Agent");
+    }
+
     private LoyaltyPointEntry takePointsForSettle() {
+        if (loyaltyRedeemCodeService.isCodeRequired()) {
+            Long verified = loyaltyVerifiedPoints;
+            loyaltyVerifiedPoints = null;
+            if (verified == null
+                    || verified.longValue() != LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue())) {
+                loyaltyCodeConsumed = false;
+                JsfUtil.addErrorMessage("The bill changed after the code check. The code is used up. Send a new code.");
+                return null;
+            }
+        }
         try {
             return loyaltyPointService.redeem(getPatient(), patientPointsPayable().doubleValue(), sessionController.getLoggedUser(),
                     sessionController.getDepartment(), sessionController.getInstitution());
@@ -2852,7 +3025,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             } else {
                 getPatient().setRunningBalance(0.0 - netTotal);
             }
-            getPatientFacade().edit(getPatient());
+            // Fail open: the bill is already saved, so the settle cannot be aborted here.
+            if (!skipPatientWriteWhenRetiredInDb("deposit balance")) {
+                getPatientFacade().edit(getPatient());
+            }
         } catch (RuntimeException e) {
             log.log(java.util.logging.Level.WARNING, "Patient balance update failed. Bill " + billId + ", deposit " + depositId, e);
         }
@@ -2883,7 +3059,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
-        savePatient();
+        if (!savePatient()) {
+            JsfUtil.addErrorMessage(PATIENT_RETIRED_MESSAGE);
+            return false;
+        }
         bills = new ArrayList<>();
         boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
         boolean oneOpdBillForEachDepartment = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
@@ -3654,6 +3833,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     private boolean errorCheck() {
+        try {
+            if (isPatientRetiredInDb(getPatientFacade(), getPatient())) {
+                JsfUtil.addErrorMessage(PATIENT_RETIRED_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage("The patient could not be checked. Try again.");
+            return true;
+        }
         if (getLstBillEntries().isEmpty()) {
             JsfUtil.addErrorMessage("No Items are added to the bill to settle");
             return true;
@@ -4966,6 +5155,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public void makeNull() {
+        loyaltyRedeemCode = null;
+        loyaltyVerifiedPoints = null;
+        loyaltyCodeConsumed = false;
         clearBillItemValues();
         clearBillValues();
         currentPatientMembershipScheme = null;
@@ -5061,7 +5253,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         } else {
                             getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         }
-                        getPatientFacade().edit(getPatient());
+                        // Fail open: the bill is already saved, so the settle cannot be aborted here.
+                        if (!skipPatientWriteWhenRetiredInDb("multiple payment deposit balance")) {
+                            getPatientFacade().edit(getPatient());
+                        }
                         p.setPaidValue(cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         break;
                     case Slip:
@@ -5674,6 +5869,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     public void setInstitutionFacade(InstitutionFacade institutionFacade) {
         this.institutionFacade = institutionFacade;
+    }
+
+    public String getLoyaltyRedeemCode() {
+        return loyaltyRedeemCode;
+    }
+
+    public void setLoyaltyRedeemCode(String loyaltyRedeemCode) {
+        this.loyaltyRedeemCode = loyaltyRedeemCode;
     }
 
     public String getComment() {

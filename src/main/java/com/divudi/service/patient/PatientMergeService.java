@@ -8,10 +8,12 @@ import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.PatientMergeAffectedRecord;
 import com.divudi.core.entity.PatientMergeRecord;
+import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
+import javax.persistence.LockModeType;
 
 @Stateless
 public class PatientMergeService {
@@ -40,6 +43,8 @@ public class PatientMergeService {
     @EJB
     private PatientInvestigationFacade patientInvestigationFacade;
     @EJB
+    private LoyaltyPointEntryFacade loyaltyPointEntryFacade;
+    @EJB
     private PatientMergeRecordFacade patientMergeRecordFacade;
     @EJB
     private PatientMergeAffectedRecordFacade patientMergeAffectedRecordFacade;
@@ -48,7 +53,7 @@ public class PatientMergeService {
      * Merges secondary into primary. Steps:
      * 1. Snapshot both patients to JSON
      * 2. Fill null primary demographics from secondary
-     * 3. Collect affected IDs, bulk-re-point all 4 entity types
+     * 3. Collect affected IDs, bulk-re-point all 4 entity types and the loyalty point rows
      * 4. Retire secondary
      * 5. Persist PatientMergeRecord with all affected rows
      */
@@ -56,6 +61,13 @@ public class PatientMergeService {
             PatientMergeType mergeType, String reason, WebUser mergedBy) {
 
         Date now = new Date();
+
+        // 0. Lock both patients (lower id first) before any read, so no row written
+        // meanwhile is missed
+        Patient[] lockedNow = lockBothPatients(primary, secondary);
+        if (lockedNow[0] == null || lockedNow[1] == null || lockedNow[0].isRetired() || lockedNow[1].isRetired()) {
+            throw new PatientMergeException("Merge cannot finish. One of the patients is already merged or retired.");
+        }
 
         // 1. Snapshot
         PatientMergeRecord mergeRecord = new PatientMergeRecord();
@@ -81,6 +93,7 @@ public class PatientMergeService {
         affected.addAll(collectAndRepoint("Bill", primary, secondary));
         affected.addAll(collectAndRepointEncounters(primary, secondary));
         affected.addAll(collectAndRepointInvestigations(primary, secondary));
+        affected.addAll(collectAndRepointLoyaltyEntries(primary, secondary));
 
         // 4. Retire secondary
         secondary.setRetired(true);
@@ -109,8 +122,19 @@ public class PatientMergeService {
         Patient primary = mergeRecord.getPrimaryPatient();
         Patient secondary = mergeRecord.getSecondaryPatient();
 
-        // Restore affected records
+        // Lock both patients (lower id first) before any read, so the sums below are current
+        lockBothPatients(primary, secondary);
+        PatientMergeRecord lockedRecord = patientMergeRecordFacade.findWithLock(mergeRecord.getId());
+        if (lockedRecord != null) {
+            // The copy may be managed already: read the status from the database.
+            patientMergeRecordFacade.refresh(lockedRecord);
+        }
+        if (lockedRecord == null || lockedRecord.getStatus() != PatientMergeStatus.ACTIVE) {
+            throw new PatientMergeException("Merge #" + mergeRecord.getId() + " is already reversed.");
+        }
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
+        // Refuse before any row moves when the kept patient would go below zero points
+        checkLoyaltyUnmerge(primary, secondary, affected);
         for (PatientMergeAffectedRecord ar : affected) {
             restorePatientReference(ar);
         }
@@ -188,6 +212,114 @@ public class PatientMergeService {
         return buildAffectedRows("PatientInvestigation", ids, secondary.getId(), primary.getId());
     }
 
+    /**
+     * Moves the loyalty point rows of the merged-away patient to the kept
+     * patient. LoyaltyPointEntry has no retired field, so the generic path
+     * (which filters on retired = false) is not used. Both patient rows are
+     * locked, lower id first, so a redeem cannot run between the read and
+     * the update.
+     */
+    List<PatientMergeAffectedRecord> collectAndRepointLoyaltyEntries(
+            Patient primary, Patient secondary) {
+
+        Map<String, Object> p = new HashMap<>();
+        p.put("sec", secondary);
+        List<Long> ids = new ArrayList<>();
+        try {
+            for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                    "select e from LoyaltyPointEntry e where e.patient = :sec", p, LockModeType.PESSIMISTIC_WRITE)) {
+                ids.add(e.getId());
+            }
+        } catch (RuntimeException ex) {
+            // A failed lookup must not read as "no points to move": abort and roll back the merge.
+            throw new PatientMergeException("Merge cannot finish. The Patient Points could not be read. Try again.");
+        }
+        if (!ids.isEmpty()) {
+            Map<String, Object> params = new HashMap<>();
+            params.put("pri", primary);
+            params.put("sec", secondary);
+            loyaltyPointEntryFacade.updateByJpql(
+                    "update LoyaltyPointEntry e set e.patient = :pri where e.patient = :sec", params);
+        }
+        return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
+    }
+
+    /** Locks both patients, lower id first; returns them in the order (a, b) as read under the lock. */
+    Patient[] lockBothPatients(Patient a, Patient b) {
+        if (a.getId() == null || b.getId() == null) {
+            return new Patient[]{a, b};
+        }
+        Patient low = patientFacade.findWithLock(Math.min(a.getId(), b.getId()));
+        Patient high = patientFacade.findWithLock(Math.max(a.getId(), b.getId()));
+        // Read the state (retired flag) from the database, not from a managed copy
+        if (low != null) {
+            patientFacade.refresh(low);
+        }
+        if (high != null) {
+            patientFacade.refresh(high);
+        }
+        return a.getId() <= b.getId() ? new Patient[]{low, high} : new Patient[]{high, low};
+    }
+
+    /**
+     * Refusal message when moving the points back would leave the kept patient
+     * with less than zero points; null when it is fine.
+     */
+    public static String unmergeLoyaltyRefusal(long keptBalance, long movedPoints) {
+        if (keptBalance - movedPoints < 0) {
+            return "Unmerge cannot finish. The kept patient has already used some of the moved Patient Points."
+                    + " Add the points back with a manual correction, then unmerge again.";
+        }
+        return null;
+    }
+
+    /**
+     * The caller has locked both patients (lockBothPatients). Checks that the kept patient
+     * keeps a balance of zero or more after the recorded points rows move
+     * back. Nothing is changed here.
+     *
+     * @throws PatientMergeException when the check fails
+     */
+    void checkLoyaltyUnmerge(Patient primary, Patient secondary, List<PatientMergeAffectedRecord> affected) {
+        List<Long> ids = new ArrayList<>();
+        for (PatientMergeAffectedRecord ar : affected) {
+            if ("LoyaltyPointEntry".equals(ar.getEntityClass()) && ar.getEntityId() != null) {
+                ids.add(ar.getEntityId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        // Locking reads: they see rows committed before the patient locks were taken.
+        Map<String, Object> recorded = new HashMap<>();
+        recorded.put("ids", ids);
+        long movedPoints = 0L;
+        long awayCount = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.id in :ids", recorded, LockModeType.PESSIMISTIC_READ)) {
+            if (e.getPatient() != null && primary.getId().equals(e.getPatient().getId())) {
+                movedPoints += e.getPoints();
+            } else {
+                awayCount++;
+            }
+        }
+        if (awayCount > 0) {
+            throw new PatientMergeException("Unmerge cannot finish. Some Patient Points of this merge were moved by a later merge."
+                    + " Unmerge the later merge first.");
+        }
+        Map<String, Object> bal = new HashMap<>();
+        bal.put("pri", primary);
+        long keptBalance = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.patient = :pri", bal, LockModeType.PESSIMISTIC_READ)) {
+            keptBalance += e.getPoints();
+        }
+        String refusal = unmergeLoyaltyRefusal(keptBalance, movedPoints);
+        if (refusal != null) {
+            throw new PatientMergeException(refusal);
+        }
+    }
+
     private List<Long> collectIds(String entityName, Patient secondary) {
         String jpql = "select e.id from " + entityName + " e where e.patient = :sec and e.retired = false";
         Map<String, Object> p = new HashMap<>();
@@ -226,7 +358,7 @@ public class PatientMergeService {
         return rows;
     }
 
-    private void restorePatientReference(PatientMergeAffectedRecord ar) {
+    void restorePatientReference(PatientMergeAffectedRecord ar) {
         Patient old = patientFacade.find(ar.getOldPatientId());
         Patient current = patientFacade.find(ar.getNewPatientId());
         if (old == null || current == null) {
@@ -247,6 +379,9 @@ public class PatientMergeService {
                 break;
             case "PatientInvestigation":
                 patientInvestigationFacade.updateByJpql(jpql, params);
+                break;
+            case "LoyaltyPointEntry":
+                loyaltyPointEntryFacade.updateByJpql(jpql, params);
                 break;
         }
     }
