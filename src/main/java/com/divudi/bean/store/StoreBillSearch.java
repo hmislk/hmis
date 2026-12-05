@@ -23,6 +23,7 @@ import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillItemFinanceDetails;
 import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.RefundBill;
 import com.divudi.core.entity.WebUser;
@@ -32,6 +33,7 @@ import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.ItemBatchFacade;
+import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.util.CommonFunctions;
 import java.io.Serializable;
@@ -108,6 +110,8 @@ public class StoreBillSearch implements Serializable {
     SessionController sessionController;
     @Inject
     private WebUserController webUserController;
+    @EJB
+    private PatientEncounterFacade patientEncounterFacade;
 
     public void calBillItemsTotal() {
         if (billItems == null) {
@@ -1384,6 +1388,35 @@ public class StoreBillSearch implements Serializable {
         } else {
             JsfUtil.addErrorMessage("No Bill to cancel");
         }
+    }
+
+    public void markAsUnChecked() {
+        if (bill == null || bill.getId() == null) {
+            return;
+        }
+
+        // Work on a fresh copy: the session copy may be older than the stored bill.
+        Bill current = getBillFacade().findWithoutCache(bill.getId());
+        if (current == null || current.getPatientEncounter() == null) {
+            return;
+        }
+
+        PatientEncounter encounter = patientEncounterFacade.findWithoutCache(current.getPatientEncounter().getId());
+        if (encounter == null || encounter.isPaymentFinalized()) {
+            return;
+        }
+
+        current.setCheckeAt(null);
+        current.setCheckedBy(null);
+
+        getBillFacade().edit(current);
+        bill = current;
+
+        reportUnChecked();
+    }
+
+    void reportUnChecked() {
+        JsfUtil.addSuccessMessage("Mark As Un Check");
     }
 
     private boolean checkStock(PharmaceuticalBillItem pharmaceuticalBillItem) {
