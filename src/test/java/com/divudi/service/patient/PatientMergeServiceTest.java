@@ -58,6 +58,15 @@ public class PatientMergeServiceTest {
             return idsToReturn;
         }
 
+        long movedPoints;
+        long keptBalance;
+
+        @Override
+        public long findLongByJpqlStrict(String jpql, Map<String, Object> parameters) {
+            selects.add(jpql);
+            return jpql.contains("e.id in :ids") ? movedPoints : keptBalance;
+        }
+
         @Override
         public int updateByJpql(String jpql, Map<String, Object> parameters) {
             updates.add(jpql);
@@ -165,5 +174,55 @@ public class PatientMergeServiceTest {
         assertSame(secondary, loyalty.updateParams.get(0).get("old"));
         assertSame(primary, loyalty.updateParams.get(0).get("current"));
         assertEquals(Long.valueOf(11L), loyalty.updateParams.get(0).get("id"));
+    }
+
+    @Test
+    public void unmergeRuleRefusesWhenKeptBalanceWouldGoBelowZero() {
+        assertNull(PatientMergeService.unmergeLoyaltyRefusal(100L, 100L));
+        assertNull(PatientMergeService.unmergeLoyaltyRefusal(150L, 100L));
+        assertNotNull(PatientMergeService.unmergeLoyaltyRefusal(99L, 100L));
+        assertNotNull(PatientMergeService.unmergeLoyaltyRefusal(0L, 1L));
+        assertNull(PatientMergeService.unmergeLoyaltyRefusal(0L, 0L));
+    }
+
+    private static PatientMergeAffectedRecord loyaltyRecord(long entryId) {
+        PatientMergeAffectedRecord ar = new PatientMergeAffectedRecord();
+        ar.setEntityClass("LoyaltyPointEntry");
+        ar.setEntityId(entryId);
+        ar.setOldPatientId(2L);
+        ar.setNewPatientId(1L);
+        return ar;
+    }
+
+    @Test
+    public void unmergeCheckThrowsAndMovesNothingWhenKeptPatientUsedThePoints() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 100L;
+        loyalty.keptBalance = 40L;
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+        assertTrue(ex.getMessage().contains("manual correction"));
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeCheckPassesWhenKeptBalanceCoversTheMovedPoints() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 100L;
+        loyalty.keptBalance = 100L;
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L)));
+        assertTrue(loyalty.updates.isEmpty());
     }
 }

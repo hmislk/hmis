@@ -43,6 +43,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 ## Patient merge
 - A merge moves the points rows of the merged-away patient to the kept patient. The rows are recorded as affected records of the merge.
 - An unmerge moves the same rows back. Rows that the kept patient earned after the merge stay with the kept patient.
+- An unmerge is refused when the kept patient would be left with less than zero points (the kept patient used some moved points). Nothing changes. Add the points back with a manual correction, then unmerge again.
 
 ## Privileges
 - `LoyaltyRatesManage`: set earning rates.

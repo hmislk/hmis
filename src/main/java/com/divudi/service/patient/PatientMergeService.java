@@ -115,6 +115,8 @@ public class PatientMergeService {
 
         // Restore affected records
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
+        // Refuse before any row moves when the kept patient would go below zero points
+        checkLoyaltyUnmerge(primary, secondary, affected);
         for (PatientMergeAffectedRecord ar : affected) {
             restorePatientReference(ar);
         }
@@ -218,6 +220,52 @@ public class PatientMergeService {
                     "update LoyaltyPointEntry e set e.patient = :pri where e.patient = :sec", params);
         }
         return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
+    }
+
+    /**
+     * Refusal message when moving the points back would leave the kept patient
+     * with less than zero points; null when it is fine.
+     */
+    public static String unmergeLoyaltyRefusal(long keptBalance, long movedPoints) {
+        if (keptBalance - movedPoints < 0) {
+            return "Unmerge cannot finish. The kept patient has already used some of the moved Patient Points."
+                    + " Add the points back with a manual correction, then unmerge again.";
+        }
+        return null;
+    }
+
+    /**
+     * Locks both patients (lower id first), then checks that the kept patient
+     * keeps a balance of zero or more after the recorded points rows move
+     * back. Nothing is changed here.
+     *
+     * @throws PatientMergeException when the check fails
+     */
+    void checkLoyaltyUnmerge(Patient primary, Patient secondary, List<PatientMergeAffectedRecord> affected) {
+        List<Long> ids = new ArrayList<>();
+        for (PatientMergeAffectedRecord ar : affected) {
+            if ("LoyaltyPointEntry".equals(ar.getEntityClass()) && ar.getEntityId() != null) {
+                ids.add(ar.getEntityId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        patientFacade.findWithLock(Math.min(primary.getId(), secondary.getId()));
+        patientFacade.findWithLock(Math.max(primary.getId(), secondary.getId()));
+        Map<String, Object> moved = new HashMap<>();
+        moved.put("ids", ids);
+        moved.put("pri", primary);
+        long movedPoints = loyaltyPointEntryFacade.findLongByJpqlStrict(
+                "select sum(e.points) from LoyaltyPointEntry e where e.id in :ids and e.patient = :pri", moved);
+        Map<String, Object> bal = new HashMap<>();
+        bal.put("pri", primary);
+        long keptBalance = loyaltyPointEntryFacade.findLongByJpqlStrict(
+                "select sum(e.points) from LoyaltyPointEntry e where e.patient = :pri", bal);
+        String refusal = unmergeLoyaltyRefusal(keptBalance, movedPoints);
+        if (refusal != null) {
+            throw new PatientMergeException(refusal);
+        }
     }
 
     private List<Long> collectIds(String entityName, Patient secondary) {
