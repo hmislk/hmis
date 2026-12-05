@@ -11,16 +11,19 @@
             <p:growl id="growl" showDetail="true" />
             <p:panel id="pnlCorrection" rendered="#{webUserController.hasPrivilege('LoyaltyPointsCorrect')}">
                 <f:facet name="header">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <h:outputText value="Loyalty Points: Manual Correction" />
-                        <div class="d-flex gap-1">
+                    <div class="d-flex justify-content-between align-items-center w-100">
+                        <div class="d-flex align-items-center gap-2">
+                            <h:outputText styleClass="fa fa-star" />
+                            <h:outputText value="Loyalty Points: Manual Correction" />
+                        </div>
+                        <div class="d-flex gap-2">
                             <p:commandButton id="btnClear" value="Clear" icon="fa fa-eraser"
                                              styleClass="ui-button-secondary"
                                              title="Clear the screen"
                                              action="#{loyaltyCorrectionController.clear()}"
                                              process="@this" update="pnlCorrection growl" />
                             <p:commandButton id="btnSave" value="Save Correction" icon="fa fa-save"
-                                             styleClass="ui-button-success"
+                                             styleClass="ui-button-success" style="min-width:120px"
                                              title="Save the correction as a new ledger row"
                                              action="#{loyaltyCorrectionController.save()}"
                                              process="@form" update="pnlCorrection growl" />
