@@ -173,9 +173,23 @@ class LoyaltyPointServiceTest {
         final List<Long> holderReads = new ArrayList<>();
         final Map<Long, Long> balanceByPatient = new java.util.HashMap<>();
         final Map<LoyaltyEntryType, LoyaltyPointEntry> rowByType = new java.util.HashMap<>();
+        List<String> events;
+        int lockedBalanceReads;
+
+        @Override
+        public List<LoyaltyPointEntry> findByJpqlWithLock(String jpql, Map<String, Object> parameters,
+                javax.persistence.LockModeType mode) {
+            lockedBalanceReads++;
+            LoyaltyPointEntry e = new LoyaltyPointEntry();
+            e.setPoints(balanceByPatient.getOrDefault(parameters.get("pid"), 0L));
+            return new ArrayList<>(Arrays.asList(e));
+        }
 
         @Override
         public LoyaltyPointEntry findFirstByJpql(String jpql, Map<String, Object> parameters) {
+            if (events != null) {
+                events.add("rowOf");
+            }
             return rowByType.get((LoyaltyEntryType) parameters.get("type"));
         }
 
@@ -706,7 +720,28 @@ class LoyaltyPointServiceTest {
         assertEquals(Long.valueOf(1L), entries.created.get(0).getPatient().getId());
         assertEquals(-10L, entries.created.get(0).getPoints());
         assertEquals(LoyaltyEntryType.EARN_CANCEL, entries.created.get(0).getEntryType());
-        assertEquals(Arrays.asList(1L, 2L), patients.lockOrder.subList(0, 2));
+        assertEquals(Arrays.asList(2L, 1L), patients.lockOrder.subList(0, 2));
+        assertEquals(1, entries.lockedBalanceReads);
+    }
+
+    @Test
+    void takeBackLocksTheBillPatientBeforeAnyRead() throws Exception {
+        Bill bill = earnBill();
+        bill.setPatient(patientWithId(2L));
+        List<String> events = new ArrayList<>();
+        FakeEntries entries = new FakeEntries();
+        entries.events = events;
+        entries.balance = 10L;
+        entries.rowByType.put(LoyaltyEntryType.EARN, rowOn(5L, 2L, LoyaltyEntryType.EARN));
+        MapPatients patients = new MapPatients();
+        patients.events = events;
+        LoyaltyPointService s = ownerService(entries, bill, patients);
+        assertEquals(10L, s.takeBackOnCancel(bill, new Bill(), null, null, null));
+        assertEquals("patientLock", events.get(0));
+        assertTrue(events.indexOf("rowOf") > 0);
+        assertEquals(Arrays.asList(2L), patients.lockOrder);
+        assertEquals(0, entries.lockedBalanceReads);
+        assertEquals(Long.valueOf(2L), entries.created.get(0).getPatient().getId());
     }
 
     @Test

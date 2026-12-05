@@ -431,12 +431,16 @@ public class LoyaltyPointService {
         if (!isEnabled() || original == null || original.getPatient() == null) {
             return 0L;
         }
+        // The bill patient lock comes first, so the reads after it see committed rows, and all
+        // take-backs of one bill lock the bill patient first, so they run one after the other.
+        lockPatient(original.getPatient());
         Patient owner = lockHolderOfRow(original.getPatient(), rowOf(original, LoyaltyEntryType.EARN));
+        boolean moved = owner != original.getPatient();
         long takeBack = takeBackPoints(original, billValue, returnedValue);
         if (takeBack <= 0) {
             return 0L;
         }
-        long balance = balanceOf(owner);
+        long balance = moved ? lockedBalanceOf(owner) : balanceOf(owner);
         if (balance < takeBack) {
             throw new LoyaltyPointException("The patient has not enough loyalty points to take back. Needed "
                     + takeBack + ", balance " + balance + ".");
@@ -518,6 +522,7 @@ public class LoyaltyPointService {
             return 0L;
         }
         Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
+        lockPatient(original.getPatient());
         Patient holder = lockHolderOfRow(original.getPatient(), rowOf(paidBill, LoyaltyEntryType.REDEEM));
         long stillSpent = redeemedNetOfBill(paidBill);
         long points = 0L;
@@ -766,25 +771,49 @@ public class LoyaltyPointService {
     }
 
     /**
-     * Locks the bill patient and the holder of the row (lower id first), then
-     * reads the row again with a lock. A merge or unmerge can move the row
-     * between the reads.
+     * Returns the patient that holds the row. The caller has locked the bill
+     * patient already. When the holder is another patient (after an unmerge),
+     * this locks the holder too and reads the row again with a lock. The holder
+     * lock comes after the bill patient lock, not in id order, only in this rare
+     * case. A deadlock there fails the step with the "needs a check" message.
      *
-     * @return the patient that holds the row (the bill patient when no row)
+     * @return the bill patient itself when it holds the row or there is no row
      * @throws LoyaltyPointException when the holder changed
      */
     private Patient lockHolderOfRow(Patient billPatient, LoyaltyPointEntry row) {
         Patient holder = holderOf(row, billPatient);
-        lockInIdOrder(billPatient == null ? null : billPatient.getId(), holder == null ? null : holder.getId());
-        if (row != null && row.getId() != null) {
+        if (holder == null || billPatient == null || Objects.equals(holder.getId(), billPatient.getId())) {
+            return billPatient;
+        }
+        lockPatient(holder);
+        if (row.getId() != null) {
             LoyaltyPointEntry now = entryFacade.findWithLock(row.getId());
-            if (now != null && now.getPatient() != null && holder != null
+            if (now != null && now.getPatient() != null
                     && !Objects.equals(now.getPatient().getId(), holder.getId())) {
                 throw new LoyaltyPointException("The patient of the points changed while the bill was changed."
                         + " Check the points of the patient and inform the administrator.");
             }
         }
         return holder;
+    }
+
+    /** Balance read with a lock on the rows, as an unmerge does. */
+    private long lockedBalanceOf(Patient patient) {
+        if (patient == null || patient.getId() == null) {
+            return 0L;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("pid", patient.getId());
+        long sum = 0L;
+        List<LoyaltyPointEntry> rows = entryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.patient.id=:pid", m,
+                javax.persistence.LockModeType.PESSIMISTIC_READ);
+        if (rows != null) {
+            for (LoyaltyPointEntry e : rows) {
+                sum += e.getPoints();
+            }
+        }
+        return sum;
     }
 
     private Long holderOf(Long entryId) {
