@@ -3,6 +3,7 @@ package com.divudi.service;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.LoyaltyEntryType;
+import com.divudi.core.data.dto.LoyaltyLedgerRowDTO;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.PaymentType;
 import com.divudi.core.entity.Bill;
@@ -23,6 +24,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.persistence.TemporalType;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -500,6 +502,107 @@ public class LoyaltyPointService {
         BigDecimal part = new BigDecimal(Double.toString(amount));
         return BigDecimal.valueOf(gross).multiply(part)
                 .divide(bill, 0, RoundingMode.CEILING).longValue();
+    }
+
+    /**
+     * Rule for a manual correction. Returns a message when the correction is
+     * refused; null when it is fine. The reason is required, the points must
+     * not be zero, and a removal must not take the balance below zero. There is
+     * no upper limit.
+     */
+    public static String correctionRefusal(long points, String reason, long balance) {
+        if (reason == null || reason.trim().isEmpty()) {
+            return "Enter the reason for the correction.";
+        }
+        if (points == 0) {
+            return "Enter the points to add or remove.";
+        }
+        if (points < 0 && balance + points < 0) {
+            return "The patient has " + balance + " points. You cannot remove " + (0 - points)
+                    + " points. The balance cannot go below zero.";
+        }
+        return null;
+    }
+
+    /**
+     * Manual correction of the points of a patient: one new ADJUSTMENT row with
+     * the reason as comment. Existing rows never change. The patient row is
+     * locked first, so two corrections cannot take the balance below zero.
+     * The caller must check the privilege LoyaltyPointsCorrect.
+     *
+     * @param points signed whole points: positive adds, negative removes
+     * @throws LoyaltyPointException when the correction is refused
+     */
+    public LoyaltyPointEntry correct(Patient patient, long points, String reason, WebUser creater,
+            Department department, Institution institution) {
+        if (patient == null || patient.getId() == null) {
+            throw new LoyaltyPointException("Select a saved patient.");
+        }
+        lockPatient(patient);
+        String refusal = correctionRefusal(points, reason, balanceOf(patient));
+        if (refusal != null) {
+            throw new LoyaltyPointException(refusal);
+        }
+        return writeRow(patient, null, null, LoyaltyEntryType.ADJUSTMENT, points, creater, department,
+                institution, reason.trim());
+    }
+
+    /** Most rows the ledger report returns. */
+    public static final int LEDGER_MAX_ROWS = 5000;
+
+    /** Sum of the points of the rows shown in the ledger report. */
+    public static long sumPoints(List<LoyaltyLedgerRowDTO> rows) {
+        long total = 0L;
+        if (rows != null) {
+            for (LoyaltyLedgerRowDTO r : rows) {
+                if (r != null && r.getPoints() != null) {
+                    total += r.getPoints();
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
+     * JPQL of the ledger report. The date-time range is always applied; the
+     * patient and entry type filters only when set.
+     */
+    public static String ledgerJpql(boolean withPatient, boolean withType) {
+        StringBuilder j = new StringBuilder("select new com.divudi.core.data.dto.LoyaltyLedgerRowDTO("
+                + "e.id, e.createdAt, p.id, p.code, pp.name, e.entryType, e.points, b.deptId, e.comments, cp.name)"
+                + " from LoyaltyPointEntry e"
+                + " left join e.patient p left join p.person pp left join e.bill b"
+                + " left join e.creater cu left join cu.webUserPerson cp"
+                + " where e.createdAt between :fd and :td");
+        if (withPatient) {
+            j.append(" and p.id=:pid");
+        }
+        if (withType) {
+            j.append(" and e.entryType=:et");
+        }
+        j.append(" order by e.createdAt desc, e.id desc");
+        return j.toString();
+    }
+
+    /**
+     * Ledger rows for a date-time range, newest first. At most
+     * LEDGER_MAX_ROWS + 1 rows are returned so the caller can tell that the
+     * range holds more rows than the limit.
+     */
+    @SuppressWarnings("unchecked")
+    public List<LoyaltyLedgerRowDTO> ledgerRows(Date from, Date to, Patient patient, LoyaltyEntryType type) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("fd", from);
+        m.put("td", to);
+        boolean withPatient = patient != null && patient.getId() != null;
+        if (withPatient) {
+            m.put("pid", patient.getId());
+        }
+        if (type != null) {
+            m.put("et", type);
+        }
+        return (List<LoyaltyLedgerRowDTO>) entryFacade.findLightsByJpqlStrict(
+                ledgerJpql(withPatient, type != null), m, TemporalType.TIMESTAMP, LEDGER_MAX_ROWS + 1);
     }
 
     private void lockPatient(Patient patient) {

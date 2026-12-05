@@ -12,6 +12,7 @@ import com.divudi.core.entity.Person;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
@@ -40,6 +41,8 @@ public class PatientMergeService {
     @EJB
     private PatientInvestigationFacade patientInvestigationFacade;
     @EJB
+    private LoyaltyPointEntryFacade loyaltyPointEntryFacade;
+    @EJB
     private PatientMergeRecordFacade patientMergeRecordFacade;
     @EJB
     private PatientMergeAffectedRecordFacade patientMergeAffectedRecordFacade;
@@ -48,7 +51,7 @@ public class PatientMergeService {
      * Merges secondary into primary. Steps:
      * 1. Snapshot both patients to JSON
      * 2. Fill null primary demographics from secondary
-     * 3. Collect affected IDs, bulk-re-point all 4 entity types
+     * 3. Collect affected IDs, bulk-re-point all 4 entity types and the loyalty point rows
      * 4. Retire secondary
      * 5. Persist PatientMergeRecord with all affected rows
      */
@@ -81,6 +84,7 @@ public class PatientMergeService {
         affected.addAll(collectAndRepoint("Bill", primary, secondary));
         affected.addAll(collectAndRepointEncounters(primary, secondary));
         affected.addAll(collectAndRepointInvestigations(primary, secondary));
+        affected.addAll(collectAndRepointLoyaltyEntries(primary, secondary));
 
         // 4. Retire secondary
         secondary.setRetired(true);
@@ -188,6 +192,34 @@ public class PatientMergeService {
         return buildAffectedRows("PatientInvestigation", ids, secondary.getId(), primary.getId());
     }
 
+    /**
+     * Moves the loyalty point rows of the merged-away patient to the kept
+     * patient. LoyaltyPointEntry has no retired field, so the generic path
+     * (which filters on retired = false) is not used. Both patient rows are
+     * locked, lower id first, so a redeem cannot run between the read and
+     * the update.
+     */
+    List<PatientMergeAffectedRecord> collectAndRepointLoyaltyEntries(
+            Patient primary, Patient secondary) {
+
+        if (primary.getId() != null && secondary.getId() != null) {
+            patientFacade.findWithLock(Math.min(primary.getId(), secondary.getId()));
+            patientFacade.findWithLock(Math.max(primary.getId(), secondary.getId()));
+        }
+        Map<String, Object> p = new HashMap<>();
+        p.put("sec", secondary);
+        List<Long> ids = loyaltyPointEntryFacade.findLongValuesByJpql(
+                "select e.id from LoyaltyPointEntry e where e.patient = :sec", p);
+        if (!ids.isEmpty()) {
+            Map<String, Object> params = new HashMap<>();
+            params.put("pri", primary);
+            params.put("sec", secondary);
+            loyaltyPointEntryFacade.updateByJpql(
+                    "update LoyaltyPointEntry e set e.patient = :pri where e.patient = :sec", params);
+        }
+        return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
+    }
+
     private List<Long> collectIds(String entityName, Patient secondary) {
         String jpql = "select e.id from " + entityName + " e where e.patient = :sec and e.retired = false";
         Map<String, Object> p = new HashMap<>();
@@ -226,7 +258,7 @@ public class PatientMergeService {
         return rows;
     }
 
-    private void restorePatientReference(PatientMergeAffectedRecord ar) {
+    void restorePatientReference(PatientMergeAffectedRecord ar) {
         Patient old = patientFacade.find(ar.getOldPatientId());
         Patient current = patientFacade.find(ar.getNewPatientId());
         if (old == null || current == null) {
@@ -247,6 +279,9 @@ public class PatientMergeService {
                 break;
             case "PatientInvestigation":
                 patientInvestigationFacade.updateByJpql(jpql, params);
+                break;
+            case "LoyaltyPointEntry":
+                loyaltyPointEntryFacade.updateByJpql(jpql, params);
                 break;
         }
     }

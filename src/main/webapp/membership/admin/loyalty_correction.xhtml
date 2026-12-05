@@ -1,0 +1,80 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/membership/admin/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+    <ui:define name="subcontent">
+        <h:form id="frmLoyaltyCorrection">
+            <p:growl id="growl" showDetail="true" />
+            <p:panel id="pnlCorrection" rendered="#{webUserController.hasPrivilege('LoyaltyPointsCorrect')}">
+                <f:facet name="header">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h:outputText value="Loyalty Points: Manual Correction" />
+                        <div class="d-flex gap-1">
+                            <p:commandButton id="btnClear" value="Clear" icon="fa fa-eraser"
+                                             styleClass="ui-button-secondary"
+                                             title="Clear the screen"
+                                             action="#{loyaltyCorrectionController.clear()}"
+                                             process="@this" update="pnlCorrection growl" />
+                            <p:commandButton id="btnSave" value="Save Correction" icon="fa fa-save"
+                                             styleClass="ui-button-success"
+                                             title="Save the correction as a new ledger row"
+                                             action="#{loyaltyCorrectionController.save()}"
+                                             process="@form" update="pnlCorrection growl" />
+                        </div>
+                    </div>
+                </f:facet>
+
+                <div class="row mb-2">
+                    <div class="col-md-5">
+                        <p:outputLabel for="acPatient" value="Patient" />
+                        <p:autoComplete id="acPatient" value="#{loyaltyCorrectionController.patient}"
+                                        completeMethod="#{patientController.completePatient}"
+                                        var="apt" itemLabel="#{apt.person.nameWithTitle}" itemValue="#{apt}"
+                                        forceSelection="true" minQueryLength="3" inputStyleClass="w-100" styleClass="w-100"
+                                        placeholder="Name, code, NIC or mobile">
+                            <p:ajax event="itemSelect" process="@this" update="outBalance" />
+                        </p:autoComplete>
+                    </div>
+                    <div class="col-md-3">
+                        <p:outputLabel for="outBalance" value="Current balance (points)" />
+                        <div>
+                            <h:outputText id="outBalance" styleClass="fw-bold" value="#{loyaltyCorrectionController.balance}" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mb-2">
+                    <div class="col-md-3">
+                        <p:outputLabel for="selAction" value="Correction" />
+                        <p:selectOneRadio id="selAction" value="#{loyaltyCorrectionController.add}">
+                            <f:selectItem itemLabel="Add points" itemValue="#{true}" />
+                            <f:selectItem itemLabel="Remove points" itemValue="#{false}" />
+                        </p:selectOneRadio>
+                    </div>
+                    <div class="col-md-2">
+                        <p:outputLabel for="txtPoints" value="Points" />
+                        <p:inputNumber id="txtPoints" value="#{loyaltyCorrectionController.points}"
+                                       decimalPlaces="0" minValue="1" styleClass="w-100" inputStyleClass="w-100" />
+                    </div>
+                </div>
+
+                <div class="row mb-2">
+                    <div class="col-md-8">
+                        <p:outputLabel for="txtReason" value="Reason (required)" />
+                        <p:inputTextarea id="txtReason" value="#{loyaltyCorrectionController.reason}"
+                                         rows="3" maxlength="250" styleClass="w-100" />
+                    </div>
+                </div>
+
+                <h:outputText styleClass="text-muted"
+                              value="The correction is a new row in the points ledger. Old rows do not change. The balance cannot go below zero." />
+            </p:panel>
+            <h:outputText value="You have no privilege to correct loyalty points."
+                          rendered="#{not webUserController.hasPrivilege('LoyaltyPointsCorrect')}" />
+        </h:form>
+    </ui:define>
+</ui:composition>

@@ -1,8 +1,17 @@
 package com.divudi.service.patient;
 
 import com.divudi.core.data.PatientMergeStatus;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientMergeAffectedRecord;
 import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.facade.LoyaltyPointEntryFacade;
+import com.divudi.core.facade.PatientFacade;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import javax.ejb.ApplicationException;
 import org.junit.jupiter.api.Test;
 
@@ -29,5 +38,132 @@ public class PatientMergeServiceTest {
 
         PatientMergeException ex = assertThrows(PatientMergeException.class, () -> service.unmerge(record, user));
         assertTrue(ex.getMessage().contains("already reversed"));
+    }
+
+    /** Fake facade: records the JPQL it runs and returns the given ids. */
+    private static class FakeLoyaltyFacade extends LoyaltyPointEntryFacade {
+
+        final List<Long> idsToReturn;
+        final List<String> updates = new ArrayList<>();
+        final List<String> selects = new ArrayList<>();
+        final List<Map<String, Object>> updateParams = new ArrayList<>();
+
+        FakeLoyaltyFacade(List<Long> idsToReturn) {
+            this.idsToReturn = idsToReturn;
+        }
+
+        @Override
+        public List<Long> findLongValuesByJpql(String jpql, Map<String, Object> parameters) {
+            selects.add(jpql);
+            return idsToReturn;
+        }
+
+        @Override
+        public int updateByJpql(String jpql, Map<String, Object> parameters) {
+            updates.add(jpql);
+            updateParams.add(parameters);
+            return idsToReturn.size();
+        }
+    }
+
+    /** Fake patient facade: no lock, finds a patient by id. */
+    private static class FakePatientFacade extends PatientFacade {
+
+        final List<Patient> known;
+
+        FakePatientFacade(Patient... known) {
+            this.known = Arrays.asList(known);
+        }
+
+        @Override
+        public Patient findWithLock(Object id) {
+            return find(id);
+        }
+
+        @Override
+        public Patient find(Object id) {
+            for (Patient p : known) {
+                if (p.getId().equals(id)) {
+                    return p;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static void inject(PatientMergeService service, String field, Object value) throws Exception {
+        Field f = PatientMergeService.class.getDeclaredField(field);
+        f.setAccessible(true);
+        f.set(service, value);
+    }
+
+    private static Patient patient(long id) {
+        Patient p = new Patient();
+        p.setId(id);
+        return p;
+    }
+
+    @Test
+    public void mergeMovesLoyaltyRowsWithoutRetiredFilterAndRecordsThem() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(Arrays.asList(11L, 12L));
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        List<PatientMergeAffectedRecord> rows = service.collectAndRepointLoyaltyEntries(primary, secondary);
+
+        assertEquals(2, rows.size());
+        assertEquals("LoyaltyPointEntry", rows.get(0).getEntityClass());
+        assertEquals(Long.valueOf(11L), rows.get(0).getEntityId());
+        assertEquals(Long.valueOf(2L), rows.get(0).getOldPatientId());
+        assertEquals(Long.valueOf(1L), rows.get(0).getNewPatientId());
+        assertEquals(1, loyalty.updates.size());
+        assertFalse(loyalty.updates.get(0).contains("retired"), "LoyaltyPointEntry has no retired field");
+        assertFalse(loyalty.selects.get(0).contains("retired"), "LoyaltyPointEntry has no retired field");
+        assertSame(primary, loyalty.updateParams.get(0).get("pri"));
+        assertSame(secondary, loyalty.updateParams.get(0).get("sec"));
+    }
+
+    @Test
+    public void mergeWithNoLoyaltyRowsRunsNoUpdate() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        List<PatientMergeAffectedRecord> rows = service.collectAndRepointLoyaltyEntries(primary, secondary);
+
+        assertTrue(rows.isEmpty());
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeMovesLoyaltyRowBackGuardedByCurrentPatient() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "loyaltyPointEntryFacade", loyalty);
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+
+        PatientMergeAffectedRecord ar = new PatientMergeAffectedRecord();
+        ar.setEntityClass("LoyaltyPointEntry");
+        ar.setEntityId(11L);
+        ar.setOldPatientId(2L);
+        ar.setNewPatientId(1L);
+
+        service.restorePatientReference(ar);
+
+        assertEquals(1, loyalty.updates.size());
+        assertTrue(loyalty.updates.get(0).contains("e.patient = :old"));
+        assertTrue(loyalty.updates.get(0).contains("e.patient = :current"));
+        assertFalse(loyalty.updates.get(0).contains("retired"));
+        assertSame(secondary, loyalty.updateParams.get(0).get("old"));
+        assertSame(primary, loyalty.updateParams.get(0).get("current"));
+        assertEquals(Long.valueOf(11L), loyalty.updateParams.get(0).get("id"));
     }
 }
