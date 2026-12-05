@@ -18,47 +18,55 @@
 
 
 
-                <p:panel header="Manage Discount Scheme"  >
-                    <div class="d-flex gap-2 mb-2">
-                        <p:commandButton 
-                            id="btnAdd"
-                            value="Add"
-                            icon="fas fa-plus"  
-                            class="ui-button-success"
-                            action="#{paymentSchemeController.prepareAdd()}" 
-                            process="btnAdd"
-                            update="gpDetail"/>                                      
+                <p:panel>
+                    <f:facet name="header">
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fas fa-percent" />
+                                <h:outputText value="Manage Discount Scheme" />
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <p:commandButton
+                                    ajax="false"
+                                    id="btnDelete"
+                                    icon="fas fa-trash"
+                                    class="ui-button-danger m-0"
+                                    onclick="if (!confirm('Are you sure you want to delete this record?'))
+                                                return false;"
+                                    action="#{paymentSchemeController.delete()}"
+                                    value="Delete" >
+                                </p:commandButton>
 
-                        <p:commandButton 
-                            ajax="false" 
-                            id="btnDelete" 
-                            icon="fas fa-trash" 
-                            class="ui-button-danger"
-                            onclick="if (!confirm('Are you sure you want to delete this record?'))
-                                        return false;"  
-                            action="#{paymentSchemeController.delete()}"  
-                            value="Delete" >
-                        </p:commandButton>
+                                <p:commandButton
+                                    ajax="false"
+                                    class="ui-button-info ui-button-outlined m-0"
+                                    icon="fas fa-sync"
+                                    value="Refresh"
+                                    action="#{paymentSchemeController.createPaymentSchemes()}"/>
 
-                        <p:commandButton
-                            id="btnDuplicate"
-                            value="Duplicate"
-                            class="ui-button-warning"
-                            action="#{paymentSchemeController.duplicateSelected()}"
-                            icon="fas fa-copy"
-                            ajax="false"
-                            onclick="if (!confirm('Are you sure you want to duplicate this record?'))
-                                        return false;">
-                        </p:commandButton>
+                                <p:commandButton
+                                    id="btnDuplicate"
+                                    value="Duplicate"
+                                    class="ui-button-warning m-0"
+                                    action="#{paymentSchemeController.duplicateSelected()}"
+                                    icon="fas fa-copy"
+                                    ajax="false"
+                                    onclick="if (!confirm('Are you sure you want to duplicate this record?'))
+                                                return false;">
+                                </p:commandButton>
 
-
-                        <p:commandButton 
-                            ajax="false" 
-                            class="ui-button-info" 
-                            icon="fas fa-sync" 
-                            value="Refresh"
-                            action="#{paymentSchemeController.createPaymentSchemes()}"/>
-                    </div>
+                                <p:commandButton
+                                    id="btnAdd"
+                                    value="Add"
+                                    icon="fas fa-plus"
+                                    class="ui-button-success m-0"
+                                    style="min-width:120px"
+                                    action="#{paymentSchemeController.prepareAdd()}"
+                                    process="btnAdd"
+                                    update="gpDetail"/>
+                            </div>
+                        </div>
+                    </f:facet>
                     <div class="row"  >
                         <div class="col-5">
                             <p:selectOneListbox  
@@ -75,18 +83,23 @@
                         <div class="col-7">
                             <p:panel >
                                 <f:facet name="header">
-                                    <h:outputText value="Details of the Discount Scheme" class="mt-2"></h:outputText>
-                                    <p:commandButton 
-                                        id="btnSave"
-                                        value="Save"
-                                        icon="fas fa-save" 
-                                        style="float: right;"
-                                        class="ui-button-success"
-                                        action="#{paymentSchemeController.saveSelected()}" 
-                                        process="btnSave gpDetail"
-                                        update="lstSelect growl selectFocus gpDetail"
-                                        >                                        
-                                    </p:commandButton>
+                                    <div class="d-flex justify-content-between align-items-center w-100">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <h:outputText styleClass="fas fa-list-alt" />
+                                            <h:outputText value="Details of the Discount Scheme" />
+                                        </div>
+                                        <p:commandButton
+                                            id="btnSave"
+                                            value="Save"
+                                            icon="fas fa-save"
+                                            style="min-width:120px"
+                                            class="ui-button-success m-0"
+                                            action="#{paymentSchemeController.saveSelected()}"
+                                            process="btnSave gpDetail"
+                                            update="lstSelect growl selectFocus gpDetail"
+                                            >
+                                        </p:commandButton>
+                                    </div>
                                 </f:facet>
                                 <p:panelGrid id="gpDetail" columns="1" class="w-100" >
                                     <p:tabView id="gpDetailText">
