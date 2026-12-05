@@ -79,6 +79,8 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     private BillService billService;
 
     @Inject
+    private com.divudi.bean.inward.InwardBeanController inwardBean;
+    @Inject
     private SessionController sessionController;
     @Inject
     private DepartmentController departmentController;
@@ -687,6 +689,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         if (selectedReceiveBill.getPatientEncounter() != null
                 && selectedReceiveBill.getPatientEncounter().isDischarged()) {
             JsfUtil.addErrorMessage("Sorry, patient is discharged.");
+            return;
+        }
+        if (selectedReceiveBill.getPatientEncounter() != null
+                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
             return;
         }
 
