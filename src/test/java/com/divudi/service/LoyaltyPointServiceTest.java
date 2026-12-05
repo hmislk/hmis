@@ -270,6 +270,10 @@ class LoyaltyPointServiceTest {
         final List<Long> lockOrder = new ArrayList<>();
 
         @Override
+        public void refresh(Patient p) {
+        }
+
+        @Override
         public Patient findWithLock(Object id) {
             lockOrder.add((Long) id);
             return byId.get(id);
@@ -412,5 +416,20 @@ class LoyaltyPointServiceTest {
         for (java.lang.reflect.Method m : PatientMergeRecordFacade.class.getDeclaredMethods()) {
             assertFalse(m.getName().contains("Lock"), "earn must not lock merge records");
         }
+    }
+
+    @Test
+    void earnFollowsALongChainOfMerges() throws Exception {
+        MapPatients patients = new MapPatients();
+        FakeMerges merges = new FakeMerges();
+        for (long id = 1L; id <= 7L; id++) {
+            Patient p = patientWithId(id);
+            p.setRetired(id > 1L);
+            patients.byId.put(id, p);
+            if (id > 1L) {
+                merges.keptBySecondary.put(id, id - 1L);
+            }
+        }
+        assertSame(patients.byId.get(1L), earnService(patients, merges).resolveEarnTarget(patientWithId(7L)));
     }
 }

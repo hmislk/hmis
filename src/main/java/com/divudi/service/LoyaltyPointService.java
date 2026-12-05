@@ -657,7 +657,7 @@ public class LoyaltyPointService {
                 ledgerJpql(withPatient, type != null), m, TemporalType.TIMESTAMP, LEDGER_MAX_ROWS + 1);
     }
 
-    private static final int MAX_MERGE_HOPS = 5;
+    private static final int MAX_MERGE_HOPS = 50;
 
     /**
      * Scheme that sets the earn rate: the scheme of the patient that receives
@@ -707,7 +707,12 @@ public class LoyaltyPointService {
         Collections.sort(sorted);
         Map<Long, Patient> locked = new HashMap<>();
         for (Long id : sorted) {
-            locked.put(id, patientFacade.findWithLock(id));
+            Patient p = patientFacade.findWithLock(id);
+            if (p != null) {
+                // Make sure the retired flag is read from the database, not from a managed copy.
+                patientFacade.refresh(p);
+            }
+            locked.put(id, p);
         }
         for (int i = 0; i < chain.size(); i++) {
             Patient p = locked.get(chain.get(i));
