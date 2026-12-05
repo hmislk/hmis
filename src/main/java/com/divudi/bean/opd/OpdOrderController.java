@@ -1591,6 +1591,9 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         savePatient();
     }
 
+    /** Message for the last refused savePatient(): retired patient, or the check itself failed. */
+    private String savePatientRefusalMessage = PatientFacade.RETIRED_PATIENT_MESSAGE;
+
     /**
      * Answers true when the write of the patient must be skipped: the patient is
      * retired (merged) in the database. failClosed true: a failed check also
@@ -1598,6 +1601,7 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
      * cannot be aborted (#26631).
      */
     private boolean patientRetiredInDbSkipWrite(String step, boolean failClosed) {
+        savePatientRefusalMessage = PatientFacade.RETIRED_PATIENT_MESSAGE;
         try {
             Patient p = getPatient();
             if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
@@ -1609,6 +1613,7 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         } catch (RuntimeException e) {
             java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
                     "Patient retired check failed at step " + step, e);
+            savePatientRefusalMessage = PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
             return failClosed;
         }
         return false;
@@ -2020,7 +2025,7 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
 
     private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
         if (!savePatient()) {
-            JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+            JsfUtil.addErrorMessage(savePatientRefusalMessage);
             return false;
         }
         bills = new ArrayList<>();

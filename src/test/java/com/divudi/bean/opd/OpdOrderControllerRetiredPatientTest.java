@@ -50,4 +50,28 @@ class OpdOrderControllerRetiredPatientTest {
         f.fail = true;
         assertFalse(controllerWith(f).savePatient());
     }
+
+    @Test
+    void refusalMessage_isRetired_whenDatabaseSaysRetired() throws Exception {
+        FakePatientFacade f = new FakePatientFacade();
+        f.answer = 1;
+        OpdOrderController c = controllerWith(f);
+        c.savePatient();
+        assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, refusal(c));
+    }
+
+    @Test
+    void refusalMessage_isCheckFailed_whenTheCheckQueryFails() throws Exception {
+        FakePatientFacade f = new FakePatientFacade();
+        f.fail = true;
+        OpdOrderController c = controllerWith(f);
+        c.savePatient();
+        assertEquals(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, refusal(c));
+    }
+
+    private static String refusal(OpdOrderController c) throws Exception {
+        java.lang.reflect.Field fld = OpdOrderController.class.getDeclaredField("savePatientRefusalMessage");
+        fld.setAccessible(true);
+        return (String) fld.get(c);
+    }
 }
