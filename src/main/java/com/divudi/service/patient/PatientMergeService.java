@@ -62,7 +62,10 @@ public class PatientMergeService {
 
         // 0. Lock both patients (lower id first) before any read, so no row written
         // meanwhile is missed
-        lockBothPatients(primary, secondary);
+        Patient[] lockedNow = lockBothPatients(primary, secondary);
+        if (lockedNow[0] == null || lockedNow[1] == null || lockedNow[0].isRetired() || lockedNow[1].isRetired()) {
+            throw new PatientMergeException("Merge cannot finish. One of the patients is already merged or retired.");
+        }
 
         // 1. Snapshot
         PatientMergeRecord mergeRecord = new PatientMergeRecord();
@@ -119,6 +122,10 @@ public class PatientMergeService {
 
         // Lock both patients (lower id first) before any read, so the sums below are current
         lockBothPatients(primary, secondary);
+        PatientMergeRecord lockedRecord = patientMergeRecordFacade.findWithLock(mergeRecord.getId());
+        if (lockedRecord == null || lockedRecord.getStatus() != PatientMergeStatus.ACTIVE) {
+            throw new PatientMergeException("Merge #" + mergeRecord.getId() + " is already reversed.");
+        }
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
         // Refuse before any row moves when the kept patient would go below zero points
         checkLoyaltyUnmerge(primary, secondary, affected);
@@ -223,12 +230,14 @@ public class PatientMergeService {
         return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
     }
 
-    void lockBothPatients(Patient a, Patient b) {
+    /** Locks both patients, lower id first; returns them in the order (a, b) as read under the lock. */
+    Patient[] lockBothPatients(Patient a, Patient b) {
         if (a.getId() == null || b.getId() == null) {
-            return;
+            return new Patient[]{a, b};
         }
-        patientFacade.findWithLock(Math.min(a.getId(), b.getId()));
-        patientFacade.findWithLock(Math.max(a.getId(), b.getId()));
+        Patient low = patientFacade.findWithLock(Math.min(a.getId(), b.getId()));
+        Patient high = patientFacade.findWithLock(Math.max(a.getId(), b.getId()));
+        return a.getId() <= b.getId() ? new Patient[]{low, high} : new Patient[]{high, low};
     }
 
     /**

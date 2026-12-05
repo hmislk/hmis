@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.divudi.core.data.LoyaltyEntryType;
 import com.divudi.core.data.dto.LoyaltyLedgerRowDTO;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.PatientFacade;
@@ -263,9 +264,11 @@ class LoyaltyPointServiceTest {
     private static class MapPatients extends PatientFacade {
 
         final Map<Long, Patient> byId = new java.util.HashMap<>();
+        final List<Long> lockOrder = new ArrayList<>();
 
         @Override
         public Patient findWithLock(Object id) {
+            lockOrder.add((Long) id);
             return byId.get(id);
         }
     }
@@ -337,5 +340,32 @@ class LoyaltyPointServiceTest {
         MapPatients patients = new MapPatients();
         patients.byId.put(2L, patientWithId(2L));
         assertSame(held, earnService(patients, new FakeMerges()).resolveEarnTarget(held));
+    }
+
+    @Test
+    void earnLocksTheChainInAscendingIdOrder() throws Exception {
+        Patient held = patientWithId(5L);
+        Patient secondary = patientWithId(5L);
+        secondary.setRetired(true);
+        MapPatients patients = new MapPatients();
+        patients.byId.put(5L, secondary);
+        patients.byId.put(1L, patientWithId(1L));
+        FakeMerges merges = new FakeMerges();
+        merges.keptBySecondary.put(5L, 1L);
+        earnService(patients, merges).resolveEarnTarget(held);
+        assertEquals(Arrays.asList(1L, 5L), patients.lockOrder.subList(0, 2));
+    }
+
+    @Test
+    void earnRateUsesTheSchemeOfTheKeptPatientWhenItHasOne() {
+        Patient original = patientWithId(2L);
+        MembershipScheme originalScheme = new MembershipScheme();
+        original.getPerson().setMembershipScheme(originalScheme);
+        Patient kept = patientWithId(1L);
+        assertSame(originalScheme, LoyaltyPointService.schemeFor(original, kept));
+        MembershipScheme keptScheme = new MembershipScheme();
+        kept.getPerson().setMembershipScheme(keptScheme);
+        assertSame(keptScheme, LoyaltyPointService.schemeFor(original, kept));
+        assertSame(originalScheme, LoyaltyPointService.schemeFor(original, original));
     }
 }

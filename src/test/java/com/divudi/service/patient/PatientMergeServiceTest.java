@@ -284,6 +284,7 @@ public class PatientMergeServiceTest {
         loyalty.events = events;
         FakePatientFacade patients = new FakePatientFacade(primary, secondary);
         patients.events = events;
+        PatientMergeRecord[] recordHolder = new PatientMergeRecord[1];
         PatientMergeAffectedRecordFacade affectedFacade = new PatientMergeAffectedRecordFacade() {
             @Override
             public List<PatientMergeAffectedRecord> findByJpql(String jpql, Map<String, Object> parameters) {
@@ -295,6 +296,12 @@ public class PatientMergeServiceTest {
         inject(service, "loyaltyPointEntryFacade", loyalty);
         inject(service, "patientFacade", patients);
         inject(service, "patientMergeAffectedRecordFacade", affectedFacade);
+        inject(service, "patientMergeRecordFacade", new PatientMergeRecordFacade() {
+            @Override
+            public PatientMergeRecord findWithLock(Object id) {
+                return recordHolder[0];
+            }
+        });
 
         PatientMergeRecord record = new PatientMergeRecord();
         record.setId(5L);
@@ -302,6 +309,7 @@ public class PatientMergeServiceTest {
         record.setPrimaryPatient(primary);
         record.setSecondaryPatient(secondary);
 
+        recordHolder[0] = record;
         assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
         assertEquals(Arrays.asList("lock", "lock", "load", "sum", "sum", "sum"), events);
         assertTrue(loyalty.updates.isEmpty());
@@ -358,5 +366,40 @@ public class PatientMergeServiceTest {
         service.merge(primary, secondary, null, "Duplicate", new WebUser());
 
         assertEquals(Arrays.asList("lock", "lock", "load", "load", "load", "load"), events);
+    }
+
+    @Test
+    public void unmergeRefusesWhenTheLockedRecordIsNoLongerActive() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        PatientMergeRecord record = new PatientMergeRecord();
+        record.setId(5L);
+        record.setStatus(PatientMergeStatus.ACTIVE);
+        record.setPrimaryPatient(primary);
+        record.setSecondaryPatient(secondary);
+        PatientMergeRecord reversed = new PatientMergeRecord();
+        reversed.setId(5L);
+        reversed.setStatus(PatientMergeStatus.REVERSED);
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+        inject(service, "patientMergeRecordFacade", new PatientMergeRecordFacade() {
+            @Override
+            public PatientMergeRecord findWithLock(Object id) {
+                return reversed;
+            }
+        });
+        PatientMergeException ex = assertThrows(PatientMergeException.class, () -> service.unmerge(record, new WebUser()));
+        assertTrue(ex.getMessage().contains("already reversed"));
+    }
+
+    @Test
+    public void mergeRefusesWhenAPatientIsRetiredAfterTheLock() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        secondary.setRetired(true);
+        PatientMergeService service = new PatientMergeService();
+        inject(service, "patientFacade", new FakePatientFacade(primary, secondary));
+        assertThrows(PatientMergeException.class,
+                () -> service.merge(primary, secondary, null, "Duplicate", new WebUser()));
     }
 }
