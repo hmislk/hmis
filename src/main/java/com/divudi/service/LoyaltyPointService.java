@@ -3,6 +3,7 @@ package com.divudi.service;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.LoyaltyEntryType;
+import com.divudi.core.data.dto.LoyaltyLedgerRowDTO;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.PaymentType;
 import com.divudi.core.entity.Bill;
@@ -10,19 +11,27 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.entity.membership.LoyaltyPointEntry;
 import com.divudi.core.entity.membership.LoyaltyRate;
 import com.divudi.core.entity.membership.MembershipScheme;
+import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
 import com.divudi.core.facade.LoyaltyRateFacade;
 import com.divudi.core.facade.PatientFacade;
+import com.divudi.core.facade.PatientMergeRecordFacade;
+import com.divudi.core.data.PatientMergeStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Objects;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.persistence.TemporalType;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -53,6 +62,10 @@ public class LoyaltyPointService {
     private LoyaltyRateFacade rateFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    private PatientMergeRecordFacade patientMergeRecordFacade;
+    @EJB
+    private BillFacade billFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
 
@@ -159,19 +172,35 @@ public class LoyaltyPointService {
         if (paymentMethod == null || paymentMethod.getPaymentType() != PaymentType.NON_CREDIT) {
             return 0L;
         }
-        if (patient.getPerson() == null || patient.getPerson().getMembershipScheme() == null) {
+        if (patient.getPerson() == null) {
             return 0L;
         }
-        double rate = rateFor(patient.getPerson().getMembershipScheme(), bill.getBillTypeAtomic());
+        // The bill row lock is the first database statement. It serialises earns of one
+        // bill, and the reads after it start their snapshot after the lock was granted,
+        // so a second earn sees the first EARN row. The row exists, so there is no gap lock
+        // (a locking read on the empty EARN range of a new bill would take one and deadlock).
+        billFacade.findWithLock(bill.getId());
+        return earnAfterBillLock(bill, patient, creater, department, institution);
+    }
+
+    long earnAfterBillLock(Bill bill, Patient patient, WebUser creater,
+            Department department, Institution institution) {
+        if (patient.getPerson().getMembershipScheme() == null
+                && mergeChain(patient.getId(), new ArrayList<>()).size() == 1) {
+            // No scheme and not merged: nothing to earn, and no patient lock is needed.
+            return 0L;
+        }
+        Patient target = resolveEarnTarget(patient);
+        MembershipScheme scheme = schemeFor(patient, target);
+        double rate = rateFor(scheme, bill.getBillTypeAtomic());
         long points = pointsEarned(bill.getNetTotal(), rate);
         if (points <= 0) {
             return 0L;
         }
-        lockPatient(patient);
         if (grossEarnedOfBill(bill) > 0) {
             return 0L;
         }
-        writeRow(patient, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
+        writeRow(target, bill, null, LoyaltyEntryType.EARN, points, creater, department, institution, null);
         return points;
     }
 
@@ -444,12 +473,29 @@ public class LoyaltyPointService {
 
     /** Gives back points that were taken for a bill that was not saved. */
     public void undoRedeem(LoyaltyPointEntry entry) {
-        if (entry == null || entry.getPoints() >= 0) {
+        if (entry == null || entry.getId() == null) {
             return;
         }
-        lockPatient(entry.getPatient());
-        writeRow(entry.getPatient(), entry.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - entry.getPoints(),
-                entry.getCreater(), entry.getDepartment(), entry.getInstitution(), "Bill was not saved");
+        // A merge can move the debit row to another patient. Read the holder without a
+        // lock, lock both patients (lower id first, as a merge does), then read again.
+        Long heldId = entry.getPatient() == null ? null : entry.getPatient().getId();
+        Long holderId = holderOf(entry.getId());
+        lockInIdOrder(heldId, holderId);
+        // Locking read of the row: it sees the latest committed holder, not an older snapshot.
+        LoyaltyPointEntry current = entryFacade.findWithLock(entry.getId());
+        if (current == null) {
+            current = entry;
+        }
+        Long nowId = current.getPatient() == null ? null : current.getPatient().getId();
+        if (nowId != null && !nowId.equals(heldId) && !nowId.equals(holderId)) {
+            throw new LoyaltyPointException("The patient of the points changed while the bill was saved."
+                    + " Check the points of the patient and inform the administrator.");
+        }
+        if (current.getPoints() >= 0) {
+            return;
+        }
+        writeRow(current.getPatient(), current.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - current.getPoints(),
+                current.getCreater(), current.getDepartment(), current.getInstitution(), "Bill was not saved");
     }
 
     /**
@@ -502,9 +548,232 @@ public class LoyaltyPointService {
                 .divide(bill, 0, RoundingMode.CEILING).longValue();
     }
 
+    /**
+     * Rule for a manual correction. Returns a message when the correction is
+     * refused; null when it is fine. The reason is required, the points must
+     * not be zero, and a removal must not take the balance below zero. There is
+     * no upper limit.
+     */
+    public static String correctionRefusal(long points, String reason, long balance) {
+        if (reason == null || reason.trim().isEmpty()) {
+            return "Enter the reason for the correction.";
+        }
+        if (points == 0) {
+            return "Enter the points to add or remove.";
+        }
+        if (points < 0 && balance + points < 0) {
+            return "The patient has " + balance + " points. You cannot remove " + (0 - points)
+                    + " points. The balance cannot go below zero.";
+        }
+        return null;
+    }
+
+    /**
+     * Manual correction of the points of a patient: one new ADJUSTMENT row with
+     * the reason as comment. Existing rows never change. The patient row is
+     * locked first, so two corrections cannot take the balance below zero.
+     * The caller must check the privilege LoyaltyPointsCorrect.
+     *
+     * @param points signed whole points: positive adds, negative removes
+     * @throws LoyaltyPointException when the correction is refused
+     */
+    public LoyaltyPointEntry correct(Patient patient, long points, String reason, WebUser creater,
+            Department department, Institution institution) {
+        if (patient == null || patient.getId() == null) {
+            throw new LoyaltyPointException("Select a saved patient.");
+        }
+        Patient locked = lockAndRefresh(patient.getId());
+        if (locked == null || locked.isRetired()) {
+            throw new LoyaltyPointException("This patient was merged into another patient or is retired. Select the patient again.");
+        }
+        patient = locked;
+        String refusal = correctionRefusal(points, reason, balanceOf(patient));
+        if (refusal != null) {
+            throw new LoyaltyPointException(refusal);
+        }
+        return writeRow(patient, null, null, LoyaltyEntryType.ADJUSTMENT, points, creater, department,
+                institution, reason.trim());
+    }
+
+    /** Most rows the ledger report returns. */
+    public static final int LEDGER_MAX_ROWS = 5000;
+
+    /** Sum of the points of the rows shown in the ledger report. */
+    public static long sumPoints(List<LoyaltyLedgerRowDTO> rows) {
+        long total = 0L;
+        if (rows != null) {
+            for (LoyaltyLedgerRowDTO r : rows) {
+                if (r != null && r.getPoints() != null) {
+                    total += r.getPoints();
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
+     * JPQL of the ledger report. The date-time range is always applied; the
+     * patient and entry type filters only when set.
+     */
+    public static String ledgerJpql(boolean withPatient, boolean withType) {
+        StringBuilder j = new StringBuilder("select new com.divudi.core.data.dto.LoyaltyLedgerRowDTO("
+                + "e.id, e.createdAt, p.id, p.code, pp.name, e.entryType, e.points, b.deptId, e.comments, cp.name)"
+                + " from LoyaltyPointEntry e"
+                + " left join e.patient p left join p.person pp left join e.bill b"
+                + " left join e.creater cu left join cu.webUserPerson cp"
+                + " where e.createdAt between :fd and :td");
+        if (withPatient) {
+            j.append(" and p.id=:pid");
+        }
+        if (withType) {
+            j.append(" and e.entryType=:et");
+        }
+        j.append(" order by e.createdAt desc, e.id desc");
+        return j.toString();
+    }
+
+    /**
+     * Ledger rows for a date-time range, newest first. At most
+     * LEDGER_MAX_ROWS + 1 rows are returned so the caller can tell that the
+     * range holds more rows than the limit.
+     */
+    @SuppressWarnings("unchecked")
+    public List<LoyaltyLedgerRowDTO> ledgerRows(Date from, Date to, Patient patient, LoyaltyEntryType type) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("fd", from);
+        m.put("td", to);
+        boolean withPatient = patient != null && patient.getId() != null;
+        if (withPatient) {
+            m.put("pid", patient.getId());
+        }
+        if (type != null) {
+            m.put("et", type);
+        }
+        return (List<LoyaltyLedgerRowDTO>) entryFacade.findLightsByJpqlStrict(
+                ledgerJpql(withPatient, type != null), m, TemporalType.TIMESTAMP, LEDGER_MAX_ROWS + 1);
+    }
+
+    private static final int MAX_MERGE_HOPS = 50;
+
+    /**
+     * Scheme that sets the earn rate: the scheme of the patient that receives
+     * the points; the scheme of the original patient when the target has none.
+     */
+    static MembershipScheme schemeFor(Patient original, Patient target) {
+        if (target != null && !Objects.equals(target.getId(), original.getId()) && target.getPerson() != null
+                && target.getPerson().getMembershipScheme() != null) {
+            return target.getPerson().getMembershipScheme();
+        }
+        return original.getPerson() == null ? null : original.getPerson().getMembershipScheme();
+    }
+
+    /**
+     * Patient ids of the merge chain, starting with startId (plain read). The
+     * ids of the merge records that were followed are added to recordIds.
+     */
+    private List<Long> mergeChain(Long startId, List<Long> recordIds) {
+        List<Long> chain = new ArrayList<>();
+        chain.add(startId);
+        for (int hop = 0; hop < MAX_MERGE_HOPS; hop++) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("sid", chain.get(chain.size() - 1));
+            m.put("st", PatientMergeStatus.ACTIVE);
+            List<PatientMergeRecord> records = patientMergeRecordFacade.findByJpql(
+                    "select r from PatientMergeRecord r"
+                    + " where r.secondaryPatient.id=:sid and r.status=:st order by r.id desc", m);
+            if (records == null || records.isEmpty() || records.get(0).getPrimaryPatient() == null
+                    || chain.contains(records.get(0).getPrimaryPatient().getId())) {
+                return chain;
+            }
+            chain.add(records.get(0).getPrimaryPatient().getId());
+            recordIds.add(records.get(0).getId());
+        }
+        return chain;
+    }
+
+    /**
+     * Locks the patient and returns the patient that must receive an earn row.
+     * When the patient was merged away, the row goes to the kept patient of the
+     * active merge (a chain of merges is followed for a few hops). The chain is
+     * read first, every patient of it is locked in ascending id order (the
+     * order a merge and an unmerge use), and the chain is then checked with the
+     * patient rows read under the locks: every patient except the last must be
+     * retired, and the last must not be. Then each merge record of the chain
+     * is locked by id (it exists, so there is no gap lock) and must still be
+     * ACTIVE: patients first, then records, the order an unmerge uses. When a
+     * check fails (a merge or unmerge committed in between), the original
+     * patient is returned and a warning is logged. The earn is never refused.
+     */
+    Patient resolveEarnTarget(Patient original) {
+        List<Long> recordIds = new ArrayList<>();
+        List<Long> chain = mergeChain(original.getId(), recordIds);
+        List<Long> sorted = new ArrayList<>(chain);
+        Collections.sort(sorted);
+        Map<Long, Patient> locked = new HashMap<>();
+        for (Long id : sorted) {
+            locked.put(id, lockAndRefresh(id));
+        }
+        for (int i = 0; i < chain.size(); i++) {
+            Patient p = locked.get(chain.get(i));
+            boolean isLast = i == chain.size() - 1;
+            if (p == null || p.isRetired() == isLast) {
+                LOGGER.log(Level.WARNING, "Loyalty earn: a merge or unmerge committed after the chain was read"
+                        + " (or a patient is missing). The points go to the original patient {0}."
+                        + " They stay on that patient if it is merged away.", original.getId());
+                return original;
+            }
+        }
+        // Patients are locked first, then the merge records (the order an unmerge uses).
+        for (Long recordId : recordIds) {
+            PatientMergeRecord r = patientMergeRecordFacade.findWithLock(recordId);
+            if (r == null || r.getStatus() != PatientMergeStatus.ACTIVE) {
+                LOGGER.log(Level.WARNING, "Loyalty earn: a merge of the chain was reversed after the chain was read."
+                        + " The points go to the original patient {0}.", original.getId());
+                return original;
+            }
+        }
+        if (chain.size() == 1) {
+            return original;
+        }
+        return locked.get(chain.get(chain.size() - 1));
+    }
+
+    private Long holderOf(Long entryId) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", entryId);
+        long id = entryFacade.findLongByJpqlStrict(
+                "select e.patient.id from LoyaltyPointEntry e where e.id=:id", m);
+        return id == 0L ? null : id;
+    }
+
+    /**
+     * Locks the patient row and refreshes the managed copy, so the state read
+     * afterwards (retired flag and so on) comes from the database.
+     */
+    private Patient lockAndRefresh(Long id) {
+        Patient p = patientFacade.findWithLock(id);
+        if (p != null) {
+            patientFacade.refresh(p);
+        }
+        return p;
+    }
+
+    private void lockInIdOrder(Long a, Long b) {
+        if (a != null && b != null) {
+            lockAndRefresh(Math.min(a, b));
+            if (!a.equals(b)) {
+                lockAndRefresh(Math.max(a, b));
+            }
+        } else if (a != null) {
+            lockAndRefresh(a);
+        } else if (b != null) {
+            lockAndRefresh(b);
+        }
+    }
+
     private void lockPatient(Patient patient) {
         if (patient != null && patient.getId() != null) {
-            patientFacade.findWithLock(patient.getId());
+            lockAndRefresh(patient.getId());
         }
     }
 

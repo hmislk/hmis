@@ -19,10 +19,38 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - Points never expire and are not transferred.
 
 ## Ledger
-- Every movement is a row: earn, earn cancel, earn return, redeem, redeem cancel, redeem return.
+- Every movement is a row: earn, earn cancel, earn return, redeem, redeem cancel, redeem return, adjustment (manual correction).
 - The balance is the sum of the rows of the patient. It is never stored.
 
 ## Cancel, return and refund
 - Cancel (whole bill only) takes back the points the bill earned. If the balance is too low, the cancel is refused with a message.
 - A return or refund takes back earned points in proportion to the value returned, rounded down. If the balance is too low, it is refused.
 - A bill paid with points: when the cancel or refund method is Patient Points, the points go back to the patient. Another method returns no points.
+
+## Manual correction
+- Screen: Membership Administration, Loyalty Point Correction. Privilege `LoyaltyPointsCorrect`. Without it the menu item is hidden and the save is refused.
+- The user selects a patient, chooses add or remove, enters the points and a reason. The screen shows the current balance.
+- The reason is required. There is no upper limit and no second approver.
+- A removal larger than the balance is refused. The balance never goes below zero.
+- A correction is one new ledger row of type adjustment (Manual correction), with the reason as comment. Existing rows never change.
+- A correction is refused when the patient was merged into another patient after it was selected. Select the patient again.
+- Two corrections of one patient run one after the other, so they cannot take the balance below zero.
+
+## Ledger and balance report
+- Report: Membership Analytics, Loyalty Points Ledger (also in the Favorites tab). Privilege `LoyaltyPointsReport`.
+- Filters: date-time range, optional patient, optional entry type.
+- The report shows the ledger rows newest first, up to 5000 rows. The total at the bottom is the sum of the points of the rows shown.
+
+## Patient merge
+- A merge moves the points rows of the merged-away patient to the kept patient. The rows are recorded as affected records of the merge.
+- An unmerge moves the same rows back. Rows that the kept patient earned after the merge stay with the kept patient.
+- An unmerge is refused when the kept patient would be left with less than zero points (the kept patient used some moved points). Nothing changes. Add the points back with a manual correction, then unmerge again.
+- An unmerge is also refused when a later merge moved some of the recorded points rows. Unmerge the later merge first.
+- An unmerge locks both patients first, then reads the balances.
+- When a merge commits while a bill earns points, the earn row goes to the kept patient of the merge, not to the merged-away patient. The kept patient's membership scheme sets the rate when it has one.
+
+## Privileges
+- `LoyaltyRatesManage`: set earning rates.
+- `LoyaltyPointsCorrect`: manual correction.
+- `LoyaltyPointsReport`: ledger and balance report.
+- Assign them in the privilege screen (Membership group).
