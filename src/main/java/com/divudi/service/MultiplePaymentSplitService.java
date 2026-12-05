@@ -6,6 +6,8 @@ import com.divudi.core.data.PaymentType;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.Payment;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.PaymentFacade;
 import java.util.ArrayList;
@@ -168,8 +170,8 @@ public class MultiplePaymentSplitService {
     /**
      * Amounts to refund for one bill of a batch, one for each original payment
      * row. Each row gets the bill value times its share of the batch payments.
-     * Amounts are rounded to 2 decimals and the last row takes the rounding
-     * remainder, so the amounts add up to the bill value.
+     * Whole cents are shared by the largest remainder (a tie goes to the later
+     * row), so no amount is negative and the amounts add up to the bill value.
      *
      * Example: value 1750, rows Cash 700 and Card 1050 give 700 and 1050. If
      * the batch has two bills, each bill gets its own part of every row.
@@ -183,24 +185,45 @@ public class MultiplePaymentSplitService {
         if (paidValues == null || paidValues.isEmpty()) {
             return amounts;
         }
-        double paidTotal = 0;
-        for (Double d : paidValues) {
-            paidTotal += d == null ? 0 : Math.abs(d);
+        int n = paidValues.size();
+        long[] weights = new long[n];
+        long weightTotal = 0;
+        for (int i = 0; i < n; i++) {
+            Double d = paidValues.get(i);
+            weights[i] = d == null ? 0 : Math.round(Math.abs(d) * 100.0);
+            weightTotal += weights[i];
         }
-        double target = Math.abs(billValue);
-        double used = 0;
-        for (int i = 0; i < paidValues.size(); i++) {
-            double amount;
-            if (i == paidValues.size() - 1) {
-                amount = Math.round((target - used) * 100.0) / 100.0;
-            } else if (paidTotal == 0) {
-                amount = 0;
-            } else {
-                double paid = paidValues.get(i) == null ? 0 : Math.abs(paidValues.get(i));
-                amount = Math.round(target * (paid / paidTotal) * 100.0) / 100.0;
+        long targetCents = Math.round(Math.abs(billValue) * 100.0);
+        long[] cents = new long[n];
+        long[] remainders = new long[n];
+        long used = 0;
+        if (weightTotal > 0) {
+            for (int i = 0; i < n; i++) {
+                java.math.BigInteger[] qr = java.math.BigInteger.valueOf(targetCents).multiply(java.math.BigInteger.valueOf(weights[i]))
+                        .divideAndRemainder(java.math.BigInteger.valueOf(weightTotal));
+                cents[i] = qr[0].longValue();
+                remainders[i] = qr[1].longValue();
+                used += cents[i];
             }
-            used += amount;
-            amounts.add(amount);
+        }
+        long left = targetCents - used;
+        if (weightTotal == 0) {
+            cents[n - 1] = left;
+        } else {
+            while (left > 0) {
+                int best = -1;
+                for (int i = 0; i < n; i++) {
+                    if (best < 0 || remainders[i] >= remainders[best]) {
+                        best = i;
+                    }
+                }
+                cents[best]++;
+                remainders[best] = -1;
+                left--;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            amounts.add(cents[i] / 100.0);
         }
         return amounts;
     }
@@ -212,6 +235,22 @@ public class MultiplePaymentSplitService {
     public static final double REFUND_TOLERANCE = 1.00;
 
     /**
+     * A drawer balance in whole cents, keeping its sign (a drawer can go
+     * negative). A null balance counts as zero.
+     */
+    public static long drawerCents(Double drawerValue) {
+        return drawerValue == null ? 0 : Math.round(drawerValue * 100);
+    }
+
+    /**
+     * True when the drawer balance covers the amount (absolute value, compared
+     * in whole cents). A negative or null balance covers nothing above zero.
+     */
+    public static boolean drawerCovers(Double drawerValue, double amount) {
+        return drawerCents(drawerValue) >= Math.round(Math.abs(amount) * 100);
+    }
+
+    /**
      * Checks the lines of a Multiple Payment Methods refund. The cashier may
      * change the default (the paid methods), but the lines must follow the
      * rules: no credit method, and the lines add up to the refund.
@@ -221,6 +260,17 @@ public class MultiplePaymentSplitService {
      * @return an error message, or null when the lines are valid
      */
     public static String refundComponentsError(List<ComponentDetail> components, double refundTotal) {
+        return refundComponentsError(components, refundTotal, null);
+    }
+
+    /**
+     * As refundComponentsError, and every line method must also be in the
+     * allowed list (when it is not null). Used by channelling, where only some
+     * methods can be reversed (#26378).
+     *
+     * @param allowed the methods a line may use, or null for any non-credit method
+     */
+    public static String refundComponentsError(List<ComponentDetail> components, double refundTotal, Collection<PaymentMethod> allowed) {
         if (components == null || components.isEmpty()) {
             return "Add at least one payment method for the refund.";
         }
@@ -233,6 +283,9 @@ public class MultiplePaymentSplitService {
             if (pm == PaymentMethod.MultiplePaymentMethods || pm.getPaymentType() == PaymentType.CREDIT) {
                 return "Credit payments are not allowed inside Multiple Payment Methods.";
             }
+            if (allowed != null && !allowed.contains(pm)) {
+                return "The payment method " + pm.getLabel() + " cannot be used for a refund line. Select another method.";
+            }
             sum += Math.abs(lineAmount(cd));
         }
         if (Math.abs(Math.abs(refundTotal) - sum) > REFUND_TOLERANCE) {
@@ -240,6 +293,174 @@ public class MultiplePaymentSplitService {
                     + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
         }
         return null;
+    }
+
+    /**
+     * True for a booking made on credit: its own payment method is Staff Credit
+     * or Credit, or it is an On Call booking nobody has paid yet. Such a booking
+     * keeps the old cancel and refund methods and flow, because no code on the
+     * paid path gives credit back (#26378). A booking is NOT credit flow when an
+     * On Call booking was paid later (it has a paid bill).
+     *
+     * @param bookingMethod the payment method of the booking itself
+     * @param hasPaidBill true when the booking has a paid bill
+     */
+    public static boolean isCreditFlowBooking(PaymentMethod bookingMethod, boolean hasPaidBill) {
+        return isCreditFlowBooking(bookingMethod, hasPaidBill, null);
+    }
+
+    /**
+     * As above, and a booking whose paid bill was settled by a method that is
+     * not money in (Staff Credit, Credit, Staff Welfare, Patient Deposit) is
+     * credit flow too, for example an On Call booking settled later with Staff
+     * Credit. Paying out cash for it would be wrong.
+     *
+     * @param paidBillMethod the payment method of the paid bill, or null
+     */
+    public static boolean isCreditFlowBooking(PaymentMethod bookingMethod, boolean hasPaidBill, PaymentMethod paidBillMethod) {
+        if (paidBillMethod == PaymentMethod.Staff || paidBillMethod == PaymentMethod.Credit
+                || paidBillMethod == PaymentMethod.Staff_Welfare || paidBillMethod == PaymentMethod.PatientDeposit) {
+            return true;
+        }
+        if (bookingMethod == null) {
+            return false;
+        }
+        if (bookingMethod == PaymentMethod.Staff || bookingMethod == PaymentMethod.Credit) {
+            return true;
+        }
+        return bookingMethod == PaymentMethod.OnCall && !hasPaidBill;
+    }
+
+    /**
+     * The methods a cashier can pick for a PAID channelling cancel or refund:
+     * the lines methods, Agent only when the booking itself is an Agent
+     * booking, and Multiple Payment Methods. Staff Credit is never in it: no
+     * code gives staff credit back on the paid path (#26378).
+     *
+     * @param lineMethods the non-credit methods the channel code can reverse
+     * @param bookingMethod the payment method of the booking
+     */
+    public static List<PaymentMethod> channelPaidMethods(List<PaymentMethod> lineMethods, PaymentMethod bookingMethod) {
+        List<PaymentMethod> list = new ArrayList<>(lineMethods);
+        list.remove(PaymentMethod.Staff);
+        if (bookingMethod == PaymentMethod.Agent && !list.contains(PaymentMethod.Agent)) {
+            list.add(PaymentMethod.Agent);
+        }
+        if (!list.contains(PaymentMethod.MultiplePaymentMethods)) {
+            list.add(PaymentMethod.MultiplePaymentMethods);
+        }
+        return list;
+    }
+
+    /**
+     * The default refund or cancel method for the paid rows of a booking: the
+     * method of the only row, Multiple Payment Methods for more than one row,
+     * or null when there are no rows.
+     */
+    public static PaymentMethod defaultMethodOfPayments(List<Payment> paid) {
+        if (paid == null || paid.isEmpty()) {
+            return null;
+        }
+        if (paid.size() == 1) {
+            return paid.get(0).getPaymentMethod();
+        }
+        return PaymentMethod.MultiplePaymentMethods;
+    }
+
+    /**
+     * The default lines of a Multiple Payment Methods refund or cancel: one line
+     * for each paid row, with the share of the paid value. Card, cheque and
+     * other details are copied from the paid row.
+     *
+     * @param paid the paid rows of the booking
+     * @param amount the refund amount, as a positive number
+     * @param patient the patient, for a Patient Deposit line
+     * @return one line for each paid row, in the same order
+     */
+    public static List<ComponentDetail> refundLinesFromPayments(List<Payment> paid, double amount, Patient patient) {
+        return refundLinesFromPayments(paid, amount, patient, null);
+    }
+
+    /**
+     * As refundLinesFromPayments. A paid row whose method is not in the allowed
+     * list (when it is not null) is not copied: its line has no method and no
+     * amount, so the cashier must choose a method, and the lines do not add up
+     * until the cashier does.
+     *
+     * @param allowed the methods a line may use, or null for all methods
+     */
+    public static List<ComponentDetail> refundLinesFromPayments(List<Payment> paid, double amount, Patient patient, Collection<PaymentMethod> allowed) {
+        List<ComponentDetail> lines = new ArrayList<>();
+        if (paid == null || paid.isEmpty()) {
+            return lines;
+        }
+        List<Double> paidValues = new ArrayList<>();
+        for (Payment p : paid) {
+            paidValues.add(p.getPaidValue());
+        }
+        List<Double> amounts = amountsByShare(Math.abs(amount), paidValues);
+        for (int i = 0; i < paid.size(); i++) {
+            Payment p = paid.get(i);
+            double value = amounts.get(i);
+            ComponentDetail cd = new ComponentDetail();
+            if (allowed == null || allowed.contains(p.getPaymentMethod())) {
+                cd.setPaymentMethod(p.getPaymentMethod());
+            }
+            if (cd.getPaymentMethod() != null) {
+                PaymentMethodData d = cd.getPaymentMethodData();
+                switch (cd.getPaymentMethod()) {
+                    case Cash:
+                        d.getCash().setTotalValue(value);
+                        d.getCash().setComment(p.getComments());
+                        break;
+                    case Card:
+                        d.getCreditCard().setInstitution(p.getBank());
+                        d.getCreditCard().setNo(p.getCreditCardRefNo());
+                        d.getCreditCard().setComment(p.getComments());
+                        d.getCreditCard().setTotalValue(value);
+                        break;
+                    case Cheque:
+                        d.getCheque().setInstitution(p.getBank());
+                        d.getCheque().setDate(p.getChequeDate());
+                        d.getCheque().setNo(p.getChequeRefNo());
+                        d.getCheque().setComment(p.getComments());
+                        d.getCheque().setTotalValue(value);
+                        break;
+                    case Slip:
+                        d.getSlip().setInstitution(p.getBank());
+                        d.getSlip().setDate(p.getPaymentDate() != null ? p.getPaymentDate() : p.getRealizedAt());
+                        d.getSlip().setReferenceNo(p.getReferenceNo());
+                        d.getSlip().setComment(p.getComments());
+                        d.getSlip().setTotalValue(value);
+                        break;
+                    case ewallet:
+                        d.getEwallet().setReferenceNo(p.getReferenceNo());
+                        d.getEwallet().setNo(p.getReferenceNo());
+                        d.getEwallet().setComment(p.getComments());
+                        d.getEwallet().setTotalValue(value);
+                        break;
+                    case PatientDeposit:
+                        d.getPatient_deposit().setPatient(patient);
+                        d.getPatient_deposit().setComment(p.getComments());
+                        d.getPatient_deposit().setTotalValue(value);
+                        break;
+                    case Staff_Welfare:
+                        d.getStaffWelfare().setToStaff(p.getToStaff());
+                        d.getStaffWelfare().setComment(p.getComments());
+                        d.getStaffWelfare().setTotalValue(value);
+                        break;
+                    case OnlineSettlement:
+                        d.getOnlineSettlement().setReferenceNo(p.getReferenceNo());
+                        d.getOnlineSettlement().setComment(p.getComments());
+                        d.getOnlineSettlement().setTotalValue(value);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            lines.add(cd);
+        }
+        return lines;
     }
 
     /**

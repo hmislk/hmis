@@ -337,7 +337,7 @@
                                                                     class="w-100"
                                                                     onLabel="Patient is Forigner" >
                                                                     <p:ajax 
-                                                                        listener="#{opdBillController.calTotals()}"
+                                                                        listener="#{opdBillController.foreignerChanged}"
                                                                         process="scbforigner" 
                                                                         update=":#{p:resolveFirstComponentWithId('panelBillItems',view).clientId} :#{p:resolveFirstComponentWithId('ptImp',view).clientId} :#{p:resolveFirstComponentWithId('paymentDetails',view).clientId} :#{p:resolveFirstComponentWithId('payment',view).clientId} :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId}">
                                                                     </p:ajax>
@@ -1486,7 +1486,7 @@
                                                     action="#{opdBillController.markAsForeigner}" 
                                                     rendered="#{!opdBillController.patient.person.foreigner}" 
                                                     process="@this" 
-                                                    update="gpLocalForeign :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
+                                                    update="gpLocalForeign viewPatient :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
                                                     >
                                                 </p:commandButton>
                                                 <p:commandButton 
@@ -1495,7 +1495,7 @@
                                                     action="#{opdBillController.markAsLocal}" 
                                                     rendered="#{opdBillController.patient.person.foreigner}" 
                                                     process="@this" 
-                                                    update="gpLocalForeign :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
+                                                    update="gpLocalForeign viewPatient :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} tblBillItem paymentDetails" 
                                                     >
                                                 </p:commandButton>
 

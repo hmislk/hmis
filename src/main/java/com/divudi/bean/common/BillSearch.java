@@ -2401,6 +2401,13 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 //            return "";
 //        }
 
+        double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return "";
+        }
+
         saveRefundBill(refundingBill);
 
         // Keep the credit batch bill's refundAmount, paidAmount and balance in step with
@@ -2422,6 +2429,17 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             staffBean.updateStaffWelfare(getBill().getToStaff(), -Math.abs(getRefundingBill().getNetTotal()));
         }
         drawerController.updateDrawerForOuts(p);
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnReturn(bill, refundingBill, loyaltyRefundedValue,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on refund. Bill " + (bill == null ? null : bill.getId()), e);
+            JsfUtil.addErrorMessage("The refund is saved, but the loyalty points were not updated. Please inform the administrator.");
+        }
         printPreview = true;
         return "";
     }
@@ -3059,6 +3077,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return error;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public void cancelOpdBill() {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
@@ -3149,6 +3170,12 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             }
         }
 
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return;
+        }
+
         CancelledBill cancellationBill = createOpdCancelBill(bill);
         billController.save(cancellationBill);
 
@@ -3196,6 +3223,18 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         // for each payment. A second call would create duplicate DrawerEntry records and
         // double-deduct from the drawer balance. See issue #19796.
         JsfUtil.addSuccessMessage("Cancelled");
+
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on cancel. Bill " + (getBill() == null ? null : getBill().getId()), e);
+            JsfUtil.addErrorMessage("The bill is cancelled, but the loyalty points were not updated. Please inform the administrator.");
+        }
 
         if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit
                 || cancellationBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)
