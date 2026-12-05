@@ -113,6 +113,13 @@
                         rendered="true" />
                     <p:menuitem
                         ajax="false"
+                        action="#{clientPortalApprovalController.navigateToApprovalQueue()}"
+                        value="Approve Online Registrations"
+                        icon="fa fa-user-check"
+                        rendered="#{webUserController.hasPrivilege('ClientPortalApproveRegistrations')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
                         action="#{opdQuotationController.navigateToNewQuotation()}"
                         value="OPD Quotation"
                         icon="fa fa-file-invoice"
@@ -2272,6 +2279,13 @@
                         value="Maintenance Windows"
                         icon="fa fa-screwdriver-wrench"
                         rendered="#{webUserController.hasPrivilege('ManageMaintenanceWindows')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{applicationErrorController.navigateToErrorLog()}"
+                        value="Error Log"
+                        icon="fa fa-bug"
+                        rendered="#{webUserController.hasPrivilege('ErrorLog')}" >
                     </p:menuitem>
 
                 </p:submenu>

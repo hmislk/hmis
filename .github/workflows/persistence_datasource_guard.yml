@@ -1,0 +1,35 @@
+name: Persistence datasource guard
+
+# Fails when the committed persistence.xml does not read both datasources from
+# the environment placeholders.
+#  - push: any branch that changes the file, with or without a PR.
+#  - pull_request: PRs into deploy branches and master.
+# PRs into development are already checked by the validate-jdbc-data-sources
+# job (development_pr_validation.yml).
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'src/main/resources/META-INF/persistence.xml'
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches:
+      - master
+      - '*-production'
+      - '*-staging'
+
+permissions:
+  contents: read
+
+jobs:
+  persistence-datasources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the persistence.xml datasources
+        run: python3 .github/scripts/check_persistence_datasources.py src/main/resources/META-INF/persistence.xml
