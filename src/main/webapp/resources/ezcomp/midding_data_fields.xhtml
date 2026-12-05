@@ -19,7 +19,7 @@
             <p:accordionPanel
                 activeIndex="#{dataAdministrationController.tabIndexMissingFields}"
                 rendered="#{cc.attrs.fullAccess}">
-                <p:ajax process="@this" ></p:ajax>
+                <p:ajax process="@this" partialSubmit="true" ></p:ajax>
 
                 <p:tab
                     title="Add All Tables using create ddl file contents"  >
@@ -37,7 +37,9 @@
                         <h:panelGroup layout="block" class="d-flex align-items-center">
                             <p:commandButton
                                 value="Load Latest DDL from Wiki"
-                                ajax="false"
+                                process="@this"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.loadDdlFromWiki}"
                                 styleClass="ui-button-success mr-3"
                                 title="Server downloads the full DDL script from the wiki — avoids pasting a huge script into the form"/>
@@ -45,7 +47,7 @@
                         </h:panelGroup>
 
                         <p:outputLabel value="Database Selection" />
-                        <h:panelGroup layout="block" class="d-flex">
+                        <h:panelGroup id="dbSel1" layout="block" class="d-flex">
                             <p:selectBooleanCheckbox
                                 value="#{dataAdministrationController.runOnMainDatabase}"
                                 class="mr-2"/>
@@ -58,6 +60,7 @@
 
                         <p:outputLabel value="DDL Content (small snippets only)" />
                         <p:inputTextarea
+                            id="ddlArea"
                             rows="6"
                             autoResize="false"
                             value="#{dataAdministrationController.allCreateStetements}"
@@ -68,7 +71,9 @@
 
                         <p:commandButton
                             value="Update Database"
-                            ajax="false"
+                            process="@this dbSel1 ddlArea"
+                            partialSubmit="true"
+                            update="@form :growl"
                             action="#{dataAdministrationController.createTablesAndFieldsForAllCreateStatements}" />
 
                         <p:outputLabel value="Execution Feedback" />
@@ -95,20 +100,26 @@
                             <h:outputLabel value="Missing Data Fields" class="mx-2"/>
                             <p:spacer height="2" width="20" ></p:spacer>
                             <p:commandButton
-                                ajax="false"
+                                process="@this dbSel2"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.checkMissingFields()}"
                                 value="Check Missing Fields"
                                 class="w-25"
                                 />
                             <p:commandButton
-                                ajax="false"
+                                process="@this dbSel2"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.checkMissingFieldsForced()}"
                                 value="Force Check (Bypass Wiki)"
                                 styleClass="ui-button-warning w-25 ml-2"
                                 title="Bypasses the wiki version shortcut and always scans all tables"
                                 />
                             <p:commandButton
-                                ajax="false"
+                                process="@this dbSel2 ddlArea"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.fixMissingFields()}"
                                 value="Fix Missing Fields"
                                 styleClass="ui-button-success w-25 ml-2"
@@ -117,7 +128,7 @@
                         </f:facet>
 
                         <p:outputLabel value="Database Selection" />
-                        <h:panelGroup layout="block" class="d-flex">
+                        <h:panelGroup id="dbSel2" layout="block" class="d-flex">
                             <p:selectBooleanCheckbox
                                 value="#{dataAdministrationController.runOnMainDatabase}"
                                 class="mr-2"/>
@@ -135,7 +146,9 @@
                         <h:panelGroup layout="block" class="d-flex align-items-center">
                             <p:commandButton
                                 value="Load Latest DDL from Wiki"
-                                ajax="false"
+                                process="@this"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.loadDdlFromWiki}"
                                 styleClass="ui-button-success mr-3"
                                 title="Server downloads the full DDL script from the wiki, so the table below can be picked without hand-pasting its CREATE TABLE statement"/>
@@ -147,7 +160,9 @@
                             <h:outputText value="#{dataAdministrationController.storedDdlVersion != null ? dataAdministrationController.storedDdlVersion : '(not set)'}" styleClass="me-3"/>
                             <p:commandButton
                                 value="Mark Schema as Current"
-                                ajax="false"
+                                process="@this"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.markSchemaAsCurrent()}"
                                 rendered="#{not empty dataAdministrationController.wikiDdlVersion}"
                                 styleClass="ui-button-success" />
@@ -185,7 +200,7 @@
                             <p:commandButton
                                 value="Use Selected Table's DDL"
                                 ajax="true"
-                                process="@this wikiTableSelect"
+                                process="@this wikiTableSelect" partialSubmit="true"
                                 update="createdSqlArea :growl"
                                 action="#{dataAdministrationController.loadCreateStatementForSelectedTable}"
                                 styleClass="ui-button-info"
@@ -203,11 +218,14 @@
                         <p:spacer ></p:spacer>
                         <p:commandButton
                             value="Generate Alter Statements"
-                            ajax="false"
+                            process="@this dbSel2 createdSqlArea"
+                            partialSubmit="true"
+                            update="@form :growl"
                             action="#{dataAdministrationController.generateAlterStatementFromCreateTableStatement}" ></p:commandButton>
 
                         <p:outputLabel value="SQL to Run" ></p:outputLabel>
                         <p:inputTextarea
+                            id="sqlArea2"
                             rows="6"
                             autoResize="false"
                             value="#{dataAdministrationController.suggestedSql}"
@@ -216,7 +234,9 @@
                         <p:spacer ></p:spacer>
                         <p:commandButton
                             value="RUN SQL"
-                            ajax="false"
+                            process="@this dbSel2 sqlArea2"
+                            partialSubmit="true"
+                            update="@form :growl"
                             action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
                         <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
@@ -247,7 +267,9 @@
                             <h:outputLabel value="Fix Missing AUTO_INCREMENT" class="mx-2"/>
                             <p:spacer height="2" width="20" ></p:spacer>
                             <p:commandButton
-                                ajax="false"
+                                process="@this dbSel3"
+                                partialSubmit="true"
+                                update="@form :growl"
                                 action="#{dataAdministrationController.fixMissingAutoIncrement()}"
                                 value="Fix AUTO_INCREMENT"
                                 styleClass="ui-button-success w-25 ml-2"
@@ -259,7 +281,7 @@
                         <p>A database restored from a dump can lose the AUTO_INCREMENT attribute on ID primary keys, which makes every INSERT into the affected table fail with MySQL error 1364 ("Field 'ID' doesn't have a default value") — including the login-audit insert, which blocks login itself. Click "Fix AUTO_INCREMENT" to scan and repair every affected table on the selected database(s) below.</p>
 
                         <p:outputLabel value="Database Selection" />
-                        <h:panelGroup layout="block" class="d-flex">
+                        <h:panelGroup id="dbSel3" layout="block" class="d-flex">
                             <p:selectBooleanCheckbox
                                 value="#{dataAdministrationController.runOnMainDatabase}"
                                 class="mr-2"/>
@@ -300,7 +322,7 @@
                         </f:facet>
 
                         <p:outputLabel value="Database Selection" />
-                        <h:panelGroup layout="block" class="d-flex">
+                        <h:panelGroup id="dbSel4" layout="block" class="d-flex">
                             <p:selectBooleanCheckbox
                                 value="#{dataAdministrationController.runOnMainDatabase}"
                                 class="mr-2"/>
@@ -313,6 +335,7 @@
 
                         <p:outputLabel value="SQL to Run" ></p:outputLabel>
                         <p:inputTextarea
+                            id="sqlArea4"
                             rows="6"
                             autoResize="false"
                             value="#{dataAdministrationController.suggestedSql}"
@@ -321,7 +344,9 @@
                         <p:spacer ></p:spacer>
                         <p:commandButton
                             value="RUN SQL"
-                            ajax="false"
+                            process="@this dbSel4 sqlArea4"
+                            partialSubmit="true"
+                            update="@form :growl"
                             action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
                         <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
