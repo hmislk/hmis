@@ -1396,6 +1396,16 @@ public class PharmacySaleForCashierController1 implements Serializable, Controll
         }
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -3588,6 +3598,9 @@ public class PharmacySaleForCashierController1 implements Serializable, Controll
             JsfUtil.addErrorMessage("Please select a patient");
             return;
         } else {
+            if (patientRetiredBlocksSettle()) {
+                return;
+            }
             Patient pt = savePatient();
             currentToken.setPatient(pt);
         }
@@ -3834,6 +3847,10 @@ public class PharmacySaleForCashierController1 implements Serializable, Controll
 
         // Stock validation successful - proceed with settlement using locked stocks
         try {
+            if (patientRetiredBlocksSettle()) {
+                billSettlingStarted = false;
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -4071,6 +4088,10 @@ public class PharmacySaleForCashierController1 implements Serializable, Controll
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -4717,6 +4738,10 @@ public class PharmacySaleForCashierController1 implements Serializable, Controll
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         calculateRatesForAllBillItemsInPreBill();

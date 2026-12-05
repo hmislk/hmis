@@ -697,6 +697,16 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
         editingQty = null;
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -2143,6 +2153,9 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
             JsfUtil.addErrorMessage("Please select a patient");
             return;
         } else {
+            if (patientRetiredBlocksSettle()) {
+                return;
+            }
             Patient pt = savePatient();
             currentToken.setPatient(pt);
         }
@@ -2332,6 +2345,10 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return null;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -2543,6 +2560,10 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -3177,6 +3198,10 @@ public class PharmacySaleController2 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         if (errorCheckForSaleBill()) {
