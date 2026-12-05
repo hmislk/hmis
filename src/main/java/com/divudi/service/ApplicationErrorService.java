@@ -1,12 +1,16 @@
 package com.divudi.service;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.core.entity.AppEmail;
 import com.divudi.core.entity.ApplicationError;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.ApplicationErrorFacade;
+import com.divudi.core.facade.EmailFacade;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -14,6 +18,7 @@ import javax.ejb.Schedule;
 import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
+import javax.inject.Inject;
 import javax.persistence.TemporalType;
 
 /**
@@ -28,8 +33,21 @@ public class ApplicationErrorService {
     /** Same user, page and exception inside this window count as one record. */
     public static final long REPEAT_WINDOW_MILLIS = 60_000L;
 
+    /** At most one support email in this time, for the whole application. */
+    public static final long EMAIL_INTERVAL_MILLIS = 60_000L;
+
+    /** Shared by all bean instances of this server. */
+    private static final AtomicLong LAST_EMAIL_QUEUED_AT = new AtomicLong(Long.MIN_VALUE);
+
     @EJB
     private ApplicationErrorFacade applicationErrorFacade;
+    @EJB
+    private EmailFacade emailFacade;
+    @Inject
+    private ConfigOptionApplicationController configOptionApplicationController;
+
+    /** Config key (short text, application scope) for the support address. Blank means no email. */
+    public static final String SUPPORT_EMAIL_KEY = "Error Report - Support Email Address";
 
     /**
      * Saves the error, or counts it on an existing row when the same user, page
@@ -136,6 +154,91 @@ public class ApplicationErrorService {
             }
             return ReportResult.FAILED;
         }
+    }
+
+    /**
+     * Saves (in its own transaction) one pending email to the support address
+     * that names the reference number only. The caller sends it after this
+     * method returns, so the row is committed before the async send runs.
+     * Returns the email, or null when none was saved. Does nothing when the config key is blank or not an address. Never
+     * throws: a failed email must not break the error page or the report.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public AppEmail queueSupportEmail(String referenceNo) {
+        boolean claimed = false;
+        long claimedAt = 0L;
+        long previous = Long.MIN_VALUE;
+        try {
+            String to = configOptionApplicationController.getShortTextValueByKeyReadOnly(SUPPORT_EMAIL_KEY, "");
+            if (!isUsableAddress(to) || referenceNo == null || referenceNo.trim().isEmpty()) {
+                return null;
+            }
+            claimedAt = System.currentTimeMillis();
+            previous = LAST_EMAIL_QUEUED_AT.get();
+            if (!tryClaimEmailSlot(LAST_EMAIL_QUEUED_AT, claimedAt)) {
+                LOGGER.log(Level.INFO, "Support email not queued: the limit of one per {0} seconds is reached", EMAIL_INTERVAL_MILLIS / 1000);
+                return null;
+            }
+            claimed = true;
+            AppEmail email = new AppEmail();
+            email.setCreatedAt(new Date());
+            email.setReceipientEmail(to.trim());
+            email.setMessageSubject(supportEmailSubject(referenceNo));
+            email.setMessageBody(supportEmailBody(referenceNo));
+            email.setSentSuccessfully(false);
+            email.setPending(true);
+            emailFacade.create(email);
+            return email;
+        } catch (Throwable t) {
+            if (claimed) {
+                releaseEmailSlot(LAST_EMAIL_QUEUED_AT, claimedAt, previous);
+            }
+            try {
+                LOGGER.log(Level.WARNING, "Could not queue the support email for an error report", t);
+            } catch (Throwable ignored) {
+                // nothing more can be done
+            }
+            return null;
+        }
+    }
+
+    /** True when an email may be queued at nowMillis, given the time of the last one. */
+    static boolean isEmailAllowed(long nowMillis, long lastMillis) {
+        return lastMillis == Long.MIN_VALUE || nowMillis - lastMillis >= EMAIL_INTERVAL_MILLIS || nowMillis < lastMillis;
+    }
+
+    /** Takes the slot with compareAndSet; only one of many concurrent callers wins. */
+    static boolean tryClaimEmailSlot(AtomicLong last, long nowMillis) {
+        long prev = last.get();
+        return isEmailAllowed(nowMillis, prev) && last.compareAndSet(prev, nowMillis);
+    }
+
+    /** Gives the slot back when the email was not saved; does nothing if a later claim replaced it. */
+    static void releaseEmailSlot(AtomicLong last, long claimedAt, long previous) {
+        last.compareAndSet(claimedAt, previous);
+    }
+
+    /** One address, no spaces, no line breaks or separators (blocks header injection). */
+    public static boolean isUsableAddress(String address) {
+        if (address == null) {
+            return false;
+        }
+        String a = address.trim();
+        return a.matches("[^\\s@,;<>\"]+@[^\\s@,;<>\"]+\\.[^\\s@,;<>\"]+");
+    }
+
+    public static String supportEmailSubject(String referenceNo) {
+        return "HMIS error report " + referenceNo;
+    }
+
+    public static String supportEmailBody(String referenceNo) {
+        return "<p>A user reported an error in the HMIS.</p>"
+                + "<p>Reference number: <b>" + escapeHtml(referenceNo.trim()) + "</b></p>"
+                + "<p>Open Administration &gt; Error Log and search for this reference number.</p>";
+    }
+
+    private static String escapeHtml(String v) {
+        return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     public enum ReportResult { REPORTED, ALREADY_REPORTED, FAILED }

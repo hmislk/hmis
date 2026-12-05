@@ -27,6 +27,15 @@ A print or settings dialog must use the **same** controller as the page or templ
 | --- | --- | --- | --- |
 | `Inward Charge Type for Service Items Without One` | Text (an `InwardChargeType` name) | `OperationTheatreCharges` | An inpatient service or investigation line whose item has no inward charge type (for example an OPD service billed from the theatre item list) counts in the interim and final bill under the bill item's own charge type if it has one, else under the charge type named here. Items that have a charge type are not moved. A blank or unknown name gives the default. New service bill items without a type store this type when settled. If you change the default later, old lines that have no stored type move to the new type, because they are resolved when read; lines stored at settle keep their stored type. See issue #26272. |
 
+## Client Portal Registration
+
+See [business rules](../feature/client-portal-registration-business-rule.md). Issue #25849.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Client Portal - Require Staff Approval of New Registrations` | Boolean | `false` | When `true`, a patient who registers on the portal (phone, email or kiosk) gets a Pending account. The patient can log in and sees the status and PHN only. Staff with the privilege `ClientPortalApproveRegistrations` approve or reject it from OPD, Approve Online Registrations. When `false`, the account is approved at once. Accounts made by staff are always approved. |
+| `Client Portal - Registration Form Extra Fields` | Text (comma-separated) | empty | Optional fields added to the new-patient form after Title, Name, Gender and Date of Birth. Allowed values: `nic`, `address`, `email`. |
+
 ## Pharmacy Transfer Issue
 
 | Key                                                              | Type      | Default | Description                                                                                             |
@@ -80,7 +89,8 @@ A print or settings dialog must use the **same** controller as the page or templ
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `OPD Billing - Clear Referring Doctor on New Bill`              | Boolean   | `true`  | When true, clears the referring doctor and referring institution when starting a new OPD bill. When false, the values are preserved across consecutive bills. |
-| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status` (which only controls the read-only status badge/toggle shown during patient registration). See issue #22311. |
+| `Save the Patient with Patient Status`                           | Boolean   | `false` | Shows the "Patient is Local / Patient is Foreigner" toggle in the patient details of OPD billing. It does not decide where the Local/Foreigner state is read or saved: on the OPD billing pages (pre-bill, tab pre-bill, OPD bill, OPD order, cashier settle) the state always comes from the patient record, and a change is saved on the patient (#26493). |
+| `Show Mark Foreigner and Mark Local Buttons in Billing`         | Boolean   | `true`  | Controls visibility of the Mark Foreigner / Mark Local buttons across OPD Billing, Channel Booking, Clinic Sessions, and Inward Service Bill screens. Independent of `Save the Patient with Patient Status`. See issue #22311. |
 | `OPD Bill Display Fee Breakdown - Five Five Custom 4`           | Boolean   | `false` | When `true`, the OPD 5x5 Custom 4 bill (`ezcomp/prints/five_five_opd_bill_custom_4.xhtml`) prints each item's fees as sub-rows under the item (fee name and amount; a staff fee shows the staff name; fees collected by the doctor show the collected-by-the-doctor note). When `false`, the item row only. Independent of `OPD Bill Display Fee Breakdown`, which is read by the 5x5 with-headings bill. |
 | `OPD Bill Print - Show Doctor Name on Fee Lines`                | Boolean   | `true`  | Applies only to bills whose `billTypeAtomic.serviceType` is `OPD` (OPD, batch, package, cancel and refund bills). Inward, collecting centre, agency, channelling and any bill with no `billTypeAtomic` always show the name, even when the same print component is used. When `true`, the fee breakdown line of a doctor fee and the "Collected by the Doctor" line show the doctor name. When `false`, both lines show the fee name instead ("Fee" or "Doctor fee" if the fee has no name): `<fee name> — Collected by the Doctor` and `<fee name>: collected by the doctor`. Amounts, totals and the Ref. Doctor line do not change. The OPD test is in each of `five_five_opd_bill_custom_4`, `five_five_paper_with_headings` (staff fee sub-row) and the shared `opd_fee_collected_by_doctor_note`. |
 
@@ -89,6 +99,18 @@ A print or settings dialog must use the **same** controller as the page or templ
 | Key                                                              | Type      | Default | Description                                                                                             |
 | ---------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------- |
 | `Inward Administrative Discharge - Require Nursing Discharge`   | Boolean   | `true`  | Controls whether `BhtSummeryController.checkDischargeTime()` requires `PatientEncounter.isNursingDischarged()` before allowing administrative discharge (the "Discharge" action on the Interim Bill) for room-charged admissions. Some hospitals do not use the nursing discharge workflow; setting this to `false` for those institutions lets administrative discharge proceed without it. See issue #22607. |
+
+## Inpatient Payment Warning
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inpatient Payment - Warn When Payment Is Less Than Patient Due` | Boolean | `false` | When `true`, a warning (never a stop) shows when the payment is less than the patient's due amount by 1.00 or more. It shows on Make a Payment only: under the Cash paying amount as it is changed, and after any payment is saved. The due is the final bill due that Make a Payment uses (the credit company share is never counted); it is read from the database. The warning clears when the BHT or the payment method changes. The action always completes. Shared check: `PatientDueWarning`. See issue #26403. |
+
+## Inward Combined Payment Receipt
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward - Show Combined Payment Receipt Button` | Boolean (application scope) | `false` | When `true`, the Inpatient Dashboard shows a "Combined Payment Receipt" button beside Make a Payment, for users with the `InwardDoctorPaymentAccess` privilege (the one that guards Make a Payment). It opens a printable A4 statement of the patient payments of that admission: deposits, payments and post-final-bill payments, with their refunds as minus, and the total paid. It is a report: no bill, no bill number, no payment row and no cash flow is written. Cancelled bills and cancellation bills are both left out, and credit company payments are never included. Bill types: `INWARD_DEPOSIT`, `INWARD_PAYMENT`, `POST_FINAL_BILL_INWARD_PAYMENT` and the `_REFUND` type of each. A bill is left out when its `cancelled` flag is set or a cancellation bill points at it. When `false` nobody sees the button. |
 
 ## Inward Professional Fees
 
@@ -106,8 +128,16 @@ Pages: Professional Payment - Inward (`inward/inward_bill_professional_payment.x
 | `Inward Doctor Payment Tabs - Paper is A4` | Boolean (application scope) | `true` | With the tabs on, prints each tab on A4. The Detailed tab uses the inward A4 voucher (BHT number and surgery). |
 | `Inward Doctor Payment Tabs - Paper is Five Five` | Boolean (application scope) | `false` | With the tabs on, prints each tab on 5x5 paper. |
 | `Inward Doctor Payment Tabs - Paper is POS` | Boolean (application scope) | `false` | With the tabs on, prints each tab on POS paper. |
+| `Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed` | Boolean (application scope) | `false` | With the tabs on, prints on 5x5 paper that already has the header: no header is printed and the text starts at `Inward Doctor Payment - Five Five Pre-Printed Top Offset`. Detailed and Individual tabs use the new inward components. See issue #26545. |
+| `Inward Doctor Payment Tabs - Paper is Five Five Blank` | Boolean (application scope) | `false` | With the tabs on, prints on blank 5x5 paper: the header is printed. See issue #26545. |
+| `Inward Doctor payment bill is a five five pre-printed paper.` | Boolean (application scope) | `false` | The same pre-printed paper with the tabs off (Print and Print Individual on the settle page, Print on the reprint page). |
+| `Inward Doctor payment bill is a five five blank paper.` | Boolean (application scope) | `false` | The same blank paper with the tabs off. |
+| `Inward Doctor Payment - Five Five Pre-Printed Top Offset` | Text (application scope) | `1.5in` | Space at the top of the pre-printed paper. Only a length in `in`, `mm` or `cm` is used (for example `2.5cm`, `63mm`, `1.5in`); any other value gives `1.5in`. The Settings dialog refuses a bad value. |
+| `Inward Doctor Payment - Five Five Signature Space` | Text (application scope) | `2cm` | Space above the signature lines on the pre-printed and blank 5x5 papers. Same allowed values as the top offset; any other value gives `2cm`. The existing A4, 5x5 and POS papers do not use it. |
 | `Hide the details on the Inward Doctor Payment Bill` | Boolean (application scope) | `false` | With the tabs on, hides the fee list on the A4 Detailed voucher. Inward copy of the OPD key `Hide the details on the OPD Doctor Payment Bill`. |
 | `Hide the Header Details on the Inward Doctor Payment 5x5 Bill` | Boolean (application scope) | `false` | With the tabs on, replaces the hospital header with a blank space on the 5x5 Detailed, Summarised and Summary vouchers. Inward copy of the OPD key `Hide the Header Details on the OPD Doctor Payment 5x5 Bill`. |
+
+**New 5x5 papers (#26545).** The paper keys are independent switches, like the existing ones, so a paper prints only when its key is on. `Paper is A4` is on by default, so **turn `Paper is A4` off** (Settings dialog, or the key) to print only the pre-printed or blank paper; if A4 stays on, the A4 voucher prints as well. The Settings dialog (tabs on) has a tick for each new paper and the two text values. Print Individual on the new papers prints one voucher per BHT with the columns BHT, patient, surgery and amount (a bill without a surgery prints an empty cell). The amounts are the same stored values as on the other papers. The new papers use new inward components in `resources/inward/bill` for all four tabs: `inward_staff_payment_five_five_voucher` (Detailed), `inward_staff_payment_five_five_summarised`, `inward_staff_payment_five_five_summary` and `inward_staff_payment_individual_five_five`. Each has the attribute `prePrinted`, prints the header only on the blank paper, and uses the top offset and signature space keys on every tab. The shared 5x5 components and the OPD components are not changed. The new components use tighter spacing between the lines (rules, title and totals) to save vertical space on the 5in page (the `.fiveinchbill` box is a fixed 13.5 cm high, so a long top offset can push the content past the page); the font size is not changed.
 
 The two inward Hide keys are in the Settings dialog of the settle page. The OPD keys no longer affect the inward tabs; OPD pages and the inward view with the tabs off print as before. The shared 5x5 Summarised and Summary vouchers take the key to read as the attribute `hideHeaderConfigKey` (default: the OPD key); the inward A4 and 5x5 vouchers take `hideDetailsConfigKey` / `hideHeaderConfigKey` (default: none, never hidden).
 
@@ -129,6 +159,7 @@ The two inward Hide keys are in the Settings dialog of the settle page. The OPD 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Inward Final Bill - Discount Comment Required` | Boolean (application scope) | `false` | When `true`, a discounted inpatient bill cannot be saved without a Discount Comment. On the Inward Final Bill page, **Save Final Bill** stops when the bill has any discount (item, charge type or bill level). On the Edit Provisional Bill page, **Save Bill** and **Settle Bill** stop when the Discount box is above zero. When `false` the comment is optional. The comment prints under the discount on the final bill. See issue #25699. |
+| `Inward Final Bill - Number Without Department Code and Shared Serial` | Boolean (application scope) | `false` | When `true`, a new inward final bill number prints as `INWFINAL/<serial>/<version>`, with no department code. One counter serves all admitting departments. On first use it starts at the highest per-department INWFINAL counter, so no printed number repeats. The Institution Bill No keeps its own counter. When `false`, the number is `<department code>/INWFINAL/<serial>/<version>` from a per-department counter. Old bills keep the number they printed. See issue #25696. |
 
 ## Inpatient Reports
 
@@ -288,6 +319,7 @@ Both keys are application-wide Booleans, default `false`. With both off, neither
 | `Inward Final Bill - Custom Bill 4 - Show Guardian` | Boolean | `true` | Shows the Guardian row on the Custom Bill 4 final bill print ("N/A" when no guardian). Set `false` to hide the row. |
 | `Inward Final Bill - Custom Bill 4 - Show Professional Speciality` | Boolean | `true` | Shows the professional's speciality in brackets after the doctor's name on the Custom Bill 4 final bill print. Set `false` to show only the doctor's name and amount. |
 | `Inward Final Bill - Custom Bill 4 - Prepared By Signature On Left` | Boolean | `false` | Swaps the signature lines on the Custom Bill 4 final bill print: Prepared by on the left, Patient/Guardian on the right. `false` keeps Patient/Guardian on the left. |
+| `Inward Final Bill - Custom Bill 4 - Show User Code At Prepared By` | Boolean | `false` | Shows the code of the user who created the bill (`WebUser` code) under "Prepared by" on the Custom 4 and Custom Bill 4 final bill prints, in place of the name. A user without a code shows the name as before. A bill without a creator shows an empty value. `false` prints the name. Print and reprint use the same components, so both follow the key. See issue #26546. |
 | `Inward Final Bill - Custom Bill 4 - Show Claimable Copies` | Boolean | `false` | Adds Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 4 layout, professional fees included) to the Final Bill and Final Bill Reprint pages. |
 | `Inward Final Bill - Custom Bill 4 - Show Not Claimable Copies` | Boolean | `false` | Adds Not Claimable Patient, Hospital and Duplicate copy buttons (Custom Bill 4 layout, without professional fees) and a Professional Fees copy button to the Final Bill and Final Bill Reprint pages. |
 
@@ -311,6 +343,7 @@ Issue #17491. One application-wide Double key per inward charge type, default `0
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Inward VAT Percentage - <InwardChargeType name()>` (e.g. `Inward VAT Percentage - RoomCharges`) | Double | `0` | VAT rate in percent for that charge type. The interim bill and the final bill get one extra "VAT" row (charge type `ComputedVAT`) equal to the sum, over charge types with a rate above 0, of the type's net after item and charge-type discounts × rate ÷ 100, each rounded to 2 decimals. The row counts in the total, net total and due, splits between credit company and patient like any charge, and on the final bill becomes a bill item with `BillItem.vat` set. The VAT row is already part of the bill totals; the bill-header fields `Bill.vat` and `Bill.vatPlusNetTotal` are left unchanged and are not an additional VAT amount. Charge types covered by an inpatient package's fixed price are not taxed. The key uses the enum name, not the label, so renaming a label never loses the rate. A blank, negative, malformed, non-finite or above-100 stored value counts as 0. The settings page rejects a rate above 100 with an error and keeps the stored rate. |
+| `Inward Charge Type Discountable - <InwardChargeType name()>` (e.g. `Inward Charge Type Discountable - RoomCharges`) | Boolean | `true` | Whether the bill-level discount of the Final Bill may fall on that charge type (issue #26527). Set it with the Discountable tick box on the Inward Charge Type Labels page; it applies to the whole instance, not to one admission. A type with no key is discountable, so nothing changes until a type is unticked. The bill-level discount is typed as an amount or as a percentage; a percentage is turned into an amount: percentage × the net of the discountable charge types (after item and charge-type discounts, before VAT), rounded to 2 decimals. The amount may not be more than that net; the Final Bill refuses a larger amount with a message. The discount is spread over the discountable rows in proportion to each row's net (the rule the VAT already used); a row that is not discountable gets no share, so its VAT base is not reduced. The computed VAT row is never discounted. The interim bill discount must follow the same rule. |
 
 Set the rate at: Administration → Manage Inpatient Services → tab Charge Type Labels → Manage Charge Type Labels → column "VAT %" (Save or Save All). The `ComputedVAT` row has no rate of its own. The existing `VAT` and `RoomChargesVAT` charge types keep their old meaning (manual services) and are not touched.
 
@@ -319,8 +352,20 @@ Set the rate at: Administration → Manage Inpatient Services → tab Charge Typ
 
 never change the meaning of an existing config key (no added/removed `!`, no new default). Hospitals store a value per key; create a new key whose name says what `true` does. CI `config-semantics-guard` fails PRs that do this.
 
+## Error page
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Error Report - Support Email Address` | Short text (application scope) | blank | One email address. When a user clicks Report Error on the error page, the system queues one email to this address. The email holds only the reference number (for example `ERR-2026-000123`) and tells support to open Administration > Error Log. It never holds the error message, stack trace, the user's note or patient data. Blank, or a value that is not one plain address, sends no email. A failed email never affects the error page or the report. The row is not created until an administrator adds it on the application options page. |
+
 ## Two-factor login
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users` | Boolean | `false` | When `true`, and both `Enable authenticator app two-factor login` and `Require authenticator app two-factor login for all users` are on, name-and-password logins (lab analysers, middleware, channelling API) are accepted only for accounts ticked as Service account on Manage User. When `false`, the "all users" switch does not affect those logins. See `developer_docs/deployment/two-factor-login-server-setup.md`. |
+
+## Loyalty Points
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Loyalty Points - Enabled` | Boolean | `false` | When `true`, OPD bills settled with a non-credit payment earn loyalty points for a patient who has a membership scheme with a rate set (Membership Administration, Loyalty Point Rates). The payment method Patient Points then spends points on OPD billing, and OPD cancel and return take back or return points. When `false`, nothing changes. See `developer_docs/billing/loyalty-points.md` and issue #25848. |
