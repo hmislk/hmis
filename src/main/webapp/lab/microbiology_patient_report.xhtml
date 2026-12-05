@@ -975,9 +975,37 @@
                                         return !!content &amp;&amp; window.getComputedStyle(content).display === 'none';
                                     }
 
+                                    // The organism Comment is a p:textEditor (Quill). PrimeFaces only builds
+                                    // it when it is visible; if its card was closed when the page or AJAX
+                                    // update drew it (e.g. after Save), it waits for a "shown" signal that
+                                    // p:panel never sends, so the user sees a bare, unusable toolbar.
+                                    // Build any such editor once its card is open.
+                                    function micRenderOrganismEditors(card) {
+                                        if (!card || !window.PrimeFaces || !PrimeFaces.getWidgetById) {
+                                            return;
+                                        }
+                                        card.querySelectorAll('.ui-texteditor').forEach(function (el) {
+                                            var w = PrimeFaces.getWidgetById(el.id);
+                                            if (w &amp;&amp; !w.editor &amp;&amp; typeof w.render === 'function') {
+                                                w.render();
+                                            }
+                                        });
+                                    }
+
+                                    // Run it now and again after the open slide has finished
+                                    function micRenderOrganismEditorsWhenOpen(card) {
+                                        micRenderOrganismEditors(card);
+                                        setTimeout(function () {
+                                            micRenderOrganismEditors(card);
+                                        }, 300);
+                                    }
+
                                     // Open / close one card through its PrimeFaces widget (instant = no slide)
                                     function micSetOrganismCollapsed(card, collapse, instant) {
                                         if (micIsOrganismCollapsed(card) === collapse) {
+                                            if (!collapse) {
+                                                micRenderOrganismEditorsWhenOpen(card);
+                                            }
                                             return;
                                         }
                                         var widget = (window.PrimeFaces &amp;&amp; PrimeFaces.getWidgetById) ? PrimeFaces.getWidgetById(card.id) : null;
@@ -997,6 +1025,9 @@
                                             if (toggler) {
                                                 toggler.click();
                                             }
+                                        }
+                                        if (!collapse) {
+                                            micRenderOrganismEditorsWhenOpen(card);
                                         }
                                     }
 
@@ -1116,6 +1147,7 @@
                                             // Every open / close starts the search afresh
                                             micClearAntibioticSearch(card);
                                             if (opened) {
+                                                micRenderOrganismEditorsWhenOpen(card);
                                                 document.querySelectorAll('.mic-organism-card').forEach(function (other) {
                                                     if (other !== card) {
                                                         micSetOrganismCollapsed(other, true, false);
