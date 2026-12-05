@@ -1,5 +1,7 @@
 package com.divudi.ws.common;
 
+import com.divudi.web.filter.ClientAddress;
+import com.divudi.web.filter.RequestLimiterSettings;
 import com.divudi.bean.common.ApiKeyController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.ApiKeyType;
@@ -71,6 +73,8 @@ public class ConfigResource {
     private HttpServletRequest servletRequest;
 
     private static final Logger LOGGER = Logger.getLogger(ConfigResource.class.getName());
+    /** Same "Trusted Proxy Addresses" option the request limiter uses. */
+    private static final RequestLimiterSettings REQUEST_LIMITER_SETTINGS = new RequestLimiterSettings();
 
     /**
      * Creates a new instance of ConfigResource
@@ -453,7 +457,7 @@ public class ConfigResource {
     /**
      * Writes one audit event for a change made through this API, the same way
      * the admin page does (AuditService.logAudit). The owner of the Config key
-     * is the user; the address is the connection address of the request. An
+     * is the user; the address is the real client address (behind a trusted proxy, from X-Real-IP). An
      * audit failure is logged by AuditService and never undoes or blocks the
      * change, as in the admin page.
      */
@@ -463,7 +467,8 @@ public class ConfigResource {
             Map<String, Object> after = o == null ? null
                     : ConfigApiAudit.state(key, scopeName(o), typeName(o), o.getOptionValue());
             WebUser owner = apiKeyController.resolveConfigKeyOwner(apiKey);
-            String ip = ConfigApiAudit.clientIp(servletRequest == null ? null : servletRequest.getRemoteAddr());
+            String ip = ConfigApiAudit.clientIp(servletRequest == null ? null
+                    : ClientAddress.resolve(servletRequest, REQUEST_LIMITER_SETTINGS.get().trustedProxies));
             auditService.logApiAudit(before, after, owner, ConfigApiAudit.ENTITY_TYPE,
                     ConfigApiAudit.trigger(before), o == null ? null : o.getId(), ip);
         } catch (Exception e) {
