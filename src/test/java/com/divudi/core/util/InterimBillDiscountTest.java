@@ -40,6 +40,14 @@ class InterimBillDiscountTest {
     }
 
     @Test
+    void amountIsStoredAtTwoDecimalsSoSaveAndSettleAgree() {
+        assertEquals(1000.0, InterimBillDiscount.amountToStore(1000.004), 0.0);
+        assertFalse(InterimBillDiscount.exceedsCharges(1000.0, 1000));
+        assertTrue(InterimBillDiscount.exceedsCharges(1000.01, 1000));
+        assertNull(InterimBillDiscount.amountToStore(0.004));
+    }
+
+    @Test
     void commentIsTrimmedAndEmptyBecomesNull() {
         assertEquals("approved by matron", InterimBillDiscount.cleanComment("  approved by matron "));
         assertNull(InterimBillDiscount.cleanComment("   "));

@@ -23,13 +23,26 @@ public final class InterimBillDiscount {
         return stored;
     }
 
+    /** An amount rounded to 2 decimals (half up), the precision of money on a bill. */
+    public static double roundToCents(double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return 0.0;
+        }
+        return java.math.BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
     /**
      * True when the discounts together are more than the charges before VAT.
-     * A small rounding margin is allowed.
+     * Both sides are compared at 2 decimals, so saving and settling use the same boundary.
      */
     public static boolean exceedsCharges(double itemDiscount, double chargeTypeDiscount,
             double billLevelDiscount, double chargesBeforeVat) {
-        return itemDiscount + chargeTypeDiscount + billLevelDiscount > chargesBeforeVat + 0.005;
+        return exceedsCharges(itemDiscount + chargeTypeDiscount + billLevelDiscount, chargesBeforeVat);
+    }
+
+    /** Same rule for an aggregate discount (item + charge type + bill level). */
+    public static boolean exceedsCharges(double totalDiscount, double chargesBeforeVat) {
+        return roundToCents(totalDiscount) > roundToCents(chargesBeforeVat);
     }
 
     /** Trimmed comment, cut to the column length; null when empty. */
@@ -44,8 +57,9 @@ public final class InterimBillDiscount {
         return t.length() > MAX_COMMENT_LENGTH ? t.substring(0, MAX_COMMENT_LENGTH) : t;
     }
 
-    /** What to store on the admission: null for no discount. */
+    /** What to store on the admission: the amount at 2 decimals; null for no discount. */
     public static Double amountToStore(double amount) {
-        return amount > 0 ? amount : null;
+        double cents = roundToCents(amount);
+        return cents > 0 ? cents : null;
     }
 }
