@@ -625,6 +625,8 @@
                                         </table>
                                     </h:panelGroup>
 
+                                    <!-- Add Organisms is hidden on an approved report, the same as Edit / Delete organism -->
+                                    <h:panelGroup rendered="#{not patientReportController.currentPatientReport.approved}">
                                     <p:divider align="center">
                                         <i class="fa-solid fa-bacterium me-1"></i>
                                         <b>Add Organisms</b>
@@ -651,6 +653,7 @@
                                             class="ui-button-success"
                                             action="#{patientReportController.addPatientReportGroupForMicrobiology()}">
                                         </p:commandButton>
+                                    </h:panelGroup>
                                     </h:panelGroup>
 
                                     <h:panelGroup layout="block" class="text-muted text-center py-2"
