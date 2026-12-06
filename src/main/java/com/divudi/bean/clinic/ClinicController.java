@@ -3414,6 +3414,13 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             }
         }
 
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        String retiredRefusal = retiredPatientRefusal(patient);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            settleSucessFully = false;
+            return;
+        }
         saveSelected(patient);
         // Capacity re-check and the booking insert must not interleave with another booking for the same session (#24929).
         try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(selectedSessionInstance)) {
@@ -8356,6 +8363,23 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         quickSearchPatientList = null;
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26631).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (patientFacade.isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     @Override
     public void saveSelected(Patient p) {
         if (patient == null) {
@@ -8401,6 +8425,11 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         String error = ChannelPatientValidationRules.validatePatientForSave(patient);
         if (error != null) {
             JsfUtil.addErrorMessage(error);
+            return;
+        }
+        String retiredRefusal = retiredPatientRefusal(patient);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
             return;
         }
         boolean isNew = patient.getId() == null;
