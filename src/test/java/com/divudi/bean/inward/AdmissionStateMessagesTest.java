@@ -32,4 +32,13 @@ public class AdmissionStateMessagesTest {
                 AdmissionStateMessages.discharged(null));
         assertTrue(AdmissionStateMessages.discharged(new Date(0)).contains(" at "));
     }
+
+    @Test
+    void blankPersonNameFallsBackToUserName() {
+        assertEquals("alice", AdmissionStateMessages.preferName(" ", "alice"));
+        assertEquals("alice", AdmissionStateMessages.preferName(null, "alice"));
+        assertEquals("Alice B", AdmissionStateMessages.preferName("Alice B", "alice"));
+        assertTrue(AdmissionStateMessages.finalBillSaved(
+                AdmissionStateMessages.preferName(" ", "alice"), null).contains(" by alice"));
+    }
 }

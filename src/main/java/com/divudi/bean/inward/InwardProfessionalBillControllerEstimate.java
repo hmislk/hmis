@@ -436,9 +436,12 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
         proEncounterComponent.setPatientEncounter(getBatchBill().getPatientEncounter());
         proEncounterComponent.setChildEncounter(getBatchBill().getProcedure());
         proEncounterComponent.setOrderNo(getProEncounterComponents().size() + 1);
-        getProEncounterComponents().add(proEncounterComponent);
+        EncounterComponent addedComponent = proEncounterComponent;
+        getProEncounterComponents().add(addedComponent);
 
         if (!saveSurgeryProfessionalChecked()) {
+            // Refused: take back only the component this attempt added; keep the input for a retry.
+            getProEncounterComponents().removeIf(c -> c == addedComponent);
             return;
         }
 

@@ -891,14 +891,21 @@ public class InwardProfessionalBillController implements Serializable {
 
         currentBillFee.setPatienEncounter(getCurrent().getPatientEncounter());
         currentBillFee.setOrderNo(getLstBillFees().size() + 1);
-        getLstBillFees().add(getCurrentBillFee());
+        BillFee addedFee = getCurrentBillFee();
+        getLstBillFees().add(addedFee);
 
         calTotals();
         //    clearBillItemValues();
 
         currentBillFee = null;
 
-        save();
+        if (!saveChecked()) {
+            // Refused: take back only the fee this attempt added and give the input back for a retry.
+            getLstBillFees().removeIf(f -> f == addedFee);
+            currentBillFee = addedFee;
+            calTotals();
+            return;
+        }
         freeOfChargeProfessionalPayment = false;
         feeCollectedByDoctorProfessionalPayment = false;
         //   JsfUtil.addSuccessMessage("Fee Added");
@@ -1019,8 +1026,13 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void save() {
+        saveChecked();
+    }
+
+    /** Same as {@link #save()}; returns false when the checks refused the save. */
+    boolean saveChecked() {
         if (errorCheck()) {
-            return;
+            return false;
         }
 
         saveBill();
@@ -1042,7 +1054,7 @@ public class InwardProfessionalBillController implements Serializable {
         printPreview = true;
 
         JsfUtil.addSuccessMessage("Bill Saved");
-
+        return true;
     }
 
     public void selectBatchBillListener() {

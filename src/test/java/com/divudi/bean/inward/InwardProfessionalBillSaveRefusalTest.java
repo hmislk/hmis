@@ -45,4 +45,15 @@ public class InwardProfessionalBillSaveRefusalTest {
         assertFalse(c.saveSurgeryProfessionalChecked());
         assertEquals(1, c.getProEncounterComponents().size());
     }
+
+    @Test
+    void saveCheckedReturnsFalseWhenRefused() {
+        InwardProfessionalBillController c = new InwardProfessionalBillController();
+        c.setInwardBean(new RefusingInwardBean());
+        Bill current = new BilledBill();
+        current.setPatientEncounter(new Admission());
+        c.setCurrent(current);
+
+        assertFalse(c.saveChecked());
+    }
 }
