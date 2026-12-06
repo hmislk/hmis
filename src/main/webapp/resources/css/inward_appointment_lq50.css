@@ -101,4 +101,14 @@
     .appointmentLq50 .d-flex {
         margin: 0 !important;
     }
+
+    /* The template (resources/template/template.xhtml, also template_without_menu and
+       template_channeling_tab_view) sets body { padding-bottom: 70px } for the fixed watermarks.
+       The print frame copies it, and it makes an empty second page. Remove it only in a print
+       that holds this bill. */
+    html:has(.appointmentLq50),
+    body:has(.appointmentLq50) {
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
+    }
 }
