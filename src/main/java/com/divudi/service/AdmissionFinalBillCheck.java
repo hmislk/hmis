@@ -66,14 +66,14 @@ public class AdmissionFinalBillCheck {
         }
         if (!Boolean.TRUE.equals(r[0])) {
             if (Boolean.TRUE.equals(r[4])) {
-                String motherUser = r[6] != null ? (String) r[6] : (String) r[7];
+                String motherUser = AdmissionStateMessages.preferName((String) r[6], (String) r[7]);
                 JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved(
                         (String) r[8], motherUser, (Date) r[5], step));
                 return true;
             }
             return false;
         }
-        String who = r[2] != null ? (String) r[2] : (String) r[3];
+        String who = AdmissionStateMessages.preferName((String) r[2], (String) r[3]);
         JsfUtil.addErrorMessage(message(who, (Date) r[1], step));
         return true;
     }

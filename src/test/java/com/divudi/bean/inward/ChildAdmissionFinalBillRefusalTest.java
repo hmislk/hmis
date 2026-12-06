@@ -138,6 +138,23 @@ public class ChildAdmissionFinalBillRefusalTest {
     }
 
     @Test
+    void roomStepMessageFallsBackToUserNameWhenPersonNameBlank() throws Exception {
+        Object[] r = changesRow(true);
+        r[6] = " ";
+        r[7] = "usr";
+        assertTrue(check(facadeReturning(r, false)).refuseAfterFinalBill(encounter(), "change the room"));
+        assertTrue(faces.messages.get(0).contains("saved by usr at "));
+        faces.messages.clear();
+        Object[] own = changesRow(false);
+        own[0] = true;
+        own[1] = new Date(0);
+        own[2] = "";
+        own[3] = "usr2";
+        assertTrue(check(facadeReturning(own, false)).refuseAfterFinalBill(encounter(), "change the room"));
+        assertTrue(faces.messages.get(0).contains("saved by usr2 at "));
+    }
+
+    @Test
     void roomStepAllowedWhenMotherNotFinalBilledOrNoParent() throws Exception {
         assertFalse(check(facadeReturning(changesRow(false), false)).refuseAfterFinalBill(encounter(), "x"));
         assertFalse(check(facadeReturning(changesRow(null), false)).refuseAfterFinalBill(encounter(), "x"));
