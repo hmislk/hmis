@@ -92,7 +92,7 @@
                             </div>
                         </div>
                         <p:panel header="Bill Fee Details" class="my-2">
-                            <p:dataTable value="#{billBeanController.fetchBillItems(billSearch.bill)}" var="bip21" emptyMessage="No Items" >
+                            <p:dataTable value="#{billBeanController.fetchBillItems(billSearch.bill)}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
                                 <p:column headerText="Bill No">
                                     <h:outputLabel value="#{bip21.referenceBill.deptId}" />
                                 </p:column>
@@ -126,7 +126,7 @@
                             rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
                             value="Settings"
                             icon="fas fa-cog"
-                            class="ui-button-secondary mx-1"
+                            class="ui-button-secondary"
                             type="button"
                             onclick="PF('opdDoctorPaymentReprintConfigDialog').show();" />
                         <p:commandButton
@@ -136,7 +136,7 @@
                             title="Page Configuration Management"
                             action="#{pageAdminController.navigateToPageAdmin('opd/professional_payments/payment_bill_reprint')}"
                             ajax="false"
-                            styleClass="ui-button-secondary ms-2" />
+                            styleClass="ui-button-secondary" />
                     </div>
 
                     <p:tabView id="tvBillFormats" dynamic="false">
@@ -158,6 +158,9 @@
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five paper.')}">
                                     <bi:staff_payment_five_five_paper_with_headings controller="#{billSearch}" bill="#{billSearch.bill}" duplicate="true" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
+                                    <bi:staff_payment_five_five_printed_paper controller="#{billSearch}" bill="#{billSearch.bill}" dup="true" variant="detailed"/>
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is POS paper')}">
                                     <bi:staff_payment_pos_detailed controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
@@ -183,6 +186,9 @@
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five paper.')}">
                                     <bi:staff_payment_five_five_summarised controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
                                 </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
+                                    <bi:staff_payment_five_five_printed_paper controller="#{billSearch}" bill="#{billSearch.bill}" dup="true" variant="summarised"/>
+                                </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is POS paper')}">
                                     <bi:staff_payment_pos_summarised controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
                                 </h:panelGroup>
@@ -206,6 +212,9 @@
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five paper.')}">
                                     <bi:staff_payment_five_five_summary controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
+                                    <bi:staff_payment_five_five_printed_paper controller="#{billSearch}" bill="#{billSearch.bill}" dup="true" variant="summary"/>
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is POS paper')}">
                                     <bi:staff_payment_pos_summary controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
@@ -231,6 +240,9 @@
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five paper.')}">
                                     <bi:staff_payment_individual_five_five controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is five five printed paper', false)}">
+                                    <bi:staff_payment_five_five_printed_paper controller="#{billSearch}" bill="#{billSearch.bill}" dup="true" variant="individual"/>
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('OPD Doctor payment bill is POS paper')}">
                                     <bi:staff_payment_individual_pos controller="#{billSearch}" bill="#{billSearch.bill}" dup="true"/>
@@ -278,6 +290,14 @@
                                                     value="#{pharmacyConfigController.opdDoctorPaymentFiveFivePaper}" />
                                                 <p:outputLabel for="opdDocPayReprintFiveFive" value="5x5 Paper Format" class="ms-2" />
                                                 <small class="form-text text-muted d-block">5x5 inch paper format with headings for OPD Doctor Payment voucher</small>
+                                            </div>
+
+                                            <div class="mb-3">
+                                                <p:selectBooleanCheckbox
+                                                    id="opdDocPayReprintFiveFivePrinted"
+                                                    value="#{pharmacyConfigController.opdDoctorPaymentFiveFivePrintedPaper}" />
+                                                <p:outputLabel for="opdDocPayReprintFiveFivePrinted" value="5x5 Printed Paper Format" class="ms-2" />
+                                                <small class="form-text text-muted d-block">5x5 voucher for pre-printed paper, no letterhead (turn the other formats off)</small>
                                             </div>
 
                                             <div class="mb-3">

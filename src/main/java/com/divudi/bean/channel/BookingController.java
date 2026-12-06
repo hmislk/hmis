@@ -1670,7 +1670,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 return;
             }
         }
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            settleSucessFully = false;
+            return;
+        }
         printingBill = saveBilledBill(reservedBooking);
 
         if (printingBill.getBillTypeAtomic().getBillFinanceType() == BillFinanceType.CASH_IN) {
@@ -1713,7 +1716,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 return null;
             }
         }
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            settleSucessFully = false;
+            return null;
+        }
         return saveBilledBillForPatientPortal();
     }
 

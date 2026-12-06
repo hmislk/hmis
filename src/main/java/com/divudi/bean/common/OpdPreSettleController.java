@@ -402,7 +402,26 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         return balance + creditLimitAbsolute;
     }
 
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = preBill == null ? null : preBill.getPatient();
+            if (patientFacade.isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
     private boolean errorCheckForSaleBill() {
+        if (patientRetiredOrUnchecked()) {
+            return true;
+        }
         if (getPaymentSchemeController().checkPaymentMethodError(paymentMethod, getPaymentMethodData())) {
             return true;
         }
@@ -995,6 +1014,10 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     }
 
     public void settleOpdBatchBill() {
+        // First step, before any write: the patient may have been merged after the pre-bill was made (#26631).
+        if (patientRetiredOrUnchecked()) {
+            return;
+        }
         editingQty = null;
         if (getPreBill().getPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Please select the payment method");
