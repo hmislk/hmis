@@ -683,6 +683,13 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         }
         if (selectedReceiveBill.getPatientEncounter() != null
                 && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
+            // Show the latest admission on the page (in memory only; nothing is saved).
+            PatientEncounter fresh = inwardBean.reloadAdmission(selectedReceiveBill.getPatientEncounter());
+            selectedReceiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
             return;
         }
         if (selectedReceiveBill.getPatientEncounter() != null

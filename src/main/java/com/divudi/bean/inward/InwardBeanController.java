@@ -2716,7 +2716,7 @@ public class InwardBeanController implements Serializable {
             return true;
         }
         if (Boolean.TRUE.equals(r[0])) {
-            String who = r[2] != null ? (String) r[2] : (String) r[3];
+            String who = AdmissionStateMessages.preferName((String) r[2], (String) r[3]);
             JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[1], "change charges"));
             return true;
         }
