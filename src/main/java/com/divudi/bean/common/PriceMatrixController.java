@@ -29,6 +29,7 @@ import com.divudi.core.entity.membership.PharmacyMemberShipDiscount;
 import com.divudi.core.entity.pharmacy.PharmaceuticalItem;
 import com.divudi.core.facade.PaymentSchemeDiscountFacade;
 import com.divudi.core.facade.PriceMatrixFacade;
+import com.divudi.service.FlatRateDiscountService;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -1318,6 +1319,10 @@ public class PriceMatrixController implements Serializable {
                 + " and i.paymentScheme=:m "
                 + " and i.paymentMethod=:p"
                 + " and i.department is null ";
+        if (paymentScheme != null && paymentScheme.isFlatRate()) {
+            // Channelling does not use flat rate ranges (#26591). The tick decides, also while the option is off.
+            sql += FlatRateDiscountService.NOT_A_FLAT_RATE_RANGE_JPQL;
+        }
 
         return (PaymentSchemeDiscount) getPriceMatrixFacade().findFirstByJpql(sql, hm);
 

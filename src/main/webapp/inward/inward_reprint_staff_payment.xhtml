@@ -97,7 +97,7 @@
                             </div>
                         </div>
                         <p:panel header="Bill Fee Details" class="my-2">
-                            <p:dataTable value="#{inwardSearch.billItems}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
+                            <p:dataTable id="dtReprintBillFees" value="#{inwardSearch.billItems}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
                                 <p:column headerText="Bill No">
                                     <h:outputLabel value="#{bip21.bill.deptId}" />
                                 </p:column>
@@ -125,7 +125,7 @@
                 </h:form>
 
                 <h:form rendered="#{!configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false)}">
-                    <p:commandButton icon="fas fa-print"
+                    <p:commandButton id="btnPrintVoucher" icon="fas fa-print"
                                      class="ui-button-info my-2"
                                      title="Print the payment voucher"
                                      value="Print">
