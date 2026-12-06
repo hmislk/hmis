@@ -305,9 +305,12 @@
                                 </div>
                             </h:panelGroup>
 
+                            <!-- Not printed on pre-printed paper, as on the other 5x5 pre-printed bills -->
+                            <h:panelGroup rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                             <div class="d-flex justify-content-center mt-3" style="font-size: 12px;">
                                 <h:outputLabel value="Powered by CareCode (Pvt) Ltd."/>
                             </div>
+                            </h:panelGroup>
 
                         </div>
                     </div>
