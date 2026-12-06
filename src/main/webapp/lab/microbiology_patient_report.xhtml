@@ -861,6 +861,7 @@
                                         value="Yes, Approve"
                                         icon="pi pi-check"
                                         styleClass="ui-button-success"
+                                        rendered="#{webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true and !patientReportController.currentPatientReport.approved}"
                                         onclick="PF('wvConfirmApproveReport').hide(); PF('wvApproveProcessing').show();"
                                         action="#{patientReportController.approvePatientReport()}"
                                         ajax="false"/>
@@ -903,6 +904,7 @@
                                         value="Yes, Cancel Approval"
                                         icon="pi pi-check"
                                         styleClass="ui-button-danger"
+                                        rendered="#{webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true}"
                                         onclick="PF('wvConfirmCancelApproval').hide(); PF('wvCancelApprovalProcessing').show();"
                                         action="#{patientReportController.reverseApprovalOfPatientReport()}"
                                         ajax="false"/>
@@ -987,7 +989,13 @@
                                         card.querySelectorAll('.ui-texteditor').forEach(function (el) {
                                             var w = PrimeFaces.getWidgetById(el.id);
                                             if (w &amp;&amp; !w.editor &amp;&amp; typeof w.render === 'function') {
-                                                w.render();
+                                                // render() is false while the editor is still hidden;
+                                                // then keep PrimeFaces' deferred render for later.
+                                                // Once built, remove it, or the card toggler builds
+                                                // the editor a second time.
+                                                if (w.render() &amp;&amp; PrimeFaces.removeDeferredRenders) {
+                                                    PrimeFaces.removeDeferredRenders(w.id);
+                                                }
                                             }
                                         });
                                     }
