@@ -246,6 +246,7 @@
                                                  process="@form"
                                                  update="@form :#{p:resolveFirstComponentWithId('growl',view).clientId}">
                                     <f:param name="flatRateSchemeId" value="#{flatRateRangeController.schemeId}" />
+                                    <f:param name="flatRateRangeId" value="#{flatRateRangeController.editingRangeId}" />
                                 </p:commandButton>
                                 <p:commandButton id="btnClearRange"
                                                  value="Clear"

@@ -285,16 +285,12 @@ public class PaymentSchemeController implements Serializable {
         }
 
         if (getCurrent().getId() != null && getCurrent().getId() > 0) {
-            if (configOptionApplicationController.getBooleanValueByKey(FlatRateDiscountService.FLAT_RATE_ENABLED_KEY, false)) {
-                // Retires the ranges of the scheme when the Flat Rate tick is removed.
-                int retiredRanges = flatRateDiscountService.updateScheme(paymentScheme, getSessionController().getLoggedUser());
-                JsfUtil.addSuccessMessage("Updated Successfully.");
-                if (retiredRanges > 0) {
-                    JsfUtil.addSuccessMessage("Flat Rate was removed from the scheme. Ranges removed: " + retiredRanges);
-                }
-            } else {
-                getFacade().edit(paymentScheme);
-                JsfUtil.addSuccessMessage("Updated Successfully.");
+            // Retires the ranges of the scheme when the Flat Rate tick is removed. This also applies while the
+            // option is off: the screen can still hold an untick that was made while it was on (#26591).
+            int retiredRanges = flatRateDiscountService.updateScheme(paymentScheme, getSessionController().getLoggedUser());
+            JsfUtil.addSuccessMessage("Updated Successfully.");
+            if (retiredRanges > 0) {
+                JsfUtil.addSuccessMessage("Flat Rate was removed from the scheme. Ranges removed: " + retiredRanges);
             }
         } else {
             paymentScheme.setCreatedAt(new Date());

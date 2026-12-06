@@ -514,14 +514,33 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
         }
 
         // Ensure discounts reflect current payment scheme before building the bill
-        schemeDiscountWithheld = false;
-        recalculateDiscountsForAll();
-        calTotal();
-        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        String minimumBillValueNotice;
+        try {
+            schemeDiscountWithheld = false;
+            recalculateDiscountsForAll();
+            calTotal();
+            minimumBillValueNotice = applySchemeMinimumBillValue();
+        } catch (RuntimeException e) {
+            // Release the latch, or every later Settle click is ignored (#26591).
+            LOGGER.log(Level.SEVERE, "Could not work out the discount at settle", e);
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("Could not work out the discount. The bill is not settled. Please try again.");
+            return null;
+        }
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             billSettlingStarted = false;
             JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
+            return null;
+        }
+
+        // The totals worked out above can be higher than the ones checked at the start (#26591).
+        if (paymentMethod == PaymentMethod.Cash
+                && getPreBill().getNetTotal() - cashPaid > 0.005
+                && configOptionApplicationController.getBooleanValueByKey(
+                        "Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)) {
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("Tendered amount is less than net total.");
             return null;
         }
 

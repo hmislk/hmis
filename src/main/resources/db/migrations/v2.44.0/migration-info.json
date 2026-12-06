@@ -14,5 +14,8 @@
   "migrationSteps": [
     {"description": "Add the nullable FLATRATE column to PAYMENTSCHEME"}
   ],
-  "rollbackNotes": ["rollback.sql drops the column and the Flat Rate ticks saved on schemes."]
+  "rollbackNotes": [
+    "Stop the application, run rollback.sql, then start the previous build.",
+    "rollback.sql retires the flat rate ranges, then drops the column and the Flat Rate ticks saved on schemes."
+  ]
 }

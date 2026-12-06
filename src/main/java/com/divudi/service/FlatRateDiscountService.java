@@ -34,15 +34,15 @@ import javax.inject.Inject;
  * scale).
  *
  * Each range is a {@link PaymentSchemeDiscount} row that has only the scheme, the
- * payment method, the limits and the percentage: no department, site,
+ * payment method, the limits and the percentage: no bill type, department, site,
  * institution, credit company, category or item. A range covers a gross total
  * above {@code fromPrice}, up to and including {@code toPrice}. A range with no
  * upper limit is stored with {@code toPrice} 0, the default of the column; null
  * is read the same way. So 1000-3000 and 3000-5000 follow each other without a
  * gap, and a total that no range covers gets no discount.
  *
- * Billing screens, the discount rate administration and the API use this one
- * service, so they all agree on which rows are the ranges.
+ * Billing screens and the discount rate administration use this one service, so
+ * they agree on which rows are the ranges. The API (#26593) must use it too.
  */
 @Stateless
 public class FlatRateDiscountService {
@@ -57,6 +57,7 @@ public class FlatRateDiscountService {
     private static final String FLAT_RATE_ROWS_JPQL = "select i from PaymentSchemeDiscount i"
             + " where i.retired=false"
             + " and i.paymentScheme=:scheme"
+            + " and i.billType is null"
             + " and i.membershipScheme is null"
             + " and i.department is null"
             + " and i.toInstitution is null"
@@ -77,7 +78,8 @@ public class FlatRateDiscountService {
      * target and so drops the flat rate ranges. It is the opposite of the
      * target conditions of {@link #FLAT_RATE_ROWS_JPQL}; change both together.
      */
-    public static final String NOT_A_FLAT_RATE_RANGE_JPQL = " and (i.membershipScheme is not null"
+    public static final String NOT_A_FLAT_RATE_RANGE_JPQL = " and (i.billType is not null"
+            + " or i.membershipScheme is not null"
             + " or i.toInstitution is not null"
             + " or i.institution is not null"
             + " or i.creditCompany is not null"

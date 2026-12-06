@@ -102,6 +102,8 @@ public class FlatRateRangeController implements Serializable {
         if (!isChangeAllowed() || !isSchemeOnScreenSelected()) {
             return;
         }
+        // The range to change comes with the form: another browser tab can have opened another range.
+        editingRangeId = requestId("flatRateRangeId");
         boolean isNew = editingRangeId == null;
         String error = flatRateDiscountService.saveFlatRateRange(paymentSchemeController.getCurrent(), paymentMethod,
                 editingRangeId, fromAmount, toAmount, percentage, sessionController.getLoggedUser());
@@ -192,6 +194,10 @@ public class FlatRateRangeController implements Serializable {
 
     public List<PaymentSchemeDiscount> getRanges() {
         return ranges;
+    }
+
+    public Long getEditingRangeId() {
+        return editingRangeId;
     }
 
     public boolean isEditing() {

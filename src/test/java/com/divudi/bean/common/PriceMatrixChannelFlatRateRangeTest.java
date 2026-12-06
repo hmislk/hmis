@@ -59,7 +59,7 @@ class PriceMatrixChannelFlatRateRangeTest {
         scheme.setFlatRate(true);
         String jpql = lookupFor(scheme);
         assertTrue(jpql.startsWith(LOOKUP_OF_OTHER_SCHEMES + " and ("));
-        for (String field : new String[]{"membershipScheme", "toInstitution", "institution",
+        for (String field : new String[]{"billType", "membershipScheme", "toInstitution", "institution",
             "creditCompany", "category", "item"}) {
             assertTrue(jpql.contains("i." + field + " is not null"), field);
         }
