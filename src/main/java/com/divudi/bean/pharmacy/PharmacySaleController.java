@@ -2832,9 +2832,6 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             JsfUtil.addErrorMessage("Please select a patient");
             return;
         } else {
-            if (patientRetiredBlocksSettle()) {
-                return;
-            }
             Patient pt = savePatient();
             currentToken.setPatient(pt);
         }
