@@ -682,6 +682,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
             return;
         }
         if (selectedReceiveBill.getPatientEncounter() != null
+                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
+            return;
+        }
+        if (selectedReceiveBill.getPatientEncounter() != null
                 && selectedReceiveBill.getPatientEncounter().isNursingDischarged()) {
             JsfUtil.addErrorMessage("Cannot return medicines: nursing discharge has already been confirmed for this patient.");
             return;
@@ -689,10 +693,6 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         if (selectedReceiveBill.getPatientEncounter() != null
                 && selectedReceiveBill.getPatientEncounter().isDischarged()) {
             JsfUtil.addErrorMessage("Sorry, patient is discharged.");
-            return;
-        }
-        if (selectedReceiveBill.getPatientEncounter() != null
-                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
             return;
         }
 
