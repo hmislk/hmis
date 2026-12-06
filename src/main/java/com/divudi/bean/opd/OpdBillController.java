@@ -2939,7 +2939,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (getBatchBill() != null && getBatchBill().getId() != null) {
                 loyaltyPointService.linkRedeemToBill(pointsTake, getBatchBill());
             } else {
-                loyaltyPointService.undoRedeem(pointsTake);
+                loyaltyPointService.undoRedeemWithRetry(pointsTake);
             }
         } catch (RuntimeException e) {
             java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
@@ -2957,14 +2957,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (!loyaltyPointService.isEnabled() || patientEncounter != null || getPatient() == null) {
                 return;
             }
-            long total = 0L;
-            for (Bill b : getBills()) {
-                total += loyaltyPointService.earnForBill(b, getPatient(), paymentMethod,
-                        sessionController.getLoggedUser(), sessionController.getDepartment(),
-                        sessionController.getInstitution());
+            // Runs after the bills are saved and committed. The service retries a deadlock once in
+            // a new transaction and goes on with the next bill after a failure.
+            LoyaltyPointService.EarnResult result = loyaltyPointService.earnForBills(getBills(), getPatient(),
+                    paymentMethod, sessionController.getLoggedUser(), sessionController.getDepartment(),
+                    sessionController.getInstitution());
+            if (result.getPoints() > 0) {
+                JsfUtil.addSuccessMessage(result.getPoints() + " loyalty points earned.");
             }
-            if (total > 0) {
-                JsfUtil.addSuccessMessage(total + " loyalty points earned.");
+            if (result.getMessage() != null) {
+                JsfUtil.addErrorMessage(result.getMessage());
             }
         } catch (RuntimeException e) {
             java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,

@@ -23,8 +23,10 @@ import com.divudi.core.facade.PersonFacade;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.persistence.LockModeType;
@@ -134,10 +136,11 @@ public class PatientMergeService {
         }
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
         // Refuse before any row moves when the kept patient would go below zero points
-        checkLoyaltyUnmerge(primary, secondary, affected);
+        List<Long> linkedLoyaltyIds = checkLoyaltyUnmerge(primary, secondary, affected);
         for (PatientMergeAffectedRecord ar : affected) {
             restorePatientReference(ar);
         }
+        moveLinkedLoyaltyRowsBack(primary, secondary, linkedLoyaltyIds);
 
         // Restore primary demographics from snapshot (undo any null-fill that was applied)
         restorePatientFromSnapshot(primary, mergeRecord.getPrimarySnapshotJson());
@@ -274,13 +277,80 @@ public class PatientMergeService {
     }
 
     /**
+     * Refusal message when moving the points back would leave either patient with less than
+     * zero points; null when it is fine.
+     */
+    public static String unmergeLoyaltyRefusal(long keptBalance, long secondaryBalance, long movedPoints) {
+        String kept = unmergeLoyaltyRefusal(keptBalance, movedPoints);
+        if (kept != null) {
+            return kept;
+        }
+        if (secondaryBalance + movedPoints < 0) {
+            return "Unmerge cannot finish. The merged-away patient would have less than zero Patient Points,"
+                    + " because a bill of that patient was cancelled or returned after the merge."
+                    + " The patients stay merged.";
+        }
+        return null;
+    }
+
+    /** Most rounds when the rows that reverse a row are followed (a reversal of a reversal). */
+    private static final int MAX_LINK_HOPS = 5;
+
+    /**
+     * Ids of the rows on the kept patient that reverse a recorded row, directly or through
+     * other such rows (bounded). Such a row was written after the merge, on the kept
+     * patient, for a bill of the merged-away patient: an earn cancel, an earn return, or a
+     * redeem cancel or return. They move back with the rows they reverse. Locking read.
+     * The points of the rows are added to the first element of the sum array.
+     */
+    private List<Long> linkedRowsOnKept(Patient primary, List<Long> recordedIds, long[] sum) {
+        List<Long> linked = new ArrayList<>();
+        Set<Long> seen = new HashSet<>(recordedIds);
+        List<Long> frontier = new ArrayList<>(recordedIds);
+        for (int hop = 0; hop < MAX_LINK_HOPS && !frontier.isEmpty(); hop++) {
+            Map<String, Object> p = new HashMap<>();
+            p.put("kept", primary);
+            p.put("lids", frontier);
+            List<Long> next = new ArrayList<>();
+            List<LoyaltyPointEntry> rows = loyaltyPointEntryFacade.findByJpqlWithLock(
+                    "select e from LoyaltyPointEntry e where e.patient = :kept and e.reversedEntry.id in :lids",
+                    p, LockModeType.PESSIMISTIC_READ);
+            if (rows != null) {
+                for (LoyaltyPointEntry e : rows) {
+                    if (e.getId() != null && seen.add(e.getId())) {
+                        linked.add(e.getId());
+                        next.add(e.getId());
+                        sum[0] += e.getPoints();
+                    }
+                }
+            }
+            frontier = next;
+        }
+        return linked;
+    }
+
+    /** Moves the rows that reverse a recorded row back with it; guarded by the current patient. */
+    void moveLinkedLoyaltyRowsBack(Patient primary, Patient secondary, List<Long> linkedIds) {
+        if (linkedIds == null || linkedIds.isEmpty()) {
+            return;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("old", secondary);
+        params.put("current", primary);
+        params.put("ids", linkedIds);
+        loyaltyPointEntryFacade.updateByJpql(
+                "update LoyaltyPointEntry e set e.patient = :old where e.id in :ids and e.patient = :current", params);
+    }
+
+    /**
      * The caller has locked both patients (lockBothPatients). Checks that the kept patient
-     * keeps a balance of zero or more after the recorded points rows move
-     * back. Nothing is changed here.
+     * keeps a balance of zero or more after the recorded points rows, and the rows that
+     * reverse them, move back. Nothing is changed here.
      *
+     * @return ids of the rows on the kept patient that reverse a recorded row (they move back too)
      * @throws PatientMergeException when the check fails
      */
-    void checkLoyaltyUnmerge(Patient primary, Patient secondary, List<PatientMergeAffectedRecord> affected) {
+    List<Long> checkLoyaltyUnmerge(Patient primary, Patient secondary, List<PatientMergeAffectedRecord> affected) {
         List<Long> ids = new ArrayList<>();
         for (PatientMergeAffectedRecord ar : affected) {
             if ("LoyaltyPointEntry".equals(ar.getEntityClass()) && ar.getEntityId() != null) {
@@ -288,17 +358,17 @@ public class PatientMergeService {
             }
         }
         if (ids.isEmpty()) {
-            return;
+            return new ArrayList<>();
         }
         // Locking reads: they see rows committed before the patient locks were taken.
         Map<String, Object> recorded = new HashMap<>();
         recorded.put("ids", ids);
-        long movedPoints = 0L;
+        long[] moved = new long[1];
         long awayCount = 0L;
         for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
                 "select e from LoyaltyPointEntry e where e.id in :ids", recorded, LockModeType.PESSIMISTIC_READ)) {
             if (e.getPatient() != null && primary.getId().equals(e.getPatient().getId())) {
-                movedPoints += e.getPoints();
+                moved[0] += e.getPoints();
             } else {
                 awayCount++;
             }
@@ -307,6 +377,7 @@ public class PatientMergeService {
             throw new PatientMergeException("Unmerge cannot finish. Some Patient Points of this merge were moved by a later merge."
                     + " Unmerge the later merge first.");
         }
+        List<Long> linked = linkedRowsOnKept(primary, ids, moved);
         Map<String, Object> bal = new HashMap<>();
         bal.put("pri", primary);
         long keptBalance = 0L;
@@ -314,10 +385,18 @@ public class PatientMergeService {
                 "select e from LoyaltyPointEntry e where e.patient = :pri", bal, LockModeType.PESSIMISTIC_READ)) {
             keptBalance += e.getPoints();
         }
-        String refusal = unmergeLoyaltyRefusal(keptBalance, movedPoints);
+        Map<String, Object> secBal = new HashMap<>();
+        secBal.put("sec", secondary);
+        long secondaryBalance = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.patient = :sec", secBal, LockModeType.PESSIMISTIC_READ)) {
+            secondaryBalance += e.getPoints();
+        }
+        String refusal = unmergeLoyaltyRefusal(keptBalance, secondaryBalance, moved[0]);
         if (refusal != null) {
             throw new PatientMergeException(refusal);
         }
+        return linked;
     }
 
     private List<Long> collectIds(String entityName, Patient secondary) {

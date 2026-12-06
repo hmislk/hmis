@@ -34,8 +34,13 @@ import java.util.Map;
 import javax.persistence.TemporalType;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.annotation.Resource;
 import javax.ejb.EJB;
+import javax.ejb.SessionContext;
 import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
+import java.util.function.LongSupplier;
 import javax.inject.Inject;
 
 /**
@@ -68,7 +73,18 @@ public class LoyaltyPointService {
     private BillFacade billFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
+    @Resource
+    private SessionContext sessionContext;
 
+    /**
+     * The business proxy of this bean: a call through it starts the transaction of the called
+     * method. A call on "this" does not. Outside a container (unit tests) this is the bean itself.
+     */
+    LoyaltyPointService self() {
+        return sessionContext == null ? this : sessionContext.getBusinessObject(LoyaltyPointService.class);
+    }
+
+    /** Reads the configuration cache (no database read), so it is cheap to call often. */
     public boolean isEnabled() {
         return configOptionApplicationController.getBooleanValueByKey(ENABLED_KEY, false);
     }
@@ -183,6 +199,97 @@ public class LoyaltyPointService {
         return earnAfterBillLock(bill, patient, creater, department, institution);
     }
 
+    /** Points earned and the message for the cashier when a bill needs a check. */
+    public static class EarnResult {
+
+        private final long points;
+        private final String message;
+
+        public EarnResult(long points, String message) {
+            this.points = points;
+            this.message = message;
+        }
+
+        public long getPoints() {
+            return points;
+        }
+
+        /** Null when every bill was handled. */
+        public String getMessage() {
+            return message;
+        }
+    }
+
+    /**
+     * Earns points for each bill of a settle. Each bill is its own transaction. When the
+     * database stops an earn because of a deadlock or lock wait, the earn runs once more in a
+     * new transaction. A second failure logs SEVERE, sets the message "points need a check",
+     * and the next bills still run. Never throws.
+     *
+     * Where the retry runs: here, with no transaction of its own (NOT_SUPPORTED), and the
+     * controller calls it after the bill save has returned, so the bills are committed
+     * before any earn starts. A retry is never inside the bill save: a later failure of the
+     * bill save cannot leave an earn row for a bill that was rolled back.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public EarnResult earnForBills(List<Bill> bills, Patient patient, PaymentMethod paymentMethod,
+            WebUser creater, Department department, Institution institution) {
+        long total = 0L;
+        boolean failed = false;
+        if (bills != null) {
+            for (Bill b : bills) {
+                try {
+                    total += withRetry(() -> self().earnForBill(b, patient, paymentMethod, creater, department, institution));
+                } catch (RuntimeException e) {
+                    failed = true;
+                    LOGGER.log(Level.SEVERE, "Loyalty points were not earned. Bill " + (b == null ? null : b.getId()), e);
+                }
+            }
+        }
+        return new EarnResult(total, failed
+                ? "Some loyalty points were not earned. The points need a check. Please inform the administrator."
+                : null);
+    }
+
+    /**
+     * Runs the call; when it fails with a deadlock or lock wait, runs it once more. Each call
+     * must start its own transaction (call through self()), and this method must have none.
+     */
+    long withRetry(LongSupplier call) {
+        try {
+            return call.getAsLong();
+        } catch (RuntimeException first) {
+            if (!isRetryable(first)) {
+                throw first;
+            }
+            LOGGER.log(Level.WARNING, "Loyalty step stopped by the database; running it once more.", first);
+            return call.getAsLong();
+        }
+    }
+
+    /**
+     * True when the cause chain holds a deadlock (SQL state 40001, MySQL error 1213), a lock wait
+     * timeout (MySQL error 1205) or a lock failure of the persistence layer.
+     */
+    static boolean isRetryable(Throwable t) {
+        int depth = 0;
+        while (t != null && depth++ < 30) {
+            if (t instanceof java.sql.SQLException) {
+                java.sql.SQLException se = (java.sql.SQLException) t;
+                if ("40001".equals(se.getSQLState()) || se.getErrorCode() == 1213 || se.getErrorCode() == 1205
+                        || t instanceof java.sql.SQLTransactionRollbackException) {
+                    return true;
+                }
+            }
+            if (t instanceof javax.persistence.PessimisticLockException
+                    || t instanceof javax.persistence.LockTimeoutException) {
+                return true;
+            }
+            t = t.getCause() == t ? null : t.getCause();
+        }
+        return false;
+    }
+
     long earnAfterBillLock(Bill bill, Patient patient, WebUser creater,
             Department department, Institution institution) {
         if (patient.getPerson().getMembershipScheme() == null
@@ -272,6 +379,7 @@ public class LoyaltyPointService {
      * gives back the points the bill spent. Never throws; returns a message for
      * the cashier when a step failed, else null.
      */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public String reverseOnCancel(Bill original, Bill cancellationBill, WebUser creater,
             Department department, Institution institution) {
         String earnMessage = reverseEarnedOnCancel(original, cancellationBill, creater, department, institution);
@@ -280,13 +388,14 @@ public class LoyaltyPointService {
     }
 
     /** Takes back the points the cancelled bill earned. Never throws. */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public String reverseEarnedOnCancel(Bill original, Bill cancellationBill, WebUser creater,
             Department department, Institution institution) {
         if (!isEnabled() || original == null || cancellationBill == null) {
             return null;
         }
         try {
-            takeBackOnCancel(original, cancellationBill, creater, department, institution);
+            withRetry(() -> self().takeBackOnCancel(original, cancellationBill, creater, department, institution));
             return null;
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Loyalty points step failed on cancel. Bill " + original.getId(), e);
@@ -299,6 +408,7 @@ public class LoyaltyPointService {
      * Gives back the points the cancelled bill spent, when the refund is paid
      * in points. Pay by another method gives no points back. Never throws.
      */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public String reverseRedeemedOnCancel(Bill original, Bill cancellationBill, WebUser creater,
             Department department, Institution institution) {
         if (!isEnabled() || original == null || cancellationBill == null
@@ -306,8 +416,8 @@ public class LoyaltyPointService {
             return null;
         }
         try {
-            returnRedeemed(original, cancellationBill, cancellationBill.getNetTotal(), true,
-                    creater, department, institution);
+            withRetry(() -> self().returnRedeemed(original, cancellationBill, cancellationBill.getNetTotal(), true,
+                    creater, department, institution));
             return null;
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Loyalty points step failed on cancel. Bill " + original.getId(), e);
@@ -334,6 +444,7 @@ public class LoyaltyPointService {
      * gives back the points. A refund paid by another method gives no points
      * back. Never throws; returns a message when a step failed, else null.
      */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public String reverseOnReturn(Bill original, Bill refundBill, double returnedValue, WebUser creater,
             Department department, Institution institution) {
         if (!isEnabled() || original == null || refundBill == null) {
@@ -341,7 +452,7 @@ public class LoyaltyPointService {
         }
         String message = null;
         try {
-            takeBackOnReturn(original, refundBill, returnedValue, creater, department, institution);
+            withRetry(() -> self().takeBackOnReturn(original, refundBill, returnedValue, creater, department, institution));
         } catch (RuntimeException e) {
             LOGGER.log(Level.SEVERE, "Loyalty take-back failed on return. Bill " + original.getId(), e);
             message = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
@@ -349,7 +460,7 @@ public class LoyaltyPointService {
         }
         if (refundBill.getPaymentMethod() == PaymentMethod.PatientPoints) {
             try {
-                returnRedeemed(original, refundBill, returnedValue, false, creater, department, institution);
+                withRetry(() -> self().returnRedeemed(original, refundBill, returnedValue, false, creater, department, institution));
             } catch (RuntimeException e) {
                 LOGGER.log(Level.SEVERE, "Loyalty give-back failed on return. Bill " + original.getId(), e);
                 String second = "The refund is saved, but the loyalty points need a check: " + e.getMessage()
@@ -434,7 +545,8 @@ public class LoyaltyPointService {
         // The bill patient lock comes first, so the reads after it see committed rows, and all
         // take-backs of one bill lock the bill patient first, so they run one after the other.
         lockPatient(original.getPatient());
-        Patient owner = lockHolderOfRow(original.getPatient(), rowOf(original, LoyaltyEntryType.EARN));
+        LoyaltyPointEntry earnRow = rowOf(original, LoyaltyEntryType.EARN);
+        Patient owner = lockHolderOfRow(original.getPatient(), earnRow);
         boolean moved = owner != original.getPatient();
         long takeBack = takeBackPoints(original, billValue, returnedValue);
         if (takeBack <= 0) {
@@ -445,7 +557,7 @@ public class LoyaltyPointService {
             throw new LoyaltyPointException("The patient has not enough loyalty points to take back. Needed "
                     + takeBack + ", balance " + balance + ".");
         }
-        writeRow(owner, original, referenceBill, type, 0 - takeBack, creater, department, institution, null);
+        writeRow(owner, original, referenceBill, type, 0 - takeBack, creater, department, institution, null, earnRow);
         return takeBack;
     }
 
@@ -481,6 +593,18 @@ public class LoyaltyPointService {
         entryFacade.edit(entry);
     }
 
+    /**
+     * undoRedeem with one retry after a deadlock or lock wait, each try in a new transaction.
+     * Call it after the failed bill save returned, with no caller transaction.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void undoRedeemWithRetry(LoyaltyPointEntry entry) {
+        withRetry(() -> {
+            self().undoRedeem(entry);
+            return 0L;
+        });
+    }
+
     /** Gives back points that were taken for a bill that was not saved. */
     public void undoRedeem(LoyaltyPointEntry entry) {
         if (entry == null || entry.getId() == null) {
@@ -505,7 +629,7 @@ public class LoyaltyPointService {
             return;
         }
         writeRow(current.getPatient(), current.getBill(), null, LoyaltyEntryType.REDEEM_CANCEL, 0 - current.getPoints(),
-                current.getCreater(), current.getDepartment(), current.getInstitution(), "Bill was not saved");
+                current.getCreater(), current.getDepartment(), current.getInstitution(), "Bill was not saved", current);
     }
 
     /**
@@ -523,7 +647,8 @@ public class LoyaltyPointService {
         }
         Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
         lockPatient(original.getPatient());
-        Patient holder = lockHolderOfRow(original.getPatient(), rowOf(paidBill, LoyaltyEntryType.REDEEM));
+        LoyaltyPointEntry redeemRow = rowOf(paidBill, LoyaltyEntryType.REDEEM);
+        Patient holder = lockHolderOfRow(original.getPatient(), redeemRow);
         long stillSpent = redeemedNetOfBill(paidBill);
         long points = 0L;
         if (stillSpent > 0) {
@@ -536,7 +661,7 @@ public class LoyaltyPointService {
         }
         writeRow(holder, paidBill, referenceBill,
                 onCancel ? LoyaltyEntryType.REDEEM_CANCEL : LoyaltyEntryType.REDEEM_RETURN,
-                points, creater, department, institution, null);
+                points, creater, department, institution, null, redeemRow);
         return points;
     }
 
@@ -775,9 +900,11 @@ public class LoyaltyPointService {
      * patient already. When the holder is another patient (after an unmerge),
      * this locks the holder too and reads the row again with a lock. The holder
      * lock comes after the bill patient lock, not in id order, only in this rare
-     * case. A deadlock there fails the step with a LoyaltyPointException, and the caller
-     * shows its message (a cancel shows "The bill is cancelled, but the loyalty points
-     * need a check ...").
+     * case. A deadlock there is not a LoyaltyPointException: it surfaces as a
+     * PersistenceException or an EJB exception from the lock call. The reverse step
+     * (reverseEarnedOnCancel, reverseOnReturn) catches it, runs the take-back once more in
+     * a new transaction, and shows "... the loyalty points need a check ..." when the
+     * second try fails too.
      *
      * @return the bill patient itself when it holds the row or there is no row
      * @throws LoyaltyPointException when the holder changed
@@ -864,6 +991,13 @@ public class LoyaltyPointService {
 
     private LoyaltyPointEntry writeRow(Patient patient, Bill bill, Bill referenceBill, LoyaltyEntryType type,
             long points, WebUser creater, Department department, Institution institution, String comments) {
+        return writeRow(patient, bill, referenceBill, type, points, creater, department, institution, comments, null);
+    }
+
+    /** reversedEntry: the row this row reverses (set on cancel, return and give-back rows). */
+    private LoyaltyPointEntry writeRow(Patient patient, Bill bill, Bill referenceBill, LoyaltyEntryType type,
+            long points, WebUser creater, Department department, Institution institution, String comments,
+            LoyaltyPointEntry reversedEntry) {
         LoyaltyPointEntry e = new LoyaltyPointEntry();
         e.setPatient(patient);
         e.setBill(bill);
@@ -875,6 +1009,7 @@ public class LoyaltyPointService {
         e.setDepartment(department);
         e.setInstitution(institution);
         e.setComments(comments);
+        e.setReversedEntry(reversedEntry);
         entryFacade.create(e);
         return e;
     }
