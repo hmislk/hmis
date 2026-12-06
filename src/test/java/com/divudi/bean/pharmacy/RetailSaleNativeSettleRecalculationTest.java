@@ -205,8 +205,39 @@ class RetailSaleNativeSettleRecalculationTest {
         settle(controller);
 
         assertEquals(1, facesContext.messages.size(), controllerName);
-        assertEquals("Tendered amount is less than net total.", facesContext.messages.get(0));
+        assertEquals("The discount changed after this bill was shown. The bill is not settled. Check the new amounts and settle again.",
+                facesContext.messages.get(0));
         assertFalse((Boolean) read(controller, "billSettlingStarted"), controllerName);
+        // The new amounts stay on the screen; the method returns before any save.
+        Bill preBill = (Bill) read(controller, "preBill");
+        assertEquals(1900.0, preBill.getNetTotal(), 0.001, controllerName);
+    }
+
+    // Same net total as shown: the flat rate check passes and the later checks run as before.
+    @Test
+    void anUnchangedNetTotalProceedsToTheTenderedCheck() throws Exception {
+        for (String window : WINDOWS) {
+            facesContext.messages.clear();
+            Object controller = saleReadyToSettle(window, new FlatRateDiscountService() {
+                @Override
+                public boolean isFlatRateApplied(PaymentScheme scheme) {
+                    return true;
+                }
+
+                @Override
+                public void applyToRetailLineData(List<BillItemData> lines, PaymentScheme scheme, PaymentMethod method,
+                        Predicate<BillItemData> discountableLine) {
+                    lines.get(0).setNetValue(-1800.0);
+                }
+            });
+            inject(controller, "cashPaid", 1700.0);
+
+            settle(controller);
+
+            assertEquals(1, facesContext.messages.size(), window);
+            assertEquals("Tendered amount is less than net total.", facesContext.messages.get(0), window);
+            assertFalse((Boolean) read(controller, "billSettlingStarted"), window);
+        }
     }
 
     private void assertLatchReleased(String controllerName) throws Exception {

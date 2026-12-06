@@ -507,6 +507,7 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
         // Ensure discounts reflect current payment scheme before building the bill
         String minimumBillValueNotice;
         Runnable restoreShownDiscounts = rememberShownDiscounts();
+        double shownNetTotal = getPreBill().getNetTotal();
         try {
             schemeDiscountWithheld = false;
             recalculateDiscountsForAll();
@@ -518,6 +519,13 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
             restoreShownDiscounts.run();
             billSettlingStarted = false;
             JsfUtil.addErrorMessage("Could not work out the discount. The bill is not settled. Please try again.");
+            return null;
+        }
+        // A flat rate range changed after the bill was shown: refuse, show the new amounts (#26591).
+        if (flatRateDiscountService.isFlatRateApplied(paymentScheme)
+                && Math.abs(getPreBill().getNetTotal() - shownNetTotal) > 0.005) {
+            billSettlingStarted = false;
+            JsfUtil.addErrorMessage("The discount changed after this bill was shown. The bill is not settled. Check the new amounts and settle again.");
             return null;
         }
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
