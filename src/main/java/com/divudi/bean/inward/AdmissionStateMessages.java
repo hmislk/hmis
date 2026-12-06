@@ -21,6 +21,10 @@ public final class AdmissionStateMessages {
     }
 
     public static String finalBillSaved(String userName, Date savedAt) {
+        return finalBillSaved(userName, savedAt, "add charges");
+    }
+
+    public static String finalBillSaved(String userName, Date savedAt, String action) {
         StringBuilder sb = new StringBuilder("The final bill for this patient was saved");
         if (userName != null && !userName.trim().isEmpty()) {
             sb.append(" by ").append(userName.trim());
@@ -28,7 +32,7 @@ public final class AdmissionStateMessages {
         if (savedAt != null) {
             sb.append(" at ").append(new SimpleDateFormat(TIME_FORMAT).format(savedAt));
         }
-        return sb.append(". You cannot add charges.").toString();
+        return sb.append(". You cannot ").append(action).append(".").toString();
     }
 
     public static String checkFailed() {
