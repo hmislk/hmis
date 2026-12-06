@@ -6736,16 +6736,17 @@ public class BhtSummeryController implements Serializable {
         return grantTotal - vatRowTotal;
     }
 
-    /**
-     * Re-runs the totals (and so the VAT row, which depends on the bill-level
-     * discount) after billLevelDiscount changed, then refreshes discount and due.
-     */
+    /** Reloads the paid totals from the payments in the database. */
     void refreshPaidFromDatabase() {
         paidByPatient = getInwardBean().getPaidByPatientValue(getPatientEncounter());
         paidByCompany = getInwardBean().getPaidByCompanyValue(getPatientEncounter());
         paid = paidByPatient + paidByCompany;
     }
 
+    /**
+     * Re-runs the totals (and so the VAT row, which depends on the bill-level
+     * discount) after billLevelDiscount changed, then refreshes discount and due.
+     */
     private void recalculateAfterBillLevelDiscountChange() {
         calFinalValue();
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {
