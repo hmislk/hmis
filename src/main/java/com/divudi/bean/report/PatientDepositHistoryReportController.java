@@ -96,19 +96,19 @@ public class PatientDepositHistoryReportController implements Serializable, Cont
         jpql.append("b.billTypeAtomic, ");
         jpql.append("pdh.createdAt, ");
         jpql.append("pdh.historyType, ");
-        jpql.append("pdh.patientDeposit.patient.id, ");
-        jpql.append("pdh.patientDeposit.patient.person.name, ");
-        jpql.append("pdh.patientDeposit.patient.phn, ");
+        jpql.append("pt.id, ");
+        jpql.append("prs.name, ");
+        jpql.append("pt.phn, ");
         jpql.append("pdh.balanceBeforeTransaction, ");
         jpql.append("pdh.balanceAfterTransaction, ");
         jpql.append("pdh.transactionValue, ");
-        jpql.append("pdh.department.id, ");
-        jpql.append("pdh.department.name, ");
+        jpql.append("d.id, ");
+        jpql.append("d.name, ");
         // Site can be null - use LEFT JOIN alias
         jpql.append("s.id, ");
         jpql.append("s.name, ");
-        jpql.append("pdh.institution.id, ");
-        jpql.append("pdh.institution.name, ");
+        jpql.append("i.id, ");
+        jpql.append("i.name, ");
         // Aggregate balances for this patient
         jpql.append("pdh.patientDepositBalanceForSite, ");
         jpql.append("pdh.patientDepositBalanceForInstitution, ");
@@ -121,11 +121,18 @@ public class PatientDepositHistoryReportController implements Serializable, Cont
         // Bill status and creator
         jpql.append("COALESCE(b.cancelled, false), ");
         jpql.append("COALESCE(b.refunded, false), ");
-        jpql.append("pdh.creater.name, ");
+        jpql.append("u.name, ");
         jpql.append("pdh.comment");
         jpql.append(") ");
         jpql.append("FROM PatientDepositHistory pdh ");
         jpql.append("LEFT JOIN pdh.site s ");
+        // Every many-to-one read below can be null on a transfer row, so each is a LEFT JOIN alias
+        jpql.append("LEFT JOIN pdh.institution i ");
+        jpql.append("LEFT JOIN pdh.department d ");
+        jpql.append("LEFT JOIN pdh.creater u ");
+        jpql.append("LEFT JOIN pdh.patientDeposit pdp ");
+        jpql.append("LEFT JOIN pdp.patient pt ");
+        jpql.append("LEFT JOIN pt.person prs ");
         // The bill can be null (patient merge transfer rows have none)
         jpql.append("LEFT JOIN pdh.bill b ");
         return jpql;
@@ -146,7 +153,7 @@ public class PatientDepositHistoryReportController implements Serializable, Cont
         m.put("toDate", toDate);
 
         if (institution != null) {
-            jpql.append("AND pdh.institution = :institution ");
+            jpql.append("AND i = :institution ");
             m.put("institution", institution);
         }
 
@@ -156,7 +163,7 @@ public class PatientDepositHistoryReportController implements Serializable, Cont
         }
 
         if (department != null) {
-            jpql.append("AND pdh.department = :department ");
+            jpql.append("AND d = :department ");
             m.put("department", department);
         }
 

@@ -17,6 +17,13 @@ class DepositHistoryReportJpqlTest {
     private static void check(String jpql) {
         assertTrue(jpql.contains("LEFT JOIN pdh.bill b "), jpql);
         assertFalse(jpql.contains("pdh.bill."), jpql);
+        for (String bad : new String[]{"pdh.institution.", "pdh.department.", "pdh.creater.", "pdh.patientDeposit.", "pdh.bill."}) {
+            assertFalse(jpql.contains(bad), bad + " in " + jpql);
+        }
+        for (String alias : new String[]{"LEFT JOIN pdh.institution i ", "LEFT JOIN pdh.department d ", "LEFT JOIN pdh.creater u ",
+            "LEFT JOIN pdh.patientDeposit pdp ", "LEFT JOIN pdp.patient pt ", "LEFT JOIN pt.person prs "}) {
+            assertTrue(jpql.contains(alias), alias);
+        }
         assertTrue(jpql.contains("COALESCE(b.cancelled, false)"), jpql);
         assertTrue(jpql.contains("COALESCE(b.refunded, false)"), jpql);
     }
