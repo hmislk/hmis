@@ -217,11 +217,24 @@ public class RoomChangeController implements Serializable {
      * After a refusal the page loads the fresh admission.
      */
     private boolean refuseNewRoomCharges(Admission admission) {
+        return refuseNewRoomCharges(admission, false);
+    }
+
+    private boolean refuseNewRoomCharges(Admission admission, boolean guardianRooms) {
         if (!inwardBean.refuseChargesOnLatestState(admission)) {
             return false;
         }
         if (isShownAs(current, admission)) {
             reloadCurrent();
+            // The room tables and the Admit Room page's current room come from the same reload.
+            if (guardianRooms) {
+                createGuardianRoom();
+            } else {
+                createPatientRoom();
+            }
+            if (currentPatientRoom != null && current != null && current.getCurrentPatientRoom() != null) {
+                setCurrentPatientRoom(current.getCurrentPatientRoom());
+            }
         }
         return true;
     }
@@ -825,7 +838,7 @@ public class RoomChangeController implements Serializable {
     }
 
     public void changeGurdianRoom() {
-        if (refuseNewRoomCharges(current)) {
+        if (refuseNewRoomCharges(current, true)) {
             return;
         }
 
@@ -851,7 +864,7 @@ public class RoomChangeController implements Serializable {
     }
 
     public void addNewGuardianRoom() {
-        if (refuseNewRoomCharges(current)) {
+        if (refuseNewRoomCharges(current, true)) {
             return;
         }
         if (getNewRoomFacilityCharge() == null) {

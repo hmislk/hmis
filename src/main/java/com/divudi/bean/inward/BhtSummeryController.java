@@ -4702,9 +4702,12 @@ public class BhtSummeryController implements Serializable {
             return false;
         }
         patientEncounter = freshAdmission(patientEncounter);
-        patientRooms = null;
-        childPatientEncouters = null;
-        recalculateTables();
+        // Read-only reload: recalculateTables() would run setPatientRoomData(), which saves
+        // PatientRoom rows, so the saved room charges must not be touched after a refusal.
+        childPatientEncouters = patientEncounter == null ? null
+                : getInwardBean().fetchChildPatientEncounter(patientEncounter);
+        patientRooms = patientEncounter == null ? null
+                : getInwardBean().fetchPatientRoomAll(patientEncounter, childPatientEncouters);
         return true;
     }
 
