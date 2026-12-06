@@ -64,6 +64,8 @@ import com.divudi.core.light.common.BillLight;
 import com.divudi.service.BillService;
 import com.divudi.service.DepartmentResolver;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
+import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.LoyaltyPointException;
 import com.divudi.service.PatientMobileChangeGuard;
@@ -195,6 +197,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private CollectingCentreBillController collectingCentreBillController;
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @Inject
     private PatientController patientController;
     @Inject
@@ -4580,6 +4584,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         double billGross = 0.0;
         double billNet = 0.0;
         double billVat = 0.0;
+        // A flat rate scheme (#26591): one rate for the whole OPD bill, chosen by its gross total.
+        // Inpatient service bills share this controller and do not use it.
+        boolean flatRate = patientEncounter == null && flatRateDiscountService.isFlatRateApplied(paymentScheme);
+        PaymentSchemeDiscount flatRateOfBill = flatRate ? flatRateOfBillEntries() : null;
         for (BillEntry be : getLstBillEntries()) {
 
             double entryGross = 0.0;
@@ -4605,7 +4613,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         item = bf.getBillItem().getItem();
                     }
 
-                    if(paymentMethod == PaymentMethod.Credit){
+                    if (flatRate) {
+                        // No department or credit company rate.
+                        priceMatrix = flatRateOfBill;
+                    } else if(paymentMethod == PaymentMethod.Credit){
                         if(paymentMethodData != null && paymentMethodData.getCredit() != null && paymentMethodData.getCredit().getInstitution() != null){
                             creditCompany = paymentMethodData.getCredit().getInstitution();
                             priceMatrix = getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, creditCompany, item);
@@ -4620,7 +4631,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     }
 
                     getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme,
-                            schemeDiscountWithheld ? null : getCreditCompany(), priceMatrix);
+                            schemeDiscountWithheld || flatRate ? null : getCreditCompany(), priceMatrix);
 
                     if (bf.getBillItem().getItem().isVatable()) {
                         if (!(bf.getFee().getFeeType() == FeeType.CollectingCentre && collectingCentreBillController.getCollectingCentre() != null)) {
@@ -4671,6 +4682,24 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
         }
         getCashBalance();
+    }
+
+    // Works out the gross of the bill without a discount and returns the flat rate range of that total.
+    private PaymentSchemeDiscount flatRateOfBillEntries() {
+        double gross = 0.0;
+        for (BillEntry be : getLstBillEntries()) {
+            for (BillFee bf : be.getLstBillFees()) {
+                if (!billFeeIsThereAsSelectedInBillFeeBundle(bf)) {
+                    continue;
+                }
+                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, null, null);
+                if (bf.isCollectedByDoctorAtBilling()) {
+                    continue;
+                }
+                gross += bf.getFeeGrossValue();
+            }
+        }
+        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, gross);
     }
 
     private boolean billFeeIsThereAsSelectedInBillFeeBundle(BillFee bf) {

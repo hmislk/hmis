@@ -86,6 +86,7 @@ import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.AuditService;
 import com.divudi.service.BillService;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.StockLockingService;
 
@@ -139,6 +140,8 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @Inject
     private PaymentSchemeController PaymentSchemeController;
     @Inject
@@ -2486,6 +2489,13 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
     }
 
     public void calculatePreBillTotals() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPaymentScheme(), getPaymentMethod());
+        }
+        sumPreBillTotals();
+    }
+
+    private void sumPreBillTotals() {
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -3117,6 +3127,17 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         getBillFacade().edit(getPreBill());
     }
 
+    // A line that fails on stock lowers the gross total. A flat rate bill keeps the rates quoted before
+    // Settle, so that its net total cannot rise above the amount tendered (#26591).
+    private void recalculateAfterStockDeduction() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.keepQuotedRates(getPreBill().getBillItems());
+            sumPreBillTotals();
+        } else {
+            calculateRatesForAllBillItemsInPreBill();
+        }
+    }
+
     private void savePreBillItems() {
         for (BillItem tbi : getPreBill().getBillItems()) {
 //            if (execureOnEditActions(tbi)) {
@@ -3190,7 +3211,7 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         }
 
         //userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser()); // Commented out for performance
-        calculateRatesForAllBillItemsInPreBill();
+        recalculateAfterStockDeduction();
 
     }
 
@@ -5264,6 +5285,12 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 //            }
 //        }
 //
+        // FLAT RATE SCHEME (#26591): the rate depends on the bill total, so it is put on all lines with the totals.
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
+
         //PAYMENTSCHEME DISCOUNT
 
         if (getPaymentScheme() != null && discountAllowed) {
