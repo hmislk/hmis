@@ -27,7 +27,7 @@
         height: auto !important;
         min-height: 0 !important;
         box-sizing: border-box;
-        margin: 0 0 1cm 0 !important;
+        margin: 0 !important;
         padding-left: 0.4cm !important;
         padding-right: 0.25cm !important;
         border: none !important;
@@ -35,6 +35,15 @@
         font-size: 12px !important;
         line-height: 1.2;
         text-transform: none !important;
+        /* One page only: the inline page-break-after: always would add an empty page after the last voucher */
+        page-break-after: auto !important;
+        break-after: auto !important;
+    }
+
+    /* A page break only between two vouchers (Individual: one voucher per BHT, then the summary) */
+    .fiveinchbill.inwardLq50 + .fiveinchbill.inwardLq50 {
+        page-break-before: always !important;
+        break-before: page !important;
     }
 
     /* The 5% side margins are replaced by the padding above */
