@@ -781,6 +781,11 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         m.put("ret", false);
 
         latestPatientDepositHistoryDto = (List<PatientDepositHistoryDto>) patientDepositHistoryFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP, 10);
+        if (latestPatientDepositHistoryDto != null) {
+            for (PatientDepositHistoryDto row : latestPatientDepositHistoryDto) {
+                row.fillTypeLabelFromHistoryType();
+            }
+        }
     }
 
     public void refreshLatestTransactions() {

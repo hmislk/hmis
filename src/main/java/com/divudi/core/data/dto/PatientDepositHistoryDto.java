@@ -151,6 +151,16 @@ public class PatientDepositHistoryDto implements Serializable {
         this.billDeptId = billDeptId;
     }
 
+    /**
+     * A history row with no bill (for example a patient merge transfer) has no bill type.
+     * Shows the history type then, as words (Patient Deposit Transfer).
+     */
+    public void fillTypeLabelFromHistoryType() {
+        if ((billTypeAtomicLabel == null || billTypeAtomicLabel.isEmpty()) && historyType != null) {
+            billTypeAtomicLabel = historyType.name().replaceAll("(?<=[a-z])(?=[A-Z])", " ");
+        }
+    }
+
     // Getters and Setters
     public Long getId() {
         return id;
