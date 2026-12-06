@@ -4724,6 +4724,7 @@ public class BhtSummeryController implements Serializable {
      * list is never left null, because its getter would then recalculate and save.
      */
     public void showAdmissionRoomsReadOnly(PatientEncounter admission) {
+        invalidateUnifiedGanttBarsCache();
         patientEncounter = admission;
         if (admission == null) {
             childPatientEncouters = new ArrayList<>();
