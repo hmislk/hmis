@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 /** Issue #26640: the shared patient save does not write a patient that was merged after it was selected. */
 class PatientControllerRetiredPatientTest {
 
-    private static class FakePatientFacade extends PatientFacade {
+    static class FakePatientFacade extends PatientFacade {
 
         long answer;
         int calls;
@@ -80,7 +80,7 @@ class PatientControllerRetiredPatientTest {
     }
 
     /** A small FacesContext that records the messages, so the refusal path runs for real. */
-    private static class TestFacesContext extends FacesContext {
+    static class TestFacesContext extends FacesContext {
 
         final List<FacesMessage> messages = new ArrayList<>();
 

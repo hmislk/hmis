@@ -235,7 +235,9 @@ public class PatientPortalController implements Serializable {
         patient.getPerson().setPhone(patientphoneNumber);
         patient.getPerson().setMobile(patientphoneNumber);
         patient.setRegistrationSource(PatientRegistrationSource.ONLINE_SELF);
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            return;
+        }
         addNewPatient = false;
         patientSelected = true;
         Long phoneAsLongForSearch = com.divudi.core.util.CommonFunctions.convertStringToLongOrZero(patientphoneNumber);

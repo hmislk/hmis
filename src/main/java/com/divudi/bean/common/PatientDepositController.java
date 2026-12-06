@@ -323,6 +323,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (patientController.refuseRetiredPatient(patient)) {
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("No Patient Deposit");
             return;
@@ -331,7 +335,9 @@ public class PatientDepositController implements Serializable, ControllerWithPat
             return;
         }
         patient.setHasAnAccount(true);
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            return;
+        }
 
         String deptId = billNumberGenerator.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.PATIENT_DEPOSIT);
 
@@ -377,6 +383,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
     }
 
     public void settlePatientDepositCancel() {
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (patientController.refuseRetiredPatient(patient) || patientController.refuseRetiredPatient(patientController.getCurrent())) {
+            return;
+        }
         if (patient == null) {
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
@@ -423,6 +433,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
     }
 
     public void settlePatientDepositReturn() {
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (patientController.refuseRetiredPatient(patient) || patientController.refuseRetiredPatient(patientController.getCurrent())) {
+            return;
+        }
         if (patient == null) {
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
