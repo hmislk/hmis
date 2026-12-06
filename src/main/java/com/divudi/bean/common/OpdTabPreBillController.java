@@ -721,6 +721,22 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
         lstBillItemsPrint = lstBillItems;
     }
 
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient(Patient p) {
         if (p == null) {
             return null;
@@ -821,6 +837,10 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 //    }
     public String settleBill() {
         if (errorCheck()) {
+            return null;
+        }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        if (patientRetiredOrUnchecked()) {
             return null;
         }
         savePatient(getPatient());

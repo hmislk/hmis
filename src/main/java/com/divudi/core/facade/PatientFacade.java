@@ -57,6 +57,23 @@ public class PatientFacade extends AbstractFacade<Patient> {
         mobileChangeGuard.afterSave(pending);
     }
 
+    public static final String RETIRED_PATIENT_MESSAGE = "This patient was merged into another patient or is retired. Select the patient again.";
+    public static final String PATIENT_CHECK_FAILED_MESSAGE = "The patient could not be checked. Try again.";
+
+    /**
+     * Reads the retired flag from the database, not from a session copy. A null
+     * id is a new patient and is never retired. A query failure propagates, so
+     * the caller decides how to fail (#26631).
+     */
+    public boolean isRetiredInDatabase(Long patientId) {
+        if (patientId == null) {
+            return false;
+        }
+        Map<String, Object> m = new java.util.HashMap<>();
+        m.put("id", patientId);
+        return findLongByJpqlStrict("select count(p) from Patient p where p.id=:id and p.retired=true", m) > 0;
+    }
+
     public List<Object[]> findPatientPairsByJpql(String jpql, Map<String, Object> parameters, int maxResults) {
         Query query = getEntityManager().createQuery(jpql);
         if (parameters != null) {

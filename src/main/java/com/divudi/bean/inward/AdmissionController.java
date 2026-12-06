@@ -2131,7 +2131,26 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
 
     }
 
-    private void savePatient() {
+    /** Returns false when the admission must stop: the patient is retired in the database, or the check failed (#26631). */
+    private boolean savePatient() {
+        if (patientRefused()) {
+            return false;
+        }
+        return savePatientChecked();
+    }
+
+    /** Shows the refusal message and answers true when the patient must not be written (#26631). */
+    private boolean patientRefused() {
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
+    /** Writes the patient; the caller has already run the retired-patient check. */
+    private boolean savePatientChecked() {
         String tc = sessionController.getApplicationPreference().getChangeTextCasesPatientName();
         String updatedPersonName = CommonFunctions.changeTextCases(getPatient().getPerson().getName(), tc);
         String updatedAddress = CommonFunctions.changeTextCases(getPatient().getPerson().getAddress(), tc);
@@ -2205,6 +2224,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         if (getCurrent() != null) {
             getCurrent().setPatient(patient);
         }
+        return true;
     }
 
     private void saveGuardian() {
@@ -3628,11 +3648,19 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // demographics. Doing it here (rather than at button-click time) keeps
         // the patient untouched on a failed admit and prevents the placeholders
         // from leaking into a standard admission. (Issue #21183)
+        // Refuse a retired patient before the placeholders change the screen values (#26631).
+        if (patientRefused()) {
+            admittingProcessStarted = false;
+            return;
+        }
         if (isRapidTempAe()) {
             applyRapidTempPlaceholders();
         }
         final boolean isNewAdmission = getCurrent().getId() == null || getCurrent().getId() <= 0;
-        savePatient();
+        if (!savePatientChecked()) {
+            admittingProcessStarted = false;
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
@@ -3855,7 +3883,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         snapshotAppointmentBeforeSave();
         Map<String, Object> conversionBefore = admissionSnapshotMap(getCurrentNonBht());
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         // Always reserve the next BHT number from the counter
