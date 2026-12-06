@@ -344,15 +344,18 @@ public class PatientMergeService {
                 keptRows.add(kept);
             }
             String note = "Patient merge: moved from patient #" + secondary.getId() + " to patient #" + primary.getId();
+            // Change both balances first, so the totals in the history rows count the money once.
             double keptBefore = kept.getBalance();
             kept.setBalance(keptBefore + amount);
             patientDepositFacade.edit(kept);
-            PatientDepositHistory in = patientDepositService.writeTransferHistory(kept, by, keptBefore, keptBefore + amount, amount);
             away.setBalance(0.0);
             patientDepositFacade.edit(away);
-            PatientDepositHistory out = patientDepositService.writeTransferHistory(away, by, amount, 0.0, 0.0 - amount);
+            PatientDepositHistory in = patientDepositService.writeTransferHistory(kept, by, keptBefore, keptBefore + amount, amount);
             in.setComment(note);
+            requireId(in);
+            PatientDepositHistory out = patientDepositService.writeTransferHistory(away, by, amount, 0.0, 0.0 - amount);
             out.setComment(note);
+            requireId(out);
             // The out row names the in row, so an unmerge finds both rows.
             out.setReferenceNumber(String.valueOf(in.getId()));
             patientDepositHistoryFacade.edit(in);
@@ -361,6 +364,12 @@ public class PatientMergeService {
                     secondary.getId(), primary.getId()));
         }
         return rows;
+    }
+
+    private static void requireId(PatientDepositHistory row) {
+        if (row == null || row.getId() == null) {
+            throw new PatientMergeException("Merge cannot finish. A patient deposit history row was not saved. Try again.");
+        }
     }
 
     /**
@@ -373,7 +382,10 @@ public class PatientMergeService {
     List<DepositMove> checkDepositUnmerge(Patient primary, List<PatientMergeAffectedRecord> affected) {
         List<Long> outIds = new ArrayList<>();
         for (PatientMergeAffectedRecord ar : affected) {
-            if ("PatientDepositHistory".equals(ar.getEntityClass()) && ar.getEntityId() != null) {
+            if ("PatientDepositHistory".equals(ar.getEntityClass())) {
+                if (ar.getEntityId() == null) {
+                    throw new PatientMergeException(DEPOSIT_UNREADABLE);
+                }
                 outIds.add(ar.getEntityId());
             }
         }
@@ -381,30 +393,28 @@ public class PatientMergeService {
         if (outIds.isEmpty()) {
             return moves;
         }
-        Map<String, Object> p = new HashMap<>();
-        p.put("ids", outIds);
-        List<PatientDepositHistory> outRows = patientDepositHistoryFacade.findByJpql(
-                "select h from PatientDepositHistory h where h.id in :ids order by h.id", p);
+        if (primary.isRetired()) {
+            throw new PatientMergeException("Unmerge cannot finish. Some patient deposit of this merge was moved by a later merge."
+                    + " Unmerge the later merge first.");
+        }
+        List<PatientDepositHistory> outRows = readHistoryRows(outIds);
         List<Long> inIds = new ArrayList<>();
         for (PatientDepositHistory out : outRows) {
             try {
                 inIds.add(Long.valueOf(out.getReferenceNumber()));
             } catch (NumberFormatException ex) {
-                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+                throw new PatientMergeException(DEPOSIT_UNREADABLE);
             }
         }
-        Map<String, Object> pin = new HashMap<>();
-        pin.put("ids", inIds);
         Map<Long, PatientDepositHistory> inById = new HashMap<>();
-        for (PatientDepositHistory in : patientDepositHistoryFacade.findByJpql(
-                "select h from PatientDepositHistory h where h.id in :ids", pin)) {
+        for (PatientDepositHistory in : readHistoryRows(inIds)) {
             inById.put(in.getId(), in);
         }
         List<Long> depositIds = new ArrayList<>();
         for (PatientDepositHistory out : outRows) {
             PatientDepositHistory in = inById.get(Long.valueOf(out.getReferenceNumber()));
             if (in == null || in.getPatientDeposit() == null || out.getPatientDeposit() == null) {
-                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+                throw new PatientMergeException(DEPOSIT_UNREADABLE);
             }
             DepositMove m = new DepositMove();
             m.outRow = out;
@@ -428,7 +438,7 @@ public class PatientMergeService {
             m.keptRow = locked.get(m.inRow.getPatientDeposit().getId());
             m.awayRow = locked.get(m.outRow.getPatientDeposit().getId());
             if (m.keptRow == null || m.awayRow == null) {
-                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+                throw new PatientMergeException(DEPOSIT_UNREADABLE);
             }
             owed.merge(m.keptRow.getId(), m.amount, Double::sum);
         }
@@ -441,6 +451,25 @@ public class PatientMergeService {
     }
 
     private static final double DEPOSIT_TOLERANCE = 0.01;
+
+    static final String DEPOSIT_UNREADABLE = "Unmerge cannot finish. A recorded patient deposit move cannot be read.";
+
+    /** Reads history rows by id, locked. Refuses when any row is missing or the read fails. */
+    private List<PatientDepositHistory> readHistoryRows(List<Long> ids) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("ids", ids);
+        List<PatientDepositHistory> rows;
+        try {
+            rows = patientDepositHistoryFacade.findByJpqlWithLock(
+                    "select h from PatientDepositHistory h where h.id in :ids order by h.id", p, LockModeType.PESSIMISTIC_READ);
+        } catch (RuntimeException ex) {
+            throw new PatientMergeException(DEPOSIT_UNREADABLE);
+        }
+        if (rows == null || rows.size() != new HashSet<>(ids).size()) {
+            throw new PatientMergeException(DEPOSIT_UNREADABLE);
+        }
+        return rows;
+    }
 
     static final String DEPOSIT_UNMERGE_REFUSAL = "Unmerge cannot finish. The kept patient has already used some of the moved patient deposit."
             + " Add the deposit back, then unmerge again.";

@@ -54,7 +54,16 @@ public class PatientDepositService {
      */
     public PatientDepositHistory writeTransferHistory(PatientDeposit pd, WebUser creater,
             double before, double after, double value) {
-        return writeHistoryRow(HistoryType.PatientDepositTransfer, pd, null, creater,
+        PatientDepositHistory row = buildTransferHistory(pd, creater, before, after, value);
+        // Flush at once: the caller needs the generated id.
+        patientDepositHistoryFacade.createAndFlush(row);
+        return row;
+    }
+
+    /** Builds the transfer history row; it is not saved. */
+    public PatientDepositHistory buildTransferHistory(PatientDeposit pd, WebUser creater,
+            double before, double after, double value) {
+        return buildHistoryRow(HistoryType.PatientDepositTransfer, pd, null, creater,
                 pd.getDepartment(), pd.getInstitution(), before, after, value);
     }
 
@@ -459,6 +468,15 @@ public class PatientDepositService {
     PatientDepositHistory writeHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
             Department department, Institution institution,
             Double beforeBalance, Double afterBalance, Double transactionValue) {
+        PatientDepositHistory pdh = buildHistoryRow(ht, pd, b, creater, department, institution,
+                beforeBalance, afterBalance, transactionValue);
+        patientDepositHistoryFacade.create(pdh);
+        return pdh;
+    }
+
+    private PatientDepositHistory buildHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
+            Department department, Institution institution,
+            Double beforeBalance, Double afterBalance, Double transactionValue) {
         PatientDepositHistory pdh = new PatientDepositHistory();
         pdh.setPatientDeposit(pd);
         pdh.setBill(b);
@@ -490,7 +508,6 @@ public class PatientDepositService {
         pdh.setAllPatientsDepositBalanceForInstitution(calculateAllPatientsBalanceForInstitution(institution));
         pdh.setAllPatientsDepositBalanceForAllInstitutions(calculateAllPatientsBalanceGlobal());
 
-        patientDepositHistoryFacade.create(pdh);
         return pdh;
     }
 

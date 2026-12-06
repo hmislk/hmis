@@ -59,6 +59,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - Patient deposit: a merge adds the deposit balance of the merged-away patient to the kept patient. With the setting "Patient Deposits are Department Specific" on, it goes to the kept patient's row of the same department; the row is created when none exists. With the setting off, it goes to the kept patient's first deposit row. A row with no balance does not move.
 - Each deposit move writes a history row on both deposit rows (type Patient Deposit Transfer, no bill) and one affected record of the merge.
 - An unmerge moves each recorded amount back, with a history row on both rows. It is refused, with no change, when a kept patient's row holds less than the moved amount. Add the deposit back, then unmerge again.
+- An unmerge is also refused, with no change, when the kept patient was merged away later (unmerge the later merge first) or a recorded history row is missing.
 
 ## Privileges
 - `LoyaltyRatesManage`: set earning rates.

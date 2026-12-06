@@ -29,6 +29,8 @@ public class PatientMergeDepositTest {
     private final List<PatientDepositHistory> history = new ArrayList<>();
     private final List<String> writes = new ArrayList<>();
     private boolean departmentSpecific = true;
+    private boolean noIdOnFlush;
+    private boolean failHistoryRead;
     private long nextId = 100L;
     private Patient primary;
     private Patient secondary;
@@ -68,9 +70,12 @@ public class PatientMergeDepositTest {
                 writes.add("edit");
             }
         });
-        inject("patientDepositHistoryFacade", new PatientDepositHistoryFacade() {
+        PatientDepositHistoryFacade historyFacade = new PatientDepositHistoryFacade() {
             @Override
-            public List<PatientDepositHistory> findByJpql(String jpql, Map<String, Object> m) {
+            public List<PatientDepositHistory> findByJpqlWithLock(String jpql, Map<String, Object> m, LockModeType mode) {
+                if (failHistoryRead) {
+                    throw new IllegalStateException("query failed");
+                }
                 List<PatientDepositHistory> out = new ArrayList<>();
                 for (PatientDepositHistory h : history) {
                     if (((List<?>) m.get("ids")).contains(h.getId())) {
@@ -80,31 +85,49 @@ public class PatientMergeDepositTest {
                 return out;
             }
 
+            // A plain create() does not give an id (IDENTITY ids come at flush).
+            @Override
+            public void create(PatientDepositHistory h) {
+                history.add(h);
+                writes.add("history-unflushed");
+            }
+
+            @Override
+            public void createAndFlush(PatientDepositHistory h) {
+                if (!noIdOnFlush) {
+                    h.setId(nextId++);
+                }
+                history.add(h);
+                writes.add("history");
+            }
+
             @Override
             public void edit(PatientDepositHistory h) {
             }
-        });
-        inject("patientDepositService", new PatientDepositService() {
+        };
+        inject("patientDepositHistoryFacade", historyFacade);
+        PatientDepositService depositService = new PatientDepositService() {
             @Override
             public boolean isDepartmentSpecificDeposits() {
                 return departmentSpecific;
             }
 
             @Override
-            public PatientDepositHistory writeTransferHistory(PatientDeposit pd, WebUser by,
+            public PatientDepositHistory buildTransferHistory(PatientDeposit pd, WebUser by,
                     double before, double after, double value) {
                 PatientDepositHistory h = new PatientDepositHistory();
-                h.setId(nextId++);
                 h.setPatientDeposit(pd);
                 h.setBalanceBeforeTransaction(before);
                 h.setBalanceAfterTransaction(after);
                 h.setTransactionValue(value);
                 h.setBill(null);
-                history.add(h);
-                writes.add("history");
                 return h;
             }
-        });
+        };
+        Field hf = PatientDepositService.class.getDeclaredField("patientDepositHistoryFacade");
+        hf.setAccessible(true);
+        hf.set(depositService, historyFacade);
+        inject("patientDepositService", depositService);
     }
 
     private void inject(String field, Object value) throws Exception {
@@ -277,5 +300,70 @@ public class PatientMergeDepositTest {
     public void unmergeWithNoRecordedDepositMoveDoesNothing() {
         assertTrue(service.checkDepositUnmerge(primary, new ArrayList<>()).isEmpty());
         assertTrue(writes.isEmpty());
+    }
+
+    @Test
+    public void mergeChangesBothBalancesBeforeItWritesTheHistoryRows() {
+        deposit(primary, 10L, 300.0);
+        deposit(secondary, 10L, 500.0);
+
+        service.moveDeposits(primary, secondary, user);
+
+        assertEquals(java.util.Arrays.asList("edit", "edit", "history", "history"), writes.subList(0, 4));
+        assertFalse(writes.contains("history-unflushed"));
+    }
+
+    @Test
+    public void mergeFailsWhenAHistoryRowHasNoIdAfterTheFlush() {
+        deposit(primary, 10L, 300.0);
+        deposit(secondary, 10L, 500.0);
+        noIdOnFlush = true;
+
+        assertThrows(PatientMergeException.class, () -> service.moveDeposits(primary, secondary, user));
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenARecordedRowIsMissing() {
+        deposit(primary, 10L, 300.0);
+        PatientDeposit away = deposit(secondary, 10L, 500.0);
+        List<PatientMergeAffectedRecord> rows = service.moveDeposits(primary, secondary, user);
+        history.removeIf(h -> h.getId().equals(rows.get(0).getEntityId()));
+
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkDepositUnmerge(primary, rows));
+        assertTrue(ex.getMessage().startsWith("Unmerge cannot finish."));
+        assertEquals(0.0, away.getBalance(), 0.001);
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenTheRecordedRowHasNoId() {
+        PatientMergeAffectedRecord ar = new PatientMergeAffectedRecord();
+        ar.setEntityClass("PatientDepositHistory");
+        ar.setEntityId(null);
+        List<PatientMergeAffectedRecord> rows = new ArrayList<>();
+        rows.add(ar);
+        assertThrows(PatientMergeException.class, () -> service.checkDepositUnmerge(primary, rows));
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenTheHistoryReadFails() {
+        deposit(primary, 10L, 300.0);
+        deposit(secondary, 10L, 500.0);
+        List<PatientMergeAffectedRecord> rows = service.moveDeposits(primary, secondary, user);
+        failHistoryRead = true;
+        assertThrows(PatientMergeException.class, () -> service.checkDepositUnmerge(primary, rows));
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenALaterMergeMovedTheKeptPatientAway() {
+        deposit(primary, 10L, 300.0);
+        deposit(secondary, 10L, 500.0);
+        List<PatientMergeAffectedRecord> rows = service.moveDeposits(primary, secondary, user);
+        primary.setRetired(true);
+
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkDepositUnmerge(primary, rows));
+        assertEquals("Unmerge cannot finish. Some patient deposit of this merge was moved by a later merge."
+                + " Unmerge the later merge first.", ex.getMessage());
     }
 }
