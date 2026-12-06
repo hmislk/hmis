@@ -1,0 +1,66 @@
+/*
+ * Inward doctor payment voucher on 5x5 pre-printed paper, print properties for the Epson LQ50.
+ * Same print properties as the OPD printed-paper voucher (five_five_custom_4_bill_without_header.css):
+ * 5in wide, 0.4cm left and 0.25cm right padding, no border, sans-serif 12px, pure black,
+ * no capital-letter transform. The layout and the fields of the inward voucher are not changed.
+ * Used only when the component has prePrinted="true" (class inwardLq50); blank paper is not changed.
+ * The distance from the top of the paper stays the "5x5 Pre-Printed Top Offset" setting and the
+ * space above the signatures stays the "5x5 Signature Space" setting.
+ */
+.fiveinchbill.inwardLq50 {
+    background: #fff;
+    border: none;
+    color: #000;
+    text-transform: none;
+}
+
+.fiveinchbill.inwardLq50 * {
+    color: #000 !important;
+    text-transform: none !important;
+    font-family: sans-serif !important;
+}
+
+@media print {
+    .fiveinchbill.inwardLq50 {
+        position: relative !important;
+        width: 5in !important;
+        height: auto !important;
+        min-height: 0 !important;
+        box-sizing: border-box;
+        margin: 0 0 1cm 0 !important;
+        padding-left: 0.4cm !important;
+        padding-right: 0.25cm !important;
+        border: none !important;
+        font-family: sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1.2;
+        text-transform: none !important;
+    }
+
+    /* The 5% side margins are replaced by the padding above */
+    .fiveinchbill.inwardLq50 > div {
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+
+    .fiveinchbill.inwardLq50 .h6 {
+        font-size: 14px !important;
+    }
+
+    .fiveinchbill.inwardLq50 .billDetailsFiveFive,
+    .fiveinchbill.inwardLq50 .inwardIndividualTable th,
+    .fiveinchbill.inwardLq50 .inwardIndividualTable td {
+        font-size: 12px !important;
+        line-height: 1.1 !important;
+    }
+
+    .fiveinchbill.inwardLq50 .totalsBlock,
+    .fiveinchbill.inwardLq50 .itemHeadingsFiveFive {
+        font-size: 13px !important;
+        line-height: 1.2 !important;
+    }
+
+    .fiveinchbill.inwardLq50 .footer {
+        font-size: 11px !important;
+    }
+}
