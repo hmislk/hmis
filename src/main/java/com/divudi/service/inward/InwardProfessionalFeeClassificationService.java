@@ -55,6 +55,7 @@ import javax.inject.Inject;
 public class InwardProfessionalFeeClassificationService implements Serializable {
 
     private static final long serialVersionUID = 1L;
+    private static final String TECHNICIAN_SPECIALITY = "TECHNICIAN";
 
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
@@ -90,12 +91,24 @@ public class InwardProfessionalFeeClassificationService implements Serializable 
      * @param selectedSpeciality the speciality picked on the form; may be null
      */
     public InwardChargeType defaultCategoryFor(Staff staff, Speciality selectedSpeciality) {
+        return defaultCategoryFor(staff, selectedSpeciality, false);
+    }
+
+    public InwardChargeType defaultServiceFeeCategoryFor(Staff staff, Speciality feeSpeciality) {
+        return defaultCategoryFor(staff, feeSpeciality, true);
+    }
+
+    private InwardChargeType defaultCategoryFor(Staff staff, Speciality selectedSpeciality, boolean serviceFee) {
+        Speciality staffSpeciality = staff == null ? null : staff.getSpeciality();
         InwardChargeType fromSpeciality = configuredCategory(selectedSpeciality);
-        if (fromSpeciality == null && staff != null) {
-            fromSpeciality = configuredCategory(staff.getSpeciality());
+        if (fromSpeciality == null) {
+            fromSpeciality = configuredCategory(staffSpeciality);
         }
         if (fromSpeciality != null) {
             return fromSpeciality;
+        }
+        if (serviceFee && (isTechnicianSpeciality(selectedSpeciality) || isTechnicianSpeciality(staffSpeciality))) {
+            return InwardChargeType.TechnicianAndParamedicalCharge;
         }
         if (staff == null || staff instanceof Consultant) {
             return InwardChargeType.ProfessionalCharge;
@@ -104,6 +117,36 @@ public class InwardProfessionalFeeClassificationService implements Serializable 
             return InwardChargeType.DoctorAndNurses;
         }
         return InwardChargeType.TechnicianAndParamedicalCharge;
+    }
+
+    private boolean isTechnicianSpeciality(Speciality speciality) {
+        return speciality != null && speciality.getName() != null
+                && TECHNICIAN_SPECIALITY.equalsIgnoreCase(speciality.getName().trim());
+    }
+
+    /** Matches technician fees on service bills saved before their category was populated correctly. */
+    public String legacyServiceTechnicianCondition(Map<String, Object> params) {
+        params.put("technicianSpeciality", TECHNICIAN_SPECIALITY);
+        params.put("legacyConsultantCategory", InwardChargeType.ProfessionalCharge);
+        params.put("professionalFeeCategories", Arrays.asList(InwardChargeType.ProfessionalCharge,
+                InwardChargeType.DoctorAndNurses, InwardChargeType.TechnicianAndParamedicalCharge));
+        String noFeeDefault = "(fsp.defaultProfessionalFeeCategory IS NULL "
+                + "OR fsp.defaultProfessionalFeeCategory NOT IN :professionalFeeCategories)";
+        String noStaffDefault = "(ssp.defaultProfessionalFeeCategory IS NULL "
+                + "OR ssp.defaultProfessionalFeeCategory NOT IN :professionalFeeCategories)";
+        String technicianSpeciality = "(UPPER(TRIM(fsp.name)) = :technicianSpeciality "
+                + "OR UPPER(TRIM(ssp.name)) = :technicianSpeciality)";
+
+        // Service entry derives the category automatically. Before the speciality
+        // name was used, a technician registered as a Consultant could be saved as a Consultant Fee.
+        return "((bf.professionalFeeCategory IS NULL "
+                + "OR (bf.professionalFeeCategory = :legacyConsultantCategory AND TYPE(st) = Consultant "
+                + "AND " + technicianSpeciality + ")) "
+                + "AND (fsp.defaultProfessionalFeeCategory = :technicianType "
+                + "OR (" + noFeeDefault + " AND ssp.defaultProfessionalFeeCategory = :technicianType))) "
+                + "OR (" + noFeeDefault + " AND " + noStaffDefault + " AND ("
+                + technicianSpeciality + " "
+                + "OR (bf.professionalFeeCategory IS NULL AND TYPE(st) NOT IN (Doctor, Consultant))))";
     }
 
     /**
