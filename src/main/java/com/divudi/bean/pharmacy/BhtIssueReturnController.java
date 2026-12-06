@@ -505,16 +505,16 @@ public class BhtIssueReturnController implements Serializable {
 //            JsfUtil.addErrorMessage("Checked Bill. Can not Return");
 //            return;
 //        }
+        if (inwardBean.refuseChangesAfterFinalBill(getBill().getPatientEncounter())) {
+            getBill().setPatientEncounter(inwardBean.reloadAdmission(getBill().getPatientEncounter()));
+            return;
+        }
         if (getBill().getPatientEncounter().isNursingDischarged()) {
             JsfUtil.addErrorMessage("Cannot return medicines: nursing discharge has already been confirmed for this patient.");
             return;
         }
         if (getBill().getPatientEncounter().isDischarged()) {
             JsfUtil.addErrorMessage("Sorry, patient is discharged.");
-            return;
-        }
-        if (inwardBean.refuseChangesAfterFinalBill(getBill().getPatientEncounter())) {
-            getBill().setPatientEncounter(inwardBean.reloadAdmission(getBill().getPatientEncounter()));
             return;
         }
 
