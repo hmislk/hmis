@@ -7,6 +7,8 @@
                 xmlns:f="http://xmlns.jcp.org/jsf/core"
                 xmlns:phe="http://xmlns.jcp.org/jsf/composite/pharmacy/inward">
 
+    <!-- This page shows its own messages (p:messages); skip the template growl so messages do not show twice -->
+    <ui:param name="hideTemplateGrowl" value="true" />
     <ui:define name="content">
         <h:form id="formWardReturnToPharmacy" onkeypress="if(event.keyCode == 13 &amp;&amp; event.target.type != 'textarea') { return false; }">
 
