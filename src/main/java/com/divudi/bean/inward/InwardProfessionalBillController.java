@@ -837,6 +837,12 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
+        // A fee restored after a refused add may still carry the flags of the earlier attempt:
+        // set both switch-derived flags from the current switches on every attempt.
+        currentBillFee.setFreeOfCharge(isFreeOfChargeProfessionalPayment());
+        currentBillFee.setCollectedByDoctorAtBilling(feeCollectedByDoctorProfessionalPayment
+                && getCurrent().getBillTypeAtomic() == BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
+
         if (currentBillFee.getSpeciality() == null) {
             JsfUtil.addErrorMessage("Please select a Speciality");
             return;
@@ -868,7 +874,6 @@ public class InwardProfessionalBillController implements Serializable {
                 JsfUtil.addErrorMessage("A fee cannot be both Free of Charge and Collected by Doctor.");
                 return;
             }
-            currentBillFee.setFreeOfCharge(true);
         }
 
         // A fee the doctor collects directly from the patient (never for estimates).
@@ -881,7 +886,6 @@ public class InwardProfessionalBillController implements Serializable {
             }
             // paidValue/settleValue stay 0 so the bill can still be cancelled and the fee
             // removed or edited; the doctor payment due lists and reports skip this flag.
-            currentBillFee.setCollectedByDoctorAtBilling(true);
         }
 
         if (getCurrent().getId() == null) {
