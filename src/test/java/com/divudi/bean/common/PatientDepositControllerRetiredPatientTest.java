@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Issue #26642: the deposit settles write nothing for a patient that was merged after it was selected. */
 class PatientDepositControllerRetiredPatientTest {
@@ -106,5 +108,41 @@ class PatientDepositControllerRetiredPatientTest {
         pc.settlePatientDepositReturn();
         assertEquals(0, f.writes);
         assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, faces.messages.get(0).getSummary());
+    }
+
+    @Test
+    void depositCancel_writesTheDatabaseCopy_soTheRetiredFlagStays() {
+        class FindFacade extends PatientControllerRetiredPatientTest.FakePatientFacade {
+
+            Patient dbCopy;
+            Patient edited;
+
+            @Override
+            public Patient find(Object id) {
+                return dbCopy;
+            }
+
+            @Override
+            public void edit(Patient entity) {
+                edited = entity;
+                writes++;
+            }
+        }
+        FindFacade f = new FindFacade();
+        f.dbCopy = retiredCopy();
+        f.dbCopy.setRetired(true);
+        f.dbCopy.setRunningBalance(10.0);
+        Patient stale = retiredCopy();
+        stale.setRetired(false);
+        stale.setRunningBalance(10.0);
+        PatientController pc = new PatientController();
+        pc.setEjbFacade(f);
+        pc.addToRunningBalanceOnFreshCopy(stale, -4.0);
+        assertEquals(1, f.writes);
+        assertSame(f.dbCopy, f.edited);
+        assertTrue(f.edited.isRetired());
+        assertEquals(6.0, f.edited.getRunningBalance());
+        assertEquals(6.0, stale.getRunningBalance());
+        assertEquals(0, faces.messages.size());
     }
 }

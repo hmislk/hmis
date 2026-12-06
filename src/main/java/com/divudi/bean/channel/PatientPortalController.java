@@ -141,8 +141,30 @@ public class PatientPortalController implements Serializable {
         return "/channel/patient_portal.xhtml";
     }
 
+    /**
+     * Returns null when the patient may book and pay. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (patientFacade.isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     public String navigateToPayBooking() {
         if (selectedSessionInstance != null) {
+            // Before the checkout: a patient merged after it was selected is never charged (#26640).
+            String retiredRefusal = retiredPatientRefusal(patient);
+            if (retiredRefusal != null) {
+                JsfUtil.addErrorMessage(retiredRefusal);
+                return null;
+            }
 
             bookingController.setPatient(patient);
             bookingController.setPaymentMethod(PaymentMethod.OnlineSettlement);
@@ -162,11 +184,14 @@ public class PatientPortalController implements Serializable {
 
     }
 
-    public void booking() {
+    /** Returns true only when the booking was made; false when it was refused or not made. */
+    public boolean booking() {
+        channelBookingBillSession = null;
         if (selectedSessionInstance != null) {
             channelBookingBillSession = bookingController.addChannelBookingForOnlinePayment();
             bookingCompleted = false;
         }
+        return channelBookingBillSession != null;
     }
 
     public List<BillSession> fillPastBookings() {
@@ -637,16 +662,22 @@ public class PatientPortalController implements Serializable {
     }
 
     public void completeBooking() {
+        completeBookingChecked();
+    }
+
+    /** Returns true only when the booking was settled. */
+    public boolean completeBookingChecked() {
         if (channelBookingBillSession == null) {
             JsfUtil.addErrorMessage("No Chanel Booking Session. Please contact system administator");
-            return;
+            return false;
         }
         if (channelBookingBillSession.getPaidBillSession() != null) {
             JsfUtil.addErrorMessage("This is already Paid");
-            return;
+            return false;
         }
         channelSettlingBillSession = channelBillController.settleCreditForOnlinePayments(channelBookingBillSession);
         bookingCompleted = true;
+        return channelSettlingBillSession != null;
     }
 
     public String getPatientphoneNumber() {

@@ -167,11 +167,24 @@ public class PaymentGatewayController implements Serializable {
                 paidAmount = extractPaidAmount(responseString);
                 paidDate = extractPaidDate(responseString);
                 if (orderStatus.equalsIgnoreCase("success")) {
-                    patientPortalController.booking();
-                    patientPortalController.completeBooking();
+                    // Keep the paid order traceable before the booking step: the transaction id
+                    // is the gateway order id, and the status and receipt are saved on it (#26640).
+                    try {
+                        newPaymentGatewayTransaction.setOrderStatus(orderStatus);
+                        newPaymentGatewayTransaction.setTransactionId(transactionId);
+                        paymentGatewayTransactionFacade.edit(newPaymentGatewayTransaction);
+                    } catch (RuntimeException e) {
+                        e.printStackTrace();
+                    }
+                    boolean booked = patientPortalController.booking() && patientPortalController.completeBookingChecked();
                     try {
                         patientPortalController.setCurrentPaymentGatewayTransaction(newPaymentGatewayTransaction);
-                        FacesContext.getCurrentInstance().getExternalContext().redirect(CommonFunctions.getBaseUrl() + "faces/patient_portal_channelling_payment_successful.xhtml");
+                        if (booked) {
+                            FacesContext.getCurrentInstance().getExternalContext().redirect(CommonFunctions.getBaseUrl() + "faces/patient_portal_channelling_payment_successful.xhtml");
+                        } else {
+                            // Paid but not booked: never show the success page.
+                            FacesContext.getCurrentInstance().getExternalContext().redirect(CommonFunctions.getBaseUrl() + "faces/patient_portal_channelling_booking_failed.xhtml");
+                        }
                     } catch (IOException e) {
                     }
                 }else{

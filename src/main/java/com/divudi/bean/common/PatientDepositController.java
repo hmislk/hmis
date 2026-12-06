@@ -383,10 +383,6 @@ public class PatientDepositController implements Serializable, ControllerWithPat
     }
 
     public void settlePatientDepositCancel() {
-        // Before any write: the patient may have been merged after it was selected (#26642).
-        if (patientController.refuseRetiredPatient(patient) || patientController.refuseRetiredPatient(patientController.getCurrent())) {
-            return;
-        }
         if (patient == null) {
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
