@@ -387,8 +387,17 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
     }
 
     public void saveSurgeryProfessional() {
+        saveSurgeryProfessionalChecked();
+    }
+
+    /**
+     * Same save as {@link #saveSurgeryProfessional()}; returns false when the
+     * admission-state check refused it (nothing saved), true when saved. Callers
+     * that do more after the save use this so a refusal stops them too.
+     */
+    boolean saveSurgeryProfessionalChecked() {
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getProEncounterComponents().isEmpty()) {
@@ -400,6 +409,7 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //    makeNull();
+        return true;
     }
 
     private void updateBillFee(BillFee bf) {
@@ -426,9 +436,14 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
         proEncounterComponent.setPatientEncounter(getBatchBill().getPatientEncounter());
         proEncounterComponent.setChildEncounter(getBatchBill().getProcedure());
         proEncounterComponent.setOrderNo(getProEncounterComponents().size() + 1);
-        getProEncounterComponents().add(proEncounterComponent);
+        EncounterComponent addedComponent = proEncounterComponent;
+        getProEncounterComponents().add(addedComponent);
 
-        saveSurgeryProfessional();
+        if (!saveSurgeryProfessionalChecked()) {
+            // Refused: take back only the component this attempt added; keep the input for a retry.
+            getProEncounterComponents().removeIf(c -> c == addedComponent);
+            return;
+        }
 
         auditService.logEncounterAudit(getBatchBill().getPatientEncounter(),
                 "Professional Fee Estimate Added",
@@ -616,7 +631,8 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
             return;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return;
         }
 
@@ -717,7 +733,8 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 

@@ -2137,6 +2137,13 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Also read the saved state: another tab may have approved the report
+        // after this session loaded it.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
+            JsfUtil.addErrorMessage("Cannot add an organism to an approved report");
+            return;
+        }
         // Check before the group is saved, so a refused save leaves no new group.
         if (refuseIfValuesChangedElsewhere()) {
             return;
@@ -3411,6 +3418,21 @@ public class PatientReportController implements Serializable {
      *
      * @return true when the save must stop.
      */
+    /**
+     * Reads the approval flag of the report from the database, not from the
+     * copy held in this session, which can be stale.
+     */
+    private boolean isPatientReportApprovedInDatabase(PatientReport report) {
+        if (report == null || report.getId() == null) {
+            return false;
+        }
+        String jpql = "select r.approved from PatientReport r where r.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", report.getId());
+        List<Object> rows = getFacade().findObjectByJpql(jpql, params, null);
+        return rows != null && !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+    }
+
     private boolean refuseIfValuesChangedElsewhere() {
         if (currentPatientReport == null || currentPatientReport.getId() == null
                 || loadedValues == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {

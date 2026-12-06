@@ -15,6 +15,11 @@ public final class AdmissionStateMessages {
     private AdmissionStateMessages() {
     }
 
+    /** The person name when it is not blank, else the user name. */
+    public static String preferName(String personName, String userName) {
+        return personName != null && !personName.trim().isEmpty() ? personName : userName;
+    }
+
     public static String finalBillSaved(String userName, Date savedAt) {
         return finalBillSaved(userName, savedAt, "add charges");
     }

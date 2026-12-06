@@ -38,4 +38,13 @@ public class AdmissionStateMessagesTest {
         assertEquals("The final bill for this patient was saved by bob. You cannot change charges.",
                 AdmissionStateMessages.finalBillSaved("bob", null, "change charges"));
     }
+
+    @Test
+    void blankPersonNameFallsBackToUserName() {
+        assertEquals("alice", AdmissionStateMessages.preferName(" ", "alice"));
+        assertEquals("alice", AdmissionStateMessages.preferName(null, "alice"));
+        assertEquals("Alice B", AdmissionStateMessages.preferName("Alice B", "alice"));
+        assertTrue(AdmissionStateMessages.finalBillSaved(
+                AdmissionStateMessages.preferName(" ", "alice"), null).contains(" by alice"));
+    }
 }
