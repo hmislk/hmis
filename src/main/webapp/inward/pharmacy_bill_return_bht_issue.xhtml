@@ -40,7 +40,7 @@
             }
         </style>
         <h:form>
-            <p:messages id="msgBhtReturn" showDetail="true" closable="true" />
+            <p:messages id="msgBhtReturn" closable="true" />
             <h:panelGroup rendered="#{!bhtIssueReturnController.printPreview}" styleClass="alignTop" >
                 <p:staticMessage
                     severity="warn"
@@ -251,7 +251,7 @@
                                     onfocus="this.select();">
                                     <f:ajax 
                                         event="blur" 
-                                        render="@this :#{p:resolveFirstComponentWithId('total',view).clientId}"  
+                                        render="@this :#{p:resolveFirstComponentWithId('total',view).clientId} :#{p:resolveFirstComponentWithId('msgBhtReturn',view).clientId}"  
                                         execute="@this" 
                                         listener="#{bhtIssueReturnController.onEdit(ph)}" >
                                     </f:ajax>                               
