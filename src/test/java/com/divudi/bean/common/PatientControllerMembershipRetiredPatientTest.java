@@ -77,4 +77,20 @@ class PatientControllerMembershipRetiredPatientTest {
         assertEquals(family, pc.getCurrentFamily());
         assertNull(family.getId());
     }
+
+    @Test
+    void saveIndividualMembership_writesNoFamily_whenTheSaveItselfRefuses() throws Exception {
+        // The first check passes and the second one (inside save) says retired: the family must not be written.
+        PatientControllerRetiredPatientTest.FakePatientFacade f = new PatientControllerRetiredPatientTest.FakePatientFacade() {
+            @Override
+            public long findLongByJpqlStrict(String jpql, java.util.Map<String, Object> parameters) {
+                return calls++ == 0 ? 0 : 1;
+            }
+        };
+        // No family facade is set: a family save would fail with a NullPointerException.
+        PatientController pc = controller(f, new Family());
+        assertFalse(pc.saveIndividualMembership());
+        assertEquals(0, f.writes);
+        assertEquals(2, f.calls);
+    }
 }

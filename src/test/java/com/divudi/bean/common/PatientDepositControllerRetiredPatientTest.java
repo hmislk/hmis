@@ -118,7 +118,7 @@ class PatientDepositControllerRetiredPatientTest {
             Patient edited;
 
             @Override
-            public Patient find(Object id) {
+            public Patient findWithoutCache(Object id) {
                 return dbCopy;
             }
 

@@ -11,10 +11,10 @@
                 <div style="max-width: 800px" class="card w-100 shadow p-4">
                     <h3 class="my-4">Booking not completed</h3>
                     <p>Your payment was received, but the booking could not be completed. Contact the hospital with your payment reference.</p>
-                    <div class="d-flex justify-content-between">
+                    <h:panelGroup layout="block" styleClass="d-flex justify-content-between" rendered="#{not empty paymentGatewayController.newPaymentGatewayTransaction.idStr}">
                         <p>Payment reference: </p>
-                        <p style="font-weight: bolder">#{patientPortalController.currentPaymentGatewayTransaction.idStr}</p>
-                    </div>
+                        <p style="font-weight: bolder">#{paymentGatewayController.newPaymentGatewayTransaction.idStr}</p>
+                    </h:panelGroup>
                 </div>
             </div>
         </h:form>

@@ -1464,7 +1464,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
      * holds gets the new balance too.
      */
     void addToRunningBalanceOnFreshCopy(Patient patient, double amount) {
-        Patient dbPatient = patient.getId() == null ? patient : getFacade().find(patient.getId());
+        Patient dbPatient = patient.getId() == null ? patient : getFacade().findWithoutCache(patient.getId());
         if (dbPatient == null) {
             dbPatient = patient;
         }
@@ -2901,6 +2901,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
             return false;
         }
 
+        // Save the patient first: if the save is refused, the family is not written either.
+        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
+        if (!save(current)) {
+            return false;
+        }
+
         if (currentFamily.getId() == null) {
             currentFamily.setCreatedAt(new Date());
             currentFamily.setCreater(getSessionController().getLoggedUser());
@@ -2911,10 +2917,6 @@ public class PatientController implements Serializable, ControllerWithPatient {
             currentFamily.setEditer(getSessionController().getLoggedUser());
             getFamilyFacade().edit(currentFamily);
             JsfUtil.addSuccessMessage("Family Updated");
-        }
-        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
-        if (!save(current)) {
-            return false;
         }
         if (currentFamily.getPhoneNo() == null) {
             currentFamily.setPhoneNo(current.getPerson().getPhone());
