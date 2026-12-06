@@ -1,0 +1,75 @@
+/*
+ * Inward appointment bill on 5x5 pre-printed paper, print properties for the Epson LQ50.
+ * Same print properties as inward_five_five_lq50.css and the OPD printed-paper voucher
+ * (five_five_custom_4_bill_without_header.css): 5in wide, 0.4cm left and 0.25cm right padding,
+ * no border, sans-serif 12px, pure black, no capital-letter transform.
+ * The layout does not change. Label, colon and value columns get fixed widths and long values wrap,
+ * so a value no longer runs into the next label.
+ * Used only when the paper type is pre-printed (class appointmentLq50). A4 and blank paper are not changed.
+ */
+.appointmentLq50 {
+    background: #fff;
+    color: #000;
+    text-transform: none;
+}
+
+.appointmentLq50 * {
+    color: #000 !important;
+    text-transform: none !important;
+    font-family: sans-serif !important;
+}
+
+.appointmentLq50 table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.appointmentLq50 th,
+.appointmentLq50 td {
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 1px 2px;
+    vertical-align: top;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Label, colon, value */
+.appointmentLq50 th { width: 34%; }
+.appointmentLq50 td:nth-child(2) { width: 14px; font-size: 0 !important; padding: 1px 0; text-align: center; }
+.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: 12px; }
+.appointmentLq50 .col-6 table th { width: 38%; }
+
+.appointmentLq50 .col-6 {
+    padding-left: 2px;
+    padding-right: 2px;
+}
+
+@media print {
+    .appointmentLq50 {
+        position: relative !important;
+        width: 5in !important;
+        height: auto !important;
+        min-height: 0 !important;
+        box-sizing: border-box;
+        margin: 0 !important;
+        padding-left: 0.4cm !important;
+        padding-right: 0.25cm !important;
+        border: none !important;
+        font-size: 12px !important;
+        line-height: 1.2;
+    }
+
+    .appointmentLq50 .row {
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+
+    .appointmentLq50 .row.m-2 {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+    }
+}
