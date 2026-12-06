@@ -4719,10 +4719,19 @@ public class BhtSummeryController implements Serializable {
             java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
                     .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
             // Never leave the lists null: the getters would recalculate and save rooms.
-            childPatientEncouters = new ArrayList<>();
-            patientRooms = new ArrayList<>();
+            clearRoomListsKeepAdmission();
         }
         return true;
+    }
+
+    /**
+     * Empties the timeline cache and the room lists but keeps the selected admission.
+     * The lists are never null, because their getters would then recalculate and save rooms.
+     */
+    public void clearRoomListsKeepAdmission() {
+        invalidateUnifiedGanttBarsCache();
+        childPatientEncouters = new ArrayList<>();
+        patientRooms = new ArrayList<>();
     }
 
     /**

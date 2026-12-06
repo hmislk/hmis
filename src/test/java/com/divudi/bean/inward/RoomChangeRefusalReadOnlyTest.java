@@ -82,5 +82,34 @@ public class RoomChangeRefusalReadOnlyTest {
         assertEquals(Boolean.TRUE, m.invoke(c, "change the room"));
         assertNotNull(c.getPatientRooms());
         assertEquals(0, c.getPatientRooms().size());
+        assertSame(a, c.getPatientEncounter());
+        assertEquals(0, c.getChildPatientEncouters().size());
+    }
+
+    @Test
+    void roomChangePageFailedReloadKeepsSelectedAdmission() throws Exception {
+        BhtSummeryController summary = new BhtSummeryController();
+        Admission a = new Admission();
+        a.setId(1L);
+        summary.setPatientEncounter(a);
+        RoomChangeController rc = new RoomChangeController();
+        rc.bhtSummeryController = summary;
+        rc.setInwardBean(new InwardBeanController() {
+            @Override
+            public PatientEncounter reloadAdmission(PatientEncounter pe) {
+                throw new IllegalStateException("reload failed");
+            }
+        });
+        PatientRoom pr = new PatientRoom();
+        pr.setPatientEncounter(a);
+        java.lang.reflect.Method m = RoomChangeController.class
+                .getDeclaredMethod("reloadAfterRefusal", PatientRoom.class);
+        m.setAccessible(true);
+
+        m.invoke(rc, pr);
+
+        assertSame(a, summary.getPatientEncounter());
+        assertNotNull(summary.getPatientRooms());
+        assertEquals(0, summary.getPatientRooms().size());
     }
 }

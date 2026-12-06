@@ -274,7 +274,7 @@ public class RoomChangeController implements Serializable {
             } catch (RuntimeException e) {
                 java.util.logging.Logger.getLogger(RoomChangeController.class.getName())
                         .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
-                bhtSummeryController.showAdmissionRoomsReadOnly(null);
+                bhtSummeryController.clearRoomListsKeepAdmission();
             }
         }
     }
