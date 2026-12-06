@@ -72,4 +72,21 @@
         margin-top: 0 !important;
         margin-bottom: 0 !important;
     }
+
+    /* One page only: tighter vertical space, no page break before or after the bill */
+    .appointmentLq50 {
+        padding-bottom: 0 !important;
+        page-break-before: avoid !important;
+        page-break-after: avoid !important;
+    }
+
+    .appointmentLq50 .my-2,
+    .appointmentLq50 .my-3 {
+        margin-top: 3px !important;
+        margin-bottom: 3px !important;
+    }
+
+    .appointmentLq50 .mt-3 {
+        margin-top: 3px !important;
+    }
 }
