@@ -524,7 +524,11 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
         }
 
         // Save or update the patient record
-        savePatientIfNeeded();
+        // Stop before any write when the patient was merged or retired after it was selected (#26631)
+        if (!savePatientIfNeeded()) {
+            billSettlingStarted = false;
+            return null;
+        }
 
         // Build pre-bill and sale bill (replicates the two-bill structure of the old flow)
         PreBill preBillEntity = buildPreBill();
@@ -562,10 +566,11 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
         return null;
     }
 
-    private void savePatientIfNeeded() {
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    private boolean savePatientIfNeeded() {
         try {
             if (patient == null) {
-                return;
+                return true;
             }
             if (patient.getPerson() != null) {
                 patient.setMobileNumberStringTransient(patient.getMobileNumberStringTransient());
@@ -576,6 +581,11 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
                 // Persisting the person separately wrote a second, unreferenced PERSON row (#23900).
                 patientFacade.create(patient);
             } else {
+                String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, patient);
+                if (refusal != null) {
+                    JsfUtil.addErrorMessage(refusal);
+                    return false;
+                }
                 if (patient.getPerson() != null) {
                     personFacade.edit(patient.getPerson());
                 }
@@ -584,6 +594,7 @@ public class RetailSaleNativeSqlController3 implements Serializable, ControllerW
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Could not save patient", e);
         }
+        return true;
     }
 
     private PreBill buildPreBill() {

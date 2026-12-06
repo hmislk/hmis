@@ -1440,6 +1440,16 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         }
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -3822,6 +3832,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 
         // Stock validation successful - proceed with settlement using locked stocks
         try {
+            if (patientRetiredBlocksSettle()) {
+                billSettlingStarted = false;
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -4072,6 +4086,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -4743,6 +4761,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         calculateRatesForAllBillItemsInPreBill();

@@ -290,9 +290,14 @@ public class InwardTimedItemController implements Serializable {
         timedEncounterComponent.setPatientEncounter(getBatchBill().getPatientEncounter());
         timedEncounterComponent.setChildEncounter(getBatchBill().getProcedure());
         timedEncounterComponent.setOrderNo(getTimedEncounterComponents().size());
-        getTimedEncounterComponents().add(timedEncounterComponent);
+        EncounterComponent addedComponent = timedEncounterComponent;
+        getTimedEncounterComponents().add(addedComponent);
 
-        saveSurgeryTimedService();
+        if (!saveSurgeryTimedServiceChecked()) {
+            // Refused: take back only the component this attempt added; keep the input for a retry.
+            getTimedEncounterComponents().removeIf(c -> c == addedComponent);
+            return;
+        }
 
         timedEncounterComponent = null;
     }
@@ -653,13 +658,18 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public void saveSurgeryTimedService() {
+        saveSurgeryTimedServiceChecked();
+    }
+
+    /** Same as {@link #saveSurgeryTimedService()}; returns false when a check refused the save. */
+    boolean saveSurgeryTimedServiceChecked() {
         if (batchBill != null && surgeryBillController.isSurgeryLockedForAdditions(batchBill)) {
             JsfUtil.addErrorMessage("This surgery has been validated and is locked. Revert validation to make changes.");
-            return;
+            return false;
         }
 
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getTimedEncounterComponents().isEmpty()) {
@@ -672,6 +682,7 @@ public class InwardTimedItemController implements Serializable {
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //makeNull();
+        return true;
     }
 
     public Bill getBatchBill() {

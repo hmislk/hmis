@@ -578,6 +578,12 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
             // legacy's real enforcement is this name-emptiness test. Equally important, an
             // anonymous sale must NOT persist an empty Person + Patient row - legacy attaches
             // null to the bill in that case.
+            // Stop before any write when the patient was merged or retired after it was selected (#26631)
+            String retiredRefusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+            if (retiredRefusal != null) {
+                JsfUtil.addErrorMessage(retiredRefusal);
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();

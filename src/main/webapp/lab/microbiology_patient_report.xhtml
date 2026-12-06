@@ -22,6 +22,10 @@
                            not collapsed while entering the result. */
                         .micMemoEditor .ql-editor {
                             white-space: pre-wrap;
+                            /* Break a long word with no spaces onto the next
+                               line instead of letting it overflow the box. */
+                            overflow-wrap: anywhere;
+                            word-break: break-word;
                         }
                         .mic-field-label {
                             display: block;
@@ -353,9 +357,9 @@
                                                 rendered="#{!patientReportController.currentPatientReport.approved}"
                                                 icon="fa-solid fa-check"
                                                 disabled ="#{!(webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true)}"   
-                                                value="Approve" 
-                                                action="#{patientReportController.approvePatientReport()}" 
-                                                ajax="false"   >
+                                                value="Approve"
+                                                type="button"
+                                                onclick="PF('wvConfirmApproveReport').show();"   >
                                             </p:commandButton>
 
                                             <!-- Button to Send SMS -->
@@ -387,10 +391,9 @@
                                                 rendered ="#{(webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true)}"   
                                                 value="Cancel Approval"
                                                 icon="fa-solid fa-times"
-                                                onclick="if (!confirm('Are you sure you want to cancel the approval of this report?'))
-                                                            return false;"
-                                                class=" ui-button-danger"
-                                                action="#{patientReportController.reverseApprovalOfPatientReport()}" ajax="false"   >
+                                                type="button"
+                                                onclick="PF('wvConfirmCancelApproval').show();"
+                                                class=" ui-button-danger"   >
                                             </p:commandButton>
                                         </div>
 
@@ -622,6 +625,8 @@
                                         </table>
                                     </h:panelGroup>
 
+                                    <!-- Add Organisms is hidden on an approved report, the same as Edit / Delete organism -->
+                                    <h:panelGroup rendered="#{not patientReportController.currentPatientReport.approved}">
                                     <p:divider align="center">
                                         <i class="fa-solid fa-bacterium me-1"></i>
                                         <b>Add Organisms</b>
@@ -648,6 +653,7 @@
                                             class="ui-button-success"
                                             action="#{patientReportController.addPatientReportGroupForMicrobiology()}">
                                         </p:commandButton>
+                                    </h:panelGroup>
                                     </h:panelGroup>
 
                                     <h:panelGroup layout="block" class="text-muted text-center py-2"
@@ -835,6 +841,92 @@
                                                      styleClass="ui-confirmdialog-yes ui-button-danger"/>
                                 </p:confirmDialog>
 
+                                <!-- Yes / No confirmation for Approve. Yes submits the
+                                     whole form (same as the old Approve button) and shows
+                                     the processing overlay until the page reloads. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmApproveReport"
+                                    header="Approve Report"
+                                    message="Are you sure you want to approve this report? After approval, you cannot edit the results unless the approval is cancelled."
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmApproveReport').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmApprove"
+                                        value="Yes, Approve"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-success"
+                                        rendered="#{webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true and !patientReportController.currentPatientReport.approved}"
+                                        onclick="PF('wvConfirmApproveReport').hide(); PF('wvApproveProcessing').show();"
+                                        action="#{patientReportController.approvePatientReport()}"
+                                        ajax="false"/>
+                                </p:confirmDialog>
+
+                                <!-- Processing overlay for the report approval process -->
+                                <p:dialog
+                                    widgetVar="wvApproveProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-success"></i>
+                                        <div class="mt-3 fw-bold">Approving report...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
+
+                                <!-- Yes / No confirmation for Cancel Approval. Yes submits the
+                                     form (same as the old button) and shows the processing
+                                     overlay until the page reloads. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmCancelApproval"
+                                    header="Cancel Approval"
+                                    message="Are you sure you want to cancel the approval of this report?"
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmCancelApproval').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmCancelApproval"
+                                        value="Yes, Cancel Approval"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-danger"
+                                        rendered="#{webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true}"
+                                        onclick="PF('wvConfirmCancelApproval').hide(); PF('wvCancelApprovalProcessing').show();"
+                                        action="#{patientReportController.reverseApprovalOfPatientReport()}"
+                                        ajax="false"/>
+                                </p:confirmDialog>
+
+                                <!-- Processing overlay for the cancel approval process -->
+                                <p:dialog
+                                    widgetVar="wvCancelApprovalProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-danger"></i>
+                                        <div class="mt-3 fw-bold">Cancelling approval...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
+
                                 <!-- Rename organism -->
                                 <p:dialog
                                     id="dlgRenameOrganism"
@@ -885,9 +977,43 @@
                                         return !!content &amp;&amp; window.getComputedStyle(content).display === 'none';
                                     }
 
+                                    // The organism Comment is a p:textEditor (Quill). PrimeFaces only builds
+                                    // it when it is visible; if its card was closed when the page or AJAX
+                                    // update drew it (e.g. after Save), it waits for a "shown" signal that
+                                    // p:panel never sends, so the user sees a bare, unusable toolbar.
+                                    // Build any such editor once its card is open.
+                                    function micRenderOrganismEditors(card) {
+                                        if (!card || !window.PrimeFaces || !PrimeFaces.getWidgetById) {
+                                            return;
+                                        }
+                                        card.querySelectorAll('.ui-texteditor').forEach(function (el) {
+                                            var w = PrimeFaces.getWidgetById(el.id);
+                                            if (w &amp;&amp; !w.editor &amp;&amp; typeof w.render === 'function') {
+                                                // render() is false while the editor is still hidden;
+                                                // then keep PrimeFaces' deferred render for later.
+                                                // Once built, remove it, or the card toggler builds
+                                                // the editor a second time.
+                                                if (w.render() &amp;&amp; PrimeFaces.removeDeferredRenders) {
+                                                    PrimeFaces.removeDeferredRenders(w.id);
+                                                }
+                                            }
+                                        });
+                                    }
+
+                                    // Run it now and again after the open slide has finished
+                                    function micRenderOrganismEditorsWhenOpen(card) {
+                                        micRenderOrganismEditors(card);
+                                        setTimeout(function () {
+                                            micRenderOrganismEditors(card);
+                                        }, 300);
+                                    }
+
                                     // Open / close one card through its PrimeFaces widget (instant = no slide)
                                     function micSetOrganismCollapsed(card, collapse, instant) {
                                         if (micIsOrganismCollapsed(card) === collapse) {
+                                            if (!collapse) {
+                                                micRenderOrganismEditorsWhenOpen(card);
+                                            }
                                             return;
                                         }
                                         var widget = (window.PrimeFaces &amp;&amp; PrimeFaces.getWidgetById) ? PrimeFaces.getWidgetById(card.id) : null;
@@ -907,6 +1033,9 @@
                                             if (toggler) {
                                                 toggler.click();
                                             }
+                                        }
+                                        if (!collapse) {
+                                            micRenderOrganismEditorsWhenOpen(card);
                                         }
                                     }
 
@@ -1026,6 +1155,7 @@
                                             // Every open / close starts the search afresh
                                             micClearAntibioticSearch(card);
                                             if (opened) {
+                                                micRenderOrganismEditorsWhenOpen(card);
                                                 document.querySelectorAll('.mic-organism-card').forEach(function (other) {
                                                     if (other !== card) {
                                                         micSetOrganismCollapsed(other, true, false);

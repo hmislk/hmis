@@ -9,6 +9,8 @@ import com.divudi.core.facade.LoyaltyRateFacade;
 import com.divudi.core.util.JsfUtil;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +32,11 @@ public class LoyaltyRateController implements Serializable {
 
     /** Bill types that earn points today. Add a type here when its settle path calls the service. */
     private static final BillTypeAtomic[] SUPPORTED_BILL_TYPES = {BillTypeAtomic.OPD_BILL_WITH_PAYMENT};
+
+    /** The bill types that a rate can be set for, read-only. */
+    public static List<BillTypeAtomic> supportedBillTypes() {
+        return Collections.unmodifiableList(Arrays.asList(SUPPORTED_BILL_TYPES));
+    }
 
     @EJB
     private LoyaltyRateFacade rateFacade;

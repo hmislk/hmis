@@ -36,6 +36,7 @@ All standard endpoints use the `Finance` header unless noted otherwise below.
 | [API_INVESTIGATION_SEARCH.md](API_INVESTIGATION_SEARCH.md) | `/api/investigations/search` — search and page through the investigation master | `Finance` |
 | [API_LIMS.md](API_LIMS.md) | Lab middleware, analyzer, and sample management | Custom (URL/JSON/Basic) |
 | [API_LOGIN_HISTORY.md](API_LOGIN_HISTORY.md) | User login history records | `Finance` |
+| [API_LOYALTY_RATES.md](API_LOYALTY_RATES.md) | Loyalty point earning rates per membership scheme and bill type | `Finance` |
 | [API_MEMBERSHIP.md](API_MEMBERSHIP.md) | Membership scheme registration and payment | none (public) |
 | [API_PHARMACEUTICAL_MANAGEMENT.md](API_PHARMACEUTICAL_MANAGEMENT.md) | VTM/ATM/VMP/AMP/VMPP/AMPP item master CRUD + backfill | `Finance` |
 | [API_PHARMACY_ITEM_SUPPLIERS.md](API_PHARMACY_ITEM_SUPPLIERS.md) | Link items to Dealer suppliers (`ItemsDistributors`), single + bulk | `Finance` |
