@@ -17,6 +17,9 @@
                 <h:panelGroup rendered="#{webUserController.hasPrivilege('LabEditPatient') or patientController.current.id eq null}" styleClass="opdPanel" >
                     <h:panelGroup rendered="#{patientController.current ne null}">
                         <h:form>
+                            <p:messages id="msgPatientEdit" showDetail="false" closable="true">
+                                <p:autoUpdate/>
+                            </p:messages>
                             <p:panel >
                                 <f:facet name="header" >
                                     <div class="d-flex justify-content-between align-items-center w-100">
