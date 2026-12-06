@@ -59,4 +59,28 @@ public class RoomChangeRefusalReadOnlyTest {
         assertNotNull(c.getPatientRooms());
         assertEquals(0, c.getPatientRooms().size());
     }
+
+    @Test
+    void failedReloadAfterRefusalStillRefusesAndLeavesEmptyLists() throws Exception {
+        BhtSummeryController c = new BhtSummeryController();
+        java.lang.reflect.Field f = BhtSummeryController.class.getDeclaredField("admissionFinalBillCheck");
+        f.setAccessible(true);
+        f.set(c, new com.divudi.service.AdmissionFinalBillCheck() {
+            @Override
+            public boolean refuseAfterFinalBill(PatientEncounter encounter, String step) {
+                return true;
+            }
+        });
+        Admission a = new Admission();
+        a.setId(1L);
+        // No facade is set, so the reload throws a NullPointerException.
+        c.setPatientEncounter(a);
+        java.lang.reflect.Method m = BhtSummeryController.class
+                .getDeclaredMethod("refuseRoomStepAfterFinalBill", String.class);
+        m.setAccessible(true);
+
+        assertEquals(Boolean.TRUE, m.invoke(c, "change the room"));
+        assertNotNull(c.getPatientRooms());
+        assertEquals(0, c.getPatientRooms().size());
+    }
 }

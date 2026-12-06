@@ -269,7 +269,13 @@ public class RoomChangeController implements Serializable {
         PatientEncounter summary = bhtSummeryController.getPatientEncounter();
         if (isShownAs(summary, own) || isShownAs(summary, parent)) {
             // Read-only: a null room list would make the getter recalculate and save rooms.
-            bhtSummeryController.showAdmissionRoomsReadOnly(inwardBean.reloadAdmission(summary));
+            try {
+                bhtSummeryController.showAdmissionRoomsReadOnly(inwardBean.reloadAdmission(summary));
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(RoomChangeController.class.getName())
+                        .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
+                bhtSummeryController.showAdmissionRoomsReadOnly(null);
+            }
         }
     }
 

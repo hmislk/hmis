@@ -4713,7 +4713,15 @@ public class BhtSummeryController implements Serializable {
         if (!admissionFinalBillCheck.refuseAfterFinalBill(patientEncounter, step)) {
             return false;
         }
-        showAdmissionRoomsReadOnly(freshAdmission(patientEncounter));
+        try {
+            showAdmissionRoomsReadOnly(freshAdmission(patientEncounter));
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
+            // Never leave the lists null: the getters would recalculate and save rooms.
+            childPatientEncouters = new ArrayList<>();
+            patientRooms = new ArrayList<>();
+        }
         return true;
     }
 
