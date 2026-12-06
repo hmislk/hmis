@@ -154,4 +154,28 @@ class PatientDepositServiceLockedBalanceTest {
         dto.fillTypeLabelFromHistoryType();
         assertEquals(label, dto.getBillTypeAtomicLabel());
     }
+
+    @Test
+    void aTransferHistoryKeepsTheStoredNullInstitutionOfTheDeposit() throws Exception {
+        PatientDeposit d = deposit(10.0);
+        d.setPatient(new Patient());
+        com.divudi.core.entity.Department dep = new com.divudi.core.entity.Department();
+        dep.setInstitution(new com.divudi.core.entity.Institution());
+        d.setDepartment(dep);
+        d.setInstitution(null);
+        PatientDepositService s = new PatientDepositService() {
+            @Override
+            PatientDepositHistory buildHistoryRow(HistoryType ht, PatientDeposit pd, com.divudi.core.entity.Bill b,
+                    com.divudi.core.entity.WebUser creater, com.divudi.core.entity.Department department,
+                    com.divudi.core.entity.Institution institution, Double before, Double after, Double value) {
+                PatientDepositHistory h = new PatientDepositHistory();
+                h.setDepartment(department);
+                h.setInstitution(institution);
+                return h;
+            }
+        };
+        PatientDepositHistory h = s.buildTransferHistory(d, null, 1.0, 2.0, 1.0);
+        assertNull(h.getInstitution());
+        assertEquals(dep, h.getDepartment());
+    }
 }

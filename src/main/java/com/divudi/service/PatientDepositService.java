@@ -63,12 +63,9 @@ public class PatientDepositService {
     /** Builds the transfer history row; it is not saved. */
     public PatientDepositHistory buildTransferHistory(PatientDeposit pd, WebUser creater,
             double before, double after, double value) {
-        Institution institution = pd.getInstitution();
-        if (institution == null && pd.getDepartment() != null) {
-            institution = pd.getDepartment().getInstitution();
-        }
+        // The institution is the deposit row's stored one (possibly null), as the institution totals count it.
         return buildHistoryRow(HistoryType.PatientDepositTransfer, pd, null, creater,
-                pd.getDepartment(), institution, before, after, value);
+                pd.getDepartment(), pd.getInstitution(), before, after, value);
     }
 
     public PatientDeposit getDepositOfThePatient(Patient p, Department d) {
@@ -495,7 +492,7 @@ public class PatientDepositService {
         return pdh;
     }
 
-    private PatientDepositHistory buildHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
+    PatientDepositHistory buildHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
             Department department, Institution institution,
             Double beforeBalance, Double afterBalance, Double transactionValue) {
         PatientDepositHistory pdh = new PatientDepositHistory();
