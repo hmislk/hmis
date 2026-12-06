@@ -276,6 +276,23 @@ public class PatientMergeService {
         return null;
     }
 
+    /**
+     * Refusal message when moving the points back would leave either patient with less than
+     * zero points; null when it is fine.
+     */
+    public static String unmergeLoyaltyRefusal(long keptBalance, long secondaryBalance, long movedPoints) {
+        String kept = unmergeLoyaltyRefusal(keptBalance, movedPoints);
+        if (kept != null) {
+            return kept;
+        }
+        if (secondaryBalance + movedPoints < 0) {
+            return "Unmerge cannot finish. The merged-away patient would have less than zero Patient Points,"
+                    + " because a bill of that patient was cancelled or returned after the merge."
+                    + " The patients stay merged.";
+        }
+        return null;
+    }
+
     /** Most rounds when the rows that reverse a row are followed (a reversal of a reversal). */
     private static final int MAX_LINK_HOPS = 5;
 
@@ -368,7 +385,14 @@ public class PatientMergeService {
                 "select e from LoyaltyPointEntry e where e.patient = :pri", bal, LockModeType.PESSIMISTIC_READ)) {
             keptBalance += e.getPoints();
         }
-        String refusal = unmergeLoyaltyRefusal(keptBalance, moved[0]);
+        Map<String, Object> secBal = new HashMap<>();
+        secBal.put("sec", secondary);
+        long secondaryBalance = 0L;
+        for (LoyaltyPointEntry e : loyaltyPointEntryFacade.findByJpqlWithLock(
+                "select e from LoyaltyPointEntry e where e.patient = :sec", secBal, LockModeType.PESSIMISTIC_READ)) {
+            secondaryBalance += e.getPoints();
+        }
+        String refusal = unmergeLoyaltyRefusal(keptBalance, secondaryBalance, moved[0]);
         if (refusal != null) {
             throw new PatientMergeException(refusal);
         }

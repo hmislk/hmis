@@ -46,6 +46,7 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - A merge moves the points rows of the merged-away patient to the kept patient. The rows are recorded as affected records of the merge.
 - An unmerge moves the same rows back. Rows that the kept patient earned after the merge stay with the kept patient.
 - An unmerge is refused when the kept patient would be left with less than zero points (the kept patient used some moved points). Nothing changes. Add the points back with a manual correction, then unmerge again.
+- An unmerge is refused when it would leave either patient with less than zero points, for example when a bill of the merged-away patient was cancelled or returned after the merge. The patients then stay merged.
 - An unmerge is also refused when a later merge moved some of the recorded points rows. Unmerge the later merge first.
 - An unmerge locks both patients first (lower id first), then reads the balances.
 - When a merge commits while a bill earns points, the earn row goes to the kept patient of the merge, not to the merged-away patient. The kept patient's membership scheme sets the rate when it has one.

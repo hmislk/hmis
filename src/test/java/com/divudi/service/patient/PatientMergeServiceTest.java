@@ -75,6 +75,8 @@ public class PatientMergeServiceTest {
                 for (long i = 0; i < awayCount; i++) {
                     rows.add(row(null, 99L, 0L));
                 }
+            } else if (jpql.contains(":sec") && mode == LockModeType.PESSIMISTIC_READ) {
+                rows.add(row(null, 2L, secondaryBalance));
             } else if (jpql.contains(":pri")) {
                 if (events != null) {
                     events.add("sum");
@@ -106,6 +108,7 @@ public class PatientMergeServiceTest {
         final List<Map<String, Object>> linkedQueries = new ArrayList<>();
         long movedPoints;
         long keptBalance;
+        long secondaryBalance;
         long awayCount;
         List<String> events;
 
@@ -552,6 +555,49 @@ public class PatientMergeServiceTest {
                 () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
         assertEquals(PatientMergeService.unmergeLoyaltyRefusal(20L, 70L), ex.getMessage());
         assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeIsRefusedWhenALinkedCancelWouldLeaveTheMergedAwayPatientBelowZero() throws Exception {
+        // A earned 100 and spent 60 (recorded net 40, moved to B). A's earn bill was cancelled after
+        // the merge: -100 on B (row 25). Moving back 40 - 100 = -60 would leave A below zero.
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 40L;
+        loyalty.keptBalance = 40L;
+        loyalty.secondaryBalance = 0L;
+        loyalty.linkedRows.add(linked(25L, -100L));
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        PatientMergeException ex = assertThrows(PatientMergeException.class,
+                () -> service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))));
+        assertTrue(ex.getMessage().contains("merged-away patient would have less than zero Patient Points"));
+        assertTrue(ex.getMessage().contains("The patients stay merged."));
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeWithoutTheCancelMovesTheFortyPointsBack() throws Exception {
+        Patient primary = patient(1L);
+        Patient secondary = patient(2L);
+        FakeLoyaltyFacade loyalty = new FakeLoyaltyFacade(new ArrayList<>());
+        loyalty.movedPoints = 40L;
+        loyalty.keptBalance = 140L;
+        loyalty.secondaryBalance = 0L;
+        PatientMergeService service = linkedService(loyalty, primary, secondary);
+        assertTrue(service.checkLoyaltyUnmerge(primary, secondary, Arrays.asList(loyaltyRecord(11L))).isEmpty());
+        assertTrue(loyalty.updates.isEmpty());
+    }
+
+    @Test
+    public void unmergeLoyaltyRefusalChecksBothPatients() {
+        assertNull(PatientMergeService.unmergeLoyaltyRefusal(100L, 0L, 40L));
+        assertNull(PatientMergeService.unmergeLoyaltyRefusal(100L, 10L, -10L));
+        String kept = PatientMergeService.unmergeLoyaltyRefusal(10L, 0L, 40L);
+        assertTrue(kept.contains("kept patient has already used"));
+        String away = PatientMergeService.unmergeLoyaltyRefusal(100L, 0L, -60L);
+        assertTrue(away.contains("merged-away patient would have less than zero Patient Points"));
+        assertEquals(away, PatientMergeService.unmergeLoyaltyRefusal(40L, 0L, -60L));
     }
 
     @Test
