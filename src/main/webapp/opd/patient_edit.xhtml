@@ -17,9 +17,6 @@
                 <h:panelGroup rendered="#{webUserController.hasPrivilege('LabEditPatient') or patientController.current.id eq null}" styleClass="opdPanel" >
                     <h:panelGroup rendered="#{patientController.current ne null}">
                         <h:form>
-                            <p:messages id="msgPatientEdit" showDetail="false" closable="true">
-                                <p:autoUpdate/>
-                            </p:messages>
                             <p:panel >
                                 <f:facet name="header" >
                                     <div class="d-flex justify-content-between align-items-center w-100">
@@ -46,7 +43,7 @@
                                                 value="Patient Profile"
                                                 disabled="#{patientController.current eq null}"
                                                 action="#{patientController.checkBeforeSavePatient()}"
-                                                update="@form"
+                                                update="@form :growl"
                                                 icon="fa fa-user"
                                                 iconPos="left"
                                                 class="ui-button-info ui-button-outlined" />
@@ -65,7 +62,7 @@
                                             <p:commandButton
                                                 value="Save"
                                                 action="#{patientController.checkBeforeSavePatient()}"
-                                                update="@form"
+                                                update="@form :growl"
                                                 icon="pi pi-check"
                                                 iconPos="left"
                                                 style="min-width:120px"
@@ -312,7 +309,7 @@
                                                         value="Generate"
                                                         process="btnPhn"
                                                         disabled="#{not patientController.reGenerateePhn}"
-                                                        update="txtPhn"
+                                                        update="txtPhn :growl"
                                                         action="#{patientController.generateNewPhnAndAssignToCurrentPatient()}"
                                                         class="mx-1" />
                                                 </span>
