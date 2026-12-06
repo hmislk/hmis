@@ -227,6 +227,7 @@
                                         ajax="false"
                                         immediate="true"
                                         value="Inpatient Dashboard"
+                                        title="Open the inpatient dashboard"
                                         icon="fas fa-id-card"
                                         styleClass="ui-button-info ui-button-outlined"
                                         action="#{bhtSummeryController.navigateToInpatientProfile()}"
@@ -242,6 +243,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Clear"
+                                        title="Clear the selected admission"
                                         icon="fa-solid fa-eraser"
                                         styleClass="ui-button-secondary"
                                         action="#{bhtSummeryController.clear}"  />
@@ -249,6 +251,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Print Interim Bill"
+                                        title="Print the interim bill"
                                         icon="fas fa-print"
                                         styleClass="ui-button-info"
                                         action="#{bhtSummeryController.toPrintItrim()}"  />
@@ -256,6 +259,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Create Final Bill"
+                                        title="Create the final bill"
                                         icon="pi pi-check-circle"
                                         style="min-width:120px"
                                         styleClass="ui-button-success"
@@ -410,12 +414,12 @@
                                                 timeInput="true">
                                             </p:datePicker>
                                         </h:panelGrid>
-                                        <div class="d-flex justify-content-end my-2 mb-4">
+                                        <div class="d-flex justify-content-end align-items-center gap-2 my-2 mb-4">
                                             <p:commandButton
                                                 ajax="false"
-                                                style="float: right;"
                                                 value="Recalculate"
-                                                icon="fa-solid fa-calculator"
+                                                title="Recalculate the charges"
+                                                icon="fas fa-calculator"
                                                 styleClass="ui-button-secondary"
                                                 action="#{bhtSummeryController.createTables()}"  >
                                             </p:commandButton>
@@ -424,24 +428,26 @@
                                                 ajax="false"
                                                 rendered="false"
                                                 value="Add Vat"
-                                                class="mx-1"
+                                                styleClass="ui-button-secondary"
                                                 action="#{bhtSummeryController.addVat}">
                                             </p:commandButton>
 
                                             <p:commandButton
                                                 ajax="false"
-                                                value="Discharge"
-                                                icon="fas fa-sign-out-alt"
-                                                class="mx-1 ui-button-success"
-                                                action="#{bhtSummeryController.discharge}"  >
+                                                value="Discharge Cancel"
+                                                title="Cancel the discharge"
+                                                icon="fas fa-undo"
+                                                styleClass="ui-button-warning"
+                                                action="#{bhtSummeryController.dischargeCancel}"  >
                                             </p:commandButton>
 
                                             <p:commandButton
                                                 ajax="false"
-                                                value="Discharge Cancel"
-                                                icon="fas fa-undo"
-                                                class=" ui-button-warning"
-                                                action="#{bhtSummeryController.dischargeCancel}"  >
+                                                value="Discharge"
+                                                title="Discharge the patient"
+                                                icon="fas fa-sign-out-alt"
+                                                styleClass="ui-button-success"
+                                                action="#{bhtSummeryController.discharge}"  >
                                             </p:commandButton>
                                         </div>
                                     </p:panel>
@@ -457,17 +463,17 @@
 
                                     <p:dataTable
                                         id="sum"
-                                        value="#{bhtSummeryController.chargeItemTotals}"
+                                        value="#{bhtSummeryController.displayOrderedChargeItemTotals}"
                                         var="c"
                                         style="height: 510px"
                                         scrollHeight="410"
                                         scrollable="true"
                                         scrollRows="10"
-                                        styleClass="p-datatable-sm"
+                                        styleClass="p-datatable-sm p-datatable-gridlines"
                                         >
 
                                         <p:column headerText="Charge Type">
-                                            <h:outputLabel value="#{bhtSummeryController.getChargeTypeLabel(c.inwardChargeType)}"/>
+                                            <h:outputLabel value="#{bhtSummeryController.getInterimChargeTypeLabel(c.inwardChargeType)}"/>
                                         </p:column>
                                         <p:column  sortBy="#{c.total}"  headerText="Total" styleClass="text-end">
                                             <h:outputLabel value="#{c.total}" style="font-weight: bold">

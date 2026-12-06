@@ -1320,6 +1320,9 @@ public enum Privileges {
     //</editor-fold>
     //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
     LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
+    LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
+    LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
+    LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
     //</editor-fold>
     ;
 

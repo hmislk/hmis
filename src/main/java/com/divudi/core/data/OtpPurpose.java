@@ -12,5 +12,7 @@ public enum OtpPurpose {
     /** Confirms that a staff user owns the mobile number used for SMS login codes */
     STAFF_MOBILE_VERIFICATION,
     /** Proves a staff user holds the staff-record mobile before an authenticator app is linked */
-    STAFF_AUTHENTICATOR_SETUP
+    STAFF_AUTHENTICATOR_SETUP,
+    /** Sent to a patient; the patient gives it to the cashier before Patient Points are spent (#25848) */
+    LOYALTY_REDEEM
 }

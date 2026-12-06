@@ -27,6 +27,7 @@ import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ChargeItemTotal;
+import com.divudi.core.data.inward.InwardChargeTypeDisplay;
 import com.divudi.core.data.dataStructure.DepartmentBillItems;
 import com.divudi.core.data.dataStructure.InwardBillItem;
 import com.divudi.core.data.dto.FinalBillPrintRowDTO;
@@ -658,6 +659,17 @@ public class BhtSummeryController implements Serializable {
         Map<String, Double> totals = new TreeMap<>();
         if (bill == null || bill.getBillItems() == null) {
             return new ArrayList<>(totals.entrySet());
+        }
+        if (!isBundleGroupedChargeTypesOnFinalBill() && isUseConfiguredChargeTypeOrderAndLabels()) {
+            Map<String, Double> ordered = new java.util.LinkedHashMap<>();
+            for (BillItem bi : getDisplayOrderedBillItems(bill.getBillItems())) {
+                InwardChargeType type = bi.getInwardChargeType();
+                if (type == InwardChargeType.ProfessionalCharge || bi.getAdjustedValue() == 0.0) {
+                    continue;
+                }
+                ordered.merge(getInterimChargeTypeLabel(type), bi.getAdjustedValue(), Double::sum);
+            }
+            return new ArrayList<>(ordered.entrySet());
         }
         if (!isBundleGroupedChargeTypesOnFinalBill()) {
             for (BillItem bi : bill.getBillItems()) {
@@ -7690,6 +7702,97 @@ public class BhtSummeryController implements Serializable {
 
     public String getChargeTypeLabel(com.divudi.core.data.inward.InwardChargeType type) {
         return configOptionApplicationController.getInwardChargeTypeLabel(type);
+    }
+
+    /**
+     * Opt-in key for the configured Final Bill Order and labels on the
+     * ungrouped final bill prints, the Custom 2 / Custom 3 totals and the
+     * interim bill. Off by default: every method below then returns what the
+     * page showed before.
+     */
+    public static final String USE_CONFIGURED_CHARGE_TYPE_ORDER_KEY
+            = "Inward Final and Interim Bill - Use Configured Charge Type Order and Labels";
+
+    public boolean isUseConfiguredChargeTypeOrderAndLabels() {
+        Boolean on = configOptionApplicationController.getBooleanValueByKey(USE_CONFIGURED_CHARGE_TYPE_ORDER_KEY, false);
+        return on != null && on;
+    }
+
+    /**
+     * Bill items for display. Key off: the same list, untouched. Key on: a new
+     * list in the configured Final Bill Order. Stored rows and values do not change.
+     */
+    public List<BillItem> getDisplayOrderedBillItems(List<BillItem> items) {
+        if (items == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return items;
+        }
+        return InwardChargeTypeDisplay.orderRows(items, BillItem::getInwardChargeType,
+                configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+    }
+
+    /**
+     * Charge rows of the interim screen for display. Key off: the live list.
+     * Key on: a new list in the configured Final Bill Order (same row objects).
+     */
+    public List<ChargeItemTotal> getDisplayOrderedChargeItemTotals() {
+        List<ChargeItemTotal> rows = getChargeItemTotals();
+        if (rows == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return rows;
+        }
+        // The same ordered list must come back on every request. The table sorts its
+        // value list in place when a column header is clicked; a fresh list per request
+        // would drop that sort. Rebuild only when a source row (same objects, same
+        // order) or a configured order value changes.
+        List<ChargeItemTotal> sourceSnapshot = new ArrayList<>(rows);
+        List<Integer> orderSignature = new ArrayList<>(sourceSnapshot.size());
+        for (ChargeItemTotal row : sourceSnapshot) {
+            orderSignature.add(row.getInwardChargeType() == null ? null
+                    : configOptionApplicationController.getInwardChargeTypeFinalBillOrderIfSet(row.getInwardChargeType()));
+        }
+        boolean sameRows = displayOrderedSource != null
+                && displayOrderedSource.size() == sourceSnapshot.size();
+        for (int i = 0; sameRows && i < sourceSnapshot.size(); i++) {
+            sameRows = displayOrderedSource.get(i) == sourceSnapshot.get(i);
+        }
+        if (displayOrderedChargeItemTotals == null || !sameRows
+                || !orderSignature.equals(displayOrderedSignature)) {
+            displayOrderedChargeItemTotals = InwardChargeTypeDisplay.orderRows(rows, ChargeItemTotal::getInwardChargeType,
+                    configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+            displayOrderedSource = sourceSnapshot;
+            displayOrderedSignature = orderSignature;
+        }
+        return displayOrderedChargeItemTotals;
+    }
+
+    private transient List<ChargeItemTotal> displayOrderedChargeItemTotals;
+    /** Source rows, in order, that the cached list was built from. */
+    private transient List<ChargeItemTotal> displayOrderedSource;
+    /** Configured order value of each source row when the cached list was built. */
+    private transient List<Integer> displayOrderedSignature;
+
+    /**
+     * Charge type name for the final and interim bill prints. Key off: the
+     * enum's name, as the prints always showed. Key on: the custom label, then the "Name For" value, else that name.
+     */
+    public String getChargeTypeDisplayName(InwardChargeType type) {
+        if (type == null) {
+            return null;
+        }
+        if (!isUseConfiguredChargeTypeOrderAndLabels()) {
+            return type.getName();
+        }
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, type.getName());
+    }
+
+    /**
+     * Charge type label for the interim screen and the totals panels. Key off:
+     * the label as before. Key on: the custom label, then the "Name For" value, else the same label as off.
+     */
+    public String getInterimChargeTypeLabel(InwardChargeType type) {
+        if (type == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return type == null ? null : getChargeTypeLabel(type);
+        }
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, getChargeTypeLabel(type));
     }
 
     /**

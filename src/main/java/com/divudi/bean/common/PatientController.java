@@ -67,6 +67,7 @@ import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.MembershipService;
+import com.divudi.service.PatientMobileChangeGuard;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -128,6 +129,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
      *
      *
      */
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     PatientFacade ejbFacade;
     @EJB
@@ -573,7 +576,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             getCurrent().setFileName("patient_image_" + getCurrent().getId() + "." + extension);
 
             getCurrent().setFileType(event.getFile().getContentType());
-            save(current);
+            if (!save(current)) {
+                return;
+            }
         } catch (Exception ex) {
             Logger.getLogger(PhotoCamBean.class.getName()).log(Level.SEVERE, null, ex);
             JsfUtil.addErrorMessage("Error");
@@ -1346,6 +1351,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void settlePatientDepositReceive() {
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (refuseRetiredPatient(current)) {
+            return;
+        }
         if (getBill().getPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Please select a Payment Method");
             return;
@@ -1449,6 +1458,27 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
+    /**
+     * Adds the amount to the running balance and writes a fresh database copy of the patient, so a
+     * stale copy cannot make a merged (retired) patient active again (#26642). The copy the page
+     * holds gets the new balance too.
+     */
+    void addToRunningBalanceOnFreshCopy(Patient patient, double amount) {
+        Patient dbPatient = patient.getId() == null ? patient : getFacade().findWithoutCache(patient.getId());
+        if (dbPatient == null) {
+            dbPatient = patient;
+        }
+        if (dbPatient.getRunningBalance() == null) {
+            dbPatient.setRunningBalance(amount);
+        } else {
+            dbPatient.setRunningBalance(dbPatient.getRunningBalance() + amount);
+        }
+        getFacade().edit(dbPatient);
+        if (dbPatient != patient) {
+            patient.setRunningBalance(dbPatient.getRunningBalance());
+        }
+    }
+
     public void settleCancelBill(BillType billType, HistoryType historyType, BillNumberSuffix billNumberSuffix, Patient patient) {
 
         saveCancelBill(billType, billNumberSuffix, patient);
@@ -1458,12 +1488,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getCancelBill().setBillTypeAtomic(BillTypeAtomic.PATIENT_DEPOSIT_CANCELLED);
         billFacade.edit(getCancelBill());
         //TODO: Add Patient Balance History
-        if (patient.getRunningBalance() == null) {
-            patient.setRunningBalance(getCancelBill().getNetTotal());
-        } else {
-            patient.setRunningBalance(patient.getRunningBalance() + getCancelBill().getNetTotal());
-        }
-        getFacade().edit(patient);
+        addToRunningBalanceOnFreshCopy(patient, getCancelBill().getNetTotal());
 
         JsfUtil.addSuccessMessage("Bill Saved");
         printPreview = true;
@@ -1495,6 +1520,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void settlePatientDepositReturn() {
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (refuseRetiredPatient(current) || refuseRetiredPatient(getPatient())) {
+            return;
+        }
         if (getPatient().getId() == null) {
             JsfUtil.addErrorMessage("Please Create Patient Account");
             return;
@@ -2846,23 +2875,36 @@ public class PatientController implements Serializable, ControllerWithPatient {
         } else if (current.getPerson().getMobile() != null && !current.getPerson().getMobile().isEmpty()) {
             currentFamily.setPhoneNo(current.getPerson().getMobile());
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         JsfUtil.addSuccessMessage("Individual Membership Added to Family");
         return navigateToManageIndividualMembership();
     }
 
-    public void saveIndividualMembership() {
+    /** Returns true only when the family and the patient were saved; false when nothing was saved. */
+    public boolean saveIndividualMembership() {
         if (currentFamily == null) {
             JsfUtil.addErrorMessage("No Membership is Selected to Save or Update");
-            return;
+            return false;
         }
         if (current == null) {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
-            return;
+            return false;
         }
         if (current.getPerson().getName() == null || current.getPerson().getName().isEmpty()) {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
-            return;
+            return false;
+        }
+        // Before the family or the patient is written (#26640).
+        if (refuseRetiredPatient(current)) {
+            return false;
+        }
+
+        // Save the patient first: if the save is refused, the family is not written either.
+        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
+        if (!save(current)) {
+            return false;
         }
 
         if (currentFamily.getId() == null) {
@@ -2876,8 +2918,6 @@ public class PatientController implements Serializable, ControllerWithPatient {
             getFamilyFacade().edit(currentFamily);
             JsfUtil.addSuccessMessage("Family Updated");
         }
-        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
-        save(current);
         if (currentFamily.getPhoneNo() == null) {
             currentFamily.setPhoneNo(current.getPerson().getPhone());
         }
@@ -2895,6 +2935,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         department = currentFamily.getCreatedDepartment();
         institution = currentFamily.getCreatedInstitution();
         membershipScheme = currentFamily.getMembershipScheme();
+        return true;
     }
 
     public String saveAndClearForNewFamilyMembership() {
@@ -2921,7 +2962,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
             return "";
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         currentFamily = new Family();
         current = new Patient();
         return navigateToAddNewIndividualMembership();
@@ -2940,7 +2983,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
             return "";
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         currentFamily = new Family();
         current = null;
         getCurrent();
@@ -2992,8 +3037,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("This family member has already been added.");
             return;
         }
+        // Before the patient or the family member is written (#26640).
+        if (refuseRetiredPatient(current)) {
+            return;
+        }
         current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
-        save(current);
+        if (!save(current)) {
+            return;
+        }
         saveFamily();
         FamilyMember tfm = new FamilyMember();
         tfm.setPatient(current);
@@ -3792,11 +3843,35 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return admissionController.navigateToAdmissionProfilePage();
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     public boolean saveSelected(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return false;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return false;
+        }
+        applyMobileChangeRule(p);
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return false;
@@ -3992,25 +4067,45 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
-    public void save(Patient p) {
+    /**
+     * Restores the saved mobile number of a patient with loyalty points when the user may not
+     * change it, and shows the message. The rest of the save goes on.
+     */
+    private void applyMobileChangeRule(Patient p) {
+        patientMobileChangeGuard.applyRule(p);
+    }
+
+    /**
+     * Saves the patient. Returns false only when the patient was refused because it is retired
+     * in the database or the check failed (nothing is written); every other outcome returns
+     * true, as before (#26640).
+     */
+    public boolean save(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
-            return;
+            return true;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return false;
+        }
+        applyMobileChangeRule(p);
 
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
-            return;
+            return true;
         }
 
         if (p.getPerson().getName() == null) {
             JsfUtil.addErrorMessage("Please enter a name");
-            return;
+            return true;
         }
 
         if (p.getPerson().getName().trim().equals("")) {
             JsfUtil.addErrorMessage("Please enter a name");
-            return;
+            return true;
         }
 
         //applyPatientNameCapitalization(p);
@@ -4041,6 +4136,17 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
 
         p.setEditingMode(false);
+        return true;
+    }
+
+    /** Shows the refusal message and answers true when the patient must not be written (#26642). */
+    boolean refuseRetiredPatient(Patient p) {
+        String refusal = retiredPatientRefusal(p);
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     public String saveAndNavigateToProfile() {
@@ -4048,6 +4154,13 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return "";
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(current);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return "";
+        }
+        applyMobileChangeRule(current);
         if (current.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return "";
@@ -4093,6 +4206,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void saveSelectedPatient() {
+        applyMobileChangeRule(getCurrent());
         //applyPatientNameCapitalization(getCurrent());
 
         if (getCurrent().getPerson().getId() == null) {
