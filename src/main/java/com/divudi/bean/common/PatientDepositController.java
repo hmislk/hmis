@@ -620,7 +620,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd.balance from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -648,7 +648,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -688,7 +688,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
