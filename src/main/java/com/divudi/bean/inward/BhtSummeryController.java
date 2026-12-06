@@ -4713,14 +4713,26 @@ public class BhtSummeryController implements Serializable {
         if (!admissionFinalBillCheck.refuseAfterFinalBill(patientEncounter, step)) {
             return false;
         }
-        patientEncounter = freshAdmission(patientEncounter);
-        // Read-only reload: recalculateTables() would run setPatientRoomData(), which saves
-        // PatientRoom rows, so the saved room charges must not be touched after a refusal.
-        childPatientEncouters = patientEncounter == null ? null
-                : getInwardBean().fetchChildPatientEncounter(patientEncounter);
-        patientRooms = patientEncounter == null ? null
-                : getInwardBean().fetchPatientRoomAll(patientEncounter, childPatientEncouters);
+        showAdmissionRoomsReadOnly(freshAdmission(patientEncounter));
         return true;
+    }
+
+    /**
+     * Shows the given admission with its child encounters and rooms read from the
+     * database. Read-only: recalculateTables() would run setPatientRoomData(), which
+     * saves PatientRoom rows, so a refused room step must use this instead. The room
+     * list is never left null, because its getter would then recalculate and save.
+     */
+    public void showAdmissionRoomsReadOnly(PatientEncounter admission) {
+        patientEncounter = admission;
+        if (admission == null) {
+            childPatientEncouters = new ArrayList<>();
+            patientRooms = new ArrayList<>();
+            return;
+        }
+        childPatientEncouters = getInwardBean().fetchChildPatientEncounter(admission);
+        List<PatientRoom> rooms = getInwardBean().fetchPatientRoomAll(admission, childPatientEncouters);
+        patientRooms = rooms != null ? rooms : new ArrayList<>();
     }
 
     /**
