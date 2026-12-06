@@ -6740,6 +6740,12 @@ public class BhtSummeryController implements Serializable {
      * Re-runs the totals (and so the VAT row, which depends on the bill-level
      * discount) after billLevelDiscount changed, then refreshes discount and due.
      */
+    void refreshPaidFromDatabase() {
+        paidByPatient = getInwardBean().getPaidByPatientValue(getPatientEncounter());
+        paidByCompany = getInwardBean().getPaidByCompanyValue(getPatientEncounter());
+        paid = paidByPatient + paidByCompany;
+    }
+
     private void recalculateAfterBillLevelDiscountChange() {
         calFinalValue();
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {
@@ -7515,10 +7521,14 @@ public class BhtSummeryController implements Serializable {
         billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
         discountComment = patientEncounter.getInterimDiscountComment();
         interimDiscountAtOpen = billLevelDiscount;
+        interimDiscountCommentAtOpen = patientEncounter.getInterimDiscountComment();
     }
 
     /** The interim discount this page loaded from the admission; compared with the database at settle. */
     private double interimDiscountAtOpen = 0.0;
+
+    /** The interim discount comment this page loaded from the admission; compared with the database at settle. */
+    private String interimDiscountCommentAtOpen;
 
     /**
      * True when the discount saved on the admission is no longer the one this page
@@ -7526,7 +7536,7 @@ public class BhtSummeryController implements Serializable {
      * under the per-admission final bill lock. Always false when the option is off or
      * a final bill exists (the discount is then not read from the admission).
      */
-    private boolean interimDiscountChangedElsewhere() {
+    boolean interimDiscountChangedElsewhere() {
         if (!isInterimDiscountEntryAllowed()) {
             return false;
         }
@@ -7539,7 +7549,10 @@ public class BhtSummeryController implements Serializable {
         }
         Object saved = rows.get(0)[0];
         double savedAmount = InterimBillDiscount.amountOrZero(saved instanceof Double ? (Double) saved : null);
-        return Math.abs(savedAmount - interimDiscountAtOpen) > 0.005;
+        Object savedComment = rows.get(0)[1];
+        return Math.abs(savedAmount - interimDiscountAtOpen) > 0.005
+                || !java.util.Objects.equals(savedComment instanceof String ? (String) savedComment : null,
+                        interimDiscountCommentAtOpen);
     }
 
     /**
@@ -7627,6 +7640,9 @@ public class BhtSummeryController implements Serializable {
             patientEncounter.setInterimDiscountComment(comment);
             discountComment = comment;
             interimDiscountAtOpen = InterimBillDiscount.amountOrZero(toStore);
+            interimDiscountCommentAtOpen = comment;
+            // Payments may have been taken by another session since this page loaded; the due below must use them.
+            refreshPaidFromDatabase();
             recalculateAfterBillLevelDiscountChange();
             rebuildCreditCompanyAllocations();
             // The saved snapshot (amount due) follows the new discount: no bill is created here, so nothing else
