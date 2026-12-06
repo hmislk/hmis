@@ -90,17 +90,14 @@ public class PatientSpecificDepositHistoryReportController implements Serializab
         }
     }
 
-    /**
-     * Fetch patient deposit histories for a specific patient as DTOs.
-     * Includes filters for date range, institution, site, and department.
-     */
-    private List<PatientDepositHistoryDto> fetchPatientSpecificDepositHistoryDtos() {
+    /** The SELECT, FROM and LEFT JOIN part of the history query. Rows with no bill are kept. */
+    static StringBuilder historySelectJpql() {
         StringBuilder jpql = new StringBuilder();
         jpql.append("SELECT NEW com.divudi.core.data.dto.PatientDepositHistoryDto(");
         jpql.append("pdh.id, ");
-        jpql.append("pdh.bill.id, ");
-        jpql.append("pdh.bill.deptId, ");
-        jpql.append("pdh.bill.billTypeAtomic, ");
+        jpql.append("b.id, ");
+        jpql.append("b.deptId, ");
+        jpql.append("b.billTypeAtomic, ");
         jpql.append("pdh.createdAt, ");
         jpql.append("pdh.historyType, ");
         jpql.append("pdh.patientDeposit.patient.id, ");
@@ -126,12 +123,24 @@ public class PatientSpecificDepositHistoryReportController implements Serializab
         jpql.append("pdh.allPatientsDepositBalanceForInstitution, ");
         jpql.append("pdh.allPatientsDepositBalanceForAllInstitutions, ");
         // Bill status and creator
-        jpql.append("pdh.bill.cancelled, ");
-        jpql.append("pdh.bill.refunded, ");
-        jpql.append("pdh.creater.name");
+        jpql.append("COALESCE(b.cancelled, false), ");
+        jpql.append("COALESCE(b.refunded, false), ");
+        jpql.append("pdh.creater.name, ");
+        jpql.append("pdh.comment");
         jpql.append(") ");
         jpql.append("FROM PatientDepositHistory pdh ");
         jpql.append("LEFT JOIN pdh.site s ");
+        // The bill can be null (patient merge transfer rows have none)
+        jpql.append("LEFT JOIN pdh.bill b ");
+        return jpql;
+    }
+
+    /**
+     * Fetch patient deposit histories for a specific patient as DTOs.
+     * Includes filters for date range, institution, site, and department.
+     */
+    private List<PatientDepositHistoryDto> fetchPatientSpecificDepositHistoryDtos() {
+        StringBuilder jpql = historySelectJpql();
         jpql.append("WHERE pdh.retired = :ret ");
         jpql.append("AND pdh.createdAt BETWEEN :fromDate AND :toDate ");
         jpql.append("AND pdh.patientDeposit.patient = :patient ");
@@ -163,7 +172,9 @@ public class PatientSpecificDepositHistoryReportController implements Serializab
         List<PatientDepositHistoryDto> dtos = new ArrayList<>();
         for (Object obj : results) {
             if (obj instanceof PatientDepositHistoryDto) {
-                dtos.add((PatientDepositHistoryDto) obj);
+                PatientDepositHistoryDto row = (PatientDepositHistoryDto) obj;
+                row.fillTypeLabelFromHistoryType();
+                dtos.add(row);
             }
         }
         return dtos;
