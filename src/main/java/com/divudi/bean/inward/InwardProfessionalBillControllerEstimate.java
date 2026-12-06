@@ -387,8 +387,17 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
     }
 
     public void saveSurgeryProfessional() {
+        saveSurgeryProfessionalChecked();
+    }
+
+    /**
+     * Same save as {@link #saveSurgeryProfessional()}; returns false when the
+     * admission-state check refused it (nothing saved), true when saved. Callers
+     * that do more after the save use this so a refusal stops them too.
+     */
+    boolean saveSurgeryProfessionalChecked() {
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getProEncounterComponents().isEmpty()) {
@@ -400,6 +409,7 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //    makeNull();
+        return true;
     }
 
     private void updateBillFee(BillFee bf) {
@@ -428,7 +438,9 @@ public class InwardProfessionalBillControllerEstimate implements Serializable {
         proEncounterComponent.setOrderNo(getProEncounterComponents().size() + 1);
         getProEncounterComponents().add(proEncounterComponent);
 
-        saveSurgeryProfessional();
+        if (!saveSurgeryProfessionalChecked()) {
+            return;
+        }
 
         auditService.logEncounterAudit(getBatchBill().getPatientEncounter(),
                 "Professional Fee Estimate Added",
