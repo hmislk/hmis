@@ -140,4 +140,40 @@ class PatientMergeServiceKeptPatientTest {
         ghost.setId(9L);
         assertNull(service(new FakePatients(), new FakeRecords()).resolveKeptPatient(ghost));
     }
+
+    /** Builds a chain of the given number of ACTIVE links: patient 1 (retired) -> ... -> an active patient. */
+    private static Patient chainOf(int links, FakePatients p, FakeRecords r) {
+        Patient first = p.add(1, true);
+        Patient previous = first;
+        for (int i = 1; i <= links; i++) {
+            Patient next = p.add(1 + i, i < links);
+            r.add(next, previous, PatientMergeStatus.ACTIVE);
+            previous = next;
+        }
+        return first;
+    }
+
+    @Test
+    void chainOfNineLinks_resolves() throws Exception {
+        FakePatients p = new FakePatients();
+        FakeRecords r = new FakeRecords();
+        Patient first = chainOf(9, p, r);
+        assertEquals(10L, service(p, r).resolveKeptPatient(first).getId());
+    }
+
+    @Test
+    void chainOfTenLinks_resolves() throws Exception {
+        FakePatients p = new FakePatients();
+        FakeRecords r = new FakeRecords();
+        Patient first = chainOf(10, p, r);
+        assertEquals(11L, service(p, r).resolveKeptPatient(first).getId());
+    }
+
+    @Test
+    void chainOfElevenLinks_returnsNull() throws Exception {
+        FakePatients p = new FakePatients();
+        FakeRecords r = new FakeRecords();
+        Patient first = chainOf(11, p, r);
+        assertNull(service(p, r).resolveKeptPatient(first));
+    }
 }

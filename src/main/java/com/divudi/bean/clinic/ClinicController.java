@@ -3295,6 +3295,13 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             settleSucessFully = false;
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26631; before the payment check, which can change a staff balance).
+        String retiredRefusal = retiredPatientRefusal(patient);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            settleSucessFully = false;
+            return;
+        }
         if (!configOptionApplicationController.getBooleanValueByKey("No Payments for Clinic Booking")) {
             if (paymentMethodErrorPresent()) {
                 JsfUtil.addErrorMessage("Please Enter Payment Details");
@@ -3414,13 +3421,6 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             }
         }
 
-        // Before any write: the patient may have been merged after it was selected (#26631).
-        String retiredRefusal = retiredPatientRefusal(patient);
-        if (retiredRefusal != null) {
-            JsfUtil.addErrorMessage(retiredRefusal);
-            settleSucessFully = false;
-            return;
-        }
         saveSelected(patient);
         // Capacity re-check and the booking insert must not interleave with another booking for the same session (#24929).
         try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(selectedSessionInstance)) {
