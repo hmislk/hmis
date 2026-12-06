@@ -138,6 +138,8 @@ public class BhtSummeryController implements Serializable {
     @EJB
     private PatientRoomFacade patientRoomFacade;
     @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
+    @EJB
     private PatientRoomTimedItemChargeFacade patientRoomTimedItemChargeFacade;
     @EJB
     private PatientTransferRequestFacade patientTransferRequestFacade;
@@ -3111,6 +3113,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientRoom(PatientRoom patientRoom) {
+        if (refuseRoomStepAfterFinalBill("change the room")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3149,6 +3154,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (refuseRoomStepAfterFinalBill("change the room charges")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -4696,6 +4704,53 @@ public class BhtSummeryController implements Serializable {
 
         setPatientEncounter((PatientEncounter) outcome);
         createTables();
+    }
+
+    /**
+     * Refuses a room step when the final bill is saved, with the same message the room change pages show. The admission is reloaded after a refusal.
+     */
+    private boolean refuseRoomStepAfterFinalBill(String step) {
+        if (!admissionFinalBillCheck.refuseAfterFinalBill(patientEncounter, step)) {
+            return false;
+        }
+        try {
+            showAdmissionRoomsReadOnly(freshAdmission(patientEncounter));
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
+            // Never leave the lists null: the getters would recalculate and save rooms.
+            clearRoomListsKeepAdmission();
+        }
+        return true;
+    }
+
+    /**
+     * Empties the timeline cache and the room lists but keeps the selected admission.
+     * The lists are never null, because their getters would then recalculate and save rooms.
+     */
+    public void clearRoomListsKeepAdmission() {
+        invalidateUnifiedGanttBarsCache();
+        childPatientEncouters = new ArrayList<>();
+        patientRooms = new ArrayList<>();
+    }
+
+    /**
+     * Shows the given admission with its child encounters and rooms read from the
+     * database. Read-only: recalculateTables() would run setPatientRoomData(), which
+     * saves PatientRoom rows, so a refused room step must use this instead. The room
+     * list is never left null, because its getter would then recalculate and save.
+     */
+    public void showAdmissionRoomsReadOnly(PatientEncounter admission) {
+        invalidateUnifiedGanttBarsCache();
+        patientEncounter = admission;
+        if (admission == null) {
+            childPatientEncouters = new ArrayList<>();
+            patientRooms = new ArrayList<>();
+            return;
+        }
+        childPatientEncouters = getInwardBean().fetchChildPatientEncounter(admission);
+        List<PatientRoom> rooms = getInwardBean().fetchPatientRoomAll(admission, childPatientEncouters);
+        patientRooms = rooms != null ? rooms : new ArrayList<>();
     }
 
     /**
