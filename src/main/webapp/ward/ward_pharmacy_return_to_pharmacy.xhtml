@@ -72,7 +72,7 @@
                                 style="min-width:120px"
                                 update=":formWardReturnToPharmacy"
                                 actionListener="#{wardPharmacyReturnToPharmacyController.settle}"
-                                disabled="#{not webUserController.hasPrivilege('InwardPharmacyReturnSubmit') or wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null}"
+                                disabled="#{not webUserController.hasPrivilege('InwardPharmacyReturnSubmit') or wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null or wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
                                 onclick="if (!confirm('Return the entered quantities to the pharmacy via the selected porter? This cannot be undone.')) {
                                             return false;
                                         }"/>
@@ -239,6 +239,9 @@
                     <h:outputText rendered="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null}"
                                   value="Select a received bill above to load its returnable items."
                                   styleClass="text-muted"/>
+                    <h:outputText rendered="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill ne null and wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
+                                  value="The final bill of this admission is already saved. No more returns can be made."
+                                  styleClass="text-danger fw-bold d-block mb-2"/>
                     <p:dataTable
                         id="tblReturnItems"
                         widgetVar="tblReturnItems"
@@ -296,6 +299,7 @@
                             <p:inputText id="txtReturnQty"
                                          autocomplete="off"
                                          value="#{line.returnItem.pharmaceuticalBillItem.qty}"
+                                         disabled="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
                                          title="Quantity to return for #{line.returnItem.item.name} (maximum #{line.returnableQty})"
                                          style="width:8rem; text-align:right;">
                                 <p:ajax event="change"
