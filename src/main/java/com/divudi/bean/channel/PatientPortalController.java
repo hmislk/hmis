@@ -66,6 +66,8 @@ public class PatientPortalController implements Serializable {
     @EJB
     PatientFacade patientFacade;
     @EJB
+    com.divudi.service.patient.PatientMergeService patientMergeService;
+    @EJB
     SmsFacade smsFacade;
     @EJB
     BillSessionFacade billSessionFacade;
@@ -184,10 +186,28 @@ public class PatientPortalController implements Serializable {
 
     }
 
+    /**
+     * After a successful payment: when the patient was merged into another patient in the
+     * meantime, the booking goes to the kept patient of the merge (the same person). When no
+     * kept patient is found, nothing changes and the booking is refused as before (#26640).
+     */
+    private void useKeptPatientWhenMerged() {
+        try {
+            Patient kept = patientMergeService.resolveKeptPatient(patient);
+            if (kept != null && patient != null && !kept.getId().equals(patient.getId())) {
+                patient = kept;
+                bookingController.setPatient(kept);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Kept patient lookup failed", e);
+        }
+    }
+
     /** Returns true only when the booking was made; false when it was refused or not made. */
     public boolean booking() {
         channelBookingBillSession = null;
         if (selectedSessionInstance != null) {
+            useKeptPatientWhenMerged();
             channelBookingBillSession = bookingController.addChannelBookingForOnlinePayment();
             bookingCompleted = false;
         }

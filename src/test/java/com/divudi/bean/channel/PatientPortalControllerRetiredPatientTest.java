@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Issue #26640: the portal never starts a payment for a merged-away patient, and an unbooked payment is not reported as a success. */
 class PatientPortalControllerRetiredPatientTest {
@@ -61,5 +62,55 @@ class PatientPortalControllerRetiredPatientTest {
         // No session instance: no booking is made, and a stale booking is dropped.
         assertFalse(c.booking());
         assertFalse(c.completeBookingChecked());
+    }
+
+    private static class FakeBookingController extends BookingController {
+
+        Patient bookedFor;
+
+        @Override
+        public com.divudi.core.entity.BillSession addChannelBookingForOnlinePayment() {
+            bookedFor = getPatient();
+            return new com.divudi.core.entity.BillSession();
+        }
+    }
+
+    private static class FakeMergeService extends com.divudi.service.patient.PatientMergeService {
+
+        Patient kept;
+
+        @Override
+        public Patient resolveKeptPatient(Patient p) {
+            return kept;
+        }
+    }
+
+    @Test
+    void booking_booksOnTheKeptPatient_whenThePatientWasMergedAway() {
+        PatientPortalController c = portal(new PatientControllerRetiredPatientTest.FakePatientFacade());
+        FakeBookingController booking = new FakeBookingController();
+        FakeMergeService merge = new FakeMergeService();
+        merge.kept = new Patient();
+        merge.kept.setId(7L);
+        c.bookingController = booking;
+        c.patientMergeService = merge;
+        assertTrue(c.booking());
+        assertEquals(7L, booking.bookedFor.getId());
+        assertEquals(7L, c.getPatient().getId());
+    }
+
+    @Test
+    void booking_keepsThePatient_whenNoKeptPatientIsFound() {
+        PatientPortalController c = portal(new PatientControllerRetiredPatientTest.FakePatientFacade());
+        FakeBookingController booking = new FakeBookingController() {
+            @Override
+            public com.divudi.core.entity.BillSession addChannelBookingForOnlinePayment() {
+                return null; // the booking refuses a retired patient that is not merged
+            }
+        };
+        c.bookingController = booking;
+        c.patientMergeService = new FakeMergeService();
+        assertFalse(c.booking());
+        assertEquals(5L, c.getPatient().getId());
     }
 }

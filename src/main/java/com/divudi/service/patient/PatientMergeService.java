@@ -49,6 +49,43 @@ public class PatientMergeService {
     @EJB
     private PatientMergeAffectedRecordFacade patientMergeAffectedRecordFacade;
 
+    /** Longest merge chain followed by resolveKeptPatient; also stops a cycle of records. */
+    static final int MAX_MERGE_CHAIN = 10;
+
+    /**
+     * Returns the patient to use for a patient that may have been merged away (#26640).
+     * An active patient is returned as it is (a fresh database copy). A retired patient is
+     * followed through the newest ACTIVE merge record that has it as the secondary patient,
+     * to the primary patient, and on while that one is retired and merged too. Reversed
+     * records are ignored. Returns null when the patient is retired without an ACTIVE merge
+     * record, when the chain ends on a retired patient, or when the chain is longer than the cap.
+     */
+    public Patient resolveKeptPatient(Patient p) {
+        Patient current = freshCopy(p);
+        for (int i = 0; i < MAX_MERGE_CHAIN && current != null; i++) {
+            if (!current.isRetired()) {
+                return current;
+            }
+            Map<String, Object> m = new HashMap<>();
+            m.put("st", PatientMergeStatus.ACTIVE);
+            m.put("id", current.getId());
+            PatientMergeRecord record = patientMergeRecordFacade.findFirstByJpql(
+                    "select r from PatientMergeRecord r where r.status=:st and r.secondaryPatient.id=:id order by r.mergeDate desc", m);
+            if (record == null) {
+                return null;
+            }
+            current = freshCopy(record.getPrimaryPatient());
+        }
+        return null;
+    }
+
+    private Patient freshCopy(Patient p) {
+        if (p == null || p.getId() == null) {
+            return null;
+        }
+        return patientFacade.findWithoutCache(p.getId());
+    }
+
     /**
      * Merges secondary into primary. Steps:
      * 1. Snapshot both patients to JSON
