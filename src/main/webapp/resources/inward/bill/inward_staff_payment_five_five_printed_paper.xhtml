@@ -84,10 +84,20 @@
                 <div class="separator"></div>
 
                 <table class="receipt-table mt-2" style="width: 100%;">
-                    <tr>
-                        <td>Consultation Practitioner Fee<h:outputText value=" (x #{cc.attrs.controller.billItems.size()})" /></td>
-                        <td class="amt"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
-                    </tr>
+                    <thead>
+                        <tr><th>Bill No</th><th>BHT</th><th>Service</th><th>Fee Type</th><th style="text-align: right;">Value</th></tr>
+                    </thead>
+                    <tbody>
+                        <ui:repeat value="#{billBeanController.fetchBillItems(cc.attrs.bill)}" var="bip">
+                            <tr>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.bill ? bip.paidForBillFee.bill.deptId : bip.referanceBillItem.bill.deptId}" /></td>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.bill.patientEncounter ? bip.paidForBillFee.bill.patientEncounter.bhtNo : bip.referanceBillItem.bill.patientEncounter.bhtNo}" /></td>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.item ? bip.paidForBillFee.bill.procedure.item.name : bip.referanceBillItem.item.name}" /></td>
+                                <td><h:outputText value="#{bip.paidForBillFee.fee.feeType}" /></td>
+                                <td class="amt"><h:outputText value="#{bip.netValue}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                            </tr>
+                        </ui:repeat>
+                    </tbody>
                 </table>
                 <div class="separator"></div>
 
@@ -336,19 +346,25 @@
                         <td class="info-colon">:</td>
                         <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
                     </tr>
+                    <tr>
+                        <td class="info-label">Patient</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;" colspan="5"><h:outputText value="#{vg.displayName}" /></td>
+                    </tr>
                 </table>
                 <div class="separator"></div>
 
                 <table class="receipt-table mt-2" style="width: 100%;">
                     <thead>
-                        <tr><th>BHT</th><th>Patient</th><th>Surgery</th><th style="text-align: right;">Value</th></tr>
+                        <tr><th>Bill No</th><th>BHT</th><th>Service</th><th>Fee Type</th><th style="text-align: right;">Value</th></tr>
                     </thead>
                     <tbody>
                         <ui:repeat value="#{vg.billItems}" var="bip">
                             <tr>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.bill ? bip.paidForBillFee.bill.deptId : bip.referanceBillItem.bill.deptId}" /></td>
                                 <td><h:outputText value="#{bip.paidForBillFee.bill.patientEncounter.bhtNo}" /></td>
-                                <td><h:outputText value="#{vg.displayName}" /></td>
                                 <td><h:outputText value="#{empty bip.referanceBillItem.bill.procedure.item.name ? bip.paidForBillFee.bill.procedure.item.name : bip.referanceBillItem.bill.procedure.item.name}" /></td>
+                                <td><h:outputText value="#{bip.paidForBillFee.fee.feeType}" /></td>
                                 <td class="amt"><h:outputText value="#{bip.netValue}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
                             </tr>
                         </ui:repeat>
