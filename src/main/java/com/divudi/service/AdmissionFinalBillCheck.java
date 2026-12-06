@@ -1,5 +1,6 @@
 package com.divudi.service;
 
+import com.divudi.bean.inward.AdmissionStateMessages;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.util.JsfUtil;
@@ -46,9 +47,12 @@ public class AdmissionFinalBillCheck {
         Object[] r = null;
         try {
             List<?> rows = patientEncounterFacade.findLightsByJpqlStrict(
-                    "select pe.paymentFinalized, fb.createdAt, p.name, u.name"
+                    "select pe.paymentFinalized, fb.createdAt, p.name, u.name,"
+                    + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
                     + " from PatientEncounter pe left join pe.finalBill fb"
                     + " left join fb.creater u left join u.webUserPerson p"
+                    + " left join pe.parentEncounter parent"
+                    + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
                     + " where pe.id = :id", params);
             if (!rows.isEmpty()) {
                 r = (Object[]) rows.get(0);
@@ -61,6 +65,12 @@ public class AdmissionFinalBillCheck {
             return true;
         }
         if (!Boolean.TRUE.equals(r[0])) {
+            if (Boolean.TRUE.equals(r[4])) {
+                String motherUser = r[6] != null ? (String) r[6] : (String) r[7];
+                JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved(
+                        (String) r[8], motherUser, (Date) r[5], step));
+                return true;
+            }
             return false;
         }
         String who = r[2] != null ? (String) r[2] : (String) r[3];
