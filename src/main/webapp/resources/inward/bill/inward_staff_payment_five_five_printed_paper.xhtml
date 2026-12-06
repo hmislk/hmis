@@ -1,0 +1,449 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:cc="http://xmlns.jcp.org/jsf/composite"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets">
+
+    <!--
+        Inward doctor payment voucher on 5x5 pre-printed paper.
+        Same layout, margins and fonts as the OPD component staff_payment_five_five_printed_paper
+        (#26622), which is not changed. No letterhead: the paper carries it.
+        The fields and rows are the inward ones (fee line, BHT columns).
+        variant: detailed | summarised | summary | individual
+    -->
+    <cc:interface>
+        <cc:attribute name="controller" />
+        <cc:attribute name="bill" type="com.divudi.core.entity.Bill" />
+        <cc:attribute name="dup" type="java.lang.Boolean" default="false" />
+        <cc:attribute name="variant" type="java.lang.String" default="detailed" />
+        <cc:attribute name="patientFeesLabel" type="java.lang.String" default="Patient Consultation Fees" />
+    </cc:interface>
+
+    <cc:implementation>
+        <h:outputStylesheet library="css" name="five_five_custom_4_bill_without_header.css" />
+        <style>
+            .receipt-table { border-collapse: collapse; }
+            .receipt-table thead { border-bottom: 1px solid black; }
+            .receipt-table th:last-child, .receipt-table td.amt { text-align: right; }
+            .info-table .info-label { padding: 2px; white-space: nowrap; }
+            .info-table .info-colon { width: 8px; padding: 2px 4px; text-align: center; }
+            .sign-table { width: 100%; margin-top: 18px; text-align: center; }
+            .sign-table td { width: 33%; font-size: 11px; vertical-align: top; }
+        </style>
+
+        <h:panelGroup rendered="#{cc.attrs.variant eq 'detailed'}" layout="block">
+            <div class="receipt-container" style="margin-left: 5mm; height: auto;">
+                <div class="hospital-name" style="font-size: 14px;">
+                    <h:outputText value="PAYMENT VOUCHER" />
+                    <br/>
+                    <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    <h:outputText value="**Cancelled**" rendered="#{cc.attrs.bill.cancelled eq true}" />
+                </div>
+
+                <table class="info-table mt-2">
+                    <tr>
+                        <td class="info-label">Bill ID</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.deptId}" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Payment Type</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.paymentMethod : cc.attrs.bill.paymentMethod}" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billDate : cc.attrs.bill.billDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Time</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billTime : cc.attrs.bill.billTime}">
+                                <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longTimeFormat}" />
+                            </h:outputText>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Doctor</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Speciality</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="receipt-table mt-2" style="width: 100%;">
+                    <tr>
+                        <td>Consultation Practitioner Fee<h:outputText value=" (x #{cc.attrs.controller.billItems.size()})" /></td>
+                        <td class="amt"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="total-table" style="line-height: 1.0; font-size: 13px;">
+                    <tr>
+                        <td>Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+
+                <table class="sign-table">
+                    <tr>
+                        <td>------------------<br/>Cashier : <h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><br/>Payment Received</td>
+                        <td>------------------<br/>Professional : <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" /></td>
+                    </tr>
+                </table>
+            </div>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{cc.attrs.variant eq 'summarised'}" layout="block">
+            <div class="receipt-container" style="margin-left: 5mm; height: auto;">
+                <div class="hospital-name" style="font-size: 14px;">
+                    <h:outputText value="PAYMENT VOUCHER (SUMMARISED)" />
+                    <br/>
+                    <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    <h:outputText value="**Cancelled**" rendered="#{cc.attrs.bill.cancelled eq true}" />
+                </div>
+
+                <table class="info-table mt-2">
+                    <tr>
+                        <td class="info-label">Bill ID</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.deptId}" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Payment Type</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.paymentMethod : cc.attrs.bill.paymentMethod}" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billDate : cc.attrs.bill.billDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Time</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billTime : cc.attrs.bill.billTime}">
+                                <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longTimeFormat}" />
+                            </h:outputText>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Doctor</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Speciality</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="receipt-table mt-2" style="width: 100%;">
+                    <tr>
+                        <td><h:outputText value="#{cc.attrs.patientFeesLabel}" /><h:outputText value=" (x #{billBeanController.countPatientRelatedBillItems(cc.attrs.bill)})" /></td>
+                        <td class="amt"><h:outputText value="#{billBeanController.calculatePatientRelatedBillItemsTotal(cc.attrs.bill)}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <ui:repeat value="#{billBeanController.fetchMiscellaneousBillItems(cc.attrs.bill)}" var="miscItem">
+                        <tr>
+                            <td>
+                                <h:outputText value="#{miscItem.referanceBillItem.item.name}" rendered="#{miscItem.referanceBillItem.item ne null}" />
+                                <h:outputText value="Miscellaneous Fee" rendered="#{miscItem.referanceBillItem.item eq null}" />
+                                <h:outputText value=" - #{miscItem.referenceBill.comments}" rendered="#{miscItem.referenceBill.comments ne null and miscItem.referenceBill.comments ne ''}" />
+                            </td>
+                            <td class="amt"><h:outputText value="#{miscItem.netValue}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                        </tr>
+                    </ui:repeat>
+                </table>
+                <div class="separator"></div>
+
+                <table class="total-table" style="line-height: 1.0; font-size: 13px;">
+                    <tr>
+                        <td>Gross Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Withholding Tax</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.tax}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Net Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+
+                <table class="sign-table">
+                    <tr>
+                        <td>------------------<br/>Cashier : <h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><br/>Payment Received</td>
+                        <td>------------------<br/>Professional : <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" /></td>
+                    </tr>
+                </table>
+            </div>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{cc.attrs.variant eq 'summary'}" layout="block">
+            <div class="receipt-container" style="margin-left: 5mm; height: auto;">
+                <div class="hospital-name" style="font-size: 14px;">
+                    <h:outputText value="PAYMENT VOUCHER (SUMMARY)" />
+                    <br/>
+                    <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    <h:outputText value="**Cancelled**" rendered="#{cc.attrs.bill.cancelled eq true}" />
+                </div>
+
+                <table class="info-table mt-2">
+                    <tr>
+                        <td class="info-label">Bill ID</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.deptId}" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Payment Type</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.paymentMethod : cc.attrs.bill.paymentMethod}" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billDate : cc.attrs.bill.billDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Time</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billTime : cc.attrs.bill.billTime}">
+                                <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longTimeFormat}" />
+                            </h:outputText>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Doctor</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Speciality</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="receipt-table mt-2" style="width: 100%;">
+                    <tr>
+                        <td><h:outputText value="#{cc.attrs.patientFeesLabel}" /></td>
+                        <td class="amt"><h:outputText value="#{billBeanController.calculatePatientRelatedBillItemsTotal(cc.attrs.bill)}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Miscellaneous Fees</td>
+                        <td class="amt"><h:outputText value="#{billBeanController.calculateMiscellaneousBillItemsTotal(cc.attrs.bill)}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="total-table" style="line-height: 1.0; font-size: 13px;">
+                    <tr>
+                        <td>Gross Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Withholding Tax</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.tax}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Net Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+
+                <table class="sign-table">
+                    <tr>
+                        <td>------------------<br/>Cashier : <h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><br/>Payment Received</td>
+                        <td>------------------<br/>Professional : <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" /></td>
+                    </tr>
+                </table>
+            </div>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{cc.attrs.variant eq 'individual'}" layout="block">
+            <ui:repeat value="#{cc.attrs.controller.individualVoucherGroups}" var="vg">
+                <div class="receipt-container" style="margin-left: 5mm; height: auto;">
+                <div class="hospital-name" style="font-size: 14px;">
+                    <h:outputText value="PAYMENT VOUCHER" />
+                    <br/>
+                    <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    <h:outputText value="**Cancelled**" rendered="#{cc.attrs.bill.cancelled eq true}" />
+                </div>
+
+                <table class="info-table mt-2">
+                    <tr>
+                        <td class="info-label">Bill ID</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.deptId}" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Payment Type</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.paymentMethod : cc.attrs.bill.paymentMethod}" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billDate : cc.attrs.bill.billDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Time</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billTime : cc.attrs.bill.billTime}">
+                                <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longTimeFormat}" />
+                            </h:outputText>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Doctor</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Speciality</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="receipt-table mt-2" style="width: 100%;">
+                    <thead>
+                        <tr><th>BHT</th><th>Patient</th><th>Surgery</th><th style="text-align: right;">Value</th></tr>
+                    </thead>
+                    <tbody>
+                        <ui:repeat value="#{vg.billItems}" var="bip">
+                            <tr>
+                                <td><h:outputText value="#{bip.paidForBillFee.bill.patientEncounter.bhtNo}" /></td>
+                                <td><h:outputText value="#{vg.displayName}" /></td>
+                                <td><h:outputText value="#{empty bip.referanceBillItem.bill.procedure.item.name ? bip.paidForBillFee.bill.procedure.item.name : bip.referanceBillItem.bill.procedure.item.name}" /></td>
+                                <td class="amt"><h:outputText value="#{bip.netValue}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                            </tr>
+                        </ui:repeat>
+                    </tbody>
+                </table>
+                <div class="separator"></div>
+
+                <table class="total-table" style="line-height: 1.0; font-size: 13px;">
+                    <tr>
+                        <td>Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{vg.subtotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+
+                <table class="sign-table">
+                    <tr>
+                        <td>------------------<br/>Cashier : <h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><br/>Payment Received</td>
+                        <td>------------------<br/>Professional : <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" /></td>
+                    </tr>
+                </table>
+                </div>
+            </ui:repeat>
+            <div class="receipt-container" style="margin-left: 5mm; height: auto;">
+                <div class="hospital-name" style="font-size: 14px;">
+                    <h:outputText value="PAYMENT VOUCHER - SUMMARY" />
+                    <br/>
+                    <h:outputText value="**Duplicate**" rendered="#{cc.attrs.dup eq true}" />
+                    <h:outputText value="**Cancelled**" rendered="#{cc.attrs.bill.cancelled eq true}" />
+                </div>
+
+                <table class="info-table mt-2">
+                    <tr>
+                        <td class="info-label">Bill ID</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.deptId}" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Payment Type</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.paymentMethod : cc.attrs.bill.paymentMethod}" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Date</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billDate : cc.attrs.bill.billDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                        </td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Time</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;">
+                            <h:outputText value="#{cc.attrs.bill.cancelledBill.deptId ne null ? cc.attrs.bill.cancelledBill.billTime : cc.attrs.bill.billTime}">
+                                <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longTimeFormat}" />
+                            </h:outputText>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Doctor</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.person.nameWithTitle}" style="text-transform: capitalize;" /></td>
+                        <td class="spacer"></td>
+                        <td class="info-label">Speciality</td>
+                        <td class="info-colon">:</td>
+                        <td style="padding: 2px;"><h:outputText value="#{cc.attrs.bill.staff.speciality.name}" /></td>
+                    </tr>
+                </table>
+                <div class="separator"></div>
+
+                <table class="total-table" style="line-height: 1.0; font-size: 13px;">
+                    <tr>
+                        <td>Gross Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Withholding Tax</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.tax}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                    <tr>
+                        <td>Net Total</td>
+                        <td style="text-align: right;"><h:outputText value="#{-cc.attrs.bill.netTotal}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                    </tr>
+                </table>
+
+                <table class="sign-table">
+                    <tr>
+                        <td>------------------<br/>Cashier : <h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><br/>Payment Received</td>
+                        <td>------------------<br/>Professional : <h:outputText value="#{cc.attrs.bill.toStaff.person.nameWithTitle}" /></td>
+                    </tr>
+                </table>
+            </div>
+        </h:panelGroup>
+    </cc:implementation>
+</html>

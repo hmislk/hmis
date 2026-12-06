@@ -146,7 +146,7 @@
                             <bi:staff_payment_five_five_paper_with_headings duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                         </h:panelGroup>
                         <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor payment bill is a five five pre-printed paper.', false)}">
-                            <bi:inward_staff_payment_five_five_voucher prePrinted="true" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                            <bi:inward_staff_payment_five_five_printed_paper variant="detailed" dup="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                         </h:panelGroup>
                         <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor payment bill is a five five blank paper.', false)}">
                             <bi:inward_staff_payment_five_five_voucher prePrinted="false" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
@@ -179,7 +179,7 @@
                                     <bi:staff_payment_five_five_paper_with_headings hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                    <bi:inward_staff_payment_five_five_voucher prePrinted="true" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                                    <bi:inward_staff_payment_five_five_printed_paper variant="detailed" dup="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
                                     <bi:inward_staff_payment_five_five_voucher prePrinted="false" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
@@ -209,7 +209,7 @@
                                     <bic:staff_payment_five_five_summarised hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                    <bi:inward_staff_payment_five_five_summarised prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                    <bi:inward_staff_payment_five_five_printed_paper variant="summarised" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
                                     <bi:inward_staff_payment_five_five_summarised prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
@@ -239,7 +239,7 @@
                                     <bic:staff_payment_five_five_summary hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                    <bi:inward_staff_payment_five_five_summary prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                    <bi:inward_staff_payment_five_five_printed_paper variant="summary" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
                                     <bi:inward_staff_payment_five_five_summary prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
@@ -269,7 +269,7 @@
                                     <bic:staff_payment_individual_five_five controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
-                                    <bi:inward_staff_payment_individual_five_five prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
+                                    <bi:inward_staff_payment_five_five_printed_paper variant="individual" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
                                     <bi:inward_staff_payment_individual_five_five prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
