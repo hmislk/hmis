@@ -28,6 +28,8 @@ import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.*;
 import com.divudi.service.StaffService;
+import com.divudi.service.patient.PatientSaveService;
+import com.divudi.service.patient.RetiredPatientException;
 import com.divudi.core.entity.hr.WorkingTime;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
@@ -82,6 +84,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     private PersonFacade personFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    PatientSaveService patientSaveService;
     @EJB
     private BillComponentFacade billComponentFacade;
     @EJB
@@ -751,25 +755,15 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreater(sessionController.getLoggedUser());
             p.getPerson().setCreatedAt(new Date());
-            if (p.getId() != null) {
-                // Existing patient: the patient is merged below, which cascades a merge, so a
-                // brand-new person still has to be persisted here.
-                personFacade.create(p.getPerson());
-            }
-            // New patient: the person is persisted by the cascade from patientFacade.create(p)
-            // below. Persisting it here too leaves an unreferenced duplicate PERSON row
-            // (#23887).
-        } else {
-            personFacade.edit(p.getPerson());
+            // The person is saved by the shared patient save (#23887, #26631).
         }
 
         if (p.getId() == null) {
             p.setCreater(sessionController.getLoggedUser());
             p.setCreatedAt(new Date());
-            patientFacade.create(p);
-        } else {
-            patientFacade.edit(p);
         }
+        // Existing patient: locked, checked and written in one step; throws RetiredPatientException.
+        patientSaveService.saveChecked(p, false);
 
         return p;
     }
@@ -782,7 +776,12 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         if (patientRetiredOrUnchecked()) {
             return null;
         }
-        savePatient(getPatient());
+        try {
+            savePatient(getPatient());
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return null;
+        }
         if (getBillBean().checkDepartment(getLstBillEntries()) == 1) {
             PreBill newPreBill = new PreBill();
             PreBill b = saveBill(lstBillEntries.get(0).getBillItem().getItem().getDepartment(), newPreBill);
