@@ -3795,9 +3795,32 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return admissionController.navigateToAdmissionProfilePage();
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     public boolean saveSelected(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
+            return false;
+        }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
             return false;
         }
         applyMobileChangeRule(p);
@@ -4009,6 +4032,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return;
+        }
         applyMobileChangeRule(p);
 
         if (p.getPerson() == null) {
@@ -4059,6 +4088,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
     public String saveAndNavigateToProfile() {
         if (current == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
+            return "";
+        }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(current);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
             return "";
         }
         applyMobileChangeRule(current);
