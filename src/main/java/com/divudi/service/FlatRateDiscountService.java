@@ -390,6 +390,24 @@ public class FlatRateDiscountService {
         }
     }
 
+    /**
+     * Works out the line values again from the rate and the discount rate that
+     * each line already has, without choosing a range again. A retail sale uses
+     * it when a line fails on stock during Settle: the money is already agreed,
+     * and a lower gross total must not move the bill to another range. A failed
+     * line has quantity 0, so the net total of the bill can only go down.
+     */
+    public void keepQuotedRates(Collection<BillItem> lines) {
+        for (BillItem line : lines) {
+            if (line.isRetired()) {
+                continue;
+            }
+            line.setGrossValue(line.getRate() * line.getQty());
+            line.setDiscount(line.getDiscountRate() * line.getQty());
+            line.setNetValue(line.getGrossValue() - line.getDiscount());
+        }
+    }
+
     private static boolean isDiscountable(BillItem line) {
         return line.getItem() != null && line.getItem().isDiscountAllowed();
     }

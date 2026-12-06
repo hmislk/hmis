@@ -2482,6 +2482,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
             flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPaymentScheme(), getPaymentMethod());
         }
+        sumPreBillTotals();
+    }
+
+    private void sumPreBillTotals() {
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -3113,6 +3117,17 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         getBillFacade().edit(getPreBill());
     }
 
+    // A line that fails on stock lowers the gross total. A flat rate bill keeps the rates quoted before
+    // Settle, so that its net total cannot rise above the amount tendered (#26591).
+    private void recalculateAfterStockDeduction() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.keepQuotedRates(getPreBill().getBillItems());
+            sumPreBillTotals();
+        } else {
+            calculateRatesForAllBillItemsInPreBill();
+        }
+    }
+
     private void savePreBillItems() {
         for (BillItem tbi : getPreBill().getBillItems()) {
 //            if (execureOnEditActions(tbi)) {
@@ -3186,7 +3201,7 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         }
 
         //userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser()); // Commented out for performance
-        calculateRatesForAllBillItemsInPreBill();
+        recalculateAfterStockDeduction();
 
     }
 
