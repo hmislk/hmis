@@ -1922,6 +1922,11 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
         if (flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
             flatRateDiscountService.applyToRetailLineData(billItemDataList, paymentScheme, paymentMethod, this::isDiscountableLine);
         }
+        sumLineTotals();
+    }
+
+    // Adds up the lines as they are. It does not work out a discount again.
+    private void sumLineTotals() {
         double netTot = 0.0;
         double grossTot = 0.0;
         double discountTot = 0.0;
@@ -2313,7 +2318,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
 
     public void setCashPaid(double cashPaid) {
         this.cashPaid = cashPaid;
-        calTotal();
+        // The cash field refreshes only the net total and the balance, so the discounts must not change here (#26591).
+        sumLineTotals();
     }
 
     public double getBalance() {

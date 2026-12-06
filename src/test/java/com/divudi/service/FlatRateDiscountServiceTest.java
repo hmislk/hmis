@@ -54,6 +54,12 @@ class FlatRateDiscountServiceTest {
             queries.add(jpql);
             return parameters.get("method") == PaymentMethod.Cash ? cashRanges : new ArrayList<>();
         }
+
+        @Override
+        public List<PaymentSchemeDiscount> findByJpqlWithRangeStrict(String jpql, Map<String, Object> parameters,
+                int startPosition, int maxResults) {
+            return findByJpql(jpql, parameters);
+        }
     }
 
     private final FixedOption option = new FixedOption();

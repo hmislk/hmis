@@ -93,6 +93,8 @@ import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 
 import java.io.Serializable;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -133,6 +135,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     private PriceMatrixController priceMatrixController;
     @EJB
     private FlatRateDiscountService flatRateDiscountService;
+    private static final Logger LOGGER = Logger.getLogger(PharmacySaleController.class.getName());
     @Inject
     private PaymentSchemeController PaymentSchemeController;
     @Inject
@@ -3905,7 +3908,13 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             }
         }
 
-        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        String minimumBillValueNotice;
+        try {
+            minimumBillValueNotice = applySchemeMinimumBillValue();
+        } catch (RuntimeException e) {
+            releaseSettleAfterDiscountFailure(e);
+            return;
+        }
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             billSettlingStarted = false;
             JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
@@ -3924,7 +3933,12 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
         Patient pt = savePatient();
 
-        calculateRatesForAllBillItemsInPreBill();
+        try {
+            calculateRatesForAllBillItemsInPreBill();
+        } catch (RuntimeException e) {
+            releaseSettleAfterDiscountFailure(e);
+            return;
+        }
 
         savePreBill(pt);
         savePreBillItems(); // Stocks are Updated here
@@ -3957,6 +3971,14 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             JsfUtil.addSuccessMessage(minimumBillValueNotice);
         }
 
+    }
+
+    // For a failure before the bill and the stock are saved. Releases the latch, or every later Settle click
+    // is ignored (#26591).
+    private void releaseSettleAfterDiscountFailure(RuntimeException e) {
+        LOGGER.log(Level.SEVERE, "Could not work out the discount at settle", e);
+        billSettlingStarted = false;
+        JsfUtil.addErrorMessage("Could not work out the discount. The bill is not settled. Please try again.");
     }
 
     /**

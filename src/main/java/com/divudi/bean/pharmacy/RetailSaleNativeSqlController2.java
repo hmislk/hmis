@@ -506,6 +506,7 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
 
         // Ensure discounts reflect current payment scheme before building the bill
         String minimumBillValueNotice;
+        Runnable restoreShownDiscounts = rememberShownDiscounts();
         try {
             schemeDiscountWithheld = false;
             recalculateDiscountsForAll();
@@ -514,6 +515,7 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
         } catch (RuntimeException e) {
             // Release the latch, or every later Settle click is ignored (#26591).
             LOGGER.log(Level.SEVERE, "Could not work out the discount at settle", e);
+            restoreShownDiscounts.run();
             billSettlingStarted = false;
             JsfUtil.addErrorMessage("Could not work out the discount. The bill is not settled. Please try again.");
             return null;
@@ -1399,6 +1401,31 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
         }
     }
 
+    // Keeps the discounts that the screen shows. The returned action puts them back on the lines and totals.
+    private Runnable rememberShownDiscounts() {
+        boolean withheld = schemeDiscountWithheld;
+        List<Runnable> lines = new ArrayList<>();
+        if (billItemDataList != null) {
+            for (BillItemData bid : billItemDataList) {
+                double percent = bid.getDiscountPercent();
+                double discount = bid.getDiscountValue();
+                double netValue = bid.getNetValue();
+                double netRate = bid.getNetRate();
+                lines.add(() -> {
+                    bid.setDiscountPercent(percent);
+                    bid.setDiscountValue(discount);
+                    bid.setNetValue(netValue);
+                    bid.setNetRate(netRate);
+                });
+            }
+        }
+        return () -> {
+            schemeDiscountWithheld = withheld;
+            lines.forEach(Runnable::run);
+            sumLineTotals();
+        };
+    }
+
     // True for a line whose item may be discounted.
     private boolean isDiscountableLine(BillItemData bid) {
         if (bid.getItemId() == null) {
@@ -1413,6 +1440,11 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
         if (!schemeDiscountWithheld && flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
             flatRateDiscountService.applyToRetailLineData(billItemDataList, paymentScheme, paymentMethod, this::isDiscountableLine);
         }
+        sumLineTotals();
+    }
+
+    // Adds up the lines as they are. It does not work out a discount again.
+    private void sumLineTotals() {
         double netTot = 0.0;
         double grossTot = 0.0;
         double discountTot = 0.0;
@@ -1786,7 +1818,8 @@ public class RetailSaleNativeSqlController2 implements Serializable, ControllerW
 
     public void setCashPaid(double cashPaid) {
         this.cashPaid = cashPaid;
-        calTotal();
+        // The cash field refreshes only the net total and the balance, so the discounts must not change here (#26591).
+        sumLineTotals();
     }
 
     public double getBalance() {

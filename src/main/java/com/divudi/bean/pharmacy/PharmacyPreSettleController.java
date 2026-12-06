@@ -1474,6 +1474,12 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     }
 
     public double checkAndUpdateBalance() {
+        // A flat rate can change when the totals are worked out again, so do that before the payment is
+        // compared with the net total (#26591). Other schemes are worked out at the end, as before.
+        boolean totalsFirst = isFlatRateBill();
+        if (totalsFirst) {
+            updateTotals();
+        }
 
         // Ensure Patient reference is managed in current UnitOfWork to avoid EclipseLink-6004
         try {
@@ -1602,7 +1608,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
             }
         }
 
-        updateTotals();
+        if (!totalsFirst) {
+            updateTotals();
+        }
         return balance;
     }
 

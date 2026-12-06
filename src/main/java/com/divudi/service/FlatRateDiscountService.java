@@ -70,6 +70,9 @@ public class FlatRateDiscountService {
 
     static final String ALL_FLAT_RATE_JPQL = FLAT_RATE_ROWS_JPQL + " and i.paymentMethod is not null";
 
+    // Far above the number of ranges that one scheme can have.
+    private static final int WRITE_GUARD_READ_LIMIT = 10000;
+
     private static final String UNTICKED_COMMENT = "Flat Rate tick removed from the discount scheme";
 
     /**
@@ -114,20 +117,35 @@ public class FlatRateDiscountService {
      * can also be looked up before they are saved or changed.
      */
     public List<PaymentSchemeDiscount> fetchFlatRateRanges(PaymentScheme scheme, PaymentMethod paymentMethod) {
-        List<PaymentSchemeDiscount> ranges = new ArrayList<>();
         if (scheme == null || scheme.getId() == null || paymentMethod == null) {
-            return ranges;
+            return new ArrayList<>();
         }
+        // A failed read gives no ranges, so that a bill can still be settled.
+        return lowestFirst(paymentSchemeDiscountFacade.findByJpql(FLAT_RATE_JPQL, rangeParameters(scheme, paymentMethod)));
+    }
+
+    private static Map<String, Object> rangeParameters(PaymentScheme scheme, PaymentMethod paymentMethod) {
         Map<String, Object> params = new HashMap<>();
         params.put("scheme", scheme);
-        params.put("method", paymentMethod);
-        List<PaymentSchemeDiscount> found = paymentSchemeDiscountFacade.findByJpql(FLAT_RATE_JPQL, params);
+        if (paymentMethod != null) {
+            params.put("method", paymentMethod);
+        }
+        return params;
+    }
+
+    private static List<PaymentSchemeDiscount> lowestFirst(List<PaymentSchemeDiscount> found) {
+        List<PaymentSchemeDiscount> ranges = new ArrayList<>();
         if (found != null) {
             ranges.addAll(found);
         }
         ranges.sort(Comparator.<PaymentSchemeDiscount>comparingDouble(FlatRateDiscountService::lowerLimit)
                 .thenComparing(PaymentSchemeDiscount::getId, Comparator.nullsLast(Comparator.naturalOrder())));
         return ranges;
+    }
+
+    // The read before a write. A failed query must stop the write: it must not look like "no ranges".
+    private List<PaymentSchemeDiscount> readRangesForWrite(String jpql, Map<String, Object> params) {
+        return paymentSchemeDiscountFacade.findByJpqlWithRangeStrict(jpql, params, 0, WRITE_GUARD_READ_LIMIT);
     }
 
     /**
@@ -179,7 +197,11 @@ public class FlatRateDiscountService {
      */
     public PaymentSchemeDiscount findOverlappingRange(PaymentScheme scheme, PaymentMethod paymentMethod,
             double fromPrice, double toPrice, Long excludedId) {
-        for (PaymentSchemeDiscount range : fetchFlatRateRanges(scheme, paymentMethod)) {
+        if (scheme == null || scheme.getId() == null || paymentMethod == null) {
+            return null;
+        }
+        for (PaymentSchemeDiscount range : lowestFirst(readRangesForWrite(FLAT_RATE_JPQL,
+                rangeParameters(scheme, paymentMethod)))) {
             if (excludedId != null && excludedId.equals(range.getId())) {
                 continue;
             }
@@ -195,13 +217,21 @@ public class FlatRateDiscountService {
      * payment method and then lowest range first.
      */
     public List<PaymentSchemeDiscount> fetchAllFlatRateRanges(PaymentScheme scheme) {
-        List<PaymentSchemeDiscount> ranges = new ArrayList<>();
         if (scheme == null || scheme.getId() == null) {
-            return ranges;
+            return new ArrayList<>();
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put("scheme", scheme);
-        List<PaymentSchemeDiscount> found = paymentSchemeDiscountFacade.findByJpql(ALL_FLAT_RATE_JPQL, params);
+        return byPaymentMethod(paymentSchemeDiscountFacade.findByJpql(ALL_FLAT_RATE_JPQL, rangeParameters(scheme, null)));
+    }
+
+    private List<PaymentSchemeDiscount> readAllRangesForWrite(PaymentScheme scheme) {
+        if (scheme == null || scheme.getId() == null) {
+            return new ArrayList<>();
+        }
+        return byPaymentMethod(readRangesForWrite(ALL_FLAT_RATE_JPQL, rangeParameters(scheme, null)));
+    }
+
+    private static List<PaymentSchemeDiscount> byPaymentMethod(List<PaymentSchemeDiscount> found) {
+        List<PaymentSchemeDiscount> ranges = new ArrayList<>();
         if (found != null) {
             ranges.addAll(found);
         }
@@ -299,6 +329,10 @@ public class FlatRateDiscountService {
      * @return why nothing was removed, or null when the range was retired
      */
     public String retireFlatRateRange(PaymentScheme scheme, Long rangeId, WebUser user) {
+        // The same lock as for a save, so that an edit of this range cannot put it back.
+        if (scheme != null && scheme.getId() != null) {
+            paymentSchemeFacade.findWithLock(scheme.getId());
+        }
         PaymentSchemeDiscount range = rangeId == null ? null : findRange(scheme, rangeId);
         if (range == null) {
             return "The range was not found. Select the Discount Scheme again.";
@@ -319,7 +353,7 @@ public class FlatRateDiscountService {
         boolean tickRemoved = stored != null && stored.isFlatRate() && !scheme.isFlatRate();
         int retired = 0;
         if (tickRemoved) {
-            for (PaymentSchemeDiscount range : fetchAllFlatRateRanges(scheme)) {
+            for (PaymentSchemeDiscount range : readAllRangesForWrite(scheme)) {
                 retire(range, user, UNTICKED_COMMENT);
                 retired++;
             }
@@ -329,7 +363,7 @@ public class FlatRateDiscountService {
     }
 
     private PaymentSchemeDiscount findRange(PaymentScheme scheme, Long rangeId) {
-        for (PaymentSchemeDiscount range : fetchAllFlatRateRanges(scheme)) {
+        for (PaymentSchemeDiscount range : readAllRangesForWrite(scheme)) {
             if (rangeId.equals(range.getId())) {
                 return range;
             }

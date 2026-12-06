@@ -111,6 +111,9 @@ class RetailSaleNativeSettleRecalculationTest {
     private static final String[] WINDOWS = {"RetailSaleNativeSqlController", "RetailSaleNativeSqlController1",
         "RetailSaleNativeSqlController2", "RetailSaleNativeSqlController3"};
 
+    private static final String[] ALL_WINDOWS = {"RetailSaleNativeSqlController", "RetailSaleNativeSqlController1",
+        "RetailSaleNativeSqlController2", "RetailSaleNativeSqlController3", "RetailSaleForCashierNativeSqlController"};
+
     @Test
     void cashBelowTheRecalculatedNetTotalDoesNotSettle() throws Exception {
         for (String window : WINDOWS) {
@@ -124,6 +127,63 @@ class RetailSaleNativeSettleRecalculationTest {
         for (String window : WINDOWS) {
             facesContext.messages.clear();
             assertLatchReleased(window);
+        }
+    }
+
+    // The cash field refreshes only the net total and the balance, so it must leave the discounts alone.
+    @Test
+    void typingTheCashDoesNotChooseARangeAgain() throws Exception {
+        for (String window : ALL_WINDOWS) {
+            Object controller = saleReadyToSettle(window, new FlatRateDiscountService() {
+                @Override
+                public boolean isFlatRateApplied(PaymentScheme scheme) {
+                    return true;
+                }
+
+                @Override
+                public void applyToRetailLineData(List<BillItemData> lines, PaymentScheme scheme, PaymentMethod method,
+                        Predicate<BillItemData> discountableLine) {
+                    lines.get(0).setNetValue(-1900.0);
+                }
+            });
+
+            controller.getClass().getMethod("setCashPaid", double.class).invoke(controller, 2000.0);
+
+            Bill preBill = (Bill) read(controller, "preBill");
+            assertEquals(1800.0, preBill.getNetTotal(), 0.001, window);
+            assertEquals(200.0, (Double) read(controller, "balance"), 0.001, window);
+        }
+    }
+
+    // The range changes the lines and then the next step fails: the lines go back to what the screen shows.
+    @Test
+    void aFailureHalfWayPutsTheShownDiscountsBack() throws Exception {
+        for (String window : WINDOWS) {
+            Object controller = saleReadyToSettle(window, new FlatRateDiscountService() {
+                @Override
+                public boolean isFlatRateApplied(PaymentScheme scheme) {
+                    return true;
+                }
+
+                @Override
+                public void applyToRetailLineData(List<BillItemData> lines, PaymentScheme scheme, PaymentMethod method,
+                        Predicate<BillItemData> discountableLine) {
+                    lines.get(0).setDiscountValue(0.0);
+                    lines.get(0).setNetValue(-2000.0);
+                    throw new IllegalStateException("lookup failed");
+                }
+            });
+            @SuppressWarnings("unchecked")
+            List<BillItemData> lines = (List<BillItemData>) read(controller, "billItemDataList");
+            lines.get(0).setDiscountValue(200.0);
+
+            settle(controller);
+
+            assertEquals(200.0, lines.get(0).getDiscountValue(), 0.001, window);
+            assertEquals(-1800.0, lines.get(0).getNetValue(), 0.001, window);
+            Bill preBill = (Bill) read(controller, "preBill");
+            assertEquals(1800.0, preBill.getNetTotal(), 0.001, window);
+            assertEquals(200.0, preBill.getDiscount(), 0.001, window);
         }
     }
 

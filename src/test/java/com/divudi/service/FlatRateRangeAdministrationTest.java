@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -34,6 +35,17 @@ class FlatRateRangeAdministrationTest {
     private class RangeFacade extends PaymentSchemeDiscountFacade {
 
         final List<PaymentSchemeDiscount> rows = new ArrayList<>();
+
+        boolean readFails;
+
+        @Override
+        public List<PaymentSchemeDiscount> findByJpqlWithRangeStrict(String jpql, Map<String, Object> parameters,
+                int startPosition, int maxResults) {
+            if (readFails) {
+                throw new IllegalStateException("read failed");
+            }
+            return findByJpql(jpql, parameters);
+        }
 
         @Override
         public List<PaymentSchemeDiscount> findByJpql(String jpql, Map<String, Object> parameters) {
@@ -60,9 +72,11 @@ class FlatRateRangeAdministrationTest {
     private class SchemeFacade extends PaymentSchemeFacade {
 
         PaymentScheme stored;
+        int locks;
 
         @Override
         public PaymentScheme findWithLock(Object id) {
+            locks++;
             return stored;
         }
 
@@ -202,6 +216,22 @@ class FlatRateRangeAdministrationTest {
         assertNotNull(removed.getRetiredAt());
         assertFalse(ranges.rows.get(0).isRetired());
         assertNotNull(service.retireFlatRateRange(scheme(true), 2L, user));
+    }
+
+    @Test
+    void removingARangeTakesTheSameLockAsASave() {
+        assertNull(service.retireFlatRateRange(scheme(true), 2L, user));
+        assertEquals(1, schemes.locks);
+    }
+
+    // A failed query must not look like "no ranges" to a write.
+    @Test
+    void aFailedReadStopsEveryWrite() {
+        ranges.readFails = true;
+        assertThrows(IllegalStateException.class, () -> save(null, PaymentMethod.Cash, 2000.0, 4000.0, 5.0));
+        assertThrows(IllegalStateException.class, () -> service.retireFlatRateRange(scheme(true), 2L, user));
+        assertThrows(IllegalStateException.class, () -> service.updateScheme(scheme(false), user));
+        assertTrue(writes.isEmpty());
     }
 
     @Test

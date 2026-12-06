@@ -283,7 +283,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         getPreBill().setTotal(billGross);
         getPreBill().setNetTotal(billNet);
         if (flatRateScheme != null) {
-            netTotal = billNet;
+            setNetTotal(billNet);
             applyFlatRateToPreBill();
         }
 
@@ -349,7 +349,14 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         getPreBill().setDiscount(billDiscount);
         getPreBill().setTotal(billGross);
         getPreBill().setNetTotal(billNet);
-        netTotal = billNet;
+        setNetTotal(billNet);
+    }
+
+    // True when the cash tendered does not cover the net total. A flat rate net total can have more than two
+    // decimals, so a difference below half a cent, which the screen does not show, is not a shortage (#26591).
+    private boolean isCashShort() {
+        double shortBy = getPreBill().getNetTotal() - getCashPaid();
+        return effectiveFlatRateScheme() != null ? shortBy >= 0.005 : shortBy > 0;
     }
 
     private double roundOff(double d) {
@@ -853,7 +860,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
             return;
         }
 
-        if (getCashPaid() < getPreBill().getNetTotal()) {
+        if (isCashShort()) {
             JsfUtil.addErrorMessage("Tendered Amount is lower than Total");
             return;
         }
@@ -1056,7 +1063,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
     // True when the payment already entered still covers the net total after the discount is removed.
     private boolean paymentCoversNewNetTotal() {
         if (paymentMethod == PaymentMethod.Cash) {
-            return getCashPaid() >= getPreBill().getNetTotal();
+            return !isCashShort();
         }
         return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), getPreBill().getNetTotal());
     }
@@ -1085,7 +1092,7 @@ public class OpdPreSettleController implements Serializable, ControllerWithMulti
         }
 
         if (getPaymentMethod() == paymentMethod.Cash) {
-            if (getCashPaid() < getPreBill().getNetTotal()) {
+            if (isCashShort()) {
                 JsfUtil.addErrorMessage("Tendered Amount is lower than Total");
                 return;
             }
