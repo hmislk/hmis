@@ -38,6 +38,26 @@ public class PatientDepositService {
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
 
+    /**
+     * True when each department has its own deposit row; false when a patient
+     * has one deposit row. Same setting as getDepositOfThePatient.
+     */
+    public boolean isDepartmentSpecificDeposits() {
+        return configOptionApplicationController.getBooleanValueByKey(
+                "Patient Deposits are Department Specific", false);
+    }
+
+    /**
+     * Writes a history row for a move of deposit balance between two patients
+     * (patient merge or unmerge). No bill. Uses the department and institution
+     * of the deposit row.
+     */
+    public PatientDepositHistory writeTransferHistory(PatientDeposit pd, WebUser creater,
+            double before, double after, double value) {
+        return writeHistoryRow(HistoryType.PatientDepositTransfer, pd, null, creater,
+                pd.getDepartment(), pd.getInstitution(), before, after, value);
+    }
+
     public PatientDeposit getDepositOfThePatient(Patient p, Department d) {
         Map m = new HashMap<>();
         boolean departmentSpecificDeposits = configOptionApplicationController.getBooleanValueByKey(

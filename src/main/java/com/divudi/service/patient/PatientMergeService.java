@@ -5,6 +5,8 @@ import com.divudi.core.data.PatientMergeType;
 import com.divudi.core.data.Sex;
 import com.divudi.core.data.Title;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientDeposit;
+import com.divudi.core.entity.PatientDepositHistory;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.PatientMergeAffectedRecord;
 import com.divudi.core.entity.PatientMergeRecord;
@@ -14,12 +16,15 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.LoyaltyPointEntryFacade;
+import com.divudi.core.facade.PatientDepositFacade;
+import com.divudi.core.facade.PatientDepositHistoryFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PatientMergeAffectedRecordFacade;
 import com.divudi.core.facade.PatientMergeRecordFacade;
 import com.divudi.core.facade.PersonFacade;
+import com.divudi.service.PatientDepositService;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -47,6 +52,12 @@ public class PatientMergeService {
     @EJB
     private LoyaltyPointEntryFacade loyaltyPointEntryFacade;
     @EJB
+    private PatientDepositFacade patientDepositFacade;
+    @EJB
+    private PatientDepositHistoryFacade patientDepositHistoryFacade;
+    @EJB
+    private PatientDepositService patientDepositService;
+    @EJB
     private PatientMergeRecordFacade patientMergeRecordFacade;
     @EJB
     private PatientMergeAffectedRecordFacade patientMergeAffectedRecordFacade;
@@ -55,7 +66,8 @@ public class PatientMergeService {
      * Merges secondary into primary. Steps:
      * 1. Snapshot both patients to JSON
      * 2. Fill null primary demographics from secondary
-     * 3. Collect affected IDs, bulk-re-point all 4 entity types and the loyalty point rows
+     * 3. Collect affected IDs, bulk-re-point all 4 entity types and the loyalty point rows,
+     *    and move the patient deposit balances
      * 4. Retire secondary
      * 5. Persist PatientMergeRecord with all affected rows
      */
@@ -96,6 +108,7 @@ public class PatientMergeService {
         affected.addAll(collectAndRepointEncounters(primary, secondary));
         affected.addAll(collectAndRepointInvestigations(primary, secondary));
         affected.addAll(collectAndRepointLoyaltyEntries(primary, secondary));
+        affected.addAll(moveDeposits(primary, secondary, mergedBy));
 
         // 4. Retire secondary
         secondary.setRetired(true);
@@ -137,10 +150,12 @@ public class PatientMergeService {
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
         // Refuse before any row moves when the kept patient would go below zero points
         List<Long> linkedLoyaltyIds = checkLoyaltyUnmerge(primary, secondary, affected);
+        List<DepositMove> depositMoves = checkDepositUnmerge(primary, affected);
         for (PatientMergeAffectedRecord ar : affected) {
             restorePatientReference(ar);
         }
         moveLinkedLoyaltyRowsBack(primary, secondary, linkedLoyaltyIds);
+        moveDepositsBack(depositMoves, primary, secondary, reversedBy);
 
         // Restore primary demographics from snapshot (undo any null-fill that was applied)
         restorePatientFromSnapshot(primary, mergeRecord.getPrimarySnapshotJson());
@@ -245,6 +260,208 @@ public class PatientMergeService {
                     "update LoyaltyPointEntry e set e.patient = :pri where e.patient = :sec", params);
         }
         return buildAffectedRows("LoyaltyPointEntry", ids, secondary.getId(), primary.getId());
+    }
+
+    // ------------------------------------------------------------------
+    // Patient deposit (#26643)
+    // ------------------------------------------------------------------
+
+    /** One recorded move of deposit balance: back from the kept patient's row to the merged-away patient's row. */
+    static class DepositMove {
+
+        PatientDeposit keptRow;
+        PatientDeposit awayRow;
+        PatientDepositHistory outRow;
+        PatientDepositHistory inRow;
+        double amount;
+    }
+
+    private static boolean sameKey(boolean departmentSpecific, PatientDeposit a, PatientDeposit b) {
+        if (!departmentSpecific) {
+            return true;
+        }
+        Long da = a.getDepartment() == null ? null : a.getDepartment().getId();
+        Long db = b.getDepartment() == null ? null : b.getDepartment().getId();
+        return da == null ? db == null : da.equals(db);
+    }
+
+    private List<PatientDeposit> lockDepositRows(Long patientId) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("pid", patientId);
+        try {
+            List<PatientDeposit> rows = patientDepositFacade.findByJpqlWithLock(
+                    "select pd from PatientDeposit pd where pd.patient.id = :pid and pd.retired = false order by pd.id",
+                    p, LockModeType.PESSIMISTIC_WRITE);
+            return rows == null ? new ArrayList<>() : new ArrayList<>(rows);
+        } catch (RuntimeException ex) {
+            // A failed lookup must not read as "no deposit to move": abort and roll back.
+            throw new PatientMergeException("Merge cannot finish. The patient deposit could not be read. Try again.");
+        }
+    }
+
+    /**
+     * Adds the deposit balance of the merged-away patient to the kept patient, row by row.
+     * A row matches by department when "Patient Deposits are Department Specific" is on,
+     * else the kept patient's first deposit row takes the balance (the row that
+     * PatientDepositService.getDepositOfThePatient finds). A row with no balance is left alone.
+     * Both patients are locked already. Deposit rows are locked, lower patient id first.
+     * Each move is recorded as one affected record: the history row on the merged-away row.
+     */
+    List<PatientMergeAffectedRecord> moveDeposits(Patient primary, Patient secondary, WebUser by) {
+        List<PatientDeposit> awayRows;
+        List<PatientDeposit> keptRows;
+        if (primary.getId() < secondary.getId()) {
+            keptRows = lockDepositRows(primary.getId());
+            awayRows = lockDepositRows(secondary.getId());
+        } else {
+            awayRows = lockDepositRows(secondary.getId());
+            keptRows = lockDepositRows(primary.getId());
+        }
+        boolean departmentSpecific = patientDepositService.isDepartmentSpecificDeposits();
+        List<PatientMergeAffectedRecord> rows = new ArrayList<>();
+        for (PatientDeposit away : awayRows) {
+            double amount = away.getBalance();
+            if (amount == 0.0) {
+                continue;
+            }
+            PatientDeposit kept = null;
+            for (PatientDeposit k : keptRows) {
+                if (sameKey(departmentSpecific, k, away)) {
+                    kept = k;
+                    break;
+                }
+            }
+            if (kept == null) {
+                kept = new PatientDeposit();
+                kept.setPatient(primary);
+                kept.setDepartment(away.getDepartment());
+                kept.setInstitution(away.getInstitution());
+                kept.setSite(away.getSite());
+                kept.setBalance(0.0);
+                kept.setCreater(by);
+                kept.setCreatedAt(new Date());
+                patientDepositFacade.create(kept);
+                keptRows.add(kept);
+            }
+            String note = "Patient merge: moved from patient #" + secondary.getId() + " to patient #" + primary.getId();
+            double keptBefore = kept.getBalance();
+            kept.setBalance(keptBefore + amount);
+            patientDepositFacade.edit(kept);
+            PatientDepositHistory in = patientDepositService.writeTransferHistory(kept, by, keptBefore, keptBefore + amount, amount);
+            away.setBalance(0.0);
+            patientDepositFacade.edit(away);
+            PatientDepositHistory out = patientDepositService.writeTransferHistory(away, by, amount, 0.0, 0.0 - amount);
+            in.setComment(note);
+            out.setComment(note);
+            // The out row names the in row, so an unmerge finds both rows.
+            out.setReferenceNumber(String.valueOf(in.getId()));
+            patientDepositHistoryFacade.edit(in);
+            patientDepositHistoryFacade.edit(out);
+            rows.addAll(buildAffectedRows("PatientDepositHistory", java.util.Collections.singletonList(out.getId()),
+                    secondary.getId(), primary.getId()));
+        }
+        return rows;
+    }
+
+    /**
+     * The caller has locked both patients. Reads the recorded deposit moves, locks the deposit
+     * rows, and checks that each row of the kept patient still holds the moved amounts.
+     * Nothing is changed here.
+     *
+     * @throws PatientMergeException when the kept patient used some of the moved deposit
+     */
+    List<DepositMove> checkDepositUnmerge(Patient primary, List<PatientMergeAffectedRecord> affected) {
+        List<Long> outIds = new ArrayList<>();
+        for (PatientMergeAffectedRecord ar : affected) {
+            if ("PatientDepositHistory".equals(ar.getEntityClass()) && ar.getEntityId() != null) {
+                outIds.add(ar.getEntityId());
+            }
+        }
+        List<DepositMove> moves = new ArrayList<>();
+        if (outIds.isEmpty()) {
+            return moves;
+        }
+        Map<String, Object> p = new HashMap<>();
+        p.put("ids", outIds);
+        List<PatientDepositHistory> outRows = patientDepositHistoryFacade.findByJpql(
+                "select h from PatientDepositHistory h where h.id in :ids order by h.id", p);
+        List<Long> inIds = new ArrayList<>();
+        for (PatientDepositHistory out : outRows) {
+            try {
+                inIds.add(Long.valueOf(out.getReferenceNumber()));
+            } catch (NumberFormatException ex) {
+                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+            }
+        }
+        Map<String, Object> pin = new HashMap<>();
+        pin.put("ids", inIds);
+        Map<Long, PatientDepositHistory> inById = new HashMap<>();
+        for (PatientDepositHistory in : patientDepositHistoryFacade.findByJpql(
+                "select h from PatientDepositHistory h where h.id in :ids", pin)) {
+            inById.put(in.getId(), in);
+        }
+        List<Long> depositIds = new ArrayList<>();
+        for (PatientDepositHistory out : outRows) {
+            PatientDepositHistory in = inById.get(Long.valueOf(out.getReferenceNumber()));
+            if (in == null || in.getPatientDeposit() == null || out.getPatientDeposit() == null) {
+                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+            }
+            DepositMove m = new DepositMove();
+            m.outRow = out;
+            m.inRow = in;
+            m.amount = 0.0 - out.getTransactionValue();
+            moves.add(m);
+            depositIds.add(in.getPatientDeposit().getId());
+            depositIds.add(out.getPatientDeposit().getId());
+        }
+        // Lock the deposit rows (lowest id first), then read the balances from the locked rows.
+        java.util.Collections.sort(depositIds);
+        Map<String, Object> pd = new HashMap<>();
+        pd.put("ids", depositIds);
+        Map<Long, PatientDeposit> locked = new HashMap<>();
+        for (PatientDeposit d : patientDepositFacade.findByJpqlWithLock(
+                "select pd from PatientDeposit pd where pd.id in :ids order by pd.id", pd, LockModeType.PESSIMISTIC_WRITE)) {
+            locked.put(d.getId(), d);
+        }
+        Map<Long, Double> owed = new HashMap<>();
+        for (DepositMove m : moves) {
+            m.keptRow = locked.get(m.inRow.getPatientDeposit().getId());
+            m.awayRow = locked.get(m.outRow.getPatientDeposit().getId());
+            if (m.keptRow == null || m.awayRow == null) {
+                throw new PatientMergeException("Unmerge cannot finish. A recorded deposit move cannot be read.");
+            }
+            owed.merge(m.keptRow.getId(), m.amount, Double::sum);
+        }
+        for (DepositMove m : moves) {
+            if (m.keptRow.getBalance() - owed.get(m.keptRow.getId()) < 0.0 - DEPOSIT_TOLERANCE) {
+                throw new PatientMergeException(DEPOSIT_UNMERGE_REFUSAL);
+            }
+        }
+        return moves;
+    }
+
+    private static final double DEPOSIT_TOLERANCE = 0.01;
+
+    static final String DEPOSIT_UNMERGE_REFUSAL = "Unmerge cannot finish. The kept patient has already used some of the moved patient deposit."
+            + " Add the deposit back, then unmerge again.";
+
+    /** Moves the recorded amounts back to the merged-away patient's rows. Call after checkDepositUnmerge. */
+    void moveDepositsBack(List<DepositMove> moves, Patient primary, Patient secondary, WebUser by) {
+        String note = "Patient unmerge: moved from patient #" + primary.getId() + " back to patient #" + secondary.getId();
+        for (DepositMove m : moves) {
+            double keptBefore = m.keptRow.getBalance();
+            m.keptRow.setBalance(keptBefore - m.amount);
+            patientDepositFacade.edit(m.keptRow);
+            PatientDepositHistory out = patientDepositService.writeTransferHistory(m.keptRow, by, keptBefore, keptBefore - m.amount, 0.0 - m.amount);
+            double awayBefore = m.awayRow.getBalance();
+            m.awayRow.setBalance(awayBefore + m.amount);
+            patientDepositFacade.edit(m.awayRow);
+            PatientDepositHistory in = patientDepositService.writeTransferHistory(m.awayRow, by, awayBefore, awayBefore + m.amount, m.amount);
+            out.setComment(note);
+            in.setComment(note);
+            patientDepositHistoryFacade.edit(out);
+            patientDepositHistoryFacade.edit(in);
+        }
     }
 
     /** Locks both patients, lower id first; returns them in the order (a, b) as read under the lock. */
