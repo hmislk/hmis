@@ -56,6 +56,14 @@ public class LoyaltyCorrectionController implements Serializable {
         return loyaltyPointService.balanceOf(patient);
     }
 
+    /** Returns the refusal message for a points entry, or null when it is valid. */
+    static String pointsError(Long points) {
+        if (points == null || points <= 0) {
+            return "Enter a number more than zero. To take points away, select Remove points.";
+        }
+        return null;
+    }
+
     public void save() {
         if (!webUserController.hasPrivilege(PRIVILEGE)) {
             JsfUtil.addErrorMessage("You have no privilege to correct loyalty points.");
@@ -65,8 +73,9 @@ public class LoyaltyCorrectionController implements Serializable {
             JsfUtil.addErrorMessage("Select a patient.");
             return;
         }
-        if (points == null || points <= 0) {
-            JsfUtil.addErrorMessage("Enter the points to add or remove. The number must be more than zero.");
+        String pointsError = pointsError(points);
+        if (pointsError != null) {
+            JsfUtil.addErrorMessage(pointsError);
             return;
         }
         long signed = add ? points : 0 - points;
