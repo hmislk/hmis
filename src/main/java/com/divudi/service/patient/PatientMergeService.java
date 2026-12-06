@@ -138,7 +138,7 @@ public class PatientMergeService {
         Patient secondary = mergeRecord.getSecondaryPatient();
 
         // Lock both patients (lower id first) before any read, so the sums below are current
-        lockBothPatients(primary, secondary);
+        Patient[] lockedPatients = lockBothPatients(primary, secondary);
         PatientMergeRecord lockedRecord = patientMergeRecordFacade.findWithLock(mergeRecord.getId());
         if (lockedRecord != null) {
             // The copy may be managed already: read the status from the database.
@@ -150,7 +150,7 @@ public class PatientMergeService {
         List<PatientMergeAffectedRecord> affected = loadAffectedRecords(mergeRecord);
         // Refuse before any row moves when the kept patient would go below zero points
         List<Long> linkedLoyaltyIds = checkLoyaltyUnmerge(primary, secondary, affected);
-        List<DepositMove> depositMoves = checkDepositUnmerge(primary, affected);
+        List<DepositMove> depositMoves = checkDepositUnmerge(lockedPatients[0] != null ? lockedPatients[0] : primary, affected);
         for (PatientMergeAffectedRecord ar : affected) {
             restorePatientReference(ar);
         }
@@ -477,15 +477,22 @@ public class PatientMergeService {
     /** Moves the recorded amounts back to the merged-away patient's rows. Call after checkDepositUnmerge. */
     void moveDepositsBack(List<DepositMove> moves, Patient primary, Patient secondary, WebUser by) {
         String note = "Patient unmerge: moved from patient #" + primary.getId() + " back to patient #" + secondary.getId();
-        for (DepositMove m : moves) {
-            double keptBefore = m.keptRow.getBalance();
-            m.keptRow.setBalance(keptBefore - m.amount);
+        // Change every balance first, so the totals in the history rows count the money once.
+        double[] keptBefore = new double[moves.size()];
+        double[] awayBefore = new double[moves.size()];
+        for (int i = 0; i < moves.size(); i++) {
+            DepositMove m = moves.get(i);
+            keptBefore[i] = m.keptRow.getBalance();
+            awayBefore[i] = m.awayRow.getBalance();
+            m.keptRow.setBalance(keptBefore[i] - m.amount);
             patientDepositFacade.edit(m.keptRow);
-            PatientDepositHistory out = patientDepositService.writeTransferHistory(m.keptRow, by, keptBefore, keptBefore - m.amount, 0.0 - m.amount);
-            double awayBefore = m.awayRow.getBalance();
-            m.awayRow.setBalance(awayBefore + m.amount);
+            m.awayRow.setBalance(awayBefore[i] + m.amount);
             patientDepositFacade.edit(m.awayRow);
-            PatientDepositHistory in = patientDepositService.writeTransferHistory(m.awayRow, by, awayBefore, awayBefore + m.amount, m.amount);
+        }
+        for (int i = 0; i < moves.size(); i++) {
+            DepositMove m = moves.get(i);
+            PatientDepositHistory out = patientDepositService.writeTransferHistory(m.keptRow, by, keptBefore[i], keptBefore[i] - m.amount, 0.0 - m.amount);
+            PatientDepositHistory in = patientDepositService.writeTransferHistory(m.awayRow, by, awayBefore[i], awayBefore[i] + m.amount, m.amount);
             out.setComment(note);
             in.setComment(note);
             patientDepositHistoryFacade.edit(out);

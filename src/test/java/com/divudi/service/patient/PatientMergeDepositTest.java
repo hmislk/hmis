@@ -246,12 +246,14 @@ public class PatientMergeDepositTest {
         PatientDeposit away = deposit(secondary, 10L, 500.0);
         List<PatientMergeAffectedRecord> rows = service.moveDeposits(primary, secondary, user);
         int before = history.size();
+        writes.clear();
 
         List<PatientMergeService.DepositMove> moves = service.checkDepositUnmerge(primary, rows);
         service.moveDepositsBack(moves, primary, secondary, user);
 
         assertEquals(300.0, kept.getBalance(), 0.001);
         assertEquals(500.0, away.getBalance(), 0.001);
+        assertEquals(java.util.Arrays.asList("edit", "edit", "history", "history"), writes);
         assertEquals(before + 2, history.size());
         PatientDepositHistory keptRow = history.get(before);
         PatientDepositHistory awayRow = history.get(before + 1);
