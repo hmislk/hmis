@@ -2736,10 +2736,20 @@ public class ChannelService {
     }
 
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
+        // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
+        return cancelBookingBill(bill, bookingDetails, BillSession.followReschedule(bill.getSingleBillSession()));
+    }
+
+    /**
+     * Cancels the booking on the bill session that the caller already validated, so the
+     * checked session and the cancelled session are the same one.
+     */
+    public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails, BillSession currentBs) {
 
         BillSession bs = bill.getSingleBillSession();
-        // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
-        BillSession currentBs = BillSession.followReschedule(bs);
+        if (currentBs == null) {
+            currentBs = bs;
+        }
         CancelledBill cb = createCancelBill1(bill);
 
         BillItem cItem = cancelBillItems(bs.getBillItem(), cb);
@@ -2761,6 +2771,9 @@ public class ChannelService {
             currentBs.setReferenceBillSession(cbs);
             billSessionFacade.edit(currentBs);
             if (currentBs.getBill() != null) {
+                if (currentBs.getBill().getCancelledBill() == null) {
+                    currentBs.getBill().setCancelledBill(cb);
+                }
                 currentBs.getBill().setCancelled(true);
                 getBillFacade().edit(currentBs.getBill());
             }

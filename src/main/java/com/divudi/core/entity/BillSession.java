@@ -162,6 +162,20 @@ public class BillSession implements Serializable, RetirableEntity  {
     }
 
     /**
+     * The bill session that holds an agent booking now. Starts from the paid bill when
+     * there is one (staff reschedule the paid bill session, not the pending one), then
+     * follows any reschedule.
+     */
+    public static BillSession currentOfBooking(Bill bookingBill) {
+        if (bookingBill == null) {
+            return null;
+        }
+        Bill start = bookingBill.getPaidBill() != null ? bookingBill.getPaidBill() : bookingBill;
+        BillSession current = followReschedule(start.getSingleBillSession());
+        return current != null ? current : bookingBill.getSingleBillSession();
+    }
+
+    /**
      * The completed online (agent) payment bill that a bill session came from, or
      * null when the booking is not an eChannelling booking. Works for a booking
      * that staff rescheduled to another session.

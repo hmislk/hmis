@@ -1678,7 +1678,7 @@ public class ChannelApi {
         for (OnlineBooking ob : bookingList) {
             Bill bill = ob.getBill();
 
-            BillSession currentBillSession = BillSession.followReschedule(bill.getSingleBillSession());
+            BillSession currentBillSession = BillSession.currentOfBooking(bill);
             com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : bill.getStaff();
 
             Map<String, Object> mapDetail = new HashMap<>();
@@ -1741,7 +1741,7 @@ public class ChannelApi {
 
         Bill bookingBill = channelService.findBillFromOnlineBooking(bookingDetails);
         // After a staff reschedule the booking follows the new session.
-        BillSession currentBillSession = BillSession.followReschedule(bookingBill.getSingleBillSession());
+        BillSession currentBillSession = BillSession.currentOfBooking(bookingBill);
 
         SimpleDateFormat forDate = new SimpleDateFormat("yyyy-MM-dd");
         SimpleDateFormat forTime = new SimpleDateFormat("HH:mm:ss");
@@ -1784,13 +1784,14 @@ public class ChannelApi {
         }
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = currentBillSession.getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", session.getOriginatingSession().getStaff().getPerson().getNameWithTitle());
+        // A reschedule may move the booking to another doctor; read doctor and hospital from the current session.
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithTitle());
         sessionDetails.put("amount", bookingBill.getNetTotal());
         sessionDetails.put("hosAmount", bookingBill.getHospitalFee());
         sessionDetails.put("docAmount", bookingBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));
@@ -1921,7 +1922,8 @@ public class ChannelApi {
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
-        BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData);
+        // Cancel the same bill session that was validated above, and build the response from it.
+        BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
 
         SessionInstance session = bs.getSessionInstance();
 
@@ -1959,13 +1961,13 @@ public class ChannelApi {
         appoinment.put("status", "Patient-canceled");
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = currentBillSession.getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", i.getStaff().getPerson().getNameWithInitials());
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithInitials());
         sessionDetails.put("amount", completedSaveBill.getNetTotal());
         sessionDetails.put("hosAmount", completedSaveBill.getHospitalFee());
         sessionDetails.put("docAmount", completedSaveBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));

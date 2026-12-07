@@ -114,4 +114,34 @@ class EChannellingSessionCancelStatusTest {
         int cancel = api.indexOf("channelService.cancelBookingBill(");
         assertTrue(check > 0 && check < cancel);
     }
+    @Test
+    void currentOfBookingStartsFromPaidBillAndFollowsReschedule() {
+        Bill pending = new Bill();
+        Bill paid = new Bill();
+        pending.setPaidBill(paid);
+        BillSession pendingBs = new BillSession();
+        BillSession paidBs = new BillSession();
+        BillSession movedBs = new BillSession();
+        pending.setSingleBillSession(pendingBs);
+        paid.setSingleBillSession(paidBs);
+        paidBs.setRescheduledToBillSession(movedBs);
+        assertSame(movedBs, BillSession.currentOfBooking(pending));
+        assertSame(movedBs, BillSession.currentOfBooking(paid));
+        assertNull(BillSession.currentOfBooking(null));
+    }
+
+    @Test
+    void currentOfBookingWithoutPaidBillUsesOwnSession() {
+        Bill pending = new Bill();
+        BillSession pendingBs = new BillSession();
+        pending.setSingleBillSession(pendingBs);
+        assertSame(pendingBs, BillSession.currentOfBooking(pending));
+    }
+
+    @Test
+    void apiCancelsTheValidatedSession() throws Exception {
+        String api = new String(Files.readAllBytes(
+                Paths.get("src/main/java/com/divudi/ws/channel/ChannelApi.java")), StandardCharsets.UTF_8);
+        assertTrue(api.contains("channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession)"));
+    }
 }
