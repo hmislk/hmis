@@ -12,6 +12,9 @@
     </cc:interface>
 
     <cc:implementation>
+        <!-- Messages of the panel's own buttons, such as a refusal after the final bill (#26407) -->
+        <p:messages id="msgCom" closable="true" />
+
         <!-- Add new company form -->
         <h:panelGroup id="gpAddForm" layout="block" class="mb-3">
             <div class="row g-2 align-items-end">
@@ -56,7 +59,7 @@
                         icon="fa fa-plus"
                         class="w-100 ui-button-success"
                         process="gpAddForm"
-                        update="gpAddForm gpUnlisted tblCom"
+                        update="msgCom gpAddForm gpUnlisted tblCom"
                         action="#{cc.attrs.controller.addNewCreditCompany()}" />
                 </div>
             </div>
@@ -72,7 +75,7 @@
                                  icon="fa fa-trash"
                                  class="ui-button-danger ms-auto"
                                  process="@this"
-                                 update="gpUnlisted tblCom"
+                                 update="msgCom gpUnlisted tblCom"
                                  action="#{cc.attrs.controller.clearUnlistedAdmissionCompany()}">
                     <p:confirm header="Confirm Remove"
                                message="Remove this company from the admission?"
@@ -82,7 +85,7 @@
                                  icon="fa fa-plus"
                                  class="ui-button-success"
                                  process="@this"
-                                 update="gpUnlisted tblCom"
+                                 update="msgCom gpUnlisted tblCom"
                                  action="#{cc.attrs.controller.addUnlistedAdmissionCompanyToList()}" />
             </h:panelGroup>
         </h:panelGroup>
@@ -127,14 +130,14 @@
                         title="Save"
                         class="ui-button-success"
                         process="tblCom"
-                        update="tblCom"
+                        update="msgCom tblCom"
                         action="#{cc.attrs.controller.saveEncounterCreditCompany(ecc)}" />
                     <p:commandButton
                         icon="fa fa-trash"
                         title="Remove"
                         class="ui-button-danger"
                         process="tblCom"
-                        update="gpUnlisted tblCom"
+                        update="msgCom gpUnlisted tblCom"
                         action="#{cc.attrs.controller.removeCreditCompany(ecc)}">
                         <p:confirm header="Confirm Remove"
                                    message="Remove this credit company?"
