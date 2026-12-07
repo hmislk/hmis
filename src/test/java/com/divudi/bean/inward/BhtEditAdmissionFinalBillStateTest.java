@@ -166,4 +166,31 @@ public class BhtEditAdmissionFinalBillStateTest {
         assertNull(a.getFinalBill());
         assertTrue(faces.messages.isEmpty());
     }
+
+    @Test
+    void creditCompanyChangeAfterFinalBillIsRefused() {
+        Admission a = oldCopy();
+        BhtEditController c = controller(row(true), false);
+        c.setCurrent(a);
+        assertFalse(c.creditCompanyChangeAllowed());
+        assertTrue(faces.messages.get(faces.messages.size() - 1).endsWith("You cannot change the credit companies."));
+    }
+
+    @Test
+    void creditCompanyChangeWithoutFinalBillIsAllowedAndKeepsState() {
+        Admission a = oldCopy();
+        BhtEditController c = controller(row(false), false);
+        c.setCurrent(a);
+        assertTrue(c.creditCompanyChangeAllowed());
+        assertFalse(a.isPaymentFinalized());
+        assertNull(a.getFinalBill());
+    }
+
+    @Test
+    void creditCompanyChangeRefusedWhenTheReadFails() {
+        Admission a = oldCopy();
+        BhtEditController c = controller(null, true);
+        c.setCurrent(a);
+        assertFalse(c.creditCompanyChangeAllowed());
+    }
 }
