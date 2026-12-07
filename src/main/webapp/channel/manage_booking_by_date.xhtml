@@ -1851,7 +1851,7 @@
                                 </h:panelGrid>
                             </p:panel>
                         </p:tab>
-                        <p:tab title="Reshedule" rendered="#{bookingControllerViewScope.selectedBillSession.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}">
+                        <p:tab title="Reshedule">
                             <p:panel>
                                 <f:facet name="header">
                                     <div class="d-flex justify-content-between align-items-center">
@@ -1864,7 +1864,19 @@
                                     <div class="row">
                                         <div class="col-6">
                                             <p:panel header="Patient Details">
-                                                <ezcommon:patient patient="#{bookingControllerViewScope.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                <h:panelGroup rendered="#{bookingControllerViewScope.selectedBillSession.bill.patient ne null}">
+                                                    <ezcommon:patient patient="#{bookingControllerViewScope.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                </h:panelGroup>
+                                                <h:panelGroup rendered="#{bookingControllerViewScope.selectedBillSession.bill.patient eq null and bookingControllerViewScope.selectedBillSession.bill.referenceBill.onlineBooking ne null}">
+                                                    <p:panelGrid columns="2" layout="tabular" styleClass="w-100">
+                                                        <p:outputLabel value="Online Booking" />
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.bill.agentRefNo}" />
+                                                        <p:outputLabel value="Patient Name" />
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.bill.referenceBill.onlineBooking.patientName}" />
+                                                        <p:outputLabel value="Phone" />
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.bill.referenceBill.onlineBooking.phoneNo}" />
+                                                    </p:panelGrid>
+                                                </h:panelGroup>
                                             </p:panel>
                                         </div>
                                         <div class="col-6">

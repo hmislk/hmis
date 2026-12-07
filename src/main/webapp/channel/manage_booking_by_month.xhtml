@@ -1785,7 +1785,19 @@
                                     <div class="row">
                                         <div class="col-6">
                                             <p:panel header="Patient Details">
-                                                <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
+                                                    <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                </h:panelGroup>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient eq null and bookingControllerViewScopeMonth.selectedBillSession.bill.referenceBill.onlineBooking ne null}">
+                                                    <p:panelGrid columns="2" layout="tabular" styleClass="w-100">
+                                                        <p:outputLabel value="Online Booking" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.bill.agentRefNo}" />
+                                                        <p:outputLabel value="Patient Name" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.bill.referenceBill.onlineBooking.patientName}" />
+                                                        <p:outputLabel value="Phone" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.bill.referenceBill.onlineBooking.phoneNo}" />
+                                                    </p:panelGrid>
+                                                </h:panelGroup>
                                             </p:panel>
                                         </div>
                                         <div class="col-6">
