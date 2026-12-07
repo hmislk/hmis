@@ -38,6 +38,8 @@ import urllib.parse
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
 # The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
 DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+# The public wiki repo (no PRs): push only, never a merge. The remote URL must match exactly.
+WIKI_REMOTE = re.compile(r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)hmislk/hmis\.wiki(?:\.git)?$", re.I)
 PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
@@ -252,6 +254,39 @@ def devhub_merge_target(repo, pr):
     return False
 
 
+def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+    """True only for a plain push whose remote is provably hmislk/hmis.wiki on github.com: no env
+    assignment, no chained command, no -c/--config-env, no force/delete/prune/push-option/receive-pack,
+    an explicit remote, no wildcard, and the push URL git resolves (or the literal URL) matches exactly."""
+    if repo_flag or not positional or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
+        return False
+    if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
+        return False
+    for a in rest:
+        if a in ("-d", "--delete", "--prune", "--mirror", "--all", "-o", "--push-option", "--receive-pack", "--exec") \
+                or a.startswith(("--delete=", "--prune=", "--push-option", "--receive-pack", "--exec=", "--repo")):
+            return False
+        if a.startswith("-") and not a.startswith("--") and re.match(r"^-[A-Za-z]+$", a) and "d" in a[1:]:
+            return False
+    for r in positional[1:]:
+        if r.startswith(("+", ":")) or "*" in r:
+            return False
+    remote = positional[0]
+    if WIKI_REMOTE.match(remote):
+        return True
+    if not where or not re.match(r"^[\w][\w.-]*$", remote):
+        return False
+    left = time_left()
+    if left <= 0.5:
+        return False
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + ["remote", "get-url", "--push", remote]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+    except Exception:
+        return False
+    return out.returncode == 0 and bool(WIKI_REMOTE.match(out.stdout.strip()))
+
+
 def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
@@ -283,6 +318,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     gitdir = opts["gitdir"]
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
+    if wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+        return
     specs = positional if repo_flag else positional[1:]
     for r in specs:
         if ":" in r:

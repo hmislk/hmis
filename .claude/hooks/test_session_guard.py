@@ -241,6 +241,75 @@ class DevHubTests(Base):
         self.deny("git push https://github.com/%s.git master" % DEVHUB)
 
 
+WIKI = "hmislk/hmis.wiki"
+
+
+def make_repo(url, push_url=None):
+    d = tempfile.mkdtemp(prefix="wiki-push-", dir=TMP)
+    subprocess.run(["git", "init", "-q", d], check=True)
+    subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
+    if push_url:
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--push", "origin", push_url], check=True)
+    return d
+
+
+class WikiPushTests(Base):
+    """Push (never merge) to master is allowed only when the remote URL is exactly hmislk/hmis.wiki."""
+
+    URLS = ("https://github.com/%s.git" % WIKI, "https://github.com/%s" % WIKI,
+            "git@github.com:%s.git" % WIKI, "ssh://git@github.com/%s.git" % WIKI)
+
+    def test_wiki_push_allowed(self):
+        for url in self.URLS:
+            d = make_repo(url)
+            for c in ("git push origin master", "git -C %s push origin master" % d.replace("\\", "/"),
+                      "git push origin HEAD:master", "git push -u origin master", "git push origin"):
+                rc, err = run(c, cwd=d)
+                self.assertEqual(rc, 0, "%s -> %s (%s)" % (c, url, err))
+        self.allow("git push https://github.com/%s.git master" % WIKI)
+
+    def test_wiki_force_and_variants_refused(self):
+        d = make_repo(self.URLS[0])
+        for c in ("git push --force origin master", "git push -f origin master", "git push origin +master",
+                  "git push --force-with-lease origin master", "git push --all origin", "git push --mirror origin",
+                  "git push origin 'refs/heads/*:refs/heads/*'", "git push --delete origin master",
+                  "git push origin :master", "git push -d origin master", "git push origin master --prune",
+                  "git -c remote.origin.pushurl=https://github.com/hmislk/hmis.git push origin master",
+                  "git push --receive-pack=x origin master", "git push -o x origin master",
+                  "git push --repo=origin master",
+                  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl "
+                  "GIT_CONFIG_VALUE_0=https://github.com/hmislk/hmis.git git push origin master",
+                  "GIT_DIR=%s/.git git push origin master" % d, "HOME=%s git push origin master" % d,
+                  "cd %s && git push origin master" % d, "git status; git push origin master"):
+            rc, _ = run(c, cwd=d)
+            self.assertEqual(rc, 2, "should deny: %s" % c)
+
+    def test_other_repos_refused(self):
+        for url in ("https://github.com/hmislk/hmis.git", "https://github.com/hmislk/hmis",
+                    "git@github.com:hmislk/hmis.git", "https://github.com/hmislk/hmis.wiki-evil.git",
+                    "https://github.com/hmislk/hmis.wiki-evil", "https://github.com/hmislk/hmis.wiki.git/x",
+                    "https://github.com/someone/hmis.wiki.git", "https://evil.com/hmislk/hmis.wiki.git",
+                    "https://github.com/hmislk/hmis.wikix.git"):
+            d = make_repo(url)
+            for c in ("git push origin master", "git -C %s push origin master" % d, "git push origin HEAD:master"):
+                rc, _ = run(c, cwd=d)
+                self.assertEqual(rc, 2, "%s -> %s" % (c, url))
+        for u in ("https://github.com/hmislk/hmis.wiki-evil.git", "https://github.com/hmislk/hmis.git"):
+            self.deny("git push %s master" % u)
+
+    def test_push_url_must_be_wiki(self):
+        d = make_repo(self.URLS[0], push_url="https://github.com/hmislk/hmis.git")
+        self.deny("git push origin master", cwd=d)
+
+    def test_unprovable_remote_refused(self):
+        d = tempfile.mkdtemp(prefix="wiki-norepo-", dir=TMP)  # not a git repo
+        self.deny("git push origin master", cwd=d)
+        self.deny("git push missing master", cwd=make_repo(self.URLS[0]))
+
+    def test_wiki_merge_still_refused(self):
+        self.deny(merge_cmd("1", "--merge", ["-R", WIKI]), base="master")
+
+
 class AddTests(Base):
     def test_denied(self):
         self.deny("git add -A s3cr3t_marker/.")
