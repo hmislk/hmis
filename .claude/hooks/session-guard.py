@@ -254,7 +254,11 @@ def devhub_merge_target(repo, pr):
     return False
 
 
-WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push)$|url\..*\.(insteadof|pushinsteadof)$)"
+WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push|vcs)$|url\..*\.(insteadof|pushinsteadof)$)"
+# Stored keys under push.* that only pick the default refspec or upstream; they never change the target.
+WIKI_CFG_HARMLESS = {"push.default", "push.autosetupremote"}
+# A path with shell expansion (~, $, globs, braces) is not checked literally; the shell may pick another repo.
+SHELL_EXPANSION = re.compile(r"[~$`*?\[\]{}]")
 WIKI_OK_OPTS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose")
 
 
@@ -276,6 +280,8 @@ def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
     and every push URL git resolves (or the literal URL) matches exactly."""
     if repo_flag or not positional or not where or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
         return False
+    if SHELL_EXPANSION.search(where) or (gitdir and SHELL_EXPANSION.search(gitdir)):
+        return False
     if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
         return False
     if any(a.startswith("-") and a not in WIKI_OK_OPTS for a in rest):
@@ -288,7 +294,10 @@ def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
         if cur is None or cur.returncode != 0 or cur.stdout.strip() != "master":
             return False
     cfg = _wiki_git(["config", "--get-regexp", WIKI_CFG_BAD], where, gitdir)
-    if cfg is None or cfg.returncode != 1:
+    if cfg is None or cfg.returncode not in (0, 1):
+        return False
+    if cfg.returncode == 0 and any(line.split(None, 1)[0].lower() not in WIKI_CFG_HARMLESS
+                                   for line in cfg.stdout.splitlines() if line.strip()):
         return False
     remote = positional[0]
     if WIKI_REMOTE.match(remote):

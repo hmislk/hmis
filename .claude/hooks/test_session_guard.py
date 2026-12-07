@@ -52,6 +52,13 @@ GH_FAIL = fake_gh("fail")
 GH_EMPTY = fake_gh("empty")
 
 
+# Isolate git from the developer's own global/system config, so a personal push.* setting cannot change results.
+EMPTY_GITCONFIG = os.path.join(TMP, "empty.gitconfig")
+open(EMPTY_GITCONFIG, "a").close()
+os.environ["GIT_CONFIG_GLOBAL"] = EMPTY_GITCONFIG
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+
+
 def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
     env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base,
@@ -330,6 +337,17 @@ class WikiPushTests(Base):
         subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
         subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "staging"], check=True)
         self.deny("git push origin", cwd=d)
+
+    def test_wiki_harmless_config_and_expansion(self):
+        d = make_repo(self.URLS[0])
+        subprocess.run(["git", "-C", d, "config", "push.default", "simple"], check=True)
+        self.allow("git push origin master", cwd=d)
+        subprocess.run(["git", "-C", d, "config", "remote.origin.vcs", "x"], check=True)
+        self.deny("git push origin master", cwd=d)
+        d = make_repo(self.URLS[0])
+        for c in ("git -C ~ push origin master", "git -C " + "$" + "HOME push origin master",
+                  "git -C %s/* push origin master" % d.replace("\\", "/")):
+            self.deny(c, cwd=d)
 
     def test_wiki_merge_still_refused(self):
         self.deny(merge_cmd("1", "--merge", ["-R", WIKI]), base="master")
