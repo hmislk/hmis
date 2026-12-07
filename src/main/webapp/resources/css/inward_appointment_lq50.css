@@ -66,6 +66,15 @@
     padding-right: 2px;
 }
 
+/* "Powered by" line: sans-serif, black, 11px, centred, as the other 5x5 lines */
+.appointmentLq50 .poweredByLq50,
+.appointmentLq50 .poweredByLq50 label {
+    justify-content: center;
+    text-align: center;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
+}
+
 @media print {
     .appointmentLq50 {
         position: relative !important;
