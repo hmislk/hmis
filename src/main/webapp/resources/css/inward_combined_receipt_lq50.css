@@ -30,7 +30,7 @@
 }
 
 .combinedReceiptLq50 hr {
-    margin: 2px 0 !important;
+    margin: 1px 0 !important;
     border-top: 1px solid #000 !important;
     opacity: 1 !important;
 }
@@ -61,7 +61,19 @@
 /* Payments table: one line per row, no mid-word break. */
 .combinedReceiptLq50 .ui-datatable * {
     font-size: 11px !important;
+    line-height: 1.05 !important;
 }
+
+/* Patient grid: the labels (Name, BHT No, Admission Date, Department) never wrap. */
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(1),
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(4) {
+    white-space: nowrap !important;
+}
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(1) { width: 21% !important; }
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(2) { width: 2% !important; }
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(3) { width: 30% !important; }
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(4) { width: 17% !important; }
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(5) { width: 2% !important; }
 
 .combinedReceiptLq50 .ui-datatable th,
 .combinedReceiptLq50 .ui-datatable td {
