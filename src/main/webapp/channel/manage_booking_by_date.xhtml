@@ -1614,7 +1614,7 @@
                             <p:panelGrid columns="2" class="w-100">
                                 <f:facet name="header" >
                                     <p:outputLabel class="mx-2" value="Change Current Patient with a new Patient" ></p:outputLabel>
-                                    <p:commandButton ajax="false" value="Change Patient" disabled ="#{bookingControllerViewScope.selectedBillSession.bill.creditCompany.institutionCode.equalsIgnoreCase('WEB_DOC990') and (bookingControllerViewScope.selectedBillSession.absent == true or bookingControllerViewScope.selectedBillSession.bill.cancelled == true)}" action="#{bookingControllerViewScope.changePatient()}" ></p:commandButton>
+                                    <p:commandButton ajax="false" value="Change Patient" icon="fa fa-user-edit" styleClass="ui-button-warning" title="Replace the patient of this booking" disabled ="#{bookingControllerViewScope.selectedBillSession.bill.creditCompany.institutionCode.equalsIgnoreCase('WEB_DOC990') and (bookingControllerViewScope.selectedBillSession.absent == true or bookingControllerViewScope.selectedBillSession.bill.cancelled == true)}" action="#{bookingControllerViewScope.changePatient()}" ></p:commandButton>
                                 </f:facet>
                                 <p:panel header="Current Patient for Booking" >
                                     <ezcommon:patient patient="#{bookingControllerViewScope.selectedBillSession.bill.patient}" ></ezcommon:patient>
@@ -1649,6 +1649,7 @@
                                                              or bookingControllerViewScope.selectedBillSession.bill.refunded==true}" onclick="onSubmitButton();"/>
 
                                 <p:commandButton ajax="false" value="Update Serial" action="#{bookingControllerViewScope.updateSerial()}"
+                                                 icon="fa fa-save" styleClass="ui-button-success" title="Save the new appointment number"
                                                  disabled="#{bookingControllerViewScope.selectedBillSession.bill.cancelled==true
                                                              or bookingControllerViewScope.selectedBillSession.bill.refunded==true}" />
                             </h:panelGrid>
