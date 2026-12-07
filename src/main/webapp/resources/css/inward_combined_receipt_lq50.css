@@ -1,0 +1,101 @@
+/*
+ * Inward combined payment receipt on 5x5 pre-printed paper, print properties for the Epson LQ50.
+ * Same print properties as inward_appointment_lq50.css and inward_five_five_lq50.css:
+ * 5in wide, 0.4cm left and 0.25cm right padding, no border, sans-serif, pure black.
+ * The layout does not change: patient grid, payments table, total, footnote.
+ * Body 12px. The paper has the hospital header printed on it, so no header is printed;
+ * printing starts below the top offset (padding-top on the element).
+ * The pre-printed footer line is at the bottom, so the content stays above it.
+ * Used only when the paper type is pre-printed (class combinedReceiptLq50). A4 and blank paper are not changed.
+ */
+.combinedReceiptLq50 {
+    background: #fff;
+    color: #000;
+    text-transform: none;
+}
+
+.combinedReceiptLq50 * {
+    color: #000 !important;
+    text-transform: none !important;
+    font-family: sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.15 !important;
+    background: transparent !important;
+}
+
+.combinedReceiptLq50 .combinedReceiptTitle {
+    font-size: 13px !important;
+    font-weight: bold;
+}
+
+.combinedReceiptLq50 hr {
+    margin: 2px 0 !important;
+    border-top: 1px solid #000 !important;
+    opacity: 1 !important;
+}
+
+.combinedReceiptLq50 table {
+    width: 100% !important;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0;
+}
+
+.combinedReceiptLq50 th,
+.combinedReceiptLq50 td {
+    padding: 0 2px !important;
+    vertical-align: top;
+    border: none !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.combinedReceiptLq50 th {
+    font-weight: bold;
+    text-align: left;
+    border-bottom: 1px solid #000 !important;
+}
+
+/* Payments table: No, Date, Receipt No, Type, Payment Method, Amount */
+.combinedReceiptLq50 .ui-datatable table th:nth-child(1) { width: 6%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(2) { width: 17%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(3) { width: 22%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(4) { width: 17%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(5) { width: 14%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(6) { width: 24%; text-align: right; }
+
+.combinedReceiptLq50 .ui-datatable tfoot td {
+    font-weight: bold;
+    border-top: 1px solid #000 !important;
+}
+
+.combinedReceiptLq50 .combinedReceiptPowered {
+    margin-top: 2px !important;
+    text-align: center;
+}
+
+@media print {
+    .combinedReceiptLq50 {
+        position: relative !important;
+        width: 5in !important;
+        max-width: 5in !important;
+        height: auto !important;
+        min-height: 0 !important;
+        box-sizing: border-box;
+        margin: 0 !important;
+        padding-left: 0.4cm !important;
+        padding-right: 0.25cm !important;
+        padding-bottom: 0 !important;
+        border: none !important;
+        page-break-before: avoid !important;
+        page-break-after: avoid !important;
+    }
+
+    /* template.xhtml sets body { padding-bottom: 70px }; it makes an empty second page. */
+    html:has(.combinedReceiptLq50),
+    body:has(.combinedReceiptLq50) {
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
+    }
+}
