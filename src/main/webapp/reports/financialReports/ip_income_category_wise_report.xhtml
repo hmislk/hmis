@@ -11,129 +11,246 @@
         <ui:composition template="/reports/index.xhtml" class="w-100 border">
             <ui:define name="subcontent">
                 <h:form class="w-100">
+
+                    <style>
+                        @media screen {
+                            .ipIncomePrintReport { display: none; }
+                        }
+                        @media print {
+                            @page { size: A4 landscape; margin: 10mm 8mm 12mm 8mm; }
+                            .ipIncomePrintReport {
+                                display: block;
+                                font-family: Arial, Helvetica, sans-serif;
+                                font-size: 9px;
+                                color: #000;
+                                -webkit-print-color-adjust: exact;
+                                print-color-adjust: exact;
+                            }
+                            .ipIncomePrintReport .printHead {
+                                text-align: center;
+                                border-bottom: 2px solid #000;
+                                padding-bottom: 4px;
+                                margin-bottom: 6px;
+                            }
+                            .ipIncomePrintReport .printInstitution {
+                                font-size: 15px;
+                                font-weight: bold;
+                                text-transform: uppercase;
+                            }
+                            .ipIncomePrintReport .printTitle {
+                                text-align: center;
+                                font-size: 12px;
+                                font-weight: bold;
+                                text-transform: uppercase;
+                                margin: 4px 0 6px 0;
+                            }
+                            .ipIncomePrintReport .printSection {
+                                font-size: 10px;
+                                font-weight: bold;
+                                margin: 10px 0 4px 0;
+                                page-break-after: avoid;
+                            }
+                            .ipIncomePrintReport .printFilters {
+                                width: 100%;
+                                border: 1px solid #999;
+                                border-collapse: collapse;
+                                margin-bottom: 8px;
+                            }
+                            .ipIncomePrintReport .printFilters td {
+                                border: none;
+                                padding: 2px 6px;
+                                vertical-align: top;
+                            }
+                            .ipIncomePrintReport .printFilters .lbl {
+                                font-weight: bold;
+                                white-space: nowrap;
+                                width: 1%;
+                            }
+                            .ipIncomePrintReport .printData {
+                                width: 100%;
+                                box-sizing: border-box;
+                                border-collapse: collapse;
+                            }
+                            .ipIncomePrintReport .printData.half { width: 50%; }
+                            .ipIncomePrintReport .printData thead { display: table-header-group; }
+                            .ipIncomePrintReport .printData tfoot { display: table-row-group; }
+                            .ipIncomePrintReport .printData tr { page-break-inside: avoid; }
+                            .ipIncomePrintReport .printData th,
+                            .ipIncomePrintReport .printData td {
+                                border: 1px solid #777;
+                                padding: 3px 4px;
+                                text-align: left;
+                                vertical-align: top;
+                            }
+                            .ipIncomePrintReport .printData th { background-color: #e0e0e0; }
+                            .ipIncomePrintReport .printData tfoot td { font-weight: bold; background-color: #f3f3f3; }
+                            .ipIncomePrintReport .printData .catRow td { font-weight: bold; background-color: #f0f7f5; }
+                            .ipIncomePrintReport .printData .itemName { padding-left: 16px; }
+                            .ipIncomePrintReport .num { text-align: right !important; white-space: nowrap; }
+                            .ipIncomePrintReport .center { text-align: center !important; }
+                            .ipIncomePrintReport .printFooter {
+                                display: flex;
+                                justify-content: space-between;
+                                margin-top: 6px;
+                                padding-top: 3px;
+                                border-top: 1px solid #999;
+                                font-size: 8px;
+                                page-break-inside: avoid;
+                            }
+                        }
+                    </style>
+
                     <p:panel header="Inpatient Income Category Wise Report" class="w-100">
 
-                        <h:panelGrid columns="5" class="w-100" >
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
 
+                            <!-- Row 1: From | To | Visit Type -->
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText value="&#xf073;" styleClass="fa mr-2" />
-                                <p:outputLabel value="From Date" for="fromDate" styleClass="m-3" />
+                                <p:outputLabel value="From Date" for="fromDate" styleClass="mx-3" />
                             </h:panelGroup>
-
                             <p:datePicker
                                 id="fromDate"
                                 styleClass="w-100"
                                 inputStyleClass="w-100 form-control"
                                 value="#{inwardReportController.fromDate}"
                                 pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
-                                showTime="true"                                                           
-                                monthNavigator="true"           
-                                yearNavigator="true"                              
-                                timeInput="true"                
+                                showTime="true"
+                                monthNavigator="true"
+                                yearNavigator="true"
+                                timeInput="true"
                                 />
-
-                            <p:spacer width="20"></p:spacer>
-
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf073;"
-                                              styleClass="fa mr-2"/> 
-                                <p:outputLabel value="To Date" for="toDate" class="m-3"/>
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2"/>
+                                <p:outputLabel value="To Date" for="toDate" styleClass="mx-3"/>
                             </h:panelGroup>
-
                             <p:datePicker
                                 id="toDate"
                                 styleClass="w-100"
                                 inputStyleClass="w-100 form-control"
                                 value="#{inwardReportController.toDate}"
                                 pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
-                                showTime="true"                                                           
-                                monthNavigator="true"           
-                                yearNavigator="true"                              
-                                timeInput="true"                
+                                showTime="true"
+                                monthNavigator="true"
+                                yearNavigator="true"
+                                timeInput="true"
                                 />
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf007;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Visit Type" for="type" styleClass="mx-3"/>
+                            </h:panelGroup>
+                            <p:selectOneMenu id="type" styleClass="w-100" value="#{inwardReportController.visitType}">
+                                <f:selectItem itemValue="Any" itemLabel="Any" />
+                                <f:selectItem itemValue="OP" itemLabel="Out Patients (OP)" />
+                                <f:selectItem itemValue="IP" itemLabel="In Patients (IP)" />
+                            </p:selectOneMenu>
+
+                            <!-- Row 2: Institution | Site | Department -->
+                            <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText styleClass="fa fa-university mr-2"/>
-                                <p:outputLabel value="Institution" for="phmIns" class="m-3">
-                                </p:outputLabel>
+                                <p:outputLabel value="Institution" for="phmIns" styleClass="mx-3" />
                             </h:panelGroup>
                             <p:selectOneMenu
                                 id="phmIns"
-                                class="w-100"
+                                styleClass="w-100"
                                 value="#{inwardReportController.institution}"
                                 filter="true">
                                 <f:selectItem itemLabel="All Institutions"/>
                                 <f:selectItems value="#{institutionController.companies}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}" />
                                 <p:ajax process="phmIns" update="sto phmSite" />
                             </p:selectOneMenu>
-
-                            <p:spacer width="20"></p:spacer>
-
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText styleClass="fa fa-map-marker-alt mr-2"/>
-                                <p:outputLabel value="Site" for="phmSite" class="m-3"/>
+                                <p:outputLabel value="Site" for="phmSite" styleClass="mx-3"/>
                             </h:panelGroup>
                             <p:selectOneMenu
                                 id="phmSite"
-                                class="w-100"
+                                styleClass="w-100"
                                 value="#{inwardReportController.site}"
                                 filter="true">
                                 <f:selectItem itemLabel="All Sites"/>
                                 <f:selectItems value="#{institutionController.sites}" var="site" itemLabel="#{site.name}" itemValue="#{site}" />
                                 <p:ajax process="phmSite" update="sto" />
                             </p:selectOneMenu>
-
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText value="&#xf0e8;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Department" for="sto" class="m-3"/>
+                                <h:outputLabel value="Department" for="sto" styleClass="mx-3"/>
                             </h:panelGroup>
-                            <p:selectOneMenu id="sto" filter="true"  class="w-100 " value="#{inwardReportController.department}" >
-                                <f:selectItem itemLabel="All Departments" ></f:selectItem>
+                            <p:selectOneMenu id="sto" filter="true" styleClass="w-100" value="#{inwardReportController.department}" >
+                                <f:selectItem itemLabel="All Departments" />
                                 <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(inwardReportController.institution, inwardReportController.site)}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
                             </p:selectOneMenu>
 
-                            <p:spacer width="20"></p:spacer>
-
+                            <!-- Row 3: Service Group | Payment Type | Professional Fee -->
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText value="&#xf0c0;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Service Group" for="sGrp" class="m-3"/>
+                                <h:outputLabel value="Service Group" for="sGrp" styleClass="mx-3"/>
                             </h:panelGroup>
                             <p:autoComplete id="sGrp"
                                             value="#{inwardReportController.category}"
                                             completeMethod="#{categoryController.completeCategory}"
                                             var="category"
-                                            class="w-100"
+                                            styleClass="w-100"
                                             inputStyleClass="w-100"
                                             itemLabel="#{category.name}"
                                             itemValue="#{category}">
                                 <p:column style="padding: 5px;">#{category.name}</p:column>
                             </p:autoComplete>
+                            <p:spacer width="20" />
 
-                            <h:panelGroup layout="block" class="form-group">
-                                <h:outputText value="&#xf084;" styleClass="fa mr-2" />
-                                <h:outputLabel for="adType" value="Admission Types"  styleClass="m-3" />
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText styleClass="fa fa-wallet mr-2" />
+                                <h:outputLabel value="Payment Type" for="pMod" styleClass="mx-3"/>
                             </h:panelGroup>
+                            <p:selectOneMenu id="pMod" styleClass="w-100" value="#{inwardReportController.paymentType}">
+                                <f:selectItem itemValue="Any" itemLabel="Any" />
+                                <f:selectItem itemValue="Credit" itemLabel="Credit" />
+                                <f:selectItem itemValue="NonCredit" itemLabel="Non Credit" />
+                            </p:selectOneMenu>
+                            <p:spacer width="20" />
 
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf53a;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Professional Fee" for="professionalFee" styleClass="mx-3"/>
+                            </h:panelGroup>
+                            <p:selectBooleanButton
+                                id="professionalFee"
+                                value="#{inwardReportController.withProfessionalFee}"
+                                onLabel="With Professional Fee"
+                                offLabel="Without Professional Fee"
+                                onIcon="pi pi-check"
+                                offIcon="pi pi-times"
+                                />
+
+                            <!-- Row 4: Admission Types | Room Category | Type -->
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf084;" styleClass="fa mr-2" />
+                                <h:outputLabel for="adType" value="Admission Types" styleClass="mx-3" />
+                            </h:panelGroup>
                             <p:selectCheckboxMenu id="adType"
                                                   value="#{inwardReportController.admissionTypes}"
                                                   styleClass="w-100"
                                                   label="Select Type"
                                                   updateLabel="true"
                                                   converter="admissionTypeConverter">
-                                <f:selectItems value="#{admissionTypeController.items}" 
-                                               var="myItem" 
-                                               itemLabel="#{myItem.name}" 
+                                <f:selectItems value="#{admissionTypeController.items}"
+                                               var="myItem"
+                                               itemLabel="#{myItem.name}"
                                                itemValue="#{myItem}" />
                             </p:selectCheckboxMenu>
-
-                            <p:spacer width="20"></p:spacer>
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText value="&#xf236;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Room Category" for="rCat" class="m-3"/>
+                                <h:outputLabel value="Room Category" for="rCat" styleClass="mx-3"/>
                             </h:panelGroup>
                             <p:selectCheckboxMenu id="rCat"
                                                   value="#{inwardReportController.roomCategories}"
@@ -147,53 +264,15 @@
                                     itemLabel="#{cat.name}"
                                     itemValue="#{cat}" />
                             </p:selectCheckboxMenu>
-
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf007;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Visit Type" for="type" class="m-3"/>
-                            </h:panelGroup>
-                            <p:selectOneMenu id="type" class="w-100 " value="#{inwardReportController.visitType}">
-                                <f:selectItem itemValue="Any" itemLabel="Any" ></f:selectItem>
-                                <f:selectItem itemValue="OP" itemLabel="Out Patients (OP)" />
-                                <f:selectItem itemValue="IP" itemLabel="In Patients (IP)" />
-                            </p:selectOneMenu>
-
-                            <p:spacer width="20"></p:spacer>
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText styleClass="fa fa-wallet mr-2" />
-                                <h:outputLabel value="Payment Type" for="pMod" class="m-3"/>
-                            </h:panelGroup>
-                            <p:selectOneMenu id="pMod" class="w-100 " value="#{inwardReportController.paymentType}">
-                                <f:selectItem itemValue="Any" itemLabel="Any" />
-                                <f:selectItem itemValue="Credit" itemLabel="Credit" />
-                                <f:selectItem itemValue="NonCredit" itemLabel="Non Credit" />
-                            </p:selectOneMenu>
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf53a;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Professional Fee" for="professionalFee" class="m-3"/>
-                            </h:panelGroup>
-                            <p:selectBooleanButton
-                                id="professionalFee"
-                                value="#{inwardReportController.withProfessionalFee}"
-                                onLabel="With Professional Fee" 
-                                offLabel="Without Professional Fee"
-                                onIcon="pi pi-check" 
-                                offIcon="pi pi-times"
-                                />
-
-
-                            <p:spacer width="20"></p:spacer>
+                            <p:spacer width="20" />
 
                             <h:panelGroup layout="block" styleClass="form-group">
                                 <h:outputText value="&#xf02b;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Type" for="rType" class="m-3"/>
+                                <h:outputLabel value="Type" for="rType" styleClass="mx-3"/>
                             </h:panelGroup>
                             <p:selectOneMenu
                                 id="rType"
-                                class="w-100"
+                                styleClass="w-100"
                                 value="#{inwardReportController.reportType}"
                                 filter="true">
                                 <f:selectItem itemLabel="Select Type"/>
@@ -203,40 +282,36 @@
 
                         </h:panelGrid>
 
-                        <div class="d-flex align-items-center my-4">
+                        <div class="d-flex flex-wrap align-items-center my-2">
 
-                            <p:commandButton 
-                                class="ui-button-warning mx-2"
-                                style="width: 115px"
+                            <p:commandButton
+                                id="btnProcessIpIncomeCategoryWise"
+                                class="ui-button-success m-1"
                                 icon="fas fa-cogs"
                                 ajax="false"
                                 action="#{inwardReportController.createIpIncomeCategoryWiseReport}"
                                 value="Process" />
 
                             <p:commandButton
-                                id="btnPrintIpIncomeCategoryWise"
-                                type="button"
-                                class="mx-2 ui-button-info"
-                                style="width: 115px"
-                                icon="fas fa-print"
-                                ajax="false"
-                                value="Print">
-                                <p:printer target="printPanel" />
-                            </p:commandButton>
-
-                            <p:commandButton
                                 id="btnDownloadIpIncomeCategoryWiseExcel"
-                                class="ui-button-success mx-2"
-                                style="width: 115px"
+                                class="ui-button-info m-1"
                                 icon="fas fa-file-excel"
                                 ajax="false"
                                 action="#{inwardReportController.downloadIpIncomeCategoryWiseExcel}"
                                 value="Download" />
 
                             <p:commandButton
+                                id="btnPrintIpIncomeCategoryWise"
+                                type="button"
+                                class="ui-button-warning m-1"
+                                icon="fas fa-print"
+                                value="Print">
+                                <p:printer target="ipIncomePrintReport" />
+                            </p:commandButton>
+
+                            <p:commandButton
                                 id="btnDownloadIpIncomeCategoryWisePdf"
-                                class="ui-button-danger mx-2"
-                                style="width: 115px"
+                                class="ui-button-danger m-1"
                                 icon="fas fa-file-pdf"
                                 ajax="false"
                                 action="#{inwardReportController.downloadIpIncomeCategoryWisePdf}"
@@ -244,6 +319,8 @@
                             </p:commandButton>
 
                         </div>
+
+                        <p:defaultCommand target="btnProcessIpIncomeCategoryWise" />
 
                         <h:panelGroup id="printPanel" >
 
@@ -300,6 +377,27 @@
                                         </td>
                                     </tr>
 
+                                    <tr>
+                                        <th>Visit Type :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomeVisitTypeLabel}" />
+                                        </td>
+                                    </tr>
+
+                                    <tr>
+                                        <th>Payment Type :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomePaymentTypeLabel}" />
+                                        </td>
+                                    </tr>
+
+                                    <tr>
+                                        <th>Professional Fee :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomeProfessionalFeeLabel}" />
+                                        </td>
+                                    </tr>
+
 
                                 </table>
 
@@ -315,7 +413,7 @@
                                     paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                     currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords}"
                                     rowsPerPageTemplate="5,10,15,25,50,100,500,1000"
-                                    styleClass="table-sm">
+                                    styleClass="p-datatable-sm">
 
                                     <p:column width= "20em" >
                                         <f:facet name="header" >
@@ -459,7 +557,7 @@
                                 <p:panel header="Profit Matrix" styleClass="my-2">
                                     <p:dataTable id="tbPmtx" var="var"
                                                  value="#{['dummy']}"
-                                                 styleClass="table-sm">
+                                                 styleClass="p-datatable-sm">
 
                                         <p:column width="8em">
                                             <f:facet name="header"><h:outputText value="Cash"/></f:facet>
@@ -496,7 +594,7 @@
                                 <p:panel header="Bill Discount" styleClass="my-2">
                                     <p:dataTable id="tbBdsct" var="discRow"
                                                  value="#{inwardReportController.ipIncomeBillDiscounts}"
-                                                 styleClass="table-sm">
+                                                 styleClass="p-datatable-sm">
 
                                         <p:column width="12em">
                                             <f:facet name="header"><h:outputText value="Invoice No."/></f:facet>
@@ -612,6 +710,27 @@
                                         </td>
                                     </tr>
 
+                                    <tr>
+                                        <th>Visit Type :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomeVisitTypeLabel}" />
+                                        </td>
+                                    </tr>
+
+                                    <tr>
+                                        <th>Payment Type :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomePaymentTypeLabel}" />
+                                        </td>
+                                    </tr>
+
+                                    <tr>
+                                        <th>Professional Fee :</th>
+                                        <td>
+                                            <h:outputText value="#{inwardReportController.ipIncomeProfessionalFeeLabel}" />
+                                        </td>
+                                    </tr>
+
 
                                 </table>
 
@@ -627,7 +746,7 @@
                                     paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                     currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords}"
                                     rowsPerPageTemplate="5,10,15,25,50,100,500,1000"
-                                    styleClass="table-sm">
+                                    styleClass="p-datatable-sm">
 
                                     <p:column width= "20em" >
                                         <f:facet name="header" >
@@ -775,7 +894,7 @@
                                  <p:panel header="Profit Matrix" styleClass="my-2">
                                     <p:dataTable id="tbPmtxDe" var="var"
                                                  value="#{['dummy']}"
-                                                 styleClass="table-sm">
+                                                 styleClass="p-datatable-sm">
 
                                         <p:column width="8em">
                                             <f:facet name="header"><h:outputText value="Cash"/></f:facet>
@@ -812,7 +931,7 @@
                                 <p:panel header="Bill Discount" styleClass="my-2">
                                     <p:dataTable id="tbBdsctDe" var="discRow"
                                                  value="#{inwardReportController.ipIncomeBillDiscounts}"
-                                                 styleClass="table-sm">
+                                                 styleClass="p-datatable-sm">
 
                                         <p:column width="12em">
                                             <f:facet name="header"><h:outputText value="Invoice No."/></f:facet>
@@ -875,6 +994,193 @@
 
                             </p:panel>
 
+                        </h:panelGroup>
+
+                        <!-- Print-only A4 view: all rows (no paginator) and every filter (#25996) -->
+                        <h:panelGroup layout="block" id="ipIncomePrintReport" styleClass="ipIncomePrintReport">
+                            <div class="printHead">
+                                <div class="printInstitution">
+                                    <h:outputText value="#{sessionController.loggedUser.institution.name}" />
+                                </div>
+                            </div>
+                            <div class="printTitle">
+                                <h:outputText value="Inpatient Income Category Wise Report - #{inwardReportController.ipIncomeReportTypeLabel}" />
+                            </div>
+
+                            <table class="printFilters">
+                                <tr>
+                                    <td class="lbl">From Date</td>
+                                    <td>
+                                        <h:outputText value="#{inwardReportController.fromDate}">
+                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                        </h:outputText>
+                                    </td>
+                                    <td class="lbl">To Date</td>
+                                    <td>
+                                        <h:outputText value="#{inwardReportController.toDate}">
+                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                        </h:outputText>
+                                    </td>
+                                    <td class="lbl">Visit Type</td>
+                                    <td><h:outputText value="#{inwardReportController.ipIncomeVisitTypeLabel}" /></td>
+                                </tr>
+                                <tr>
+                                    <td class="lbl">Institution</td>
+                                    <td><h:outputText value="#{inwardReportController.institution != null ? inwardReportController.institution.name : 'All'}" /></td>
+                                    <td class="lbl">Site</td>
+                                    <td><h:outputText value="#{inwardReportController.site != null ? inwardReportController.site.name : 'All'}" /></td>
+                                    <td class="lbl">Department</td>
+                                    <td><h:outputText value="#{inwardReportController.department != null ? inwardReportController.department.name : 'All'}" /></td>
+                                </tr>
+                                <tr>
+                                    <td class="lbl">Service Group</td>
+                                    <td><h:outputText value="#{inwardReportController.category != null ? inwardReportController.category.name : 'All'}" /></td>
+                                    <td class="lbl">Payment Type</td>
+                                    <td><h:outputText value="#{inwardReportController.ipIncomePaymentTypeLabel}" /></td>
+                                    <td class="lbl">Professional Fee</td>
+                                    <td><h:outputText value="#{inwardReportController.ipIncomeProfessionalFeeLabel}" /></td>
+                                </tr>
+                                <h:panelGroup rendered="#{inwardReportController.visitType eq 'IP'}">
+                                    <tr>
+                                        <td class="lbl">Admission Types</td>
+                                        <td><h:outputText value="#{inwardReportController.ipIncomeAdmissionTypesLabel}" /></td>
+                                        <td class="lbl">Room Categories</td>
+                                        <td colspan="3"><h:outputText value="#{inwardReportController.ipIncomeRoomCategoriesLabel}" /></td>
+                                    </tr>
+                                </h:panelGroup>
+                            </table>
+
+                            <table class="printData">
+                                <thead>
+                                    <tr>
+                                        <th>Group Name</th>
+                                        <th class="num">Quantity</th>
+                                        <th class="num">Base Price</th>
+                                        <th class="num">Discount</th>
+                                        <th class="num">Sponsor Discount</th>
+                                        <th class="num">Hospital Fee</th>
+                                        <th class="num">Sponsor Payable</th>
+                                        <th class="num">Patient Pay</th>
+                                        <th class="num">Professional Fee</th>
+                                        <th class="num">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <h:panelGroup rendered="#{empty inwardReportController.bundle.reportTemplateRows}">
+                                        <tr><td colspan="10" class="center">No records found</td></tr>
+                                    </h:panelGroup>
+                                    <ui:repeat value="#{inwardReportController.bundle.reportTemplateRows}" var="pr">
+                                        <tr class="#{inwardReportController.reportType eq 'detail' and pr.item == null ? 'catRow' : ''}">
+                                            <td class="#{inwardReportController.reportType eq 'detail' and pr.item != null ? 'itemName' : ''}">
+                                                <h:outputText value="#{pr.item != null ? pr.item.name : (pr.category != null ? pr.category.name : '')}" />
+                                            </td>
+                                            <td class="num"><h:outputText value="#{pr.itemCount}"><f:convertNumber pattern="#,##0"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemDiscountAmount}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemDiscount}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemHospitalFee}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.rowValueIn}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.rowValueOut}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemProfessionalFee}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{pr.itemNetTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.count}"><f:convertNumber pattern="#,##0"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.grossTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.discount}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="0"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.hospitalTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeTotalSponsorPay}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeTotalPatientPay}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.staffTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+
+                            <div class="printSection">Profit Matrix</div>
+                            <table class="printData half">
+                                <thead>
+                                    <tr>
+                                        <th class="num">Cash</th>
+                                        <th class="num">Credit</th>
+                                        <th class="num">No payment method</th>
+                                        <th class="num">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeCashTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeCreditTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeNoPaymentMethodTotal}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        <td class="num">
+                                            <h:outputText value="#{inwardReportController.ipIncomeCashTotal + inwardReportController.ipIncomeCreditTotal + inwardReportController.ipIncomeNoPaymentMethodTotal}">
+                                                <f:convertNumber pattern="#,##0.00"/>
+                                            </h:outputText>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <div class="printSection">Bill Discount</div>
+                            <table class="printData half">
+                                <thead>
+                                    <tr>
+                                        <th>Invoice No.</th>
+                                        <th class="num">Bill Discount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ui:repeat value="#{inwardReportController.ipIncomeBillDiscounts}" var="pd">
+                                        <tr>
+                                            <td><h:outputText value="#{pd['invoiceNo']}" /></td>
+                                            <td class="num"><h:outputText value="#{pd['discount']}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total Bill Discount</td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeTotalBillDiscount}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+
+                            <div class="printSection">Summary Details</div>
+                            <table class="printData half">
+                                <tbody>
+                                    <tr>
+                                        <td>Total Patient Pay</td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeTotalPatientPay}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Total Sponsor Pay</td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.ipIncomeTotalSponsorPay}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Net Amount</td>
+                                        <td class="num"><h:outputText value="#{inwardReportController.bundle.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+
+                            <div class="printFooter">
+                                <span>
+                                    <h:outputText value="Printed by: #{sessionController.loggedUser.webUserPerson.name}" />
+                                </span>
+                                <span>
+                                    <h:outputText value="Printed at: " />
+                                    <h:outputText value="#{commonFunctionsProxy.currentDateTime}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </span>
+                            </div>
                         </h:panelGroup>
 
                     </p:panel>
