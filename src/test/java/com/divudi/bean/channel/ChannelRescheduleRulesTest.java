@@ -120,4 +120,18 @@ class ChannelRescheduleRulesTest {
         String page = new String(Files.readAllBytes(Paths.get("src/main/webapp/channel/manage_booking_by_date.xhtml")), StandardCharsets.UTF_8);
         assertFalse(page.contains("<p:tab title=\"Reshedule\" rendered="), "Reshedule tab must not be hidden for eChannelling bookings");
     }
+
+    @Test
+    void patientEditTabsAreHiddenWhenTheBillHasNoPatient() throws Exception {
+        // A form submit (Reshedule, Cancel) would read bill.patient.person and fail for an eChannelling bill.
+        for (String f : new String[]{"manage_booking_by_date.xhtml", "manage_booking_by_month.xhtml"}) {
+            String page = new String(Files.readAllBytes(Paths.get("src/main/webapp/channel/" + f)), StandardCharsets.UTF_8);
+            for (String id : new String[]{"id=\"change\"", "id=\"changeNumber\""}) {
+                int i = page.indexOf(id);
+                assertTrue(i > 0, f + " " + id);
+                String rendered = page.substring(i, page.indexOf(">", i));
+                assertTrue(rendered.contains("selectedBillSession.bill.patient ne null"), f + " " + id + " must be hidden when the bill has no patient");
+            }
+        }
+    }
 }

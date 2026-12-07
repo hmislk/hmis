@@ -1528,7 +1528,7 @@
                         <p:tab 
                             title="Change Patient"
                             id="change" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
                             <p:panelGrid columns="2" class="w-100">
                                 <f:facet name="header" >
                                     <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
@@ -1544,7 +1544,7 @@
                         <p:tab 
                             title="Change Appointment Details"
                             id="changeNumber" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
 
                             <h:panelGrid columns="2" class="my-2">
                                 <p:outputLabel value="Patient Name"/>
