@@ -23,7 +23,7 @@
             <div class="w-100 m-1">
                 <h:panelGroup id="gpBillPreview" class="w-100 " >
 
-                    <div class="container-fluid bill-item#{appointmentController.appointmentBillHeaderPrinted ? '' : ' appointmentLq50'}" style="width: #{appointmentController.appointmentBillFiveFive ? '5in' : '210mm'}; padding-top: #{appointmentController.appointmentBillTopOffset};">
+                    <div class="container-fluid bill-item#{appointmentController.appointmentBillHeaderPrinted ? '' : ' appointmentLq50'}#{(not appointmentController.appointmentBillHeaderPrinted and ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods' or (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null) or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item ne null or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.category ne null)) ? ' appointmentLq50Dense' : ''}" style="width: #{appointmentController.appointmentBillFiveFive ? '5in' : '210mm'}; padding-top: #{appointmentController.appointmentBillTopOffset};">
                         <h:panelGroup rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                         <div class="row text-center">
                             <div class="col-12">
