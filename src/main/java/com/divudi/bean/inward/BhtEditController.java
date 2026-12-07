@@ -272,6 +272,9 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
      * intentional by design, not a bug (ref: issue #24471).
      */
     public void removeCreditCompany(EncounterCreditCompany ecc) {
+        if (!creditCompanyChangeAllowed()) {
+            return;
+        }
         boolean removingPrimary = current.getCreditCompany() != null
                 && ecc.getInstitution() != null
                 && current.getCreditCompany().equals(ecc.getInstitution());
@@ -311,6 +314,9 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         }
         if (newEncounterCreditCompany == null || newEncounterCreditCompany.getInstitution() == null) {
             JsfUtil.addErrorMessage("Please select a credit company");
+            return;
+        }
+        if (!creditCompanyChangeAllowed()) {
             return;
         }
         newEncounterCreditCompany.setPatientEncounter(current);
@@ -802,6 +808,26 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
      * that an old copy cannot write it back (#26407).
      */
     boolean applyLatestAdmissionState(Admission page, PaymentScheme pageScheme) {
+        return applyLatestAdmissionState(page, pageScheme, null);
+    }
+
+    /**
+     * The credit company buttons write at once, outside saveCurrent(). They read the
+     * latest state first, so an old copy cannot revert the final bill, and they are
+     * refused after the final bill, like any other payment change (#26407).
+     */
+    boolean creditCompanyChangeAllowed() {
+        if (current == null || current.getId() == null) {
+            return true;
+        }
+        return applyLatestAdmissionState(current, paymentScheme, "change the credit companies");
+    }
+
+    /**
+     * As above. When {@code refusedAfterFinalBill} is not null, the action it names is
+     * refused whenever the final bill is saved.
+     */
+    boolean applyLatestAdmissionState(Admission page, PaymentScheme pageScheme, String refusedAfterFinalBill) {
         Object[] r = null;
         try {
             Map<String, Object> params = new HashMap<>();
@@ -827,6 +853,10 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             return false;
         }
         boolean finalized = Boolean.TRUE.equals(r[0]);
+        if (finalized && refusedAfterFinalBill != null) {
+            refuse(finalBillMessage(r, refusedAfterFinalBill));
+            return false;
+        }
         if (finalized) {
             Long dbCompany = (Long) r[12];
             Long dbScheme = (Long) r[13];
@@ -841,16 +871,7 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
                     || !java.util.Objects.equals(dbCompany, pageCompany)
                     || (!schemeAutoFilled && !java.util.Objects.equals(dbScheme, pageSchemeId));
             if (changed) {
-                String personName = (String) r[15];
-                String who = personName != null && !personName.trim().isEmpty() ? personName : (String) r[16];
-                StringBuilder sb = new StringBuilder("The final bill for this patient was saved");
-                if (who != null && !who.trim().isEmpty()) {
-                    sb.append(" by ").append(who.trim());
-                }
-                if (r[14] != null) {
-                    sb.append(" at ").append(new java.text.SimpleDateFormat("dd MMM yyyy HH:mm").format((Date) r[14]));
-                }
-                refuse(sb.append(". You cannot change the payment details.").toString());
+                refuse(finalBillMessage(r, "change the payment details"));
                 return false;
             }
             if (schemeAutoFilled) {
@@ -877,6 +898,20 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         page.setNetTotal(num(r[8]));
         page.setCreditUsedAmount(num(r[9]));
         return true;
+    }
+
+    /** "The final bill for this patient was saved by X at T. You cannot <step>." */
+    private static String finalBillMessage(Object[] r, String step) {
+        String personName = (String) r[15];
+        String who = personName != null && !personName.trim().isEmpty() ? personName : (String) r[16];
+        StringBuilder sb = new StringBuilder("The final bill for this patient was saved");
+        if (who != null && !who.trim().isEmpty()) {
+            sb.append(" by ").append(who.trim());
+        }
+        if (r[14] != null) {
+            sb.append(" at ").append(new java.text.SimpleDateFormat("dd MMM yyyy HH:mm").format((Date) r[14]));
+        }
+        return sb.append(". You cannot ").append(step).append(".").toString();
     }
 
     /** Test seam: shows a refusal to the user. */
