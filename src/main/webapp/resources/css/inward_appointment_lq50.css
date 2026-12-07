@@ -5,12 +5,16 @@
  * no border, sans-serif 12px, pure black, no capital-letter transform.
  * The layout does not change. Label, colon and value columns get fixed widths and long values wrap,
  * so a value no longer runs into the next label.
- * Full printable area of the 5x5 page: body 11px, headings 12px, line height 1.0 (the largest that fits the worst case: all rows, 2-line names, payment lines). Patient details stack in one
- * column (no wrapped names). The bill is at least 4.8in high including the top offset; free height is shared between
- * the sections, so the content fills the page and never spills to a second page.
+ * Full printable area of the 5x5 page. Default: body 13px, headings 14px, line height 1.05 (a long-name bill with
+ * the bill section fits one page). Dense bills (class appointmentLq50Dense: Procedure rows, reservation, split
+ * payments or a cancelled bill) use body 11px, headings 12px, line height 1.0. Patient details stack in one column.
+ * The bill is at least 4.8in high including the top offset; free height is shared between the sections.
  * Used only when the paper type is pre-printed (class appointmentLq50). A4 and blank paper are not changed.
  */
 .appointmentLq50 {
+    --lq-fs: 13px;
+    --lq-fh: 14px;
+    --lq-lh: 1.05;
     background: #fff;
     color: #000;
     text-transform: none;
@@ -34,14 +38,14 @@
     display: inline !important;
     margin: 0 !important;
     padding: 0 !important;
-    font-size: 11px !important;
-    line-height: 1.0 !important;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
 }
 
 .appointmentLq50 th,
 .appointmentLq50 td {
-    font-size: 11px !important;
-    line-height: 1.0 !important;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
     padding: 0 2px !important;
     vertical-align: top;
     text-align: left;
@@ -50,17 +54,24 @@
     word-break: break-word;
 }
 
+/* Dense bills (Procedure rows, split payments or a cancelled bill) use the small size so they stay on one page */
+.appointmentLq50.appointmentLq50Dense {
+    --lq-fs: 11px;
+    --lq-fh: 12px;
+    --lq-lh: 1.0;
+}
+
 /* Section headings */
 .appointmentLq50 .text-center[style*="bold"],
 .appointmentLq50 .text-center[style*="bold"] label {
-    font-size: 12px !important;
-    line-height: 1.0 !important;
+    font-size: var(--lq-fh) !important;
+    line-height: var(--lq-lh) !important;
 }
 
 /* Label, colon, value */
 .appointmentLq50 th { width: 36%; }
 .appointmentLq50 td:nth-child(2) { width: 12px; font-size: 0 !important; padding: 0 !important; text-align: center; }
-.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: 11px; }
+.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: var(--lq-fs); }
 .appointmentLq50 .col-6 table th { width: 36%; }
 
 .appointmentLq50 .col-6 {
@@ -68,13 +79,13 @@
     padding-right: 2px;
 }
 
-/* "Powered by" line: sans-serif, black, 11px, centred, as the other 5x5 lines */
+/* "Powered by" line: sans-serif, black, centred, as the other 5x5 lines */
 .appointmentLq50 .poweredByLq50,
 .appointmentLq50 .poweredByLq50 label {
     justify-content: center;
     text-align: center;
-    font-size: 11px !important;
-    line-height: 1.0 !important;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
 }
 
 @media print {
@@ -88,8 +99,8 @@
         padding-right: 0.25cm !important;
         padding-bottom: 0 !important;
         border: none !important;
-        font-size: 11px !important;
-        line-height: 1.0;
+        font-size: var(--lq-fs) !important;
+        line-height: var(--lq-lh);
         /* Fixed height with the top offset inside (border-box): the free height goes to the section gaps */
         min-height: 4.8in !important;
         display: flex;
