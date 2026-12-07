@@ -160,9 +160,10 @@ public class InstitutionApiService implements Serializable {
             throw new Exception("Institution ID is required");
         }
 
-        if (request == null || !request.isValid()) {
-            throw new Exception("Valid update request is required");
+        if (request == null) {
+            throw new IllegalArgumentException("Valid update request is required");
         }
+        UpdateRequestIdHelper.applyAndValidate(id, request.getId(), request::setId, request::isValid);
 
         if (user == null) {
             throw new Exception("User is required for updating institution");
