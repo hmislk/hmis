@@ -65,6 +65,20 @@ public class ChannelServiceStaffFeePaidTest {
     }
 
     @Test
+    public void rescheduledBookingChecksBillsOfCurrentSession() {
+        Bill original = bill(1L);
+        com.divudi.core.entity.BillSession oldBs = new com.divudi.core.entity.BillSession();
+        com.divudi.core.entity.BillSession newBs = new com.divudi.core.entity.BillSession();
+        newBs.setBill(bill(9L));
+        oldBs.setRescheduledToBillSession(newBs);
+        original.setSingleBillSession(oldBs);
+        FixedCount s = new FixedCount(1);
+        assertTrue(s.isStaffFeePaidForCurrentBooking(original));
+        assertTrue(s.askedIds.contains(1L));
+        assertTrue(s.askedIds.contains(9L));
+    }
+
+    @Test
     public void noBillMeansNoQueryAndNotPaid() {
         FixedCount s = new FixedCount(5);
         assertFalse(s.isStaffFeePaid(null));
