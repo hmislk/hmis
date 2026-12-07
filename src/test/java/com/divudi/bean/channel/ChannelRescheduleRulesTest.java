@@ -226,4 +226,35 @@ class ChannelRescheduleRulesTest {
             assertTrue(agentCase.contains("CHANNEL_RESHEDULE_WITH_PAYMENT"), f);
         }
     }
+
+    @Test
+    void rescheduleRefusesABookingChangedSinceTheTabLoaded() {
+        BillSession loaded = new BillSession();
+        Bill freshBill = new Bill();
+        BillSession freshSession = new BillSession();
+        assertFalse(ChannelRescheduleRules.changedSinceLoaded(loaded, freshBill, freshSession));
+        freshBill.setCancelled(true);
+        assertTrue(ChannelRescheduleRules.changedSinceLoaded(loaded, freshBill, freshSession));
+        freshBill.setCancelled(false);
+        freshSession.setRecheduledSession(true);
+        assertTrue(ChannelRescheduleRules.changedSinceLoaded(loaded, freshBill, freshSession));
+        assertTrue(ChannelRescheduleRules.changedSinceLoaded(loaded, null, new BillSession()));
+    }
+
+    @Test
+    void refundOfARescheduleBillFindsTheOnlineBookingName() {
+        Bill paid = eChannellingPaidBill("0700000000", "Test Name", false);
+        BillSession oldBs = new BillSession();
+        oldBs.setBill(paid);
+        paid.setSingleBillSession(oldBs);
+        Bill rescheduleBill = new Bill();
+        BillSession newBs = new BillSession();
+        newBs.setBill(rescheduleBill);
+        newBs.setRescheduledFromBillSession(oldBs);
+        rescheduleBill.setSingleBillSession(newBs);
+        assertEquals("Test Name", BillSession.onlineBookingOfBill(rescheduleBill).getPatientName());
+        assertEquals("Test Name", BillSession.onlineBookingOfBill(paid).getPatientName());
+        assertNull(BillSession.onlineBookingOfBill(patientBill("0711111111")));
+        assertNull(BillSession.onlineBookingOfBill(null));
+    }
 }

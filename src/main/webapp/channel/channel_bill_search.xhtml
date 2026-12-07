@@ -342,7 +342,7 @@
                                         </h:outputLabel>
 
                                         <h:outputLabel rendered="#{bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}"
-                                                       value="#{bill.billedBill.referenceBill.onlineBooking.patientName}"
+                                                       value="#{bill.billedBill.referenceBill ne null ? bill.billedBill.referenceBill.onlineBooking.patientName : bill.billedBill.singleBillSession.rescheduledFromBillSession.bill.referenceBill.onlineBooking.patientName}"
                                                        >
 
                                         </h:outputLabel>

@@ -404,6 +404,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        // Re-read the booking just before the first write: an eChannelling cancel through the
+        // API (or another user) may have cancelled or moved it after this page loaded it.
+        if (ChannelRescheduleRules.changedSinceLoaded(selectedBillSession,
+                getBillFacade().findWithoutCache(selectedBillSession.getBill().getId()),
+                getBillSessionFacade().findWithoutCache(selectedBillSession.getId()))) {
+            JsfUtil.addErrorMessage("This booking was changed or cancelled. Open it again.");
+            return;
+        }
+
         if (selectedBillSession.getRescheduledFromBillSession() == null) {
             if (!createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
                 return;

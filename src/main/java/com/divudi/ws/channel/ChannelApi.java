@@ -1923,7 +1923,13 @@ public class ChannelApi {
         }
 
         // Cancel the same bill session that was validated above, and build the response from it.
-        BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
+        BillSession bs;
+        try {
+            bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
+        } catch (com.divudi.service.ChannelBookingChangedException e) {
+            JSONObject response = commonFunctionToErrorResponse(e.getMessage());
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
 
         SessionInstance session = bs.getSessionInstance();
 
