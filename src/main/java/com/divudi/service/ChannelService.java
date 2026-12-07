@@ -2735,6 +2735,19 @@ public class ChannelService {
         return getBillFeeFacade().findLongByJpqlStrict(jpql, params);
     }
 
+    /**
+     * True when both are the same bill session (by id; by reference when not saved).
+     */
+    static boolean sameBillSession(BillSession a, BillSession b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null || a.getId() == null || b.getId() == null) {
+            return false;
+        }
+        return a.getId().equals(b.getId());
+    }
+
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
         // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
         return cancelBookingBill(bill, bookingDetails, BillSession.followReschedule(bill.getSingleBillSession()));
@@ -2749,6 +2762,23 @@ public class ChannelService {
         BillSession bs = bill.getSingleBillSession();
         if (currentBs == null) {
             currentBs = bs;
+        }
+        // Write-time check: lock the paid bill row, then re-read the booking. If staff
+        // rescheduled or cancelled it after the caller's checks, refuse and write nothing.
+        Bill lockedPaidBill = getBillFacade().findWithLock(bill.getId());
+        BillSession freshOrigin = bs == null ? null : billSessionFacade.findWithoutCache(bs.getId());
+        BillSession freshCurrent = BillSession.followReschedule(freshOrigin);
+        if (lockedPaidBill == null || lockedPaidBill.isCancelled()) {
+            throw new ChannelBookingChangedException("This booking is already cancelled.");
+        }
+        if (!sameBillSession(freshCurrent, currentBs)) {
+            throw new ChannelBookingChangedException("The hospital changed this booking. Get the booking details and try again.");
+        }
+        if (freshCurrent != null && freshCurrent.getBill() != null && freshCurrent.getBill().getId() != null) {
+            Bill freshCurrentBill = getBillFacade().findWithoutCache(freshCurrent.getBill().getId());
+            if (freshCurrentBill != null && freshCurrentBill.isCancelled()) {
+                throw new ChannelBookingChangedException("This booking is already cancelled.");
+            }
         }
         CancelledBill cb = createCancelBill1(bill);
 

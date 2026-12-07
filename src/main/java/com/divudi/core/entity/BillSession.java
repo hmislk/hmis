@@ -192,6 +192,25 @@ public class BillSession implements Serializable, RetirableEntity  {
         return b;
     }
 
+    /**
+     * The OnlineBooking behind a booking bill: from its reference bill, or, for a bill
+     * that staff made by rescheduling an online booking, from the online origin bill.
+     * Null for a booking that staff made.
+     */
+    public static OnlineBooking onlineBookingOfBill(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        if (bill.getReferenceBill() != null && bill.getReferenceBill().getOnlineBooking() != null) {
+            return bill.getReferenceBill().getOnlineBooking();
+        }
+        Bill origin = onlineOriginBill(bill.getSingleBillSession());
+        if (origin == null || origin == bill || origin.getReferenceBill() == null) {
+            return null;
+        }
+        return origin.getReferenceBill().getOnlineBooking();
+    }
+
     public void copy(BillSession billSession) {
         packege = billSession.getPackege();
         item = billSession.getItem();

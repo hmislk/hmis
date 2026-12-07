@@ -29,6 +29,17 @@ public final class ChannelRescheduleRules {
     }
 
     /**
+     * True when the fresh database copies show that the booking can no longer be moved:
+     * its bill was cancelled, or its bill session was already rescheduled.
+     */
+    public static boolean changedSinceLoaded(BillSession loaded, Bill freshBill, BillSession freshSession) {
+        if (loaded == null || freshBill == null || freshSession == null) {
+            return true;
+        }
+        return freshBill.isCancelled() || isRescheduledAway(freshSession);
+    }
+
+    /**
      * The OnlineBooking that holds the patient details of a booking: the one of its own
      * bill, or of the first (online) bill of a reschedule chain. Null for a staff booking.
      */
