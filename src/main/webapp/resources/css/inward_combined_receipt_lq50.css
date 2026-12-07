@@ -6,7 +6,8 @@
  * Body 12px. The paper has the hospital header printed on it, so no header is printed;
  * printing starts below the top offset (padding-top on the element).
  * The pre-printed footer line is at the bottom, so the content stays above it.
- * Used only when the paper type is pre-printed (class combinedReceiptLq50). A4 and blank paper are not changed.
+ * Used on both 5x5 paper types, pre-printed and blank (class combinedReceiptLq50). A4 is not changed.
+ * Payment rows are one line each: short date, short type, no wrapping, 11px table text.
  */
 .combinedReceiptLq50 {
     background: #fff;
@@ -57,13 +58,25 @@
     border-bottom: 1px solid #000 !important;
 }
 
-/* Payments table: No, Date, Receipt No, Type, Payment Method, Amount */
-.combinedReceiptLq50 .ui-datatable table th:nth-child(1) { width: 6%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(2) { width: 17%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(3) { width: 22%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(4) { width: 17%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(5) { width: 14%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(6) { width: 24%; text-align: right; }
+/* Payments table: one line per row, no mid-word break. */
+.combinedReceiptLq50 .ui-datatable * {
+    font-size: 11px !important;
+}
+
+.combinedReceiptLq50 .ui-datatable th,
+.combinedReceiptLq50 .ui-datatable td {
+    white-space: nowrap !important;
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+}
+
+/* Columns: No, Date, Receipt No, Type, Payment Method, Amount */
+.combinedReceiptLq50 .ui-datatable table th:nth-child(1) { width: 4%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(2) { width: 18%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(3) { width: 27%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(4) { width: 14%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(5) { width: 21%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(6) { width: 16%; text-align: right; }
 
 .combinedReceiptLq50 .ui-datatable tfoot td {
     font-weight: bold;
