@@ -70,13 +70,23 @@
     word-break: normal !important;
 }
 
-/* Columns: No, Date, Receipt No, Type, Payment Method, Amount */
+/* Receipt No and Payment Method wrap, so no text is ever cut. */
+.combinedReceiptLq50 .ui-datatable thead th:nth-child(3),
+.combinedReceiptLq50 .ui-datatable thead th:nth-child(5),
+.combinedReceiptLq50 .ui-datatable tbody td:nth-child(3),
+.combinedReceiptLq50 .ui-datatable tbody td:nth-child(5) {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+}
+
+/* Columns: No, Date, Receipt No, Type, Payment Method, Amount.
+   Amount fits -1,234,567.00 and a total of 12,345,678.00. */
 .combinedReceiptLq50 .ui-datatable table th:nth-child(1) { width: 4%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(2) { width: 18%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(3) { width: 27%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(2) { width: 17%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(3) { width: 28%; }
 .combinedReceiptLq50 .ui-datatable table th:nth-child(4) { width: 14%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(5) { width: 21%; }
-.combinedReceiptLq50 .ui-datatable table th:nth-child(6) { width: 16%; text-align: right; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(5) { width: 19%; }
+.combinedReceiptLq50 .ui-datatable table th:nth-child(6) { width: 18%; text-align: right; }
 
 .combinedReceiptLq50 .ui-datatable tfoot td {
     font-weight: bold;

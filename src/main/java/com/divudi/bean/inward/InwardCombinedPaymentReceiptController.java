@@ -56,6 +56,7 @@ public class InwardCombinedPaymentReceiptController implements Serializable {
     public static final String PAPER_FIVE_FIVE_PRE_PRINTED = "FiveFivePrePrinted";
     public static final String PAPER_FIVE_FIVE_BLANK = "FiveFiveBlank";
     public static final String DEFAULT_TOP_OFFSET = "1.0in";
+    public static final String BLANK_TOP_PADDING = "0.15in";
     private static final java.util.regex.Pattern SAFE_CSS_LENGTH
             = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
 
@@ -96,8 +97,11 @@ public class InwardCombinedPaymentReceiptController implements Serializable {
         return !PAPER_FIVE_FIVE_PRE_PRINTED.equals(getPaperType());
     }
 
-    /** A safe CSS length for the top offset; "0" when the paper type is not pre-printed. */
+    /** A safe CSS length for the top offset; "0" on A4, a small padding on blank 5x5 paper. */
     public String getTopOffset() {
+        if (PAPER_FIVE_FIVE_BLANK.equals(getPaperType())) {
+            return BLANK_TOP_PADDING;
+        }
         if (!PAPER_FIVE_FIVE_PRE_PRINTED.equals(getPaperType())) {
             return "0";
         }
