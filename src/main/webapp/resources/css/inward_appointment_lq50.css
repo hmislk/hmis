@@ -5,10 +5,12 @@
  * no border, sans-serif 12px, pure black, no capital-letter transform.
  * The layout does not change. Label, colon and value columns get fixed widths and long values wrap,
  * so a value no longer runs into the next label.
- * Full printable area of the 5x5 page. Default: body 13px, headings 14px, line height 1.05 (a long-name bill with
- * the bill section fits one page). Dense bills (class appointmentLq50Dense: Procedure rows, reservation, split
- * payments or a cancelled bill) use body 11px, headings 12px, line height 1.0. Patient details stack in one column.
- * The bill is at least 4.8in high including the top offset; free height is shared between the sections.
+ * Full printable area of the 5x5 page, three size tiers (one page for each):
+ * default 13px/14px, line height 1.05 (long names with the bill section);
+ * appointmentLq50Mid 12px/13px, line height 1.0 (Procedure and Procedure Category rows);
+ * appointmentLq50Dense 11px/12px, line height 1.0 (split payments, reservation or cancelled bill).
+ * Patient details stack in one column. The bill is at least 4.8in high including the top offset; free height
+ * is shared between the sections.
  * Used only when the paper type is pre-printed (class appointmentLq50). A4 and blank paper are not changed.
  */
 .appointmentLq50 {
@@ -54,7 +56,14 @@
     word-break: break-word;
 }
 
-/* Dense bills (Procedure rows, split payments or a cancelled bill) use the small size so they stay on one page */
+/* Procedure rows (one payment, not cancelled, no reservation) */
+.appointmentLq50.appointmentLq50Mid {
+    --lq-fs: 12px;
+    --lq-fh: 13px;
+    --lq-lh: 1.0;
+}
+
+/* Dense bills (split payments, reservation or a cancelled bill) use the small size so they stay on one page */
 .appointmentLq50.appointmentLq50Dense {
     --lq-fs: 11px;
     --lq-fh: 12px;
