@@ -5,6 +5,7 @@ import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.OnlineBooking;
+import com.divudi.core.entity.PaymentScheme;
 
 /**
  * Pure rules for a staff reschedule of a channel booking. An eChannelling (agent API)
@@ -15,6 +16,31 @@ import com.divudi.core.entity.OnlineBooking;
 public final class ChannelRescheduleRules {
 
     private ChannelRescheduleRules() {
+    }
+
+    public static final String RESCHEDULED_AWAY_MESSAGE = "This booking was rescheduled. Cancel the active session.";
+
+    /**
+     * True when the booking in this bill session was moved to another session. The old
+     * session must not be cancelled or refunded: the money now sits on the new session.
+     */
+    public static boolean isRescheduledAway(BillSession bs) {
+        return bs != null && (bs.isRecheduledSession() || bs.getRescheduledToBillSession() != null);
+    }
+
+    /**
+     * The OnlineBooking that holds the patient details of a booking: the one of its own
+     * bill, or of the first (online) bill of a reschedule chain. Null for a staff booking.
+     */
+    public static OnlineBooking onlineBookingOf(BillSession bs) {
+        if (bs == null) {
+            return null;
+        }
+        OnlineBooking own = onlineBookingOf(bs.getBill());
+        if (own != null) {
+            return own;
+        }
+        return onlineBookingOf(BillSession.onlineOriginBill(bs));
     }
 
     /**
@@ -93,6 +119,23 @@ public final class ChannelRescheduleRules {
     public static PaymentMethod feePaymentMethod(Bill original, PaymentMethod pageValue) {
         if (original != null && original.getPaymentMethod() != null) {
             return original.getPaymentMethod();
+        }
+        return pageValue;
+    }
+
+    /**
+     * The discount scheme for the reschedule fees: the one stored on the moved booking.
+     * A booking bill often does not store it; then a staff booking keeps the page value
+     * (as before) and an online (eChannelling) booking gets none, because its paid amount
+     * had no discount and the refund later comes from the paid bill.
+     */
+    public static PaymentScheme feePaymentScheme(BillSession bs, PaymentScheme pageValue) {
+        Bill original = bs == null ? null : bs.getBill();
+        if (original != null && original.getPaymentScheme() != null) {
+            return original.getPaymentScheme();
+        }
+        if (BillSession.onlineOriginBill(bs) != null) {
+            return null;
         }
         return pageValue;
     }

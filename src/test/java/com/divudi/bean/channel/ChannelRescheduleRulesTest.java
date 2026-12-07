@@ -13,6 +13,7 @@ import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.Person;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -132,6 +133,97 @@ class ChannelRescheduleRulesTest {
                 String rendered = page.substring(i, page.indexOf(">", i));
                 assertTrue(rendered.contains("selectedBillSession.bill.patient ne null"), f + " " + id + " must be hidden when the bill has no patient");
             }
+        }
+    }
+
+    @Test
+    void oldSessionOfARescheduledBookingIsRescheduledAway() {
+        BillSession oldBs = new BillSession();
+        BillSession newBs = new BillSession();
+        oldBs.setRecheduledSession(true);
+        oldBs.setRescheduledToBillSession(newBs);
+        newBs.setRescheduledFromBillSession(oldBs);
+        assertTrue(ChannelRescheduleRules.isRescheduledAway(oldBs));
+        assertFalse(ChannelRescheduleRules.isRescheduledAway(newBs));
+        assertFalse(ChannelRescheduleRules.isRescheduledAway(new BillSession()));
+        assertFalse(ChannelRescheduleRules.isRescheduledAway(null));
+        // Either marker is enough.
+        BillSession onlyLink = new BillSession();
+        onlyLink.setRescheduledToBillSession(newBs);
+        assertTrue(ChannelRescheduleRules.isRescheduledAway(onlyLink));
+    }
+
+    @Test
+    void everyStaffCancelAndRefundRefusesTheOldSession() throws Exception {
+        String[] methods = {"channelBookingCancel", "cancelAgentPaidBill", "cancelCashFlowBill", "cancelBookingBill",
+            "cancelCreditPaidBill", "channelBookingRefund", "refundCashFlowBill", "refundAgentBill", "refundCreditPaidBill"};
+        for (String f : new String[]{"BookingControllerViewScope.java", "BookingControllerViewScopeMonth.java"}) {
+            String src = new String(Files.readAllBytes(Paths.get("src/main/java/com/divudi/bean/channel/" + f)), StandardCharsets.UTF_8);
+            for (String m : methods) {
+                int i = src.indexOf("public void " + m + "() {");
+                assertTrue(i > 0, f + " " + m);
+                String head = src.substring(i, Math.min(src.length(), i + 300));
+                assertTrue(head.contains("refuseRescheduledAwaySession()"), f + " " + m + " must refuse the old session of a rescheduled booking");
+            }
+        }
+    }
+
+    @Test
+    void onlineBookingOfARescheduleBillComesFromTheOrigin() {
+        Bill paid = eChannellingPaidBill("0700000000", "Test", false);
+        BillSession oldBs = new BillSession();
+        oldBs.setBill(paid);
+        BillSession newBs = new BillSession();
+        newBs.setBill(new Bill());
+        newBs.setRescheduledFromBillSession(oldBs);
+        assertSame(paid.getReferenceBill().getOnlineBooking(), ChannelRescheduleRules.onlineBookingOf(newBs));
+        assertSame(paid.getReferenceBill().getOnlineBooking(), ChannelRescheduleRules.onlineBookingOf(oldBs));
+        BillSession staff = new BillSession();
+        staff.setBill(patientBill("0711111111"));
+        assertNull(ChannelRescheduleRules.onlineBookingOf(staff));
+        assertNull(ChannelRescheduleRules.onlineBookingOf((BillSession) null));
+    }
+
+    @Test
+    void discountSchemeOfAReschedule() {
+        PaymentScheme page = new PaymentScheme();
+        PaymentScheme stored = new PaymentScheme();
+        BillSession staff = new BillSession();
+        staff.setBill(patientBill("0711111111"));
+        // No scheme stored on a staff booking: the page value stays (as before).
+        assertSame(page, ChannelRescheduleRules.feePaymentScheme(staff, page));
+        staff.getBill().setPaymentScheme(stored);
+        assertSame(stored, ChannelRescheduleRules.feePaymentScheme(staff, page));
+        // An eChannelling booking had no discount: none at reschedule.
+        BillSession online = new BillSession();
+        online.setBill(eChannellingPaidBill("0700000000", "Test", false));
+        assertNull(ChannelRescheduleRules.feePaymentScheme(online, page));
+    }
+
+    @Test
+    void staffMadeAgentBookingRescheduleKeepsAgentValues() throws Exception {
+        // A non-eChannelling agent booking: agent bill with a patient, no online booking.
+        Institution agency = new Institution();
+        Bill agentBill = patientBill("0711111111");
+        agentBill.setPaymentMethod(PaymentMethod.Agent);
+        agentBill.setCreditCompany(agency);
+        agentBill.setAgentRefNo("AG-7");
+        assertEquals(PaymentMethod.Agent, ChannelRescheduleRules.feePaymentMethod(agentBill, PaymentMethod.Cash));
+        assertSame(agency, ChannelRescheduleRules.agency(agentBill, new Institution()));
+        assertEquals("AG-7", ChannelRescheduleRules.agentRefNo(agentBill, null));
+        assertFalse(ChannelRescheduleRules.foreignFees(agentBill, false));
+        BillSession bs = new BillSession();
+        bs.setBill(agentBill);
+        assertSame(agentBill, ChannelRescheduleRules.contactBill(bs));
+        // Both pages make a paid agent reschedule bill for every agent booking.
+        for (String f : new String[]{"BookingControllerViewScope.java", "BookingControllerViewScopeMonth.java"}) {
+            String src = new String(Files.readAllBytes(Paths.get("src/main/java/com/divudi/bean/channel/" + f)), StandardCharsets.UTF_8);
+            int i = src.indexOf("private Bill createBillForChannelReshedule(");
+            int a = src.indexOf("case Agent:", i);
+            int b = src.indexOf("break;", a);
+            String agentCase = src.substring(a, b);
+            assertTrue(agentCase.contains("BillType.ChannelAgent"), f);
+            assertTrue(agentCase.contains("CHANNEL_RESHEDULE_WITH_PAYMENT"), f);
         }
     }
 }
