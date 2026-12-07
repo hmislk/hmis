@@ -8716,6 +8716,20 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         this.printingBill = printingBill;
     }
 
+    /**
+     * Paper type chosen on the print preview of Channel Booking by Date. Page
+     * only; it is not saved. Null means the configured bill components show.
+     */
+    private com.divudi.core.data.PaperType previewPaperType;
+
+    public com.divudi.core.data.PaperType getPreviewPaperType() {
+        return previewPaperType;
+    }
+
+    public void setPreviewPaperType(com.divudi.core.data.PaperType previewPaperType) {
+        this.previewPaperType = previewPaperType;
+    }
+
     public void settleCreditWithCash() {
         settlePaymentMethod = PaymentMethod.Cash;
         settleCredit();
