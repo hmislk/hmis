@@ -9,7 +9,6 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
-                <h:outputStylesheet library="css" name="inward_combined_receipt_lq50.css" />
                 <h:form id="frmCombinedReceipt">
                     <p:panel>
                         <f:facet name="header">
@@ -39,14 +38,11 @@
                             </div>
                         </f:facet>
 
-                        <h:panelGroup id="gpCombinedReceipt" layout="block"
-                                      styleClass="#{inwardCombinedPaymentReceiptController.headerPrinted ? '' : 'combinedReceiptLq50'}"
-                                      style="max-width: #{inwardCombinedPaymentReceiptController.fiveFive ? '5in' : '210mm'}; margin: 0 auto; padding-top: #{inwardCombinedPaymentReceiptController.topOffset};">
+                        <h:panelGroup id="gpCombinedReceipt" layout="block" style="max-width: 210mm; margin: 0 auto;">
                             <style type="text/css" media="print">
-                                @page { size: #{inwardCombinedPaymentReceiptController.fiveFive ? '5in 5in' : 'A4'}; margin: #{inwardCombinedPaymentReceiptController.fiveFive ? '0' : '10mm'}; }
+                                @page { size: A4; margin: 10mm; }
                             </style>
                             <div style="text-align: center;">
-                                <h:panelGroup layout="block" rendered="#{inwardCombinedPaymentReceiptController.headerPrinted}">
                                 <div style="font-size: 20px; font-weight: bold;">
                                     <h:outputText value="#{sessionController.department.printingName}"/>
                                 </div>
@@ -62,8 +58,7 @@
                                                   rendered="#{not empty sessionController.department.email}"/>
                                 </div>
                                 <hr/>
-                                </h:panelGroup>
-                                <div class="combinedReceiptTitle" style="font-size: 18px; font-weight: bold;">
+                                <div style="font-size: 18px; font-weight: bold;">
                                     <h:outputText value="Combined Payment Receipt"/>
                                 </div>
                                 <hr/>
@@ -147,10 +142,6 @@
                             <div style="margin-top: 8px; font-size: 11px;">
                                 <h:outputText value="Patient payments only. Refunds are shown as minus. Cancelled payments and credit company shares are not included. This is a statement, not a new receipt."/>
                             </div>
-                            <h:panelGroup layout="block" styleClass="combinedReceiptPowered" style="margin-top: 8px; font-size: 11px; text-align: center;"
-                                          rendered="#{inwardCombinedPaymentReceiptController.fiveFive}">
-                                <h:outputText value="Powered by CareCode (Pvt) Ltd."/>
-                            </h:panelGroup>
                         </h:panelGroup>
                     </p:panel>
                 </h:form>
