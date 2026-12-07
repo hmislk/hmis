@@ -60,6 +60,7 @@
                                             id="btnSearch"
                                             ajax="false"
                                             value="Search"
+                                            title="Search the channel bills"
                                             class="ui-button-success w-100 mt-2"
                                             action="#{searchController.searchChannelBills()}" >
                                         </p:commandButton>
@@ -69,7 +70,8 @@
                                             icon="fa-solid fa-file-excel"
                                             ajax="false"
                                             value="Download"
-                                            class="w-100 mt-1">
+                                            title="Download the bill list as Excel"
+                                            class="w-100 mt-1 ui-button-secondary">
                                             <p:fileDownload value="#{searchController.channelBillsAsExcel}" />
                                         </p:commandButton>
 
@@ -77,6 +79,7 @@
                                             id="btnClear"
                                             icon="fas fa-broom"
                                             value="Clear"
+                                            title="Clear the search fields"
                                             class="w-100 mt-1 mb-2 ui-button-warning"
                                             action="#{searchController.clearChannelBillSearchData}"
                                             process="btnClear"
@@ -157,6 +160,7 @@
                                 <p:dataTable
                                     rowIndexVar="i"
                                     id="tblBills"
+                                    styleClass="p-datatable-sm"
                                     value="#{searchController.bills}"
                                     var="bill"
                                     style="min-width: 100%;"
