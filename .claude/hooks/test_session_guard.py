@@ -226,7 +226,7 @@ class DevHubTests(Base):
         hmis = "https://github.com/hmislk/hmis.git"
         for url in ("https://github.com/%s.git" % DEVHUB, "git@github.com:%s.git" % DEVHUB, hmis):
             d = tempfile.mkdtemp(prefix="devhub-push-", dir=TMP)
-            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "init", "-q", "-b", "master", d], check=True)
             subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
             for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d,
                       "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=%s git push origin master" % hmis,
@@ -266,7 +266,7 @@ class WikiPushTests(Base):
                       "git push origin HEAD:master", "git push -u origin master", "git push origin"):
                 rc, err = run(c, cwd=d)
                 self.assertEqual(rc, 0, "%s -> %s (%s)" % (c, url, err))
-        self.allow("git push https://github.com/%s.git master" % WIKI)
+        self.allow("git push https://github.com/%s.git master" % WIKI, cwd=make_repo(self.URLS[0]))
 
     def test_wiki_force_and_variants_refused(self):
         d = make_repo(self.URLS[0])
@@ -305,6 +305,31 @@ class WikiPushTests(Base):
         d = tempfile.mkdtemp(prefix="wiki-norepo-", dir=TMP)  # not a git repo
         self.deny("git push origin master", cwd=d)
         self.deny("git push missing master", cwd=make_repo(self.URLS[0]))
+
+    def test_every_push_url_must_be_wiki(self):
+        d = make_repo(self.URLS[0])
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--add", "--push", "origin", self.URLS[0]], check=True)
+        self.allow("git push origin master", cwd=d)
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--add", "--push", "origin",
+                        "https://github.com/hmislk/hmis.git"], check=True)
+        self.deny("git push origin master", cwd=d)
+
+    def test_wiki_stored_config_and_branch_refused(self):
+        for key, val in (("remote.origin.mirror", "true"), ("remote.origin.push", "+master"),
+                         ("remote.origin.push", ":master"), ("push.followTags", "true"),
+                         ("url.https://github.com/other/.insteadOf", "https://github.com/hmislk/")):
+            d = make_repo(self.URLS[0])
+            subprocess.run(["git", "-C", d, "config", key, val], check=True)
+            self.deny("git push origin master", cwd=d)
+            self.deny("git push https://github.com/%s.git master" % WIKI, cwd=d)
+        d = make_repo(self.URLS[0])
+        for c in ("git push origin staging", "git push origin HEAD:staging", "git push origin master:staging",
+                  "git push --force-with-leas origin master", "git push --dele origin master",
+                  "git push --no-verify origin master"):
+            self.deny(c, cwd=d)
+        subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "staging"], check=True)
+        self.deny("git push origin", cwd=d)
 
     def test_wiki_merge_still_refused(self):
         self.deny(merge_cmd("1", "--merge", ["-R", WIKI]), base="master")

@@ -254,37 +254,52 @@ def devhub_merge_target(repo, pr):
     return False
 
 
+WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push)$|url\..*\.(insteadof|pushinsteadof)$)"
+WIKI_OK_OPTS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose")
+
+
+def _wiki_git(args, where, gitdir):
+    left = time_left()
+    if left <= 0.5:
+        return None
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+    except Exception:
+        return None
+
+
 def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
-    """True only for a plain push whose remote is provably hmislk/hmis.wiki on github.com: no env
-    assignment, no chained command, no -c/--config-env, no force/delete/prune/push-option/receive-pack,
-    an explicit remote, no wildcard, and the push URL git resolves (or the literal URL) matches exactly."""
-    if repo_flag or not positional or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
+    """True only for a plain push of master whose every push URL is provably hmislk/hmis.wiki on github.com:
+    no env assignment, no chained command, no -c/--config-env, only a short list of harmless options,
+    an explicit remote, destination master only, no wildcard, no stored push/url rewrite config,
+    and every push URL git resolves (or the literal URL) matches exactly."""
+    if repo_flag or not positional or not where or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
         return False
     if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
         return False
-    for a in rest:
-        if a in ("-d", "--delete", "--prune", "--mirror", "--all", "-o", "--push-option", "--receive-pack", "--exec") \
-                or a.startswith(("--delete=", "--prune=", "--push-option", "--receive-pack", "--exec=", "--repo")):
-            return False
-        if a.startswith("-") and not a.startswith("--") and re.match(r"^-[A-Za-z]+$", a) and "d" in a[1:]:
-            return False
+    if any(a.startswith("-") and a not in WIKI_OK_OPTS for a in rest):
+        return False
     for r in positional[1:]:
-        if r.startswith(("+", ":")) or "*" in r:
+        if r.startswith(("+", ":")) or "*" in r or (r.split(":", 1)[1] if ":" in r else r) != "master":
             return False
+    if len(positional) == 1:
+        cur = _wiki_git(["symbolic-ref", "--short", "-q", "HEAD"], where, gitdir)
+        if cur is None or cur.returncode != 0 or cur.stdout.strip() != "master":
+            return False
+    cfg = _wiki_git(["config", "--get-regexp", WIKI_CFG_BAD], where, gitdir)
+    if cfg is None or cfg.returncode != 1:
+        return False
     remote = positional[0]
     if WIKI_REMOTE.match(remote):
         return True
-    if not where or not re.match(r"^[\w][\w.-]*$", remote):
+    if not re.match(r"^[\w][\w.-]*$", remote):
         return False
-    left = time_left()
-    if left <= 0.5:
+    out = _wiki_git(["remote", "get-url", "--push", "--all", remote], where, gitdir)
+    if out is None or out.returncode != 0:
         return False
-    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + ["remote", "get-url", "--push", remote]
-    try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
-    except Exception:
-        return False
-    return out.returncode == 0 and bool(WIKI_REMOTE.match(out.stdout.strip()))
+    urls = [u.strip() for u in out.stdout.splitlines() if u.strip()]
+    return bool(urls) and all(WIKI_REMOTE.match(u) for u in urls)
 
 
 def check_push(rest, cwd=None, opts=None, prefix=()):
