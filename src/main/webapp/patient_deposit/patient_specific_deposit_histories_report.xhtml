@@ -13,9 +13,7 @@
         <h:form id="frmPatientSpecificReport">
             <p:panel header="Patient Deposit Histories Report - By Patient" styleClass="w-100">
 
-                <div class="row">
-                    <div class="col-md-6">
-                        <!-- Patient Search Panel -->
+                <!-- Patient Search Panel -->
                         <p:panel id="ptSearch">
                             <f:facet name="header">
                                 <h:panelGroup layout="block" styleClass="d-flex justify-content-between align-items-center">
@@ -114,166 +112,108 @@
                                 </h:panelGroup>
                             </h:panelGroup>
                         </p:panel>
-                    </div>
-
-                    <div class="col-md-6">
-                        <!-- Filter and Action Buttons Panel -->
-                        <p:panel header="Report Settings">
-                            <h:panelGroup layout="block" styleClass="container-fluid">
-                                <!-- Date Filters -->
-                                <h:panelGroup layout="block" styleClass="row mb-3">
-                                    <h:panelGroup layout="block" styleClass="col-6">
-                                        <h:panelGroup layout="block" styleClass="form-group">
-                                            <h:outputLabel value="From Date" styleClass="mb-1 d-block"/>
-                                            <p:datePicker id="fromDate"
-                                                          value="#{patientSpecificDepositHistoryReportController.fromDate}"
-                                                          showTime="true"
-                                                          pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
-                                                          styleClass="w-100"/>
-                                        </h:panelGroup>
-                                    </h:panelGroup>
-                                    <h:panelGroup layout="block" styleClass="col-6">
-                                        <h:panelGroup layout="block" styleClass="form-group">
-                                            <h:outputLabel value="To Date" styleClass="mb-1 d-block"/>
-                                            <p:datePicker id="toDate"
-                                                          value="#{patientSpecificDepositHistoryReportController.toDate}"
-                                                          showTime="true"
-                                                          pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
-                                                          styleClass="w-100"/>
-                                        </h:panelGroup>
-                                    </h:panelGroup>
-                                </h:panelGroup>
-
-                                <!-- Institution Filter -->
-                                <h:panelGroup layout="block" styleClass="row mb-2">
-                                    <h:panelGroup layout="block" styleClass="col-12">
-                                        <h:panelGroup layout="block" styleClass="form-group">
-                                            <h:outputLabel value="Institution" styleClass="mb-1 d-block"/>
-                                            <p:selectOneMenu id="cmbIns"
-                                                             value="#{patientSpecificDepositHistoryReportController.institution}"
-                                                             filter="true"
-                                                             filterMatchMode="contains"
-                                                             styleClass="w-100">
-                                                <f:selectItem itemLabel="All Institutions" itemValue="#{null}"/>
-                                                <f:selectItems value="#{institutionController.companies}"
-                                                               var="ins"
-                                                               itemLabel="#{ins.name}"
-                                                               itemValue="#{ins}"/>
-                                                <p:ajax process="cmbIns" update="cmbDept"/>
-                                            </p:selectOneMenu>
-                                        </h:panelGroup>
-                                    </h:panelGroup>
-                                </h:panelGroup>
-
-                                <!-- Site Filter -->
-                                <h:panelGroup layout="block" styleClass="row mb-2">
-                                    <h:panelGroup layout="block" styleClass="col-12">
-                                        <h:panelGroup layout="block" styleClass="form-group">
-                                            <h:outputLabel value="Site" styleClass="mb-1 d-block"/>
-                                            <p:selectOneMenu id="siteMenu"
-                                                             value="#{patientSpecificDepositHistoryReportController.site}"
-                                                             filter="true"
-                                                             filterMatchMode="contains"
-                                                             styleClass="w-100">
-                                                <f:selectItem itemLabel="All Sites" itemValue="#{null}"/>
-                                                <f:selectItems value="#{institutionController.sites}"
-                                                               var="s"
-                                                               itemLabel="#{s.name}"
-                                                               itemValue="#{s}"/>
-                                                <p:ajax process="siteMenu" update="cmbDept"/>
-                                            </p:selectOneMenu>
-                                        </h:panelGroup>
-                                    </h:panelGroup>
-                                </h:panelGroup>
-
-                                <!-- Department Filter -->
-                                <h:panelGroup layout="block" styleClass="row mb-3">
-                                    <h:panelGroup layout="block" styleClass="col-12">
-                                        <h:panelGroup layout="block" styleClass="form-group">
-                                            <h:outputLabel value="Department" styleClass="mb-1 d-block"/>
-                                            <h:panelGroup id="cmbDept">
-                                                <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution eq null and patientSpecificDepositHistoryReportController.site eq null}"
-                                                                 styleClass="w-100"
-                                                                 value="#{patientSpecificDepositHistoryReportController.department}"
-                                                                 filter="true"
-                                                                 filterMatchMode="contains">
-                                                    <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
-                                                    <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}"
-                                                                   var="d"
-                                                                   itemLabel="#{d.name}"
-                                                                   itemValue="#{d}"/>
-                                                </p:selectOneMenu>
-                                                <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution eq null and patientSpecificDepositHistoryReportController.site ne null}"
-                                                                 styleClass="w-100"
-                                                                 value="#{patientSpecificDepositHistoryReportController.department}"
-                                                                 filter="true"
-                                                                 filterMatchMode="contains">
-                                                    <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
-                                                    <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(patientSpecificDepositHistoryReportController.site)}"
-                                                                   var="d"
-                                                                   itemLabel="#{d.name}"
-                                                                   itemValue="#{d}"/>
-                                                </p:selectOneMenu>
-                                                <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution ne null and patientSpecificDepositHistoryReportController.site eq null}"
-                                                                 styleClass="w-100"
-                                                                 value="#{patientSpecificDepositHistoryReportController.department}"
-                                                                 filter="true"
-                                                                 filterMatchMode="contains">
-                                                    <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
-                                                    <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSiteForInstitution(patientSpecificDepositHistoryReportController.institution)}"
-                                                                   var="d"
-                                                                   itemLabel="#{d.name}"
-                                                                   itemValue="#{d}"/>
-                                                </p:selectOneMenu>
-                                                <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution ne null and patientSpecificDepositHistoryReportController.site ne null}"
-                                                                 styleClass="w-100"
-                                                                 value="#{patientSpecificDepositHistoryReportController.department}"
-                                                                 filter="true"
-                                                                 filterMatchMode="contains">
-                                                    <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
-                                                    <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(patientSpecificDepositHistoryReportController.institution, patientSpecificDepositHistoryReportController.site)}"
-                                                                   var="d"
-                                                                   itemLabel="#{d.name}"
-                                                                   itemValue="#{d}"/>
-                                                </p:selectOneMenu>
-                                            </h:panelGroup>
-                                        </h:panelGroup>
-                                    </h:panelGroup>
-                                </h:panelGroup>
-
-                                <!-- Action Buttons -->
-                                <h:panelGroup layout="block" styleClass="row mt-3">
-                                    <h:panelGroup layout="block" styleClass="col-12">
-                                        <p:commandButton value="Process"
-                                                         icon="fas fa-cogs"
-                                                         actionListener="#{patientSpecificDepositHistoryReportController.processPatientDepositHistoriesReport()}"
-                                                         process="@form"
-                                                         update="tblResults"
-                                                         styleClass="ui-button-warning mr-2"/>
-                                        <p:commandButton value="Clear"
-                                                         icon="fas fa-eraser"
-                                                         action="#{patientSpecificDepositHistoryReportController.clearPatientDepositHistoriesReport()}"
-                                                         update="@form"
-                                                         styleClass="ui-button-secondary mr-2"/>
-                                        <p:commandButton value="Print"
-                                                         icon="fas fa-print"
-                                                         styleClass="ui-button-info mr-2">
-                                            <p:printer target="tblResults"/>
-                                        </p:commandButton>
-                                        <p:commandButton value="Excel"
-                                                         icon="fas fa-file-excel"
-                                                         ajax="false"
-                                                         styleClass="ui-button-success">
-                                            <p:dataExporter type="xlsx"
-                                                            target="tblResults"
-                                                            fileName="Patient_Deposit_Histories_#{patientController.patient.phn}"/>
-                                        </p:commandButton>
-                                    </h:panelGroup>
-                                </h:panelGroup>
-                            </h:panelGroup>
-                        </p:panel>
-                    </div>
-                </div>
+                <!-- Filter and Action Buttons Panel -->
+                <p:panel header="Report Settings" styleClass="mt-2">
+                    <h:panelGrid columns="8" styleClass="w-100 mb-2" cellpadding="2">
+                        <p:outputLabel for="fromDate" value="From Date"/>
+                        <p:datePicker id="fromDate" value="#{patientSpecificDepositHistoryReportController.fromDate}" showTime="true"
+                                      pattern="#{sessionController.applicationPreference.longDateTimeFormat}" styleClass="w-100"/>
+                        <p:spacer/>
+                        <p:outputLabel for="toDate" value="To Date"/>
+                        <p:datePicker id="toDate" value="#{patientSpecificDepositHistoryReportController.toDate}" showTime="true"
+                                      pattern="#{sessionController.applicationPreference.longDateTimeFormat}" styleClass="w-100"/>
+                        <p:spacer/>
+                        <p:spacer/>
+                        <p:spacer/>
+                        <p:outputLabel for="cmbIns" value="Institution"/>
+                        <p:selectOneMenu id="cmbIns" value="#{patientSpecificDepositHistoryReportController.institution}" filter="true" filterMatchMode="contains" styleClass="w-100">
+                            <f:selectItem itemLabel="All Institutions" itemValue="#{null}"/>
+                            <f:selectItems value="#{institutionController.companies}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}"/>
+                            <p:ajax process="cmbIns" update="cmbDept"/>
+                        </p:selectOneMenu>
+                        <p:spacer/>
+                        <p:outputLabel for="siteMenu" value="Site"/>
+                        <p:selectOneMenu id="siteMenu" value="#{patientSpecificDepositHistoryReportController.site}" filter="true" filterMatchMode="contains" styleClass="w-100">
+                            <f:selectItem itemLabel="All Sites" itemValue="#{null}"/>
+                            <f:selectItems value="#{institutionController.sites}" var="s" itemLabel="#{s.name}" itemValue="#{s}"/>
+                            <p:ajax process="siteMenu" update="cmbDept"/>
+                        </p:selectOneMenu>
+                        <p:spacer/>
+                        <h:outputLabel value="Department"/>
+                        <h:panelGroup id="cmbDept">
+                            <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution eq null and patientSpecificDepositHistoryReportController.site eq null}"
+                                             styleClass="w-100"
+                                             value="#{patientSpecificDepositHistoryReportController.department}"
+                                             filter="true"
+                                             filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}"
+                                               var="d"
+                                               itemLabel="#{d.name}"
+                                               itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution eq null and patientSpecificDepositHistoryReportController.site ne null}"
+                                             styleClass="w-100"
+                                             value="#{patientSpecificDepositHistoryReportController.department}"
+                                             filter="true"
+                                             filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(patientSpecificDepositHistoryReportController.site)}"
+                                               var="d"
+                                               itemLabel="#{d.name}"
+                                               itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution ne null and patientSpecificDepositHistoryReportController.site eq null}"
+                                             styleClass="w-100"
+                                             value="#{patientSpecificDepositHistoryReportController.department}"
+                                             filter="true"
+                                             filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSiteForInstitution(patientSpecificDepositHistoryReportController.institution)}"
+                                               var="d"
+                                               itemLabel="#{d.name}"
+                                               itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{patientSpecificDepositHistoryReportController.institution ne null and patientSpecificDepositHistoryReportController.site ne null}"
+                                             styleClass="w-100"
+                                             value="#{patientSpecificDepositHistoryReportController.department}"
+                                             filter="true"
+                                             filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments" itemValue="#{null}"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(patientSpecificDepositHistoryReportController.institution, patientSpecificDepositHistoryReportController.site)}"
+                                               var="d"
+                                               itemLabel="#{d.name}"
+                                               itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                        </h:panelGroup>
+                    </h:panelGrid>
+                    <h:panelGroup layout="block" styleClass="mt-2">
+                        <p:commandButton value="Process"
+                                         icon="fas fa-cogs"
+                                         actionListener="#{patientSpecificDepositHistoryReportController.processPatientDepositHistoriesReport()}"
+                        process="@form"
+                         update="tblResults"
+                                         styleClass="ui-button-success m-1"/>
+                        <p:commandButton value="Excel"
+                                         icon="fas fa-file-excel"
+                                         ajax="false"
+                                         styleClass="ui-button-info m-1">
+                            <p:dataExporter type="xlsx"
+                                            target="tblResults"
+                                            fileName="Patient_Deposit_Histories_#{patientController.patient.phn}"/>
+                        </p:commandButton>
+                        <p:commandButton value="Print"
+                                         icon="fas fa-print"
+                                         styleClass="ui-button-warning m-1">
+                            <p:printer target="tblResults"/>
+                        </p:commandButton>
+                        <p:commandButton value="Clear"
+                                         icon="fas fa-eraser"
+                                         action="#{patientSpecificDepositHistoryReportController.clearPatientDepositHistoriesReport()}"
+                                         update="@form"
+                                         styleClass="ui-button-secondary m-1"/>
+                    </h:panelGroup>
+                </p:panel>
 
                 <!-- Results DataTable -->
                 <p:dataTable id="tblResults"
@@ -288,7 +228,7 @@
                              sortMode="multiple"
                              reflow="true"
                              emptyMessage="No records found. Please select a patient and click Process."
-                             styleClass="mt-3">
+                             styleClass="mt-3 p-datatable-sm">
 
                     <f:facet name="header">
                         <h:panelGroup layout="block">
@@ -337,7 +277,7 @@
                     </p:column>
 
                     <p:column headerText="Description">
-                        <h:outputText value="#{dto.billTypeAtomic.label}"/>
+                        <h:outputText value="#{dto.billTypeAtomicLabel}"/>
                     </p:column>
 
                     <p:column headerText="Before Balance" sortBy="#{dto.balanceBeforeTransaction}">

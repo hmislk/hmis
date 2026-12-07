@@ -30,6 +30,12 @@
                 /* Preserve consecutive spaces typed in the result while still
                    wrapping long lines, so extra in-line spacing is not collapsed. */
                 white-space: pre-wrap;
+                /* Break a long word with no spaces onto the next line
+                   instead of letting it run past the report edge. Use
+                   break-word: the html2canvas in the PDF export does not
+                   know "anywhere" and would draw the word as one line. */
+                overflow-wrap: break-word;
+                max-width: 100%;
             }
             /* Reproduce the Quill editor's indentation in the printed/preview
                report. The editor applies these ql-indent-* classes on the block
@@ -47,16 +53,19 @@
                ":" (.micLineFull) just span the full row untouched. */
             .micMemoValue .micLineGrid {
                 display: grid;
-                grid-template-columns: minmax(0, max-content) max-content 1fr;
+                /* fit-content(50%): a long label wraps at half the width, so the
+                   value column always keeps room to be read. */
+                grid-template-columns: fit-content(50%) max-content minmax(0, 1fr);
                 column-gap: 0;
             }
             .micMemoValue .micLineLabel {
                 grid-column: 1;
+                min-width: 0;
                 overflow-wrap: break-word;
             }
             .micMemoValue .micLineSep { grid-column: 2; padding: 0 16px; }
-            .micMemoValue .micLineValue { grid-column: 3; }
-            .micMemoValue .micLineFull { grid-column: 1 / -1; }
+            .micMemoValue .micLineValue { grid-column: 3; min-width: 0; overflow-wrap: break-word; }
+            .micMemoValue .micLineFull { grid-column: 1 / -1; min-width: 0; overflow-wrap: break-word; }
             .micMemoValue .ql-indent-1 { padding-left: 3em; }
             .micMemoValue .ql-indent-2 { padding-left: 6em; }
             .micMemoValue .ql-indent-3 { padding-left: 9em; }

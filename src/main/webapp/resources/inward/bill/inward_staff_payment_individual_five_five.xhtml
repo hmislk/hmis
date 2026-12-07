@@ -25,6 +25,7 @@
     <!-- IMPLEMENTATION -->
     <cc:implementation>
         <h:outputStylesheet library="css" name="opd_five_five.css" />
+        <h:outputStylesheet library="css" name="inward_five_five_lq50.css" />
         <h:panelGroup id="gpInwardIndividualVouchersFiveFive" layout="block">
             <style>
                 @media screen{
@@ -49,7 +50,7 @@
 
             <!-- One voucher per BHT -->
             <ui:repeat value="#{cc.attrs.controller.individualVoucherGroups}" var="vg">
-                <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;">
+                <div class="fiveinchbill inwardFiveFiveCompact#{cc.attrs.prePrinted ? ' inwardLq50' : ''}" style="page-break-after: always;">
                     <div style="margin-left: 5%; margin-right: 5%">
 
                         <h:panelGroup rendered="#{cc.attrs.prePrinted}">
@@ -161,7 +162,7 @@
             </ui:repeat>
 
             <!-- Final summary page (grand totals; bill totals are stored negative) -->
-            <div class="fiveinchbill inwardFiveFiveCompact">
+            <div class="fiveinchbill inwardFiveFiveCompact#{cc.attrs.prePrinted ? ' inwardLq50' : ''}">
                 <div style="margin-left: 5%; margin-right: 5%">
 
                     <h:panelGroup rendered="#{cc.attrs.prePrinted}">
