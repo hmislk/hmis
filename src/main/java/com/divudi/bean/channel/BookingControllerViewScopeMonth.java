@@ -56,6 +56,9 @@ import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.OnlineBookingFacade;
+import com.divudi.core.entity.OnlineBooking;
+import com.divudi.core.data.OnlineBookingStatus;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -125,6 +128,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     /**
      * EJBs
      */
+    @EJB
+    private OnlineBookingFacade onlineBookingFacade;
     @EJB
     private StaffFacade staffFacade;
     @EJB
@@ -414,7 +419,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (selectedBillSession.getBill() == null) {
             return;
         }
-        if (selectedBillSession.getBill().getPatient().getPerson().getSmsNumber() == null) {
+        // An eChannelling booking has no patient record; its phone number is on the online booking.
+        String smsNumber = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(selectedBillSession));
+        if (smsNumber == null) {
             return;
         }
         if (getSelectedSessionInstanceForRechedule() == null) {
@@ -424,7 +431,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         e.setCreatedAt(new Date());
         e.setCreater(sessionController.getLoggedUser());
         e.setBill(selectedBillSession.getBill());
-        e.setReceipientNumber(selectedBillSession.getBill().getPatient().getPerson().getSmsNumber());
+        e.setReceipientNumber(smsNumber);
         e.setSendingMessage(createChanelBookingRescheduleSms(selectedBillSession.getBill(), newBillSessionForSMS));
         e.setDepartment(getSessionController().getLoggedUser().getDepartment());
         e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -488,9 +495,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         PriceMatrix priceMatrix;
         List<BillFee> savingBillFees = new ArrayList<>();
 
-        priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(paymentMethod, paymentScheme, selectedSessionInstance.getOriginatingSession().getCategory());
+        // Fees follow the booking being moved (its payment method, scheme and foreign status), not the page values.
+        PaymentMethod feePaymentMethod = ChannelRescheduleRules.feePaymentMethod(bs.getBill(), paymentMethod);
+        priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(feePaymentMethod, bs.getBill().getPaymentScheme(), getSelectedSessionInstanceForRechedule().getOriginatingSession().getCategory());
 
-        List<BillFee> savingBillFeesFromSession = createBillFeeForSessions(printingBill, savingBillItem, true, priceMatrix);
+        List<BillFee> savingBillFeesFromSession = createBillFeeForSessions(printingBill, savingBillItem, true, priceMatrix,
+                feePaymentMethod, ChannelRescheduleRules.foreignFees(bs.getBill(), foriegn));
 
         if (savingBillFeesFromSession != null) {
             savingBillFees.addAll(savingBillFeesFromSession);
@@ -596,8 +606,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_OUT_PAYMENT);
                 break;
             case Agent:
-                bill.setBillType(BillType.ChannelResheduleWithOutPayment);
-                bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_OUT_PAYMENT);
+                // Same as the By Dates page: an agent or eChannelling booking is paid. It keeps its
+                // agency and reference number, and a later cancel goes through the agent cancel.
+                bill.setBillType(BillType.ChannelAgent);
+                bill.setCreditCompany(ChannelRescheduleRules.agency(bs.getBill(), institution));
+                bill.setAgentRefNo(ChannelRescheduleRules.agentRefNo(bs.getBill(), agentRefNo));
+                bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_PAYMENT);
+                // The agent already paid: the money stays as it was paid (no new payment, no refund).
+                bill.setPaidAmount(bs.getBill().getPaidAmount());
+                bill.setPaidAt(bs.getBill().getPaidAt());
                 break;
             case Staff:
                 bill.setBillType(BillType.ChannelResheduleWithOutPayment);
@@ -625,7 +642,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         bill.setDeptId(deptId);
         bill.setInsId(deptId);
 
-        if (bill.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_RESHEDULE_WITH_PAYMENT) {
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_RESHEDULE_WITH_PAYMENT && bs.getBill().getPaymentMethod() != PaymentMethod.Agent) {
             bill.setPaidAmount(getSelectedSessionInstanceForRechedule().getOriginatingSession().getTotal());
             bill.setPaidAt(new Date());
         }
@@ -654,7 +671,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private BillItem createSessionItemForReshedule(Bill bill) {
         BillItem bi = new BillItem();
         bi.setAdjustedValue(0.0);
-        bi.setAgentRefNo(agentRefNo);
+        bi.setAgentRefNo(ChannelRescheduleRules.agentRefNo(bill, agentRefNo));
         bi.setBill(bill);
         bi.setBillTime(new Date());
         bi.setCreatedAt(new Date());
@@ -1989,6 +2006,32 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         //cancel(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
         cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession());
+        if (getBillSession().getBill().getCancelledBill() == null) {
+            return;
+        }
+        // Same as the By Dates page: a staff cancel of an eChannelling booking (also after a
+        // reschedule) sets the online booking to Doctor Canceled and cancels its online bills.
+        Bill onlineOriginBill = BillSession.onlineOriginBill(getBillSession());
+        if (onlineOriginBill != null && onlineOriginBill.getReferenceBill() != null
+                && onlineOriginBill.getReferenceBill().getOnlineBooking() != null) {
+            Bill refundBill = getBillSession().getBill().getCancelledBill();
+            if (onlineOriginBill != getBillSession().getBill()) {
+                onlineOriginBill.setCancelled(true);
+                if (onlineOriginBill.getCancelledBill() == null) {
+                    onlineOriginBill.setCancelledBill(refundBill);
+                }
+                getBillFacade().edit(onlineOriginBill);
+            }
+            onlineOriginBill.getReferenceBill().setCancelled(true);
+            refundBill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
+            OnlineBooking booking = onlineOriginBill.getReferenceBill().getOnlineBooking();
+            booking.setOnlineBookingStatus(OnlineBookingStatus.DOCTOR_CANCELED);
+            booking.setCanceled(true);
+            booking.setCancelledBy("From system : " + getSessionController().getLoggedUser().getName());
+            onlineBookingFacade.edit(booking);
+            getBillFacade().edit(onlineOriginBill.getReferenceBill());
+            getBillFacade().edit(refundBill);
+        }
         sendSmsOnChannelCancellationBookings();
         cancelPaymentMethod = null;
         comment = null;
@@ -3222,7 +3265,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (bs.getBill() == null) {
             return;
         }
-        if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+        // An eChannelling booking has no patient; its phone is on the online booking.
+        String mobile = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
+        if (mobile == null || mobile.isEmpty()) {
             return;
         }
         if (bs.isCompleted()) {
@@ -3232,7 +3277,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         e.setCreatedAt(new Date());
         e.setCreater(sessionController.getLoggedUser());
         e.setBill(bs.getBill());
-        e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+        e.setReceipientNumber(mobile);
         e.setSendingMessage(createChanellCancellationBookingSms(bs.getBill()));
         e.setDepartment(getSessionController().getLoggedUser().getDepartment());
         e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -3311,7 +3356,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         String sessionTime = CommonFunctions.getDateFormat(si.getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String sessionDate = CommonFunctions.getDateFormat(si.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
         String doc = bs.getStaff().getPerson().getNameWithTitle();
-        String patientName = b.getPatient().getPerson().getNameWithTitle();
+        String patientName = ChannelRescheduleRules.patientName(ChannelRescheduleRules.contactBill(bs));
         int no = b.getSingleBillSession().getSerialNo();
 
         String insName = sessionController.getLoggedUser().getInstitution().getName();
@@ -3397,7 +3442,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         String sessionTime = CommonFunctions.getDateFormat(si.getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String sessionDate = CommonFunctions.getDateFormat(si.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
         String doc = bs.getStaff().getPerson().getNameWithTitle();
-        String patientName = b.getPatient().getPerson().getNameWithTitle();
+        String patientName = ChannelRescheduleRules.patientName(b);
         int no = b.getSingleBillSession().getSerialNo();
         String insName = sessionController.getLoggedUser().getInstitution().getName();
 
@@ -5209,6 +5254,14 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     private List<BillFee> createBillFeeForSessions(Bill bill, BillItem billItem, boolean thisIsAnAdditionalFee, PriceMatrix priceMatrix) {
+        return createBillFeeForSessions(bill, billItem, thisIsAnAdditionalFee, priceMatrix, paymentMethod, foriegn);
+    }
+
+    /**
+     * Same as above, with the payment method and foreign status given by the caller.
+     * A reschedule passes the values of the booking it moves, not the page values.
+     */
+    private List<BillFee> createBillFeeForSessions(Bill bill, BillItem billItem, boolean thisIsAnAdditionalFee, PriceMatrix priceMatrix, PaymentMethod feePaymentMethod, boolean foreignFees) {
         List<BillFee> billFeeList = new ArrayList<>();
         double tmpTotal = 0;
         double tmpDiscount = 0;
@@ -5228,12 +5281,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return billFeeList;
         }
         for (ItemFee f : sessionsFees) {
-            if (paymentMethod != PaymentMethod.Agent) {
+            if (feePaymentMethod != PaymentMethod.Agent) {
                 if (f.getFeeType() == FeeType.OtherInstitution) {
                     continue;
                 }
             }
-            if (paymentMethod != PaymentMethod.OnCall) {
+            if (feePaymentMethod != PaymentMethod.OnCall) {
                 if (f.getFeeType() == FeeType.OwnInstitution && f.getName().equalsIgnoreCase("On-Call Fee")) {
                     continue;
                 }
@@ -5273,7 +5326,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             }
 
             double d = 0;
-            if (foriegn) {
+            if (foreignFees) {
                 bf.setFeeValue(f.getFfee());
                 bf.setFeeGrossValue(f.getFfee());
             } else {
