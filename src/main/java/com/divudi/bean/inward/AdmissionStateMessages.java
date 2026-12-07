@@ -35,6 +35,25 @@ public final class AdmissionStateMessages {
         return sb.append(". You cannot ").append(action).append(".").toString();
     }
 
+    /**
+     * The final bill of the mother's admission covers a baby admission, so the
+     * baby admission is refused too.
+     */
+    public static String motherFinalBillSaved(String motherBhtNo, String userName, Date savedAt, String action) {
+        StringBuilder sb = new StringBuilder("The final bill of the mother's admission");
+        if (motherBhtNo != null && !motherBhtNo.trim().isEmpty()) {
+            sb.append(" ").append(motherBhtNo.trim());
+        }
+        sb.append(" was saved");
+        if (userName != null && !userName.trim().isEmpty()) {
+            sb.append(" by ").append(userName.trim());
+        }
+        if (savedAt != null) {
+            sb.append(" at ").append(new SimpleDateFormat(TIME_FORMAT).format(savedAt));
+        }
+        return sb.append(". You cannot ").append(action).append(".").toString();
+    }
+
     public static String checkFailed() {
         return "The system could not check the latest state of this admission, so the step was stopped. Try again.";
     }
