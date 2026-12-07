@@ -109,6 +109,22 @@ public class BhtEditAdmissionFinalBillStateTest {
     }
 
     @Test
+    void nullColumnsInAnOldRowDoNotFail() {
+        Object[] r = row(true);
+        r[2] = null;
+        r[6] = null;
+        r[7] = null;
+        r[8] = null;
+        r[9] = null;
+        r[11] = null;
+        Admission a = oldCopy();
+        assertTrue(controller(r, false).applyLatestAdmissionState(a, null));
+        assertFalse(a.getDischarged());
+        assertEquals(0.0, a.getNetTotal());
+        assertTrue(faces.messages.isEmpty());
+    }
+
+    @Test
     void readFailureRefuses() {
         assertFalse(controller(null, true).applyLatestAdmissionState(oldCopy(), null));
         assertEquals(1, faces.messages.size());

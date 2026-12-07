@@ -992,7 +992,7 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             Long pageCompany = page.getCreditCompany() != null ? page.getCreditCompany().getId() : null;
             Long pageSchemeId = pageScheme != null ? pageScheme.getId() : null;
             boolean changed = r[10] != page.getPaymentMethod()
-                    || ((Boolean) r[11]) != page.isClaimable()
+                    || Boolean.TRUE.equals(r[11]) != page.isClaimable()
                     || !java.util.Objects.equals(dbCompany, pageCompany)
                     || !java.util.Objects.equals(dbScheme, pageSchemeId);
             if (changed) {
@@ -1012,15 +1012,20 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             page.setFinalBill(b);
         }
         page.setPaymentFinalized(finalized);
-        page.setDischarged((Boolean) r[2]);
+        page.setDischarged(Boolean.TRUE.equals(r[2]));
         page.setDateOfDischarge((Date) r[3]);
         page.setTimeOfDischarge((Date) r[4]);
         page.setPrintingDischargeTime((Date) r[5]);
-        page.setGrantTotal(((Number) r[6]).doubleValue());
-        page.setDiscount(((Number) r[7]).doubleValue());
-        page.setNetTotal(((Number) r[8]).doubleValue());
-        page.setCreditUsedAmount(((Number) r[9]).doubleValue());
+        page.setGrantTotal(num(r[6]));
+        page.setDiscount(num(r[7]));
+        page.setNetTotal(num(r[8]));
+        page.setCreditUsedAmount(num(r[9]));
         return true;
+    }
+
+    /** A NULL column in an old row reads as 0. */
+    private static double num(Object o) {
+        return o instanceof Number ? ((Number) o).doubleValue() : 0.0;
     }
 
     public void updateFirstPatientRoomAdmissionTime() {
