@@ -93,17 +93,27 @@ public class LabTestsByIndividualReportController implements Serializable {
         groups = new ArrayList<>();
         totalCount = 0L;
 
-        if (getFromDate() == null || getToDate() == null) {
+        // Take one copy of the filters. The query and the processed header
+        // both use this copy, so they always match.
+        final Date fd = getFromDate();
+        final Date td = getToDate();
+        final String cb = countBy;
+        final String rt = reportType;
+        final Institution ins = institution;
+        final Institution st = site;
+        final Department dept = department;
+
+        if (fd == null || td == null) {
             JsfUtil.addErrorMessage("Please select the From and To dates.");
             return;
         }
-        if (getFromDate().after(getToDate())) {
+        if (fd.after(td)) {
             JsfUtil.addErrorMessage("The From date must be before the To date.");
             return;
         }
 
-        boolean approved = COUNT_BY_APPROVED.equals(countBy);
-        boolean byTest = REPORT_TYPE_BY_TEST.equals(reportType);
+        boolean approved = COUNT_BY_APPROVED.equals(cb);
+        boolean byTest = REPORT_TYPE_BY_TEST.equals(rt);
 
         String userPath = approved ? "pi.approveUser" : "pi.dataEntryUser";
         String flagPath = approved ? "pi.approved" : "pi.dataEntered";
@@ -121,32 +131,36 @@ public class LabTestsByIndividualReportController implements Serializable {
         jpql.append("FROM PatientInvestigation pi ");
         jpql.append("JOIN ").append(userPath).append(" u ");
         jpql.append("LEFT JOIN u.webUserPerson p ");
+        jpql.append("LEFT JOIN pi.billItem bi ");
+        jpql.append("LEFT JOIN bi.bill b ");
         if (byTest) {
             jpql.append("LEFT JOIN pi.investigation ix ");
         }
         jpql.append("WHERE pi.retired = false ");
         jpql.append("AND (pi.cancelled is null or pi.cancelled = false) ");
+        // A cancelled bill does not mark its investigations cancelled.
+        jpql.append("AND (b is null or b.cancelled = false) ");
         jpql.append("AND ").append(flagPath).append(" = true ");
         jpql.append("AND ").append(datePath).append(" between :fd and :td ");
-        if (department != null) {
+        if (dept != null) {
             jpql.append("AND ").append(deptPath).append(" = :dept ");
-            m.put("dept", department);
+            m.put("dept", dept);
         }
-        if (institution != null) {
+        if (ins != null) {
             jpql.append("AND ").append(deptPath).append(".institution = :ins ");
-            m.put("ins", institution);
+            m.put("ins", ins);
         }
-        if (site != null) {
+        if (st != null) {
             jpql.append("AND ").append(deptPath).append(".site = :site ");
-            m.put("site", site);
+            m.put("site", st);
         }
         jpql.append("GROUP BY u.id, u.name, p.name");
         if (byTest) {
             jpql.append(", ix.code, ix.name");
         }
 
-        m.put("fd", getFromDate());
-        m.put("td", getToDate());
+        m.put("fd", fd);
+        m.put("td", td);
 
         List<LabTestsByIndividualRow> result = (List<LabTestsByIndividualRow>) (List<?>) patientInvestigationFacade
                 .findLightsByJpql(jpql.toString(), m, TemporalType.TIMESTAMP);
@@ -166,25 +180,25 @@ public class LabTestsByIndividualReportController implements Serializable {
                 totalCount += r.getCount();
             }
         }
-        buildGroups();
+        buildGroups(byTest);
 
-        processedCountBy = countBy;
-        processedReportType = reportType;
-        processedFromDate = getFromDate();
-        processedToDate = getToDate();
-        processedInstitution = institution;
-        processedSite = site;
-        processedDepartment = department;
+        processedCountBy = cb;
+        processedReportType = rt;
+        processedFromDate = fd;
+        processedToDate = td;
+        processedInstitution = ins;
+        processedSite = st;
+        processedDepartment = dept;
         processedAt = new Date();
     }
 
-    private void buildGroups() {
+    private void buildGroups(boolean byTest) {
         Map<Long, LabTestsByIndividualGroup> map = new LinkedHashMap<>();
         for (LabTestsByIndividualRow r : rows) {
             LabTestsByIndividualGroup g = map.computeIfAbsent(r.getUserId(),
                     id -> new LabTestsByIndividualGroup(id, r.getUserName(), r.getStaffName()));
             g.addToTotal(r.getCount());
-            if (r.getTestName() != null || r.getTestCode() != null) {
+            if (byTest) {
                 g.getTests().add(r);
             }
         }
@@ -295,7 +309,7 @@ public class LabTestsByIndividualReportController implements Serializable {
             rowIdx++;
 
             List<String> headers = new ArrayList<>();
-            headers.add("No");
+            headers.add(byTestView ? "No" : "Rank");
             headers.add("Staff Name");
             headers.add("User Name");
             if (byTestView) {
@@ -315,7 +329,8 @@ public class LabTestsByIndividualReportController implements Serializable {
                 List<LabTestsByIndividualRow> lines = byTestView ? g.getTests() : null;
                 if (lines == null || lines.isEmpty()) {
                     Row row = sheet.createRow(rowIdx++);
-                    row.createCell(0).setCellValue(no++);
+                    // Summary rows show the shared rank, as on the screen.
+                    row.createCell(0).setCellValue(byTestView ? no++ : g.getRank());
                     row.createCell(1).setCellValue(g.getStaffName() == null ? "" : g.getStaffName());
                     row.createCell(2).setCellValue(g.getUserName() == null ? "" : g.getUserName());
                     row.createCell(colCount - 1).setCellValue(g.getTotal());
@@ -327,7 +342,7 @@ public class LabTestsByIndividualReportController implements Serializable {
                     row.createCell(1).setCellValue(g.getStaffName() == null ? "" : g.getStaffName());
                     row.createCell(2).setCellValue(g.getUserName() == null ? "" : g.getUserName());
                     row.createCell(3).setCellValue(r.getTestCode() == null ? "" : r.getTestCode());
-                    row.createCell(4).setCellValue(r.getTestName() == null ? "" : r.getTestName());
+                    row.createCell(4).setCellValue(r.getTestDisplayName());
                     row.createCell(5).setCellValue(r.getCount() == null ? 0 : r.getCount());
                 }
                 Row sub = sheet.createRow(rowIdx++);

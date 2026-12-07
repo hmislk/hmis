@@ -79,6 +79,17 @@ public class LabTestsByIndividualRow implements Serializable {
         return testName;
     }
 
+    /**
+     * Test name for display; "Unknown test" when the row has neither a test
+     * name nor a test code.
+     */
+    public String getTestDisplayName() {
+        if (testName == null && testCode == null) {
+            return "Unknown test";
+        }
+        return testName == null ? "" : testName;
+    }
+
     public void setTestName(String testName) {
         this.testName = testName;
     }
