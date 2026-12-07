@@ -23,7 +23,7 @@
                                         </h:panelGroup>
                                         <div class="d-grid gap-2">
                                             <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('LabAnalyticsInvestigationList') and userFavoriteReportController.isFavorite('labAnalytics_investigationList')}">
-                                                <p:commandButton ajax="false" class="w-100 ui-button-success" value="Investigation List" action="investigation_counts?faces-redirect=true" />
+                                                <p:commandButton ajax="false" class="w-100 ui-button-success" value="Investigation List" action="#{analyzerInvestigationCountController.navigateToReport()}" />
                                                 <fav:favoriteStar reportKey="labAnalytics_investigationList" label="Investigation List" category="Performance" accordionId="accPanel" />
                                             </h:panelGroup>
                                             <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('LabAnalyticsBillList') and userFavoriteReportController.isFavorite('labAnalytics_billList')}">
@@ -337,7 +337,7 @@
                                                     ajax="false"
                                                     class="w-100 ui-button-success"
                                                     value="Investigation List"
-                                                    action="investigation_counts?faces-redirect=true">
+                                                    action="#{analyzerInvestigationCountController.navigateToReport()}">
                                                 </p:commandButton>
                                                 <fav:favoriteStar reportKey="labAnalytics_investigationList" label="Investigation List" category="Performance" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsInvestigationList')}"/>
                                             </div>

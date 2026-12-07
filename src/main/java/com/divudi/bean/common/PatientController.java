@@ -68,6 +68,8 @@ import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.MembershipService;
 import com.divudi.service.PatientMobileChangeGuard;
+import com.divudi.service.patient.PatientSaveService;
+import com.divudi.service.patient.RetiredPatientException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -139,6 +141,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     FamilyMemberFacade familyMemberFacade;
     @EJB
     private PersonFacade personFacade;
+    @EJB
+    PatientSaveService patientSaveService;
     @EJB
     BillNumberGenerator billNumberBean;
     @EJB
@@ -3957,16 +3961,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreatedAt(Calendar.getInstance().getTime());
             p.getPerson().setCreater(getSessionController().getLoggedUser());
-            if (p.getId() != null) {
-                // Existing patient: the patient is merged below, which cascades a merge, so a
-                // brand-new person still has to be persisted here.
-                getPersonFacade().create(p.getPerson());
-            }
-            // New patient: the person is persisted by the cascade from Patient.person
-            // (cascade = ALL) in the createAndFlush below. Persisting it here too leaves an
-            // unreferenced duplicate PERSON row (#23887).
-        } else {
-            getPersonFacade().edit(p.getPerson());
+            // The person is saved by the shared patient save below (#23887, #26631).
         }
 
         // Save Patient with immediate flush (flushes both Person and Patient)
@@ -3974,12 +3969,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
             p.setCreatedAt(new Date());
             p.setCreater(getSessionController().getLoggedUser());
             p.setCreatedInstitution(getSessionController().getInstitution());
-            getFacade().createAndFlush(p);  // Immediate flush to database
-            JsfUtil.addSuccessMessage("Patient Saved Successfully");
-        } else {
-            getFacade().editAndFlush(p);    // Immediate flush to database
-            JsfUtil.addSuccessMessage("Patient Saved Successfully");
         }
+        try {
+            patientSaveService.saveChecked(p, true);    // Immediate flush to database
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        JsfUtil.addSuccessMessage("Patient Saved Successfully");
         return true;
     }
 
@@ -4112,27 +4109,24 @@ public class PatientController implements Serializable, ControllerWithPatient {
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreatedAt(Calendar.getInstance().getTime());
             p.getPerson().setCreater(getSessionController().getLoggedUser());
-            if (p.getId() != null) {
-                // Existing patient: the patient is merged below, which cascades a merge, so a
-                // brand-new person still has to be persisted here.
-                getPersonFacade().create(p.getPerson());
-            }
-            // New patient: the person is persisted by the cascade from Patient.person
-            // (cascade = ALL) in the createAndFlush below. Persisting it here too leaves an
-            // unreferenced duplicate PERSON row (#23887).
-        } else {
-            getPersonFacade().edit(p.getPerson());
+            // The person is saved by the shared patient save below (#23887, #26631).
         }
 
         // Save Patient with immediate flush (flushes both Person and Patient)
-        if (p.getId() == null) {
+        boolean newPatient = p.getId() == null;
+        if (newPatient) {
             p.setCreatedAt(new Date());
             p.setCreater(getSessionController().getLoggedUser());
             p.setCreatedInstitution(getSessionController().getInstitution());
-            getFacade().createAndFlush(p);  // Immediate flush to database
+        }
+        try {
+            patientSaveService.saveChecked(p, true);    // Immediate flush to database
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (newPatient) {
             JsfUtil.addSuccessMessage("Saved Successfully");
-        } else {
-            getFacade().editAndFlush(p);    // Immediate flush to database
         }
 
         p.setEditingMode(false);

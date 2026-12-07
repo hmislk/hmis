@@ -1,5 +1,7 @@
 package com.divudi.ws.common;
 
+import com.divudi.web.filter.ClientAddress;
+import com.divudi.web.filter.RequestLimiterSettings;
 import com.divudi.bean.common.ApiKeyController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.ApiKeyType;
@@ -10,11 +12,13 @@ import com.divudi.core.entity.ApiKey;
 import com.divudi.core.entity.ConfigOption;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.ConfigOptionFacade;
+import com.divudi.service.AuditService;
 import java.io.StringReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
+import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.UriInfo;
@@ -62,7 +66,15 @@ public class ConfigResource {
     @EJB
     ConfigOptionFacade configOptionFacade;
 
+    @EJB
+    AuditService auditService;
+
+    @Context
+    private HttpServletRequest servletRequest;
+
     private static final Logger LOGGER = Logger.getLogger(ConfigResource.class.getName());
+    /** Same "Trusted Proxy Addresses" option the request limiter uses. */
+    private static final RequestLimiterSettings REQUEST_LIMITER_SETTINGS = new RequestLimiterSettings();
 
     /**
      * Creates a new instance of ConfigResource
@@ -76,10 +88,14 @@ public class ConfigResource {
     public Response setBooleanValue(@PathParam("key") String key,
             @PathParam("value") boolean value,
             @Context HttpHeaders headers) {
-        if (validateConfigKey(headers) == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
+        Map<String, Object> before = currentState(key);
         configOptionApplicationController.setBooleanValueByKey(key, value);
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.afterState(key, storedType(key, "BOOLEAN"), Boolean.toString(value)));
         return successResponse();
     }
 
@@ -89,10 +105,14 @@ public class ConfigResource {
     public Response setLongTextValue(@PathParam("key") String key,
             @PathParam("value") String value,
             @Context HttpHeaders headers) {
-        if (validateConfigKey(headers) == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
+        Map<String, Object> before = currentState(key);
         configOptionApplicationController.setLongTextValueByKey(key, value);
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.afterState(key, storedType(key, "LONG_TEXT"), ConfigApiAudit.storedLongText(value)));
         return successResponse();
     }
 
@@ -102,10 +122,14 @@ public class ConfigResource {
     public Response setIntegerValue(@PathParam("key") String key,
             @PathParam("value") int value,
             @Context HttpHeaders headers) {
-        if (validateConfigKey(headers) == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
+        Map<String, Object> before = currentState(key);
         configOptionApplicationController.setIntegerValueByKey(key, value);
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.afterState(key, storedType(key, "INTEGER"), Integer.toString(value)));
         return successResponse();
     }
 
@@ -131,7 +155,8 @@ public class ConfigResource {
     public Response setShortTextValue(@PathParam("key") String key,
             String requestBody,
             @Context HttpHeaders headers) {
-        if (validateConfigKey(headers) == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
         String value;
@@ -148,7 +173,10 @@ public class ConfigResource {
         } catch (JsonException | IllegalStateException e) {
             return badRequestResponse("Invalid JSON body: " + e.getMessage());
         }
+        Map<String, Object> before = currentState(key);
         configOptionApplicationController.setShortTextValueByKey(key, value);
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.afterState(key, storedType(key, "SHORT_TEXT"), value));
         return successResponse();
     }
 
@@ -169,7 +197,8 @@ public class ConfigResource {
     public Response setDoubleValue(@PathParam("key") String key,
             String requestBody,
             @Context HttpHeaders headers) {
-        if (validateConfigKey(headers) == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
         Double value;
@@ -189,7 +218,10 @@ public class ConfigResource {
         } catch (JsonException | IllegalStateException | NumberFormatException e) {
             return badRequestResponse("Invalid JSON body: " + e.getMessage());
         }
+        Map<String, Object> before = currentState(key);
         configOptionApplicationController.setDoubleValueByKey(key, value);
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.afterState(key, storedType(key, "DOUBLE"), String.valueOf(value)));
         return successResponse();
     }
 
@@ -343,8 +375,8 @@ public class ConfigResource {
     public Response updateConfigOption(@PathParam("key") String key,
             String requestBody,
             @Context HttpHeaders headers) {
-        ApiKey apiKey = validateConfigKey(headers);
-        if (apiKey == null) {
+        WebUser owner = validateConfigKeyOwner(headers);
+        if (owner == null) {
             return unauthorizedResponse();
         }
 
@@ -384,6 +416,8 @@ public class ConfigResource {
         }
 
         String oldValue = option.getOptionValue();
+        Map<String, Object> before = ConfigApiAudit.state(key, scopeName(option),
+                typeName(option), oldValue);
         option.setOptionValue(newValue);
         configOptionFacade.edit(option);
         // Flush the @ApplicationScoped cache so the change is effective immediately.
@@ -392,15 +426,69 @@ public class ConfigResource {
         // Audit trail: who changed which key, from what to what, and when.
         // Fields are CR/LF-stripped so a crafted key/value cannot forge
         // additional log lines.
-        WebUser user = apiKey.getWebUser();
+        WebUser user = owner;
         LOGGER.log(Level.INFO, "CONFIG_UPDATED key=[{0}] oldValue=[{1}] newValue=[{2}] by user=[{3}] at=[{4}]",
                 new Object[]{sanitizeForLog(key),
                     sanitizeForLog(maskSensitiveValue(key, oldValue)),
                     sanitizeForLog(maskSensitiveValue(key, newValue)),
                     sanitizeForLog(user != null ? user.getName() : "unknown"),
                     new java.util.Date()});
+        auditApiChange(owner, key, before,
+                ConfigApiAudit.state(key, scopeName(option), typeName(option), newValue));
 
         return Response.ok(toJson(option).build().toString()).build();
+    }
+
+    /**
+     * Value type of the row after the write. A setter keeps the type of an
+     * existing row, so this can differ from the type of the written value.
+     */
+    private String storedType(String key, String writtenType) {
+        ConfigOption o = configOptionApplicationController.getApplicationOption(key);
+        String t = o == null ? null : typeName(o);
+        return t == null ? writtenType : t;
+    }
+
+    private static String typeName(ConfigOption o) {
+        return o.getValueType() == null ? null : o.getValueType().name();
+    }
+
+    private static String scopeName(ConfigOption o) {
+        return o.getScope() == null ? null : o.getScope().name();
+    }
+
+    /**
+     * Audit state of the cached application option for a key, or null when the
+     * key does not exist yet. Read this before the change: the cached object is
+     * edited in place by the setters.
+     */
+    private Map<String, Object> currentState(String key) {
+        ConfigOption o = configOptionApplicationController.getApplicationOption(key);
+        if (o == null) {
+            return null;
+        }
+        return ConfigApiAudit.state(key, scopeName(o), typeName(o), o.getOptionValue());
+    }
+
+    /**
+     * Writes one audit event for a change made through this API, the same way
+     * the admin page does (AuditService.logAudit). The owner of the Config key
+     * is the user; the address is the real client address (behind a trusted proxy, from X-Real-IP). An
+     * audit failure is logged by AuditService and never undoes or blocks the
+     * change, as in the admin page.
+     */
+    private void auditApiChange(WebUser owner, String key, Map<String, Object> before,
+            Map<String, Object> after) {
+        try {
+            // Only the id is read from the cache; the new value is the one this request wrote.
+            ConfigOption o = configOptionApplicationController.getApplicationOption(key);
+            String ip = ConfigApiAudit.clientIp(servletRequest == null ? null
+                    : ClientAddress.resolve(servletRequest, REQUEST_LIMITER_SETTINGS.get().trustedProxies));
+            auditService.logApiAudit(before, after, owner, ConfigApiAudit.ENTITY_TYPE,
+                    ConfigApiAudit.trigger(before), o == null ? null : o.getId(), ip);
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Failed to record the audit event for a config API change", e);
+        }
     }
 
     /**
@@ -427,6 +515,13 @@ public class ConfigResource {
      * (e.g. a Finance key), so a caller could change a value it could not read
      * back (issue #24198).
      */
+    private WebUser validateConfigKeyOwner(HttpHeaders headers) {
+        String apiKeyValue = headers.getHeaderString("Config");
+        ApiKey apiKey = apiKeyController.findApiKey(apiKeyValue);
+        // The owner is resolved once, here, and used for the audit event.
+        return apiKeyController.resolveConfigKeyOwner(apiKey);
+    }
+
     private ApiKey validateConfigKey(HttpHeaders headers) {
         String apiKeyValue = headers.getHeaderString("Config");
         ApiKey apiKey = apiKeyController.findApiKey(apiKeyValue);
