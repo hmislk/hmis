@@ -2690,6 +2690,24 @@ public class ChannelService {
         return countPaidFees(billIds) > 0;
     }
 
+    /**
+     * Same check, for the booking as it stands now: after a staff reschedule it also
+     * covers the bills of the current (rescheduled-to) bill session.
+     */
+    public boolean isStaffFeePaidForCurrentBooking(Bill bookingBill) {
+        Set<Long> billIds = collectBookingBillIds(bookingBill);
+        if (bookingBill != null) {
+            BillSession current = BillSession.followReschedule(bookingBill.getSingleBillSession());
+            if (current != null && current.getBill() != null && current.getBill() != bookingBill) {
+                billIds.addAll(collectBookingBillIds(current.getBill()));
+            }
+        }
+        if (billIds.isEmpty()) {
+            return false;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
     static Set<Long> collectBookingBillIds(Bill bookingBill) {
         Set<Long> ids = new LinkedHashSet<>();
         if (bookingBill == null) {
@@ -2718,12 +2736,24 @@ public class ChannelService {
     }
 
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
+        // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
+        return cancelBookingBill(bill, bookingDetails, BillSession.followReschedule(bill.getSingleBillSession()));
+    }
+
+    /**
+     * Cancels the booking on the bill session that the caller already validated, so the
+     * checked session and the cancelled session are the same one.
+     */
+    public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails, BillSession currentBs) {
 
         BillSession bs = bill.getSingleBillSession();
+        if (currentBs == null) {
+            currentBs = bs;
+        }
         CancelledBill cb = createCancelBill1(bill);
 
         BillItem cItem = cancelBillItems(bs.getBillItem(), cb);
-        BillSession cbs = cancelBillSession(bs, cb, cItem);
+        BillSession cbs = cancelBillSession(currentBs, cb, cItem);
         bill.setCancelled(true);
         bill.getReferenceBill().setCancelled(true);
 
@@ -2737,10 +2767,24 @@ public class ChannelService {
         getBillFacade().edit(bill.getReferenceBill());
         bs.setReferenceBillSession(cbs);
         billSessionFacade.edit(bs);
+        if (currentBs != bs) {
+            currentBs.setReferenceBillSession(cbs);
+            billSessionFacade.edit(currentBs);
+            if (currentBs.getBill() != null) {
+                if (currentBs.getBill().getCancelledBill() == null) {
+                    currentBs.getBill().setCancelledBill(cb);
+                }
+                currentBs.getBill().setCancelled(true);
+                getBillFacade().edit(currentBs.getBill());
+            }
+        }
 
         cancelOnlineBooking(bill.getReferenceBill().getOnlineBooking());
 
-        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bill.getSingleBillSession().getSessionInstance());
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bs.getSessionInstance());
+        if (currentBs != bs) {
+            fillBillSessionsAndUpdateBookingsCountInSessionInstance(currentBs.getSessionInstance());
+        }
 
         return cbs;
 
