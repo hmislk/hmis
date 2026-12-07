@@ -164,6 +164,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     String selectText = "";
     private String ageText = "";
     private String bhtText = "";
+    // Suggested BHT/OPD-card text at the moment the form loaded it into bhtText.
+    // Compared at save time to detect a real edit by staff. (#22583)
+    private String suggestedBhtAtLoad = "";
     private String patientTabId = "tabNewPt";
     private int patientSearchTab;
     private Patient patient;
@@ -1943,18 +1946,22 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         savePatient();
         savePatientAllergies();
         saveGuardian();
-        // Always reserve the next BHT number from the counter
-        String generatedBht = getInwardBean().getBhtText(getCurrent().getAdmissionType());
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
-        if (bhtCanBeEdited && bhtText != null && !bhtText.trim().isEmpty()
-                && !bhtText.trim().equals(generatedBht)) {
-            // User explicitly overrode the BHT text — keep their value
+        // Compare against the snapshot taken when the form loaded, not a fresh
+        // peek or a drawn number: the counter may have moved on since then, which
+        // would make an untouched field look like a manual override. (#22583)
+        boolean userOverrodeBht = bhtCanBeEdited && bhtText != null && !bhtText.trim().isEmpty()
+                && !bhtText.trim().equals(suggestedBhtAtLoad.trim());
+        if (userOverrodeBht) {
+            // Staff-entered value: do not draw a counter number, do not touch bhtLong.
+            getCurrent().setBhtNo(bhtText);
         } else {
+            String generatedBht = getInwardBean().getBhtText(getCurrent().getAdmissionType()); // mutates, only when it will be used
             bhtText = generatedBht;
-        }
-        getCurrent().setBhtNo(getBhtText());
-        if (getInwardBean().getLastGeneratedBhtLong() != null) {
-            getCurrent().setBhtLong(getInwardBean().getLastGeneratedBhtLong());
+            getCurrent().setBhtNo(getBhtText());
+            if (getInwardBean().getLastGeneratedBhtLong() != null) {
+                getCurrent().setBhtLong(getInwardBean().getLastGeneratedBhtLong());
+            }
         }
 
         if (getCurrent().getId() != null && getCurrent().getId() > 0) {
@@ -2076,18 +2083,22 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         savePatient();
         savePatientAllergies();
         saveGuardian();
-        // Always reserve the next BHT number from the counter
-        String generatedBht = getInwardBean().getBhtText(getCurrent().getAdmissionType());
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
-        if (bhtCanBeEdited && bhtText != null && !bhtText.trim().isEmpty()
-                && !bhtText.trim().equals(generatedBht)) {
-            // User explicitly overrode the BHT text — keep their value
+        // Compare against the snapshot taken when the form loaded, not a fresh
+        // peek or a drawn number: the counter may have moved on since then, which
+        // would make an untouched field look like a manual override. (#22583)
+        boolean userOverrodeBht = bhtCanBeEdited && bhtText != null && !bhtText.trim().isEmpty()
+                && !bhtText.trim().equals(suggestedBhtAtLoad.trim());
+        if (userOverrodeBht) {
+            // Staff-entered value: do not draw a counter number, do not touch bhtLong.
+            getCurrent().setBhtNo(bhtText);
         } else {
+            String generatedBht = getInwardBean().getBhtText(getCurrent().getAdmissionType()); // mutates, only when it will be used
             bhtText = generatedBht;
-        }
-        getCurrent().setBhtNo(getBhtText());
-        if (getInwardBean().getLastGeneratedBhtLong() != null) {
-            getCurrent().setBhtLong(getInwardBean().getLastGeneratedBhtLong());
+            getCurrent().setBhtNo(getBhtText());
+            if (getInwardBean().getLastGeneratedBhtLong() != null) {
+                getCurrent().setBhtLong(getInwardBean().getLastGeneratedBhtLong());
+            }
         }
 
         if (getCurrent().getId() != null && getCurrent().getId() > 0) {
@@ -2342,6 +2353,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
 
         bhtText = getInwardBean().getBhtTextPreview(getCurrent().getAdmissionType());
+        suggestedBhtAtLoad = bhtText;
 
         getPatientRoom().setRoomFacilityCharge(getCurrent().getAdmissionType().getRoomFacilityCharge());
     }
