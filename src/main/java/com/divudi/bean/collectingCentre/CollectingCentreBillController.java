@@ -734,6 +734,23 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         this.bills = bills;
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26631).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     private void savePatient() {
         if (getPatient().getId() == null) {
             getPatient().setPhn(applicationController.createNewPersonalHealthNumber(getSessionController().getInstitution()));
@@ -852,6 +869,13 @@ public class CollectingCentreBillController implements Serializable, ControllerW
             return null;
         }
         if (errorCheck()) {
+            ccBillSettlingStarted.set(false);
+            return "";
+        }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        String retiredRefusal = retiredPatientRefusal(getPatient());
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
             ccBillSettlingStarted.set(false);
             return "";
         }

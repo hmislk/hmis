@@ -27,6 +27,7 @@ import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.ChargeItemTotal;
+import com.divudi.core.data.inward.InwardChargeTypeDisplay;
 import com.divudi.core.data.dataStructure.DepartmentBillItems;
 import com.divudi.core.data.dataStructure.InwardBillItem;
 import com.divudi.core.data.dto.FinalBillPrintRowDTO;
@@ -67,6 +68,7 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.DepartmentFacade;
 import com.divudi.core.facade.ItemFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
+import com.divudi.core.util.InterimBillDiscount;
 import com.divudi.core.facade.PatientItemFacade;
 import com.divudi.core.data.inward.TheatreTransferType;
 import com.divudi.core.entity.inward.PatientTransferRequest;
@@ -77,6 +79,7 @@ import com.divudi.core.facade.ServiceFacade;
 import com.divudi.core.facade.TimedItemFeeFacade;
 import com.divudi.core.util.FinalBillPdfSnapshotCacheEntry;
 import com.divudi.core.util.InpatientPackagePricing;
+import com.divudi.core.util.InwardDiscountableSpread;
 import com.divudi.core.util.InwardVatCalculator;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillTypeAtomic;
@@ -135,6 +138,8 @@ public class BhtSummeryController implements Serializable {
 
     @EJB
     private PatientRoomFacade patientRoomFacade;
+    @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
     @EJB
     private PatientRoomTimedItemChargeFacade patientRoomTimedItemChargeFacade;
     @EJB
@@ -248,6 +253,8 @@ public class BhtSummeryController implements Serializable {
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
+    private static final String INTERIM_DISCOUNT_CHANGED_MESSAGE = "The discount saved at the Interim Bill was changed in another session"
+            + " after this page was opened. Nothing was saved. Open the Final Bill again to see the current discount.";
     private static final String FINAL_BILL_SAVED_ELSEWHERE_MESSAGE = "A final bill is already saved for this admission,"
             + " possibly in another session. Nothing was changed. Open the Interim Bill again to see the current state.";
     private static final String DISCHARGED_ELSEWHERE_MESSAGE = "This admission was already discharged, possibly in another session."
@@ -258,6 +265,8 @@ public class BhtSummeryController implements Serializable {
     private double grantTotal = 0.0;
     private double discount;
     private double billLevelDiscount = 0.0;
+    /** Helper input only: the percentage the user typed; the stored discount is always the amount. */
+    private double billLevelDiscountPercent = 0.0;
     private String discountComment;
     private double itemDiscountTotal = 0.0;
     private double chargeTypeDiscountTotal = 0.0;
@@ -652,6 +661,17 @@ public class BhtSummeryController implements Serializable {
         Map<String, Double> totals = new TreeMap<>();
         if (bill == null || bill.getBillItems() == null) {
             return new ArrayList<>(totals.entrySet());
+        }
+        if (!isBundleGroupedChargeTypesOnFinalBill() && isUseConfiguredChargeTypeOrderAndLabels()) {
+            Map<String, Double> ordered = new java.util.LinkedHashMap<>();
+            for (BillItem bi : getDisplayOrderedBillItems(bill.getBillItems())) {
+                InwardChargeType type = bi.getInwardChargeType();
+                if (type == InwardChargeType.ProfessionalCharge || bi.getAdjustedValue() == 0.0) {
+                    continue;
+                }
+                ordered.merge(getInterimChargeTypeLabel(type), bi.getAdjustedValue(), Double::sum);
+            }
+            return new ArrayList<>(ordered.entrySet());
         }
         if (!isBundleGroupedChargeTypesOnFinalBill()) {
             for (BillItem bi : bill.getBillItems()) {
@@ -3096,6 +3116,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientRoom(PatientRoom patientRoom) {
+        if (refuseRoomStepAfterFinalBill("change the room")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3134,6 +3157,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (refuseRoomStepAfterFinalBill("change the room charges")) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3418,10 +3444,17 @@ public class BhtSummeryController implements Serializable {
         // The transaction commits before the lock is released (FinalBillLockBean).
         FinalBillSaveRollbackState rollbackState = new FinalBillSaveRollbackState(getCurrent(), getPatientEncounter(), originalBill);
         boolean saved;
+        final boolean[] interimDiscountStale = {false};
         try {
             saved = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
                 rollbackState.markLocked(committedFinalBillSaves);
                 if (getCurrent().getId() != null || (!creatingNewVersion && isFinalizedInDatabase())) {
+                    return false;
+                }
+                // A discount saved at the Interim Bill in another session after this page was
+                // opened is not on this page, so the bill would miss it: refuse and ask for a reload.
+                if (interimDiscountChangedElsewhere()) {
+                    interimDiscountStale[0] = true;
                     return false;
                 }
                 // The original bill is saved under the same lock, after the check, so a
@@ -3482,6 +3515,10 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         if (!saved) {
+            if (interimDiscountStale[0]) {
+                JsfUtil.addErrorMessage(INTERIM_DISCOUNT_CHANGED_MESSAGE);
+                return;
+            }
             JsfUtil.addErrorMessage(getCurrent().getId() != null ? "This Final Bill is already saved" : PAYMENT_FINALIZED_MESSAGE);
             return;
         }
@@ -4684,6 +4721,53 @@ public class BhtSummeryController implements Serializable {
     }
 
     /**
+     * Refuses a room step when the final bill is saved, with the same message the room change pages show. The admission is reloaded after a refusal.
+     */
+    private boolean refuseRoomStepAfterFinalBill(String step) {
+        if (!admissionFinalBillCheck.refuseAfterFinalBill(patientEncounter, step)) {
+            return false;
+        }
+        try {
+            showAdmissionRoomsReadOnly(freshAdmission(patientEncounter));
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
+            // Never leave the lists null: the getters would recalculate and save rooms.
+            clearRoomListsKeepAdmission();
+        }
+        return true;
+    }
+
+    /**
+     * Empties the timeline cache and the room lists but keeps the selected admission.
+     * The lists are never null, because their getters would then recalculate and save rooms.
+     */
+    public void clearRoomListsKeepAdmission() {
+        invalidateUnifiedGanttBarsCache();
+        childPatientEncouters = new ArrayList<>();
+        patientRooms = new ArrayList<>();
+    }
+
+    /**
+     * Shows the given admission with its child encounters and rooms read from the
+     * database. Read-only: recalculateTables() would run setPatientRoomData(), which
+     * saves PatientRoom rows, so a refused room step must use this instead. The room
+     * list is never left null, because its getter would then recalculate and save.
+     */
+    public void showAdmissionRoomsReadOnly(PatientEncounter admission) {
+        invalidateUnifiedGanttBarsCache();
+        patientEncounter = admission;
+        if (admission == null) {
+            childPatientEncouters = new ArrayList<>();
+            patientRooms = new ArrayList<>();
+            return;
+        }
+        childPatientEncouters = getInwardBean().fetchChildPatientEncounter(admission);
+        List<PatientRoom> rooms = getInwardBean().fetchPatientRoomAll(admission, childPatientEncouters);
+        patientRooms = rooms != null ? rooms : new ArrayList<>();
+    }
+
+    /**
      * Compares the page's admission with the database so a page opened before
      * a change in another session stops instead of acting on old values
      * (#26394 item 3). A New Version page has the same values as the database,
@@ -4772,8 +4856,15 @@ public class BhtSummeryController implements Serializable {
         }
 
         // Charges before VAT: the VAT row falls as the discount rises.
-        if (discount > chargesTotalBeforeVat()) {
+        if (InterimBillDiscount.exceedsCharges(discount, chargesTotalBeforeVat())) {
             JsfUtil.addErrorMessage("Total discount (" + discount + ") exceeds total charges (" + chargesTotalBeforeVat() + ")");
+            return true;
+        }
+
+        // The bill-level discount falls only on discountable charge types (#26527).
+        if (billLevelDiscountExceedsDiscountable()) {
+            JsfUtil.addErrorMessage("Bill level discount (" + billLevelDiscount
+                    + ") is more than the charges that allow discount (" + discountableNetOf(getChargeItemTotals()).doubleValue() + ")");
             return true;
         }
 
@@ -4847,6 +4938,9 @@ public class BhtSummeryController implements Serializable {
         getIntrimPrintController().getCurrentBill().setTotal(grantTotal);
         getIntrimPrintController().getCurrentBill().setPaidAmount(paid);
         getIntrimPrintController().getCurrentBill().setAdjustedTotal(grantTotal);
+        // Interim discount (#26526): createTables() has just read it fresh from the admission.
+        // The section shows the whole discount (item + charge type + bill level), so Net Total and Due match the screen.
+        getIntrimPrintController().setInterimDiscount(isInterimDiscountEntryAllowed() && billLevelDiscount > 0 ? discount : 0);
 
         for (ChargeItemTotal cit : chargeItemTotals) {
             // Outside Charge items folded into this category's total are
@@ -5076,7 +5170,7 @@ public class BhtSummeryController implements Serializable {
         createTables();
 
         calculateDiscount();
-        updateTotal();
+        recalculateTotalsAndSplitAfterDiscount();
         // The original bill is saved at Settle / Save Provisional Bill (ensureOriginalBillSaved),
         // not when the page opens: opening it in two sessions saved two original bills (#25822).
         // errorCheck() still runs here so the cashier sees the same warnings on opening.
@@ -5085,6 +5179,19 @@ public class BhtSummeryController implements Serializable {
         refreshFinalBillPdfSnapshot();
         return "inward_bill_final?faces-redirect=true";
 
+    }
+
+    /**
+     * Run after calculateDiscount() has changed the item discounts: rechecks the kept
+     * interim discount against them, recounts the totals, and rebuilds the credit
+     * company split from the final figures. The split built earlier in createTables()
+     * used the discount as it stood before this step, so it is stale (#26526).
+     */
+    void recalculateTotalsAndSplitAfterDiscount() {
+        creatingNewVersion = false;
+        dropInterimDiscountIfAboveCharges();
+        updateTotal();
+        rebuildCreditCompanyAllocations();
     }
 
     private void saveBill() {
@@ -5121,7 +5228,11 @@ public class BhtSummeryController implements Serializable {
         getFinalBillLockBean().withFinalBillVersionLock(patientEncounter, () -> {
             int versionSerial = getBillNumberBean().computeNextFinalBillVersionSerial(patientEncounter);
             getCurrent().setFinalBillVersionSerial(versionSerial);
-            getCurrent().setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
+            boolean sharedFinalNumber = configOptionApplicationController.getBooleanValueByKey("Inward Final Bill - Number Without Department Code and Shared Serial", false);
+            String finalNumber = sharedFinalNumber
+                    ? getBillNumberBean().sharedInwardFinalBillNumberGeneratorInNewTransaction()
+                    : getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(patientEncounter.getDepartment(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL);
+            getCurrent().setDeptId(finalNumber + "/" + versionSerial);
             getCurrent().setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(patientEncounter.getInstitution(), BillType.InwardFinalBill, BillClassType.BilledBill, BillNumberSuffix.INWFINAL) + "/" + versionSerial);
 
             if (getCurrent().getId() == null) {
@@ -5717,6 +5828,9 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
+        // Interim discount (#26526): makeNull() cleared it; read it back from the admission.
+        restoreInterimDiscount();
+
         if (childPatientEncouters == null || childPatientEncouters.isEmpty()) {
             childPatientEncouters = getInwardBean().fetchChildPatientEncounter(getPatientEncounter());
         }
@@ -5748,6 +5862,8 @@ public class BhtSummeryController implements Serializable {
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
         createChargeItemTotals();
+        // Before updateTotal(): the saved snapshot and the credit allocations must not use a rejected discount.
+        dropInterimDiscountIfAboveCharges();
         updateTotal();
 
         if (patientEncounter != null && patientEncounter.getDateOfDischarge() != null) {
@@ -5875,6 +5991,7 @@ public class BhtSummeryController implements Serializable {
         chargeItemTotals = null;
         packageAllocationsOfRows = null;
         billLevelDiscount = 0;
+        billLevelDiscountPercent = 0;
         discountComment = null;
         itemDiscountTotal = 0;
         chargeTypeDiscountTotal = 0;
@@ -6537,8 +6654,9 @@ public class BhtSummeryController implements Serializable {
      * are not taxed.</li>
      * <li>VAT is calculated after discounts: the base is the row net (total
      * less item and charge-type discounts) less the row's share of the
-     * bill-level discount. That one discount is spread over all rows (taxed or
-     * not, never the VAT row) in proportion to each row's net; a row's share falls
+     * bill-level discount. That one discount is spread over all rows of discountable
+     * charge types (taxed or not, never the VAT row; a type that is not discountable
+     * gets no share, #26527) in proportion to each row's net; a row's share falls
      * on its taxable part only: share &times; (net - own-VAT items) / net. The base never
      * goes below 0.</li>
      * <li>Items that already carry their own VAT (service items, and staff
@@ -6569,18 +6687,10 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
-        // Sum of the nets of every non-VAT row (taxed or not): the divisor for
-        // spreading the bill-level discount (rule 2).
-        BigDecimal sumOfNets = BigDecimal.ZERO;
-        for (ChargeItemTotal row : rows) {
-            if (row.getInwardChargeType() == InwardChargeType.ComputedVAT) {
-                continue;
-            }
-            BigDecimal rowNet = rowNetForVat(row);
-            if (rowNet.signum() > 0) {
-                sumOfNets = sumOfNets.add(rowNet);
-            }
-        }
+        // Sum of the nets of every discountable non-VAT row (taxed or not): the
+        // divisor for spreading the bill-level discount (rule 2). A charge type
+        // that is not discountable gets no share (#26527).
+        BigDecimal sumOfNets = discountableNetOf(rows);
         BigDecimal billDiscountExact = BigDecimal.valueOf(billLevelDiscount);
 
         Map<InwardChargeType, Double> packageAllocations = null;
@@ -6608,7 +6718,8 @@ public class BhtSummeryController implements Serializable {
                 }
             }
             // The share uses the row's full net, not the reduced base.
-            BigDecimal share = InwardVatCalculator.billDiscountShare(billDiscountExact, net, sumOfNets);
+            BigDecimal share = InwardDiscountableSpread.share(billDiscountExact, net,
+                    configOptionApplicationController.isInwardChargeTypeDiscountable(type), sumOfNets);
             BigDecimal base = InwardVatCalculator.taxableBase(net, BigDecimal.valueOf(row.getOwnVatItemsAmount()), share);
             vatSumExact = vatSumExact.add(InwardVatCalculator.vatOnBase(base, rate));
         }
@@ -6635,6 +6746,26 @@ public class BhtSummeryController implements Serializable {
     }
 
     /**
+     * Sum of the nets (above zero) of the rows whose charge type is discountable,
+     * never counting the VAT row: the most a bill-level discount may be (#26527).
+     */
+    private BigDecimal discountableNetOf(List<ChargeItemTotal> rows) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (rows == null) {
+            return sum;
+        }
+        for (ChargeItemTotal row : rows) {
+            InwardChargeType type = row.getInwardChargeType();
+            if (type == InwardChargeType.ComputedVAT) {
+                continue;
+            }
+            sum = sum.add(InwardDiscountableSpread.eligibleNet(rowNetForVat(row),
+                    configOptionApplicationController.isInwardChargeTypeDiscountable(type)));
+        }
+        return sum;
+    }
+
+    /**
      * Row net used by the VAT: total less item and charge-type discounts. Built
      * from decimal operands so 1.15 - 0.10 is exactly 1.05, not 1.0499999999999998.
      */
@@ -6658,6 +6789,13 @@ public class BhtSummeryController implements Serializable {
             }
         }
         return grantTotal - vatRowTotal;
+    }
+
+    /** Reloads the paid totals from the payments in the database. */
+    void refreshPaidFromDatabase() {
+        paidByPatient = getInwardBean().getPaidByPatientValue(getPatientEncounter());
+        paidByCompany = getInwardBean().getPaidByCompanyValue(getPatientEncounter());
+        paid = paidByPatient + paidByCompany;
     }
 
     /**
@@ -6698,6 +6836,14 @@ public class BhtSummeryController implements Serializable {
 
     public double getBillLevelDiscount() {
         return billLevelDiscount;
+    }
+
+    public double getBillLevelDiscountPercent() {
+        return billLevelDiscountPercent;
+    }
+
+    public void setBillLevelDiscountPercent(double billLevelDiscountPercent) {
+        this.billLevelDiscountPercent = billLevelDiscountPercent;
     }
 
     public void setBillLevelDiscount(double billLevelDiscount) {
@@ -7395,10 +7541,217 @@ public class BhtSummeryController implements Serializable {
         changed = true;
     }
 
+    /**
+     * True when the Interim Bill may take a discount: the option is on and the
+     * admission has no final bill yet. Default of the option is off, so the
+     * Interim Bill then behaves as before (issue #26526).
+     */
+    public boolean isInterimDiscountEntryAllowed() {
+        return patientEncounter != null
+                && patientEncounter.getId() != null
+                && !patientEncounter.isPaymentFinalized()
+                && configOptionApplicationController.getBooleanValueByKey(InterimBillDiscount.OPTION_KEY, false);
+    }
+
+    /**
+     * Puts the discount kept on the admission back into the page, so that
+     * recalculating or opening the Final Bill does not lose it. Does nothing
+     * when the option is off or a final bill exists.
+     */
+    private void restoreInterimDiscount() {
+        if (!isInterimDiscountEntryAllowed()) {
+            return;
+        }
+        // Read the two columns fresh from the database: another session may have saved a
+        // discount with a JPQL update, which does not refresh the in-memory admission.
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        List<Object[]> rows = getPatientEncounterFacade().findObjectArrayByJpql(
+                "select pe.interimBillDiscount, pe.interimDiscountComment from PatientEncounter pe where pe.id = :id",
+                params, null);
+        if (rows != null && !rows.isEmpty()) {
+            Object[] row = rows.get(0);
+            patientEncounter.setInterimBillDiscount((Double) row[0]);
+            patientEncounter.setInterimDiscountComment((String) row[1]);
+        }
+        billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+        discountComment = patientEncounter.getInterimDiscountComment();
+        interimDiscountAtOpen = billLevelDiscount;
+        interimDiscountCommentAtOpen = patientEncounter.getInterimDiscountComment();
+    }
+
+    /** The interim discount this page loaded from the admission; compared with the database at settle. */
+    private double interimDiscountAtOpen = 0.0;
+
+    /** The interim discount comment this page loaded from the admission; compared with the database at settle. */
+    private String interimDiscountCommentAtOpen;
+
+    /**
+     * True when the discount saved on the admission is no longer the one this page
+     * loaded, i.e. another session saved a new one. Reads the database fresh; call it
+     * under the per-admission final bill lock. Always false when the option is off or
+     * a final bill exists (the discount is then not read from the admission).
+     */
+    boolean interimDiscountChangedElsewhere() {
+        if (!isInterimDiscountEntryAllowed()) {
+            return false;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        List<Object[]> rows = getPatientEncounterFacade().findObjectArrayByJpql(
+                "select pe.interimBillDiscount, pe.interimDiscountComment from PatientEncounter pe where pe.id = :id", params, null);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Object saved = rows.get(0)[0];
+        double savedAmount = InterimBillDiscount.amountOrZero(saved instanceof Double ? (Double) saved : null);
+        Object savedComment = rows.get(0)[1];
+        return Math.abs(savedAmount - interimDiscountAtOpen) > 0.005
+                || !java.util.Objects.equals(savedComment instanceof String ? (String) savedComment : null,
+                        interimDiscountCommentAtOpen);
+    }
+
+    /**
+     * If the charges fell below the kept discount, the discount is not applied and the user is told.
+     * The test uses the current item and charge-type discounts and the 26527 limit (the
+     * charges that allow discount), so it must run after every step that changes them
+     * and before the totals are saved.
+     */
+    private void dropInterimDiscountIfAboveCharges() {
+        if (billLevelDiscount <= 0 || !isInterimDiscountEntryAllowed()) {
+            return;
+        }
+        // Totals now, from the rows as they stand (item discounts may have just changed), with the
+        // same total the settle uses (the adjusted one when "Allow Final Bill Total Without Restrictions" is on).
+        recalculateAfterBillLevelDiscountChange();
+        if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
+                billLevelDiscount, chargesTotalBeforeVat())
+                || billLevelDiscountExceedsDiscountable()) {
+            billLevelDiscount = 0;
+            JsfUtil.addErrorMessage("The discount saved at the Interim Bill is more than the charges now, so it is not applied."
+                    + " Enter the discount again.");
+            recalculateAfterBillLevelDiscountChange();
+        }
+    }
+
+    /**
+     * Interim Bill page: saves the bill level discount (an amount) and its
+     * comment on the admission. Writes only these two columns, so a stale copy
+     * of the admission cannot undo other changes. The Final Bill reads them back.
+     */
+    public void saveInterimDiscount() {
+        if (!isInterimDiscountEntryAllowed()) {
+            JsfUtil.addErrorMessage("A discount cannot be saved at the Interim Bill for this admission.");
+            return;
+        }
+        if (billLevelDiscount < 0) {
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            JsfUtil.addErrorMessage("Bill level discount cannot be negative");
+            return;
+        }
+        // Money precision: the amount is kept at 2 decimals, the same as the settle check uses.
+        billLevelDiscount = InterimBillDiscount.roundToCents(billLevelDiscount);
+        if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
+                billLevelDiscount, chargesTotalBeforeVat())) {
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            JsfUtil.addErrorMessage("Total discount cannot exceed total charges");
+            return;
+        }
+        // The discount falls only on the charge types that allow discount (#26527).
+        if (billLevelDiscountExceedsDiscountable()) {
+            JsfUtil.addErrorMessage("Bill level discount cannot be more than the charges that allow discount ("
+                    + discountableNetOf(getChargeItemTotals()).doubleValue() + "). Charge types that do not allow discount get no discount.");
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            return;
+        }
+        Double toStore = InterimBillDiscount.amountToStore(billLevelDiscount);
+        String comment = InterimBillDiscount.cleanComment(discountComment);
+        // A null is written as a literal, not bound, so the update does not depend on how a null parameter is typed.
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", patientEncounter.getId());
+        StringBuilder set = new StringBuilder("update PatientEncounter pe set pe.interimBillDiscount = ");
+        if (toStore == null) {
+            set.append("null");
+        } else {
+            set.append(":amount");
+            params.put("amount", toStore);
+        }
+        set.append(", pe.interimDiscountComment = ");
+        if (comment == null) {
+            set.append("null");
+        } else {
+            set.append(":comment");
+            params.put("comment", comment);
+        }
+        set.append(" where pe.id = :id");
+        // The finalized check and the write run under the per-admission lock that the Final Bill save
+        // takes, so a Final Bill cannot be saved between them.
+        final String updateJpql = set.toString();
+        Boolean written = getFinalBillLockBean().withFinalBillVersionLock(patientEncounter, () -> {
+            if (isFinalizedInDatabase()) {
+                return false;
+            }
+            patientEncounterFacade.updateByJpql(updateJpql, params);
+            patientEncounter.setInterimBillDiscount(toStore);
+            patientEncounter.setInterimDiscountComment(comment);
+            discountComment = comment;
+            interimDiscountAtOpen = InterimBillDiscount.amountOrZero(toStore);
+            interimDiscountCommentAtOpen = comment;
+            // Payments may have been taken by another session since this page loaded; the due below must use them.
+            refreshPaidFromDatabase();
+            recalculateAfterBillLevelDiscountChange();
+            rebuildCreditCompanyAllocations();
+            // The saved snapshot (amount due) follows the new discount: no bill is created here, so nothing else
+            // refreshes it. Written inside the lock, so it commits before the lock is released.
+            persistLastProcessingSnapshot();
+            return true;
+        });
+        if (!Boolean.TRUE.equals(written)) {
+            billLevelDiscount = InterimBillDiscount.amountOrZero(patientEncounter.getInterimBillDiscount());
+            JsfUtil.addErrorMessage(FINAL_BILL_SAVED_ELSEWHERE_MESSAGE);
+            return;
+        }
+        JsfUtil.addSuccessMessage("Discount saved on the admission. The Final Bill will keep it.");
+    }
+
+    private boolean billLevelDiscountExceedsDiscountable() {
+        return InwardDiscountableSpread.exceedsDiscountableNet(
+                BigDecimal.valueOf(billLevelDiscount), discountableNetOf(getChargeItemTotals()));
+    }
+
+    /**
+     * The user typed a percentage: it becomes an amount, the percentage of the
+     * net of the charge types that allow discount (after item and charge-type
+     * discounts, before VAT), rounded to 2 decimals. Then the normal amount
+     * checks run on that amount (#26527).
+     */
+    public void listnerDiscountPercentChanged() {
+        if (billLevelDiscountPercent < 0 || billLevelDiscountPercent > 100) {
+            billLevelDiscountPercent = 0;
+            billLevelDiscount = 0;
+            JsfUtil.addErrorMessage("Bill level discount percentage must be from 0 to 100");
+        } else {
+            billLevelDiscount = InwardDiscountableSpread.percentToAmount(billLevelDiscountPercent,
+                    discountableNetOf(getChargeItemTotals())).doubleValue();
+        }
+        listnerDiscontAmmountChanged();
+    }
+
+    /** The user typed an amount: the helper percentage no longer matches, so it is cleared. */
+    public void listnerDiscountAmountTyped() {
+        billLevelDiscountPercent = 0;
+        listnerDiscontAmmountChanged();
+    }
+
     public void listnerDiscontAmmountChanged() {
         if (billLevelDiscount < 0) {
             billLevelDiscount = 0;
             JsfUtil.addErrorMessage("Bill level discount cannot be negative");
+        }
+        if (billLevelDiscountExceedsDiscountable()) {
+            JsfUtil.addErrorMessage("Bill level discount cannot be more than the charges that allow discount ("
+                    + discountableNetOf(getChargeItemTotals()).doubleValue() + "). Charge types that do not allow discount get no discount.");
+            billLevelDiscount = 0;
         }
         // Compared with the charges before VAT: the VAT row moves with the
         // discount, so it must not decide whether the discount is too large.
@@ -7421,6 +7774,97 @@ public class BhtSummeryController implements Serializable {
 
     public String getChargeTypeLabel(com.divudi.core.data.inward.InwardChargeType type) {
         return configOptionApplicationController.getInwardChargeTypeLabel(type);
+    }
+
+    /**
+     * Opt-in key for the configured Final Bill Order and labels on the
+     * ungrouped final bill prints, the Custom 2 / Custom 3 totals and the
+     * interim bill. Off by default: every method below then returns what the
+     * page showed before.
+     */
+    public static final String USE_CONFIGURED_CHARGE_TYPE_ORDER_KEY
+            = "Inward Final and Interim Bill - Use Configured Charge Type Order and Labels";
+
+    public boolean isUseConfiguredChargeTypeOrderAndLabels() {
+        Boolean on = configOptionApplicationController.getBooleanValueByKey(USE_CONFIGURED_CHARGE_TYPE_ORDER_KEY, false);
+        return on != null && on;
+    }
+
+    /**
+     * Bill items for display. Key off: the same list, untouched. Key on: a new
+     * list in the configured Final Bill Order. Stored rows and values do not change.
+     */
+    public List<BillItem> getDisplayOrderedBillItems(List<BillItem> items) {
+        if (items == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return items;
+        }
+        return InwardChargeTypeDisplay.orderRows(items, BillItem::getInwardChargeType,
+                configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+    }
+
+    /**
+     * Charge rows of the interim screen for display. Key off: the live list.
+     * Key on: a new list in the configured Final Bill Order (same row objects).
+     */
+    public List<ChargeItemTotal> getDisplayOrderedChargeItemTotals() {
+        List<ChargeItemTotal> rows = getChargeItemTotals();
+        if (rows == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return rows;
+        }
+        // The same ordered list must come back on every request. The table sorts its
+        // value list in place when a column header is clicked; a fresh list per request
+        // would drop that sort. Rebuild only when a source row (same objects, same
+        // order) or a configured order value changes.
+        List<ChargeItemTotal> sourceSnapshot = new ArrayList<>(rows);
+        List<Integer> orderSignature = new ArrayList<>(sourceSnapshot.size());
+        for (ChargeItemTotal row : sourceSnapshot) {
+            orderSignature.add(row.getInwardChargeType() == null ? null
+                    : configOptionApplicationController.getInwardChargeTypeFinalBillOrderIfSet(row.getInwardChargeType()));
+        }
+        boolean sameRows = displayOrderedSource != null
+                && displayOrderedSource.size() == sourceSnapshot.size();
+        for (int i = 0; sameRows && i < sourceSnapshot.size(); i++) {
+            sameRows = displayOrderedSource.get(i) == sourceSnapshot.get(i);
+        }
+        if (displayOrderedChargeItemTotals == null || !sameRows
+                || !orderSignature.equals(displayOrderedSignature)) {
+            displayOrderedChargeItemTotals = InwardChargeTypeDisplay.orderRows(rows, ChargeItemTotal::getInwardChargeType,
+                    configOptionApplicationController::getInwardChargeTypeFinalBillOrderIfSet);
+            displayOrderedSource = sourceSnapshot;
+            displayOrderedSignature = orderSignature;
+        }
+        return displayOrderedChargeItemTotals;
+    }
+
+    private transient List<ChargeItemTotal> displayOrderedChargeItemTotals;
+    /** Source rows, in order, that the cached list was built from. */
+    private transient List<ChargeItemTotal> displayOrderedSource;
+    /** Configured order value of each source row when the cached list was built. */
+    private transient List<Integer> displayOrderedSignature;
+
+    /**
+     * Charge type name for the final and interim bill prints. Key off: the
+     * enum's name, as the prints always showed. Key on: the custom label, then the "Name For" value, else that name.
+     */
+    public String getChargeTypeDisplayName(InwardChargeType type) {
+        if (type == null) {
+            return null;
+        }
+        if (!isUseConfiguredChargeTypeOrderAndLabels()) {
+            return type.getName();
+        }
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, type.getName());
+    }
+
+    /**
+     * Charge type label for the interim screen and the totals panels. Key off:
+     * the label as before. Key on: the custom label, then the "Name For" value, else the same label as off.
+     */
+    public String getInterimChargeTypeLabel(InwardChargeType type) {
+        if (type == null || !isUseConfiguredChargeTypeOrderAndLabels()) {
+            return type == null ? null : getChargeTypeLabel(type);
+        }
+        return configOptionApplicationController.getInwardChargeTypeConfiguredLabel(type, getChargeTypeLabel(type));
     }
 
     /**

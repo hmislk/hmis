@@ -477,7 +477,7 @@ public class WholesaleSaleNativeSqlController implements Serializable, Controlle
         String minimumBillValueNotice = applySchemeMinimumBillValue();
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             billSettlingStarted = false;
-            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+            JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
             return null;
         }
@@ -493,7 +493,11 @@ public class WholesaleSaleNativeSqlController implements Serializable, Controlle
         }
 
         // Save or update the patient record
-        savePatientIfNeeded();
+        // Stop before any write when the patient was merged or retired after it was selected (#26631)
+        if (!savePatientIfNeeded()) {
+            billSettlingStarted = false;
+            return null;
+        }
 
         // Build pre-bill and sale bill (replicates the two-bill structure of the old flow)
         PreBill preBillEntity = buildPreBill();
@@ -531,10 +535,11 @@ public class WholesaleSaleNativeSqlController implements Serializable, Controlle
         return null;
     }
 
-    private void savePatientIfNeeded() {
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    private boolean savePatientIfNeeded() {
         try {
             if (patient == null) {
-                return;
+                return true;
             }
             if (patient.getPerson() != null) {
                 patient.setMobileNumberStringTransient(patient.getMobileNumberStringTransient());
@@ -545,6 +550,11 @@ public class WholesaleSaleNativeSqlController implements Serializable, Controlle
                 // Persisting the person separately wrote a second, unreferenced PERSON row (#23900).
                 patientFacade.create(patient);
             } else {
+                String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, patient);
+                if (refusal != null) {
+                    JsfUtil.addErrorMessage(refusal);
+                    return false;
+                }
                 if (patient.getPerson() != null) {
                     personFacade.edit(patient.getPerson());
                 }
@@ -553,6 +563,7 @@ public class WholesaleSaleNativeSqlController implements Serializable, Controlle
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Could not save patient", e);
         }
+        return true;
     }
 
     private PreBill buildPreBill() {

@@ -65,6 +65,7 @@ import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.service.BillService;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 import java.io.Serializable;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -400,6 +401,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     }
 
     public void calculateTotals() {
+        if (!schemeDiscountWithheld && isFlatRateBill()) {
+            flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPreBill().getPaymentScheme(), getPreBill().getPaymentMethod());
+        }
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -439,6 +443,14 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
 
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
+
+    // True when the scheme of the pre-bill discounts by its flat rate ranges (#26591).
+    private boolean isFlatRateBill() {
+        return getPreBill().getPaymentScheme() != null
+                && flatRateDiscountService.isFlatRateApplied(getPreBill().getPaymentScheme());
+    }
 
     /**
      * When the bill gross is below the scheme minimum bill value the bill has no discount at all: not
@@ -486,6 +498,12 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
 //            }
 //        }
 //
+        // FLAT RATE SCHEME (#26591): the rate depends on the bill total, so it is put on all lines with the totals.
+        if (isFlatRateBill()) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
+
         //PAYMENTSCHEME DISCOUNT
 
         if (getPreBill().getPaymentScheme() != null && discountAllowed) {
@@ -1456,6 +1474,12 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     }
 
     public double checkAndUpdateBalance() {
+        // A flat rate can change when the totals are worked out again, so do that before the payment is
+        // compared with the net total (#26591). Other schemes are worked out at the end, as before.
+        boolean totalsFirst = isFlatRateBill();
+        if (totalsFirst) {
+            updateTotals();
+        }
 
         // Ensure Patient reference is managed in current UnitOfWork to avoid EclipseLink-6004
         try {
@@ -1584,7 +1608,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
             }
         }
 
-        updateTotals();
+        if (!totalsFirst) {
+            updateTotals();
+        }
         return balance;
     }
 
@@ -1597,6 +1623,10 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
     private String applySchemeMinimumBillValue() {
         boolean withheldBefore = schemeDiscountWithheld;
         schemeDiscountWithheld = false;
+        if (isFlatRateBill()) {
+            // The rate of a flat rate scheme is final at Settle (#26591).
+            calculateAllRates();
+        }
         if (getPreBill().getPaymentScheme() == null
                 || !DiscountSchemeValidationService.isBelowMinimumBillValue(getPreBill().getPaymentScheme(), getPreBill().getTotal())) {
             if (withheldBefore) {
@@ -1641,7 +1671,7 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         }
         String minimumBillValueNotice = applySchemeMinimumBillValue();
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
-            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+            JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
             return null;
         }

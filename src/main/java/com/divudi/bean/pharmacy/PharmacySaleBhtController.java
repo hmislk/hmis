@@ -395,8 +395,8 @@ public class PharmacySaleBhtController implements Serializable {
             JsfUtil.addErrorMessage("Cannot issue medicines: nursing discharge has already been confirmed for this patient.");
             return;
         }
-        if (patientEncounter.isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
+        if (inwardBean.refuseChargesOnLatestState(patientEncounter)) {
+            patientEncounter = inwardBean.reloadAdmission(patientEncounter);
             return;
         }
         if (hasAllergyConflicts(getPreBill().getBillItems())) {
@@ -1912,13 +1912,8 @@ public class PharmacySaleBhtController implements Serializable {
             return true;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return true;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return true;
         }
         for (BillItem bi : getPreBill().getBillItems()) {

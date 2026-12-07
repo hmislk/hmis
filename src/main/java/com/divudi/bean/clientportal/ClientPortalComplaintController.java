@@ -43,6 +43,7 @@ public class ClientPortalComplaintController implements Serializable {
     /** Person of the portal account in the session, or null when not logged in. */
     private Long sessionPersonId() {
         if (!clientPortalSessionController.isLoggedIn()
+                || !clientPortalSessionController.isApproved()
                 || clientPortalSessionController.getLoggedInAccount().getPerson() == null) {
             return null;
         }
@@ -79,7 +80,9 @@ public class ClientPortalComplaintController implements Serializable {
         }
         ExternalContext ec = fc.getExternalContext();
         try {
-            ec.redirect(ec.getRequestContextPath() + "/faces/client_portal/login.xhtml");
+            // A patient who waits for approval goes to the home page, which shows the status.
+            String target = clientPortalSessionController.isLoggedIn() ? "home" : "login";
+            ec.redirect(ec.getRequestContextPath() + "/faces/client_portal/" + target + ".xhtml");
         } catch (IOException e) {
             JsfUtil.addErrorMessage("Please log in again.");
         }

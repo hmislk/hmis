@@ -643,6 +643,7 @@ public class UserPrivilageController implements Serializable {
         new DefaultTreeNode(new PrivilegeHolder(Privileges.AdminInactivePatients, "Manage Inactive Patients"), adminNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MergePatients, "Merge Patients"), adminNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.ClientPortalCreateAccount, "Create Client Portal Account"), adminNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.ClientPortalApproveRegistrations, "Approve Client Portal Registrations"), adminNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.ManageCreditCompany, "Manage Credit Companies"), adminNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.AdminFilterWithoutDepartment, "Filter Without Department"), adminNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.ReversePharmacyBhtIssue, "Reverse Pharmacy BHT Issue"), adminNode);
@@ -663,6 +664,9 @@ public class UserPrivilageController implements Serializable {
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipDiscountManagement, "Membership Discount Management"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipAdministration, "Membership Administration"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyRatesManage, "Loyalty Points - Set Earning Rates"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPatientMobileChange, "Change mobile number of a patient with loyalty points"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPointsCorrect, "Loyalty Points - Correct Patient Points"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPointsReport, "Loyalty Points - Ledger and Balance Report"), membershipNode);
         TreeNode otherNode = new DefaultTreeNode(new PrivilegeHolder(null, "Other"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipSchemes, "Membership Schemes"), otherNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MemberShipInwardMemberShip, "Inward Membership Menu"), otherNode);

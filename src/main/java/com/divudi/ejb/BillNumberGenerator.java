@@ -36,6 +36,7 @@ import com.divudi.core.facade.UserPreferenceFacade;
 import com.divudi.core.entity.UserPreference;
 import java.text.DecimalFormat;
 import java.time.Month;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
@@ -2947,6 +2948,67 @@ public class BillNumberGenerator {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public String departmentBillNumberGeneratorInNewTransaction(Department dep, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
         return departmentBillNumberGenerator(dep, billType, billClassType, billNumberSuffix);
+    }
+
+    /**
+     * Inward final bill number without a department code, from ONE counter
+     * shared by all admitting departments: "INWFINAL/serial". The counter row
+     * has no department, institution or toDepartment. On first use it starts
+     * at the highest per-department INWFINAL counter, so no printed number
+     * repeats. The caller adds the version suffix.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public synchronized String sharedInwardFinalBillNumberGeneratorInNewTransaction() {
+        String sql = "SELECT b FROM BillNumber b where b.retired=false"
+                + " and b.billType=:bTp and b.billClassType=:bcl and b.billTypeAtomic=:bta"
+                + " and b.department is null and b.institution is null and b.toDepartment is null";
+        HashMap<String, Object> hm = new HashMap<>();
+        hm.put("bTp", BillType.InwardFinalBill);
+        hm.put("bcl", BillClassType.BilledBill);
+        hm.put("bta", BillTypeAtomic.INWARD_FINAL_BILL);
+        BillNumber billNumber = billNumberFacade.findFreshByJpql(sql, hm);
+        if (billNumber == null) {
+            billNumber = new BillNumber();
+            billNumber.setBillType(BillType.InwardFinalBill);
+            billNumber.setBillClassType(BillClassType.BilledBill);
+            billNumber.setBillTypeAtomic(BillTypeAtomic.INWARD_FINAL_BILL);
+            String seedSql = "SELECT b.lastBillNumber FROM BillNumber b where b.retired=false"
+                    + " and b.billType=:bTp and b.billClassType=:bcl and b.department is not null";
+            HashMap<String, Object> sm = new HashMap<>();
+            sm.put("bTp", BillType.InwardFinalBill);
+            sm.put("bcl", BillClassType.BilledBill);
+            List<?> existing = billNumberFacade.findLightsByJpqlStrict(seedSql, sm);
+            List<Long> values = new ArrayList<>();
+            if (existing != null) {
+                for (Object o : existing) {
+                    values.add((Long) o);
+                }
+            }
+            billNumber.setLastBillNumber(seedForSharedInwardFinalCounter(values));
+            billNumberFacade.createAndFlush(billNumber);
+        }
+        long next = (billNumber.getLastBillNumber() == null ? 0L : billNumber.getLastBillNumber()) + 1;
+        billNumber.setLastBillNumber(next);
+        billNumberFacade.editAndFlush(billNumber);
+        return formatSharedInwardFinalBillNumber(next, getBillNumberDelimiter());
+    }
+
+    /** Highest of the given per-department counters; 0 when none. */
+    static long seedForSharedInwardFinalCounter(List<Long> departmentCounters) {
+        long max = 0L;
+        if (departmentCounters != null) {
+            for (Long v : departmentCounters) {
+                if (v != null && v > max) {
+                    max = v;
+                }
+            }
+        }
+        return max;
+    }
+
+    /** "INWFINAL" + delimiter + serial, no department code. */
+    static String formatSharedInwardFinalBillNumber(long serial, String delimiter) {
+        return BillNumberSuffix.INWFINAL + delimiter + serial;
     }
 
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)

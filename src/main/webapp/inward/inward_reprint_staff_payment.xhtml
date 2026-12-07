@@ -31,7 +31,7 @@
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false) and webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
                                         type="button"
                                         onclick="PF('inwardDoctorPaymentReprintConfigDialog').show();" />
-                                    <p:commandButton
+                                    <p:commandButton title="Open the cancellation page for this payment"
                                         ajax="false" 
                                         class="ui-button-danger" 
                                         icon="fas fa-ban" 
@@ -97,7 +97,7 @@
                             </div>
                         </div>
                         <p:panel header="Bill Fee Details" class="my-2">
-                            <p:dataTable value="#{inwardSearch.billItems}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
+                            <p:dataTable id="dtReprintBillFees" value="#{inwardSearch.billItems}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
                                 <p:column headerText="Bill No">
                                     <h:outputLabel value="#{bip21.bill.deptId}" />
                                 </p:column>
@@ -125,7 +125,7 @@
                 </h:form>
 
                 <h:form rendered="#{!configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment - Show Bill Format Tabs and Paper Settings', false)}">
-                    <p:commandButton icon="fas fa-print"
+                    <p:commandButton id="btnPrintVoucher" icon="fas fa-print"
                                      class="ui-button-info my-2"
                                      title="Print the payment voucher"
                                      value="Print">
@@ -145,6 +145,12 @@
                         <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor payment bill is a five five paper.', false)}">
                             <bi:staff_payment_five_five_paper_with_headings duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                         </h:panelGroup>
+                        <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor payment bill is a five five pre-printed paper.', false)}">
+                            <bi:inward_staff_payment_five_five_voucher prePrinted="true" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor payment bill is a five five blank paper.', false)}">
+                            <bi:inward_staff_payment_five_five_voucher prePrinted="false" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                        </h:panelGroup>
 
                     </h:panelGroup>
                     
@@ -155,7 +161,7 @@
                     <p:tabView id="tvBillFormats" dynamic="false">
 
                         <p:tab title="Detailed">
-                            <p:commandButton
+                            <p:commandButton title="Print the detailed voucher"
                                 id="btnPrintDetailed"
                                 value="Print Detailed"
                                 class="ui-button-info mb-3"
@@ -172,6 +178,12 @@
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five', false)}">
                                     <bi:staff_payment_five_five_paper_with_headings hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
                                 </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
+                                    <bi:inward_staff_payment_five_five_voucher prePrinted="true" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
+                                    <bi:inward_staff_payment_five_five_voucher prePrinted="false" duplicate="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" />
+                                </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                     <bic:staff_payment_pos_detailed controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
                                 </h:panelGroup>
@@ -179,7 +191,7 @@
                         </p:tab>
 
                         <p:tab title="Summarised">
-                            <p:commandButton
+                            <p:commandButton title="Print the summarised voucher"
                                 id="btnPrintSummarised"
                                 value="Print Summarised"
                                 class="ui-button-warning mb-3"
@@ -196,6 +208,12 @@
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five', false)}">
                                     <bic:staff_payment_five_five_summarised hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
+                                    <bi:inward_staff_payment_five_five_summarised prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
+                                    <bi:inward_staff_payment_five_five_summarised prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                     <bic:staff_payment_pos_summarised controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
@@ -203,7 +221,7 @@
                         </p:tab>
 
                         <p:tab title="Summary">
-                            <p:commandButton
+                            <p:commandButton title="Print the summary voucher"
                                 id="btnPrintSummary"
                                 value="Print Summary"
                                 class="ui-button-help mb-3"
@@ -220,6 +238,12 @@
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five', false)}">
                                     <bic:staff_payment_five_five_summary hideHeaderConfigKey="Hide the Header Details on the Inward Doctor Payment 5x5 Bill" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
+                                    <bi:inward_staff_payment_five_five_summary prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
+                                    <bi:inward_staff_payment_five_five_summary prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
+                                </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                     <bic:staff_payment_pos_summary controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" patientFeesLabel="Inpatient Professional Fees" />
                                 </h:panelGroup>
@@ -227,10 +251,10 @@
                         </p:tab>
 
                         <p:tab title="Individual">
-                            <p:commandButton
+                            <p:commandButton title="Print one voucher for each BHT"
                                 id="btnPrintIndividual"
                                 value="Print Individual"
-                                class="ui-button-danger mb-3"
+                                class="ui-button-secondary mb-3"
                                 icon="fas fa-print"
                                 ajax="false"
                                 action="#" >
@@ -243,6 +267,12 @@
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five', false)}">
                                     <bic:staff_payment_individual_five_five controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed', false)}">
+                                    <bi:inward_staff_payment_individual_five_five prePrinted="true" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is Five Five Blank', false)}">
+                                    <bi:inward_staff_payment_individual_five_five prePrinted="false" controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
                                 </h:panelGroup>
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Doctor Payment Tabs - Paper is POS', false)}">
                                     <bic:staff_payment_individual_pos controller="#{inwardSearch}" bill="#{inwardSearch.bill}" dup="true" />
@@ -281,6 +311,20 @@
                             </div>
                             <div class="mb-3">
                                 <p:selectBooleanCheckbox
+                                    id="inwardDocPayFiveFivePrePrinted"
+                                    value="#{pharmacyConfigController.inwardDoctorPaymentTabsFiveFivePrePrintedPaper}" />
+                                <p:outputLabel for="inwardDocPayFiveFivePrePrinted" value="5x5 Pre-Printed Paper Format" class="ms-2" />
+                                <small class="form-text text-muted d-block">No header is printed. Printing starts at the top offset below.</small>
+                            </div>
+                            <div class="mb-3">
+                                <p:selectBooleanCheckbox
+                                    id="inwardDocPayFiveFiveBlank"
+                                    value="#{pharmacyConfigController.inwardDoctorPaymentTabsFiveFiveBlankPaper}" />
+                                <p:outputLabel for="inwardDocPayFiveFiveBlank" value="5x5 Blank Paper Format" class="ms-2" />
+                                <small class="form-text text-muted d-block">The header is printed.</small>
+                            </div>
+                            <div class="mb-3">
+                                <p:selectBooleanCheckbox
                                     id="inwardDocPayPos"
                                     value="#{pharmacyConfigController.inwardDoctorPaymentTabsPosPaper}" />
                                 <p:outputLabel for="inwardDocPayPos" value="POS Paper Format" class="ms-2" />
@@ -299,10 +343,26 @@
                                 <p:outputLabel for="inwardDocPayHideFiveFiveHeader" value="Hide 5x5 Header" class="ms-2" />
                                 <small class="form-text text-muted d-block">Hide the Header Details on the Inward Doctor Payment 5x5 Bill</small>
                             </div>
+                            <div class="mb-3">
+                                <p:outputLabel for="inwardDocPayFiveFiveTopOffset" value="5x5 Pre-Printed Top Offset" />
+                                <p:inputText
+                                    id="inwardDocPayFiveFiveTopOffset"
+                                    value="#{pharmacyConfigController.inwardFiveFiveTopOffsetSetting}"
+                                    class="w-100" />
+                                <small class="form-text text-muted d-block">Length in in, mm or cm, for example 2.5cm. Used on the 5x5 pre-printed paper.</small>
+                            </div>
+                            <div class="mb-3">
+                                <p:outputLabel for="inwardDocPayFiveFiveSignatureSpace" value="5x5 Signature Space" />
+                                <p:inputText
+                                    id="inwardDocPayFiveFiveSignatureSpace"
+                                    value="#{pharmacyConfigController.inwardFiveFiveSignatureSpaceSetting}"
+                                    class="w-100" />
+                                <small class="form-text text-muted d-block">Space above the signature lines on the 5x5 pre-printed and blank papers, for example 2cm.</small>
+                            </div>
                         </h:panelGroup>
                         <p:messages id="inwardDoctorPaymentReprintConfigMessages" showDetail="true" closable="true" />
                         <div class="d-flex gap-2">
-                            <p:commandButton
+                            <p:commandButton title="Save the paper settings"
                                 value="Apply &amp; Close"
                                 icon="fas fa-save"
                                 class="ui-button-success"
