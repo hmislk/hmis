@@ -392,6 +392,19 @@ public class PatientMergeServiceTest {
         inject(service, "patientEncounterFacade", encounters);
         inject(service, "patientInvestigationFacade", investigations);
         inject(service, "patientMergeRecordFacade", records);
+        inject(service, "patientDepositFacade", new com.divudi.core.facade.PatientDepositFacade() {
+            @Override
+            public List<com.divudi.core.entity.PatientDeposit> findByJpqlWithLock(String jpql,
+                    Map<String, Object> parameters, LockModeType mode) {
+                return new ArrayList<>();
+            }
+        });
+        inject(service, "patientDepositService", new com.divudi.service.PatientDepositService() {
+            @Override
+            public boolean isDepartmentSpecificDeposits() {
+                return true;
+            }
+        });
         inject(service, "personFacade", new PersonFacade() {
             @Override
             public void edit(Person p) {

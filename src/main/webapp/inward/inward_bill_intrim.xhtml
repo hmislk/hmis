@@ -299,6 +299,30 @@
                                         </h:panelGroup>
 
 
+                                        <h:panelGroup id="interimDiscountEntry" layout="block" class="card p-3 mb-2"
+                                                      rendered="#{bhtSummeryController.interimDiscountEntryAllowed}">
+                                            <h:panelGrid columns="2" class="w-100">
+                                                <p:outputLabel for="interimBillLevelDiscountInput" value="Discount (amount)"/>
+                                                <p:inputText id="interimBillLevelDiscountInput" autocomplete="off" styleClass="text-end"
+                                                             title="Discount in amount. The Final Bill keeps it."
+                                                             value="#{bhtSummeryController.billLevelDiscount}"/>
+                                                <p:outputLabel for="interimDiscountCommentInput" value="Discount Comment"/>
+                                                <p:inputTextarea id="interimDiscountCommentInput" rows="2" cols="30" maxlength="500"
+                                                                 title="Reason for the discount or who approved it"
+                                                                 placeholder="Reason / approved by"
+                                                                 value="#{bhtSummeryController.discountComment}"/>
+                                            </h:panelGrid>
+                                            <small class="text-muted">Click Save Discount to keep it. A value that is not saved is not kept.</small>
+                                            <div class="d-flex justify-content-end mt-2">
+                                                <p:commandButton id="saveInterimDiscountButton"
+                                                                 ajax="false"
+                                                                 value="Save Discount"
+                                                                 icon="fas fa-save"
+                                                                 styleClass="ui-button-success"
+                                                                 action="#{bhtSummeryController.saveInterimDiscount()}"/>
+                                            </div>
+                                        </h:panelGroup>
+
                                         <div class="card p-4">
                                             <h:panelGrid columns="3" columnClasses="text-muted,text-muted text-center,text-end"
                                                          rendered="#{webUserController.hasPrivilege('ShowServiceCharges')}" style="font-size: 16px;">

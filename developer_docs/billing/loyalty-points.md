@@ -56,6 +56,10 @@ Business rules for loyalty points (issue #25848). Config key: `Loyalty Points - 
 - An unmerge moves each recorded row together with the rows on the kept patient that reverse it. The balance check counts these rows too. So a bill earned by the merged-away patient and cancelled after the merge goes back with its cancel row, and the kept patient is not changed by that bill.
 - When the database stops an earn, a take-back or a give-back because of a deadlock or lock wait, the step runs once more in a new transaction, after the bill save has returned (also the give-back after a failed save). A second failure shows "the points need a check". The next bills of a batch still earn.
 - A cancel or a return gives back spent points to the patient that holds the redeem row of the paid bill.
+- Patient deposit: a merge adds the deposit balance of the merged-away patient to the kept patient. With the setting "Patient Deposits are Department Specific" on, it goes to the kept patient's row of the same department; the row is created when none exists. With the setting off, it goes to the kept patient's first deposit row. A row with no balance does not move.
+- Each deposit move writes a history row on both deposit rows (type Patient Deposit Transfer, no bill) and one affected record of the merge.
+- An unmerge moves each recorded amount back, with a history row on both rows. It is refused, with no change, when a kept patient's row holds less than the moved amount. Add the deposit back, then unmerge again.
+- An unmerge is also refused, with no change, when the kept patient was merged away later (unmerge the later merge first) or a recorded history row is missing.
 
 ## Privileges
 - `LoyaltyRatesManage`: set earning rates.

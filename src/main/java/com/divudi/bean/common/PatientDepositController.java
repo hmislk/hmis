@@ -630,7 +630,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd.balance from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -658,7 +658,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -698,7 +698,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -778,10 +778,11 @@ public class PatientDepositController implements Serializable, ControllerWithPat
                 + "pdh.createdAt, "
                 + "pdh.transactionValue, "
                 + "pdh.historyType, "
-                + "CONCAT(pdh.bill.paymentMethod, ''), "
-                + "pdh.bill.billTypeAtomic, "
-                + "pdh.bill.deptId) "
+                + "CONCAT(b.paymentMethod, ''), "
+                + "b.billTypeAtomic, "
+                + "b.deptId) "
                 + "FROM PatientDepositHistory pdh "
+                + "LEFT JOIN pdh.bill b "
                 + "WHERE pdh.patientDeposit.id = :pd "
                 + "AND pdh.retired = :ret "
                 + "ORDER BY pdh.id DESC";
@@ -790,6 +791,11 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         m.put("ret", false);
 
         latestPatientDepositHistoryDto = (List<PatientDepositHistoryDto>) patientDepositHistoryFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP, 10);
+        if (latestPatientDepositHistoryDto != null) {
+            for (PatientDepositHistoryDto row : latestPatientDepositHistoryDto) {
+                row.fillTypeLabelFromHistoryType();
+            }
+        }
     }
 
     public void refreshLatestTransactions() {
