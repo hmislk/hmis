@@ -833,6 +833,13 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             return;
         }
 
+        // Before any write, and before the automatic claimable marking below: the page's copy
+        // can be older than the database. Keep the final bill and discharge state, and refuse
+        // a payment change after the final bill (#26407).
+        if (getCurrent().getId() != null && !applyLatestAdmissionState(getCurrent(), paymentScheme)) {
+            return;
+        }
+
         if (getCurrent().getPaymentMethod() == PaymentMethod.Credit && getCurrent().getCreditCompany() == null) {
             JsfUtil.addErrorMessage("Please add a credit company before saving a Credit admission");
             return;
@@ -883,12 +890,6 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         }
         // Apply patient name capitalization based on configuration settings
         //patientController.applyPatientNameCapitalization(getCurrent().getPatient());
-
-        // Before any write: the page's copy can be older than the database. Keep the final bill
-        // and discharge state, and refuse a payment change after the final bill (#26407).
-        if (getCurrent().getId() != null && !applyLatestAdmissionState(getCurrent(), paymentScheme)) {
-            return;
-        }
 
         // Before any write: the patient may have been merged after it was selected (#26631).
         String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getCurrent().getPatient());
@@ -991,14 +992,21 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             Long dbScheme = (Long) r[13];
             Long pageCompany = page.getCreditCompany() != null ? page.getCreditCompany().getId() : null;
             Long pageSchemeId = pageScheme != null ? pageScheme.getId() : null;
+            // With no stored scheme, setCurrent() fills the patient's membership scheme. That
+            // is not a change by the user, and the stored (empty) scheme is kept.
+            boolean schemeAutoFilled = dbScheme == null && pageSchemeId != null
+                    && java.util.Objects.equals(pageSchemeId, membershipSchemeId(page));
             boolean changed = r[10] != page.getPaymentMethod()
                     || Boolean.TRUE.equals(r[11]) != page.isClaimable()
                     || !java.util.Objects.equals(dbCompany, pageCompany)
-                    || !java.util.Objects.equals(dbScheme, pageSchemeId);
+                    || (!schemeAutoFilled && !java.util.Objects.equals(dbScheme, pageSchemeId));
             if (changed) {
                 String who = AdmissionStateMessages.preferName((String) r[15], (String) r[16]);
                 JsfUtil.addErrorMessage(AdmissionFinalBillCheck.message(who, (Date) r[14], "change the payment details"));
                 return false;
+            }
+            if (schemeAutoFilled) {
+                paymentScheme = null;
             }
         }
         Long dbFinalBillId = (Long) r[1];
@@ -1021,6 +1029,16 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         page.setNetTotal(num(r[8]));
         page.setCreditUsedAmount(num(r[9]));
         return true;
+    }
+
+    /** The id of the payment scheme that setCurrent() fills from the patient's membership, or null. */
+    private static Long membershipSchemeId(Admission page) {
+        if (page.getPatient() == null || page.getPatient().getPerson() == null
+                || page.getPatient().getPerson().getMembershipScheme() == null
+                || page.getPatient().getPerson().getMembershipScheme().getPaymentScheme() == null) {
+            return null;
+        }
+        return page.getPatient().getPerson().getMembershipScheme().getPaymentScheme().getId();
     }
 
     /** A NULL column in an old row reads as 0. */

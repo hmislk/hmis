@@ -109,6 +109,32 @@ public class BhtEditAdmissionFinalBillStateTest {
     }
 
     @Test
+    void autoFilledMembershipSchemeIsNotAPaymentChange() {
+        com.divudi.core.entity.PaymentScheme ms = new com.divudi.core.entity.PaymentScheme();
+        ms.setId(9L);
+        com.divudi.core.entity.membership.MembershipScheme m = new com.divudi.core.entity.membership.MembershipScheme();
+        m.setPaymentScheme(ms);
+        com.divudi.core.entity.Person person = new com.divudi.core.entity.Person();
+        person.setMembershipScheme(m);
+        com.divudi.core.entity.Patient patient = new com.divudi.core.entity.Patient();
+        patient.setPerson(person);
+        Admission a = oldCopy();
+        a.setPatient(patient);
+        BhtEditController c = controller(row(true), false);
+        c.setCurrent(a); // stored scheme empty, so the membership scheme is filled
+        assertTrue(c.applyLatestAdmissionState(a, ms));
+        assertNull(c.getPaymentScheme());
+        assertTrue(faces.messages.isEmpty());
+    }
+
+    @Test
+    void userChosenSchemeAfterFinalBillIsRefused() {
+        com.divudi.core.entity.PaymentScheme other = new com.divudi.core.entity.PaymentScheme();
+        other.setId(10L);
+        assertFalse(controller(row(true), false).applyLatestAdmissionState(oldCopy(), other));
+    }
+
+    @Test
     void nullColumnsInAnOldRowDoNotFail() {
         Object[] r = row(true);
         r[2] = null;
