@@ -5,7 +5,9 @@
  * no border, sans-serif 12px, pure black, no capital-letter transform.
  * The layout does not change. Label, colon and value columns get fixed widths and long values wrap,
  * so a value no longer runs into the next label.
- * Compact for one 5x5 page: body 11px, headings 12px, line height 1.1, small row spacing (content about 3.2in).
+ * Full printable area of the 5x5 page: body 12px, headings 13px, line height 1.15. Patient details stack in one
+ * column (no wrapped names). The bill is 4.8in high including the top offset; free height is shared between
+ * the sections, so the content fills the page and never spills to a second page.
  * Used only when the paper type is pre-printed (class appointmentLq50). A4 and blank paper are not changed.
  */
 .appointmentLq50 {
@@ -32,14 +34,14 @@
     display: inline !important;
     margin: 0 !important;
     padding: 0 !important;
-    font-size: 11px !important;
-    line-height: 1.1 !important;
+    font-size: 12px !important;
+    line-height: 1.15 !important;
 }
 
 .appointmentLq50 th,
 .appointmentLq50 td {
-    font-size: 11px !important;
-    line-height: 1.1 !important;
+    font-size: 12px !important;
+    line-height: 1.15 !important;
     padding: 0 2px !important;
     vertical-align: top;
     text-align: left;
@@ -51,35 +53,34 @@
 /* Section headings */
 .appointmentLq50 .text-center[style*="bold"],
 .appointmentLq50 .text-center[style*="bold"] label {
-    font-size: 12px !important;
-    line-height: 1.1 !important;
+    font-size: 13px !important;
+    line-height: 1.15 !important;
 }
 
 /* Label, colon, value */
-.appointmentLq50 th { width: 34%; }
+.appointmentLq50 th { width: 36%; }
 .appointmentLq50 td:nth-child(2) { width: 12px; font-size: 0 !important; padding: 0 !important; text-align: center; }
-.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: 11px; }
-.appointmentLq50 .col-6 table th { width: 38%; }
+.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: 12px; }
+.appointmentLq50 .col-6 table th { width: 36%; }
 
 .appointmentLq50 .col-6 {
     padding-left: 2px;
     padding-right: 2px;
 }
 
-/* "Powered by" line: sans-serif, black, 11px, centred, as the other 5x5 lines */
+/* "Powered by" line: sans-serif, black, 12px, centred, as the other 5x5 lines */
 .appointmentLq50 .poweredByLq50,
 .appointmentLq50 .poweredByLq50 label {
     justify-content: center;
     text-align: center;
-    font-size: 11px !important;
-    line-height: 1.1 !important;
+    font-size: 12px !important;
+    line-height: 1.15 !important;
 }
 
 @media print {
     .appointmentLq50 {
         position: relative !important;
         width: 5in !important;
-        height: auto !important;
         min-height: 0 !important;
         box-sizing: border-box;
         margin: 0 !important;
@@ -87,8 +88,13 @@
         padding-right: 0.25cm !important;
         padding-bottom: 0 !important;
         border: none !important;
-        font-size: 11px !important;
-        line-height: 1.1;
+        font-size: 12px !important;
+        line-height: 1.15;
+        /* Fixed height with the top offset inside (border-box): the free height goes to the section gaps */
+        height: 4.8in !important;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
         /* No page break before or after the bill */
         page-break-before: avoid !important;
         page-break-after: avoid !important;
@@ -99,12 +105,33 @@
         --bs-gutter-x: 0;
     }
 
-    /* Tight space between the three sections */
-    .appointmentLq50 .my-2,
+    /* The content row fills the height; auto margins on the section titles share the free height */
+    .appointmentLq50 > .row {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+
+    .appointmentLq50 .col-6 {
+        flex: 0 0 100% !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
     .appointmentLq50 .my-3,
-    .appointmentLq50 .mt-3 {
-        margin-top: 4px !important;
+    .appointmentLq50 .my-3 ~ .my-3 {
+        margin-top: auto !important;
         margin-bottom: 1px !important;
+    }
+
+    .appointmentLq50 .poweredByLq50 {
+        margin-top: auto !important;
+        padding-top: 4px;
+    }
+
+    .appointmentLq50 .my-2 {
+        margin: 0 0 1px 0 !important;
     }
 
     .appointmentLq50 .d-flex {
