@@ -2,6 +2,15 @@
 
 This document lists the configuration options used in the application and their purpose.
 
+## Pharmacy Sale for Cashier Token Board Without Login
+
+Issue number is in the pull request. Security note: the board then shows token numbers and status to anyone who can reach the server address. Set it only for a hospital that accepts this.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Pharmacy Sale for Cashier Token Display - Open Without Login` | Boolean (application scope) | `false` | When `true`, the Sale for Cashier token board page shows today's tokens of one department to a visitor who is not logged in. The board shows token number and status only. Patient name, bill number and bill value are never shown without login. When `false`, nothing changes. A logged-in user always sees the board of the department chosen at login. |
+| `Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login` | Number (application scope) | `0` | The id of the one department whose tokens the board shows without login. `0`, an unknown id or a retired department shows an empty board. The visitor cannot choose another department. |
+
 ## Pharmacy Transfer Issue
 
 | Key                                                              | Type      | Default | Description                                                                                             |
