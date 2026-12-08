@@ -1,5 +1,6 @@
 package com.divudi.bean.common;
 
+import com.divudi.bean.cashTransaction.DrawerController;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillFinanceType;
 import com.divudi.core.data.BillType;
@@ -8,7 +9,9 @@ import com.divudi.core.data.PaymentCategory;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Payment;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,5 +59,39 @@ public class OpdBillPaymentAtomicTypeTest {
         assertEquals("cheque-ref", payment.getChequeRefNo());
         assertEquals(chequeDate, payment.getChequeDate());
         assertEquals("note", payment.getComments());
+    }
+
+    @Test
+    public void receiptPaymentUpdatesTheDrawerExactlyOnce() {
+        List<Payment> applied = new ArrayList<>();
+        BillController controller = new BillController();
+        controller.drawerController = new DrawerController() {
+            @Override
+            public void updateDrawerForIns(Payment payment) {
+                applied.add(payment);
+            }
+        };
+        Payment payment = new Payment();
+
+        controller.updateDrawerForReceipt(payment);
+
+        assertEquals(1, applied.size());
+        assertSame(payment, applied.get(0));
+    }
+
+    @Test
+    public void noPaymentLeavesTheDrawerAlone() {
+        List<Payment> applied = new ArrayList<>();
+        BillController controller = new BillController();
+        controller.drawerController = new DrawerController() {
+            @Override
+            public void updateDrawerForIns(Payment payment) {
+                applied.add(payment);
+            }
+        };
+
+        controller.updateDrawerForReceipt(null);
+
+        assertEquals(0, applied.size());
     }
 }

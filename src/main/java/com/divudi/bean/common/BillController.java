@@ -414,6 +414,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         if (p != null) {
             copyPaymentReferences(temp, p);
             getPaymentFacade().edit(p);
+            updateDrawerForReceipt(p);
         }
 
         String sql = "Select bi From BillItem bi where bi.retired=false and bi.bill.id=" + opdBill.getId();
@@ -435,6 +436,14 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // Controller createPayment() makes the Payment row only; the cash drawer is updated here, once (#26340).
+    void updateDrawerForReceipt(Payment payment) {
+        if (payment == null) {
+            return;
+        }
+        drawerController.updateDrawerForIns(payment);
     }
 
     // The receipt bill holds the bank, card and cheque details; the Payment row needs them too (#26340).
