@@ -1,7 +1,7 @@
 /*
  * Inward combined payment receipt on 5x5 pre-printed paper, print properties for the Epson LQ50.
  * Same print properties as inward_appointment_lq50.css and inward_five_five_lq50.css:
- * 5in wide, 0.4cm left and 0.25cm right padding, no border, sans-serif, pure black.
+ * 5in wide, 10mm left and right padding, no border, sans-serif, pure black.
  * The layout does not change: patient grid, payments table, total, footnote.
  * Body 12px. The paper has the hospital header printed on it, so no header is printed;
  * printing starts below the top offset (padding-top on the element).
@@ -127,8 +127,8 @@
         min-height: 0 !important;
         box-sizing: border-box;
         margin: 0 !important;
-        padding-left: 0.4cm !important;
-        padding-right: 0.25cm !important;
+        padding-left: 10mm !important;
+        padding-right: 10mm !important;
         padding-bottom: 0 !important;
         border: none !important;
         page-break-before: avoid !important;
