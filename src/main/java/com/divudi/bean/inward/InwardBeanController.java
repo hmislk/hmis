@@ -2671,10 +2671,12 @@ public class InwardBeanController implements Serializable {
         Object[] r = readAdmissionState(
                 "select pe.paymentFinalized, fb.id, fb.createdAt, p.name, u.name,"
                 + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge,"
-                + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge"
+                + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
                 + " from PatientEncounter pe left join pe.finalBill fb"
                 + " left join fb.creater u left join u.webUserPerson p"
                 + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
                 + " where pe.id = :id", encounter.getId());
         if (r == null) {
             return true;
@@ -2686,6 +2688,11 @@ public class InwardBeanController implements Serializable {
         }
         if (Boolean.TRUE.equals(r[5])) {
             JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[6] != null ? (Date) r[6] : (Date) r[7]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[11])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[15],
+                    AdmissionStateMessages.preferName((String) r[13], (String) r[14]), (Date) r[12], "add charges"));
             return true;
         }
         if (Boolean.TRUE.equals(r[8])) {
@@ -2708,9 +2715,12 @@ public class InwardBeanController implements Serializable {
             return false;
         }
         Object[] r = readAdmissionState(
-                "select pe.paymentFinalized, fb.createdAt, p.name, u.name"
+                "select pe.paymentFinalized, fb.createdAt, p.name, u.name,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
                 + " from PatientEncounter pe left join pe.finalBill fb"
                 + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
                 + " where pe.id = :id", encounter.getId());
         if (r == null) {
             return true;
@@ -2718,6 +2728,11 @@ public class InwardBeanController implements Serializable {
         if (Boolean.TRUE.equals(r[0])) {
             String who = AdmissionStateMessages.preferName((String) r[2], (String) r[3]);
             JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[1], "change charges"));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[4])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[8],
+                    AdmissionStateMessages.preferName((String) r[6], (String) r[7]), (Date) r[5], "change charges"));
             return true;
         }
         return false;
