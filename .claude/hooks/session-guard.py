@@ -396,8 +396,9 @@ def check_pr_merge(rest, env, cwd, repo=None):
 
 # A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
 # of a line of a PR comment or review body. Leading quote or emphasis marks are allowed.
-REV_OK = re.compile(r"^\s*(?:[>*_`]+\s*)*REV OK\s+([0-9a-fA-F]{10,40})\b\s*[—–-]+\s*[^\s—–-]", re.M)
-REV_CHG = re.compile(r"^\s*(?:[>*_`]+\s*)*REV CHG\b", re.M)
+# Only spaces and tabs between the fields: the member name must be on the same line.
+REV_OK = re.compile(r"^[ \t]*(?:[>*_`]+[ \t]*)*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–-]+[ \t]*[^\s—–-]", re.M)
+REV_CHG = re.compile(r"^[ \t]*(?:[>*_`]+[ \t]*)*REV CHG\b", re.M)
 MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
                 "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
 
@@ -407,8 +408,7 @@ def rev_events(data):
     out = []
     for key, tkey in (("comments", "createdAt"), ("reviews", "submittedAt")):
         items = data.get(key)
-        if items is None:
-            continue
+        # A missing or null list is unreadable, not empty: a REV CHG in it could be missed.
         if not isinstance(items, list):
             raise Deny(MSG_REV_READ)
         for it in items:
@@ -417,9 +417,14 @@ def rev_events(data):
             body, when = it.get("body") or "", it.get(tkey) or ""
             if not isinstance(body, str) or not isinstance(when, str):
                 raise Deny(MSG_REV_READ)
-            for m in REV_OK.finditer(body):
-                out.append((when, "ok", m.group(1).lower()))
-            if REV_CHG.search(body):
+            oks = [m.group(1).lower() for m in REV_OK.finditer(body)]
+            chg = bool(REV_CHG.search(body))
+            # A REV line without a time cannot be ordered, so it cannot be trusted.
+            if (oks or chg) and not when:
+                raise Deny(MSG_REV_READ)
+            for sha in oks:
+                out.append((when, "ok", sha))
+            if chg:
                 out.append((when, "chg", None))
     return out
 

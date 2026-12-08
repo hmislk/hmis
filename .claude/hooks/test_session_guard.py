@@ -803,6 +803,9 @@ class MergeGateTests(Base):
             self.assertIn("REV OK %s" % HEAD[:10], err)
         rc, err = self.gate(pr_json())
         self.assertEqual(rc, 2)
+        # The member name must be on the same line, not taken from the next line.
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s —\nPlease review" % HEAD[:10])]))
+        self.assertEqual(rc, 2)
 
     def test_refuse_rev_ok_on_older_head(self):
         rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % OLD[:10])]))
@@ -829,6 +832,22 @@ class MergeGateTests(Base):
                     json.dumps({"headRefOid": HEAD, "comments": [{"createdAt": 5, "body": "REV OK"}]})):
             rc, err = self.gate(bad)
             self.assertEqual(rc, 2, bad)
+        # A missing or null comments/reviews list is unreadable, not empty.
+        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10]}]
+        for bad in (json.dumps({"headRefOid": HEAD, "comments": ok_line}),
+                    json.dumps({"headRefOid": HEAD, "comments": ok_line, "reviews": None})):
+            rc, err = self.gate(bad)
+            self.assertEqual(rc, 2, bad)
+        # A REV line without a time cannot be ordered.
+        for body in ("REV OK %s — Reviewer" % HEAD[:10], "REV CHG — Reviewer"):
+            no_time = json.dumps({"headRefOid": HEAD, "comments": ok_line,
+                                  "reviews": [{"submittedAt": None, "body": body}]})
+            rc, err = self.gate(no_time)
+            self.assertEqual(rc, 2, body)
+        # A record without a REV line may have no time.
+        rc, err = self.gate(json.dumps({"headRefOid": HEAD, "comments": ok_line,
+                                        "reviews": [{"submittedAt": None, "body": "pending"}]}))
+        self.assertEqual(rc, 0, err)
         rc, err = self.gate(PR_OK, gh=GH_FAIL)
         self.assertEqual(rc, 2)
         rc, err = self.gate(PR_OK, gh=GH_EMPTY)
