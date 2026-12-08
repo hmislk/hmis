@@ -379,6 +379,29 @@
                                                         </ui:repeat>
                                                     </ui:repeat>
                                                 </tbody>
+                                                <ui:fragment rendered="#{not empty inwardReportControllerBht.professionalPaymentReportGroups}">
+                                                    <tfoot>
+                                                        <tr style="font-weight: bold;">
+                                                            <ui:fragment rendered="#{inwardReportControllerBht.summaryGrandTotalLabelColspan gt 0}">
+                                                                <td colspan="#{inwardReportControllerBht.summaryGrandTotalLabelColspan}">Grand Total</td>
+                                                            </ui:fragment>
+                                                            <ui:fragment rendered="#{userSettingsController.inwardProfessionalPaymentSummarySumAddedFeeVisible}">
+                                                                <td class="text-end">
+                                                                    <h:outputText value="#{inwardReportControllerBht.summaryGrandTotalAddedFee}">
+                                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                                    </h:outputText>
+                                                                </td>
+                                                            </ui:fragment>
+                                                            <ui:fragment rendered="#{userSettingsController.inwardProfessionalPaymentSummarySumPaidFeeVisible}">
+                                                                <td class="text-end">
+                                                                    <h:outputText value="#{inwardReportControllerBht.summaryGrandTotalPaidFee}">
+                                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                                    </h:outputText>
+                                                                </td>
+                                                            </ui:fragment>
+                                                        </tr>
+                                                    </tfoot>
+                                                </ui:fragment>
                                             </table>
                                         </h:panelGroup>
                                     </p:panel>

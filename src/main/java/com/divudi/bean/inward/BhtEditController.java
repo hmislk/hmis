@@ -33,6 +33,7 @@ import com.divudi.core.entity.inward.EncounterComponent;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.facade.AdmissionFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientRoomFacade;
 import com.divudi.core.facade.PersonFacade;
@@ -43,11 +44,14 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
 import javax.faces.context.FacesContext;
 import javax.faces.convert.Converter;
+import javax.persistence.TemporalType;
 import javax.faces.convert.FacesConverter;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -119,6 +123,8 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
     EmailFacade emailFacade;
     @EJB
     AuditService auditService;
+    @EJB
+    PatientEncounterFacade patientEncounterFacade;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Variables">
@@ -266,6 +272,9 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
      * intentional by design, not a bug (ref: issue #24471).
      */
     public void removeCreditCompany(EncounterCreditCompany ecc) {
+        if (!creditCompanyChangeAllowed()) {
+            return;
+        }
         boolean removingPrimary = current.getCreditCompany() != null
                 && ecc.getInstitution() != null
                 && current.getCreditCompany().equals(ecc.getInstitution());
@@ -305,6 +314,9 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         }
         if (newEncounterCreditCompany == null || newEncounterCreditCompany.getInstitution() == null) {
             JsfUtil.addErrorMessage("Please select a credit company");
+            return;
+        }
+        if (!creditCompanyChangeAllowed()) {
             return;
         }
         newEncounterCreditCompany.setPatientEncounter(current);
@@ -676,6 +688,13 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
             return;
         }
 
+        // Before any write, and before the automatic claimable marking below: the page's copy
+        // can be older than the database. Keep the final bill and discharge state, and refuse
+        // a payment change after the final bill (#26407).
+        if (getCurrent().getId() != null && !applyLatestAdmissionState(getCurrent(), paymentScheme)) {
+            return;
+        }
+
         if (getCurrent().getPaymentMethod() == PaymentMethod.Credit && getCurrent().getCreditCompany() == null) {
             JsfUtil.addErrorMessage("Please add a credit company before saving a Credit admission");
             return;
@@ -779,6 +798,140 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
         savePatientAllergies();
 
         JsfUtil.addSuccessMessage("Detail Updated");
+    }
+
+    /**
+     * Reads the latest state of the admission from the database. Returns false,
+     * after showing an error, when nothing may be saved: the read failed, or the
+     * final bill is saved and a payment field was changed. Otherwise the final
+     * bill and discharge state of the database is copied onto the page's copy, so
+     * that an old copy cannot write it back (#26407).
+     */
+    boolean applyLatestAdmissionState(Admission page, PaymentScheme pageScheme) {
+        return applyLatestAdmissionState(page, pageScheme, null);
+    }
+
+    /**
+     * The credit company buttons write at once, outside saveCurrent(). They read the
+     * latest state first, so an old copy cannot revert the final bill, and they are
+     * refused after the final bill, like any other payment change (#26407).
+     */
+    boolean creditCompanyChangeAllowed() {
+        if (current == null || current.getId() == null) {
+            return true;
+        }
+        return applyLatestAdmissionState(current, paymentScheme, "change the credit companies");
+    }
+
+    /**
+     * As above. When {@code refusedAfterFinalBill} is not null, the action it names is
+     * refused whenever the final bill is saved.
+     */
+    boolean applyLatestAdmissionState(Admission page, PaymentScheme pageScheme, String refusedAfterFinalBill) {
+        Object[] r = null;
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", page.getId());
+            // findAggregates returns null when the query fails; that counts as a failed read.
+            List<Object[]> rows = patientEncounterFacade.findAggregates(
+                    "select pe.paymentFinalized, fb.id, pe.discharged, pe.dateOfDischarge,"
+                    + " pe.timeOfDischarge, pe.printingDischargeTime, pe.grantTotal, pe.discount,"
+                    + " pe.netTotal, pe.creditUsedAmount, pe.paymentMethod, pe.claimable,"
+                    + " cc.id, ps.id, fb.createdAt, p.name, u.name"
+                    + " from PatientEncounter pe left join pe.finalBill fb"
+                    + " left join fb.creater u left join u.webUserPerson p"
+                    + " left join pe.creditCompany cc left join pe.paymentScheme ps"
+                    + " where pe.id = :id", params, TemporalType.TIMESTAMP);
+            if (rows != null && !rows.isEmpty()) {
+                r = rows.get(0);
+            }
+        } catch (RuntimeException e) {
+            Logger.getLogger(BhtEditController.class.getName()).log(Level.SEVERE, "Admission state lookup failed", e);
+        }
+        if (r == null) {
+            refuse("The system could not read the latest state of this admission, so you cannot save it now. Try again.");
+            return false;
+        }
+        boolean finalized = Boolean.TRUE.equals(r[0]);
+        if (finalized && refusedAfterFinalBill != null) {
+            refuse(finalBillMessage(r, refusedAfterFinalBill));
+            return false;
+        }
+        if (finalized) {
+            Long dbCompany = (Long) r[12];
+            Long dbScheme = (Long) r[13];
+            Long pageCompany = page.getCreditCompany() != null ? page.getCreditCompany().getId() : null;
+            Long pageSchemeId = pageScheme != null ? pageScheme.getId() : null;
+            // With no stored scheme, setCurrent() fills the patient's membership scheme. That
+            // is not a change by the user, and the stored (empty) scheme is kept.
+            boolean schemeAutoFilled = dbScheme == null && pageSchemeId != null
+                    && java.util.Objects.equals(pageSchemeId, membershipSchemeId(page));
+            boolean changed = r[10] != page.getPaymentMethod()
+                    || Boolean.TRUE.equals(r[11]) != page.isClaimable()
+                    || !java.util.Objects.equals(dbCompany, pageCompany)
+                    || (!schemeAutoFilled && !java.util.Objects.equals(dbScheme, pageSchemeId));
+            if (changed) {
+                refuse(finalBillMessage(r, "change the payment details"));
+                return false;
+            }
+            if (schemeAutoFilled) {
+                paymentScheme = null;
+            }
+        }
+        Long dbFinalBillId = (Long) r[1];
+        Long pageFinalBillId = page.getFinalBill() != null ? page.getFinalBill().getId() : null;
+        if (!java.util.Objects.equals(dbFinalBillId, pageFinalBillId)) {
+            Bill b = dbFinalBillId == null ? null : getBillFacade().find(dbFinalBillId);
+            if (dbFinalBillId != null && b == null) {
+                refuse("The system could not read the final bill of this admission, so you cannot save it now. Try again.");
+                return false;
+            }
+            page.setFinalBill(b);
+        }
+        page.setPaymentFinalized(finalized);
+        page.setDischarged(Boolean.TRUE.equals(r[2]));
+        page.setDateOfDischarge((Date) r[3]);
+        page.setTimeOfDischarge((Date) r[4]);
+        page.setPrintingDischargeTime((Date) r[5]);
+        page.setGrantTotal(num(r[6]));
+        page.setDiscount(num(r[7]));
+        page.setNetTotal(num(r[8]));
+        page.setCreditUsedAmount(num(r[9]));
+        return true;
+    }
+
+    /** "The final bill for this patient was saved by X at T. You cannot <step>." */
+    private static String finalBillMessage(Object[] r, String step) {
+        String personName = (String) r[15];
+        String who = personName != null && !personName.trim().isEmpty() ? personName : (String) r[16];
+        StringBuilder sb = new StringBuilder("The final bill for this patient was saved");
+        if (who != null && !who.trim().isEmpty()) {
+            sb.append(" by ").append(who.trim());
+        }
+        if (r[14] != null) {
+            sb.append(" at ").append(new java.text.SimpleDateFormat("dd MMM yyyy HH:mm").format((Date) r[14]));
+        }
+        return sb.append(". You cannot ").append(step).append(".").toString();
+    }
+
+    /** Test seam: shows a refusal to the user. */
+    void refuse(String message) {
+        JsfUtil.addErrorMessage(message);
+    }
+
+    /** The id of the payment scheme that setCurrent() fills from the patient's membership, or null. */
+    private static Long membershipSchemeId(Admission page) {
+        if (page.getPatient() == null || page.getPatient().getPerson() == null
+                || page.getPatient().getPerson().getMembershipScheme() == null
+                || page.getPatient().getPerson().getMembershipScheme().getPaymentScheme() == null) {
+            return null;
+        }
+        return page.getPatient().getPerson().getMembershipScheme().getPaymentScheme().getId();
+    }
+
+    /** A NULL column in an old row reads as 0. */
+    private static double num(Object o) {
+        return o instanceof Number ? ((Number) o).doubleValue() : 0.0;
     }
 
     public void updateFirstPatientRoomAdmissionTime() {

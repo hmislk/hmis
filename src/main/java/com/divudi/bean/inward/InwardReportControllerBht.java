@@ -982,6 +982,54 @@ public class InwardReportControllerBht implements Serializable {
     }
 
     /**
+     * On-screen colspan for the "Grand Total" label cell in the Summary
+     * table footer: one cell per visible non-fee column.
+     */
+    public int getSummaryGrandTotalLabelColspan() {
+        int count = 0;
+        for (String key : visibleSummaryColumnKeys()) {
+            if (!"sumAddedFee".equals(key) && !"sumPaidFee".equals(key) && !"balanceToPay".equals(key)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Sum of every consultant's Sum Added Fee - the Summary Grand Total.
+     */
+    public double getSummaryGrandTotalAddedFee() {
+        double total = 0;
+        if (professionalPaymentReportGroups != null) {
+            for (InwardProfessionalPaymentAdmissionGroupDTO group : professionalPaymentReportGroups) {
+                if (group.getDetailRows() != null) {
+                    for (InwardProfessionalPaymentReportRowDTO detail : group.getDetailRows()) {
+                        total += detail.getSumAddedFee();
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Sum of every consultant's Sum Paid Fee - the Summary Grand Total.
+     */
+    public double getSummaryGrandTotalPaidFee() {
+        double total = 0;
+        if (professionalPaymentReportGroups != null) {
+            for (InwardProfessionalPaymentAdmissionGroupDTO group : professionalPaymentReportGroups) {
+                if (group.getDetailRows() != null) {
+                    for (InwardProfessionalPaymentReportRowDTO detail : group.getDetailRows()) {
+                        total += detail.getSumPaidFee();
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
      * On-screen colspan for the "no fees at all" placeholder row on the
      * Detailed table: one cell per visible column not already covered by
      * bhtNo/admitted/discharged/finalBillNo.
@@ -1103,6 +1151,49 @@ public class InwardReportControllerBht implements Serializable {
                             sheet.addMergedRegion(new CellRangeAddress(admissionStartRow, rowIdx - 1, c, c));
                         }
                     }
+                }
+            }
+
+            // Grand Total row - same totals as the Summary PDF footer.
+            Font totalFont = workbook.createFont();
+            totalFont.setBold(true);
+            CellStyle totalLabelStyle = workbook.createCellStyle();
+            totalLabelStyle.setFont(totalFont);
+            CellStyle totalMoneyStyle = workbook.createCellStyle();
+            totalMoneyStyle.setFont(totalFont);
+            totalMoneyStyle.setDataFormat(dataFormat.getFormat("#,##0.00"));
+
+            double grandAdded = getSummaryGrandTotalAddedFee();
+            double grandPaid = getSummaryGrandTotalPaidFee();
+            int labelColspan = getSummaryGrandTotalLabelColspan();
+            Row grandTotalRow = sheet.createRow(rowIdx);
+            if (labelColspan > 0) {
+                Cell labelCell = grandTotalRow.createCell(0);
+                labelCell.setCellValue("Grand Total");
+                labelCell.setCellStyle(totalLabelStyle);
+                if (labelColspan > 1) {
+                    sheet.addMergedRegion(new CellRangeAddress(rowIdx, rowIdx, 0, labelColspan - 1));
+                }
+            }
+            for (int c = 0; c < columnKeys.size(); c++) {
+                Double value = null;
+                switch (columnKeys.get(c)) {
+                    case "sumAddedFee":
+                        value = grandAdded;
+                        break;
+                    case "sumPaidFee":
+                        value = grandPaid;
+                        break;
+                    case "balanceToPay":
+                        value = grandAdded - grandPaid;
+                        break;
+                    default:
+                        break;
+                }
+                if (value != null) {
+                    Cell totalCell = grandTotalRow.createCell(c);
+                    totalCell.setCellValue(value);
+                    totalCell.setCellStyle(totalMoneyStyle);
                 }
             }
 
