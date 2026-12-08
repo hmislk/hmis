@@ -324,7 +324,7 @@
 
                         <h:panelGroup id="printPanel" >
 
-                            <p:panel styleClass="my-3 border border-2 border-primary rounded" rendered="#{inwardReportController.reportType eq 'summary'}">
+                            <p:panel styleClass="my-3 border border-2 border-primary rounded" rendered="#{inwardReportController.ipIncomeSummaryBundle}">
                                 <f:facet name="header">
                                     <span style="font-weight: bold; font-size: 1.1em; color: #0056b3;">Type : Summary Report</span>
                                 </f:facet>
@@ -657,7 +657,7 @@
 
                             </p:panel>
 
-                            <p:panel styleClass="my-3 border border-2 border-success rounded" rendered="#{inwardReportController.reportType eq 'detail'}">
+                            <p:panel styleClass="my-3 border border-2 border-success rounded" rendered="#{inwardReportController.ipIncomeDetailBundle}">
                                 <f:facet name="header">
                                     <span style="font-weight: bold; font-size: 1.1em; color: #155724;">Type : Detail Report</span>
                                 </f:facet>
@@ -1040,7 +1040,7 @@
                                     <td class="lbl">Professional Fee</td>
                                     <td><h:outputText value="#{inwardReportController.ipIncomeProfessionalFeeLabel}" /></td>
                                 </tr>
-                                <h:panelGroup rendered="#{inwardReportController.visitType eq 'IP'}">
+                                <h:panelGroup rendered="#{inwardReportController.ipIncomeAppliedVisitType eq 'IP'}">
                                     <tr>
                                         <td class="lbl">Admission Types</td>
                                         <td><h:outputText value="#{inwardReportController.ipIncomeAdmissionTypesLabel}" /></td>
@@ -1070,8 +1070,8 @@
                                         <tr><td colspan="10" class="center">No records found</td></tr>
                                     </h:panelGroup>
                                     <ui:repeat value="#{inwardReportController.bundle.reportTemplateRows}" var="pr">
-                                        <tr class="#{inwardReportController.reportType eq 'detail' and pr.item == null ? 'catRow' : ''}">
-                                            <td class="#{inwardReportController.reportType eq 'detail' and pr.item != null ? 'itemName' : ''}">
+                                        <tr class="#{inwardReportController.ipIncomeDetailBundle and pr.item == null ? 'catRow' : ''}">
+                                            <td class="#{inwardReportController.ipIncomeDetailBundle and pr.item != null ? 'itemName' : ''}">
                                                 <h:outputText value="#{pr.item != null ? pr.item.name : (pr.category != null ? pr.category.name : '')}" />
                                             </td>
                                             <td class="num"><h:outputText value="#{pr.itemCount}"><f:convertNumber pattern="#,##0"/></h:outputText></td>
@@ -1175,7 +1175,7 @@
                                     <h:outputText value="Printed by: #{sessionController.loggedUser.webUserPerson.name}" />
                                 </span>
                                 <span>
-                                    <h:outputText value="Printed at: " />
+                                    <h:outputText value="Generated at: " />
                                     <h:outputText value="#{commonFunctionsProxy.currentDateTime}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                                     </h:outputText>

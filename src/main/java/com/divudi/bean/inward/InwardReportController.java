@@ -299,6 +299,12 @@ public class InwardReportController implements Serializable {
     private Category category;
     private List<RoomCategory> roomCategories;
     private boolean withProfessionalFee;
+    // Filters used for the current IP income bundle, so labels and exports match its rows
+    private String ipIncomeAppliedVisitType;
+    private String ipIncomeAppliedPaymentType;
+    private boolean ipIncomeAppliedWithProfessionalFee;
+    private String ipIncomeAppliedAdmissionTypesLabel;
+    private String ipIncomeAppliedRoomCategoriesLabel;
     private double ipIncomeTotalSponsorPay;
     private double ipIncomeTotalPatientPay;
     private ReportTemplateRowBundle bundle;
@@ -1147,6 +1153,33 @@ public class InwardReportController implements Serializable {
             return;
         }
         bundle = generateIpIncomeCategoryWiseReport();
+        ipIncomeAppliedVisitType = visitType;
+        ipIncomeAppliedPaymentType = paymentType;
+        ipIncomeAppliedWithProfessionalFee = withProfessionalFee;
+        ipIncomeAppliedAdmissionTypesLabel = joinNames(admissionTypes, AdmissionType::getName);
+        ipIncomeAppliedRoomCategoriesLabel = joinNames(roomCategories, RoomCategory::getName);
+    }
+
+    private static <T> String joinNames(List<T> list, java.util.function.Function<T, String> nameOf) {
+        if (list == null || list.isEmpty()) {
+            return "All";
+        }
+        return list.stream()
+                .filter(Objects::nonNull)
+                .map(nameOf)
+                .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * True when the current bundle was built as a detail report. Read from the
+     * bundle, not from the editable report type filter.
+     */
+    public boolean isIpIncomeDetailBundle() {
+        return bundle != null && "ip_income_category_wise_detail".equals(bundle.getBundleType());
+    }
+
+    public boolean isIpIncomeSummaryBundle() {
+        return bundle != null && "ip_income_category_wise_summary".equals(bundle.getBundleType());
     }
 
     public ReportTemplateRowBundle generateIpIncomeCategoryWiseReport() {
@@ -8163,7 +8196,7 @@ public class InwardReportController implements Serializable {
                 i41.setCellValue("Report Type");
                 i41.setCellStyle(infoLabelStyle);
                 Cell i42 = info4.createCell(1);
-                i42.setCellValue(reportType != null ? reportType : "");
+                i42.setCellValue(getIpIncomeReportTypeLabel());
                 i42.setCellStyle(infoValueStyle);
 
                 rowNum++;
@@ -8503,7 +8536,7 @@ public class InwardReportController implements Serializable {
 
                 java.awt.Color categoryBg = new java.awt.Color(240, 247, 245);
                 com.lowagie.text.Font categoryFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8);
-                boolean detailReport = "detail".equalsIgnoreCase(reportType);
+                boolean detailReport = isIpIncomeDetailBundle();
 
                 String[] headers = {
                     "Group Name",
@@ -8702,7 +8735,7 @@ public class InwardReportController implements Serializable {
         addPdfInfoCell(info, "Payment Type:", getIpIncomePaymentTypeLabel());
         addPdfInfoCell(info, "Professional Fee:", getIpIncomeProfessionalFeeLabel());
         addPdfInfoCell(info, "Report Type:", getIpIncomeReportTypeLabel());
-        if ("IP".equals(visitType)) {
+        if ("IP".equals(ipIncomeAppliedVisitType)) {
             addPdfInfoCell(info, "Admission Types:", getIpIncomeAdmissionTypesLabel());
             addPdfInfoCell(info, "Room Categories:", getIpIncomeRoomCategoriesLabel());
         }
@@ -8711,57 +8744,49 @@ public class InwardReportController implements Serializable {
     }
 
     public String getIpIncomeVisitTypeLabel() {
-        if ("OP".equals(visitType)) {
+        if ("OP".equals(ipIncomeAppliedVisitType)) {
             return "Out Patients (OP)";
         }
-        if ("IP".equals(visitType)) {
+        if ("IP".equals(ipIncomeAppliedVisitType)) {
             return "In Patients (IP)";
         }
         return "Any";
     }
 
     public String getIpIncomePaymentTypeLabel() {
-        if ("Credit".equals(paymentType)) {
+        if ("Credit".equals(ipIncomeAppliedPaymentType)) {
             return "Credit";
         }
-        if ("NonCredit".equals(paymentType)) {
+        if ("NonCredit".equals(ipIncomeAppliedPaymentType)) {
             return "Non Credit";
         }
         return "Any";
     }
 
     public String getIpIncomeProfessionalFeeLabel() {
-        return withProfessionalFee ? "With Professional Fee" : "Without Professional Fee";
+        return ipIncomeAppliedWithProfessionalFee ? "With Professional Fee" : "Without Professional Fee";
     }
 
     public String getIpIncomeReportTypeLabel() {
-        if ("detail".equalsIgnoreCase(reportType)) {
+        if (isIpIncomeDetailBundle()) {
             return "Detail";
         }
-        if ("summary".equalsIgnoreCase(reportType)) {
+        if (isIpIncomeSummaryBundle()) {
             return "Summary";
         }
         return "";
     }
 
+    public String getIpIncomeAppliedVisitType() {
+        return ipIncomeAppliedVisitType;
+    }
+
     public String getIpIncomeAdmissionTypesLabel() {
-        if (admissionTypes == null || admissionTypes.isEmpty()) {
-            return "All";
-        }
-        return admissionTypes.stream()
-                .filter(Objects::nonNull)
-                .map(AdmissionType::getName)
-                .collect(Collectors.joining(", "));
+        return ipIncomeAppliedAdmissionTypesLabel != null ? ipIncomeAppliedAdmissionTypesLabel : "All";
     }
 
     public String getIpIncomeRoomCategoriesLabel() {
-        if (roomCategories == null || roomCategories.isEmpty()) {
-            return "All";
-        }
-        return roomCategories.stream()
-                .filter(Objects::nonNull)
-                .map(RoomCategory::getName)
-                .collect(Collectors.joining(", "));
+        return ipIncomeAppliedRoomCategoriesLabel != null ? ipIncomeAppliedRoomCategoriesLabel : "All";
     }
 
     private void addPdfInfoCell(PdfPTable table, String label, String value) {
