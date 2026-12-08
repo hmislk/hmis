@@ -806,6 +806,26 @@ class MergeGateTests(Base):
         # The member name must be on the same line, not taken from the next line.
         rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s —\nPlease review" % HEAD[:10])]))
         self.assertEqual(rc, 2)
+        # Markdown marks after the dash are not a member name.
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "**REV OK %s — **" % HEAD[:10])]))
+        self.assertEqual(rc, 2)
+
+    def test_allow_bold_signed_rev_ok(self):
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "**REV OK %s — Reviewer**" % HEAD[:10])]))
+        self.assertEqual(rc, 0, err)
+
+    def test_long_mark_prefix_is_fast(self):
+        # A long run of quote/emphasis marks must not make the regex slow (no nested repeat).
+        import time
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_guard", HOOK)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        body = ("*" * 5000 + "\n") * 20 + "> " * 3000
+        start = time.time()
+        self.assertEqual(guard.REV_OK.findall(body), [])
+        self.assertIsNone(guard.REV_CHG.search(body))
+        self.assertLess(time.time() - start, 1.0)
 
     def test_refuse_rev_ok_on_older_head(self):
         rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % OLD[:10])]))

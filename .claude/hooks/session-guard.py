@@ -396,9 +396,11 @@ def check_pr_merge(rest, env, cwd, repo=None):
 
 # A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
 # of a line of a PR comment or review body. Leading quote or emphasis marks are allowed.
-# Only spaces and tabs between the fields: the member name must be on the same line.
-REV_OK = re.compile(r"^[ \t]*(?:[>*_`]+[ \t]*)*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–-]+[ \t]*[^\s—–-]", re.M)
-REV_CHG = re.compile(r"^[ \t]*(?:[>*_`]+[ \t]*)*REV CHG\b", re.M)
+# Only spaces and tabs between the fields: the member name must be on the same line, and it
+# must start with a letter, so markdown marks such as "**" are not a name. The leading marks are
+# one flat character class (no nested repeat), so a long run of marks cannot make the match slow.
+REV_OK = re.compile(r"^[ \t>*_`]*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–-]+[ \t]*[A-Za-z]", re.M)
+REV_CHG = re.compile(r"^[ \t>*_`]*REV CHG\b", re.M)
 MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
                 "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
 
