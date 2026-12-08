@@ -254,7 +254,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
 
     // Patient name, bill number and bill value are never shown without login.
     public boolean isBoardOptionOn(String key, boolean defaultValue) {
-        if (isNoLoginBoard()) {
+        if (!sessionController.isLogged()) {
             return false;
         }
         return configOptionApplicationController.getBooleanValueByKey(key, defaultValue);
