@@ -1270,6 +1270,17 @@ public class InwardReportController implements Serializable {
             = " and (b.billTypeAtomic <> :retCancel or b.patientEncounter is not null) ";
 
     /**
+     * A batch cancellation of an OPD prebill batch reverses the prebills. A
+     * collected prebill points to its cashier collection bill, which the report
+     * counts, so the reversal nets it off. An uncollected prebill has no
+     * collection bill and is not counted, so its reversal is left out too.
+     * Otherwise it shows as negative income.
+     */
+    private static final String OPD_INCOME_SKIP_UNCOLLECTED_PREBILL_REVERSAL
+            = " and (origB is null or b.billTypeAtomic not in :batchCancelTypes"
+            + " or origB.billTypeAtomic not in :preBillTypes or origB.referenceBill is not null) ";
+
+    /**
      * Inward bills that are actually charged to a BHT. Requests, drafts,
      * acceptances, theatre store transfers and ward consumption bills share
      * ServiceType.INWARD_SERVICE but are not income, and counting them
@@ -1336,6 +1347,7 @@ public class InwardReportController implements Serializable {
                 + " left join bi.item i"
                 + " left join i.category c"
                 + " left join b.patientEncounter pe"
+                + " left join b.referenceBill origB"
                 + " left join bi.referanceBillItem refBi"
                 + " left join refBi.item refI"
                 + " left join refI.category refC"
@@ -1399,6 +1411,16 @@ public class InwardReportController implements Serializable {
                     m.put("pmAny", "Credit".equals(paymentType) ? creditPaymentMethods : nonCreditPaymentMethods);
                 }
                 break;
+        }
+
+        if (btasOP != null && !btasOP.isEmpty() && !"IP".equals(visitType)) {
+            jpql.append(OPD_INCOME_SKIP_UNCOLLECTED_PREBILL_REVERSAL);
+            m.put("batchCancelTypes", Arrays.asList(
+                    BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION,
+                    BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
+            m.put("preBillTypes", Arrays.asList(
+                    BillTypeAtomic.OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER,
+                    BillTypeAtomic.PACKAGE_OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER));
         }
 
         if (department != null) {
