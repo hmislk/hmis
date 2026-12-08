@@ -42,6 +42,8 @@ import urllib.parse
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
 # The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
 DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+# The public wiki repo (no PRs): push only, never a merge. The remote URL must match exactly.
+WIKI_REMOTE = re.compile(r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)hmislk/hmis\.wiki(?:\.git)?$", re.I)
 PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
@@ -256,6 +258,63 @@ def devhub_merge_target(repo, pr):
     return False
 
 
+WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push|vcs)$|url\..*\.(insteadof|pushinsteadof)$)"
+# Stored keys under push.* that only pick the default refspec or upstream; they never change the target.
+WIKI_CFG_HARMLESS = {"push.default", "push.autosetupremote"}
+# A path with shell expansion (~, $, globs, braces) is not checked literally; the shell may pick another repo.
+SHELL_EXPANSION = re.compile(r"[~$`*?\[\]{}]")
+WIKI_OK_OPTS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose")
+
+
+def _wiki_git(args, where, gitdir):
+    left = time_left()
+    if left <= 0.5:
+        return None
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+    except Exception:
+        return None
+
+
+def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+    """True only for a plain push of master whose every push URL is provably hmislk/hmis.wiki on github.com:
+    no env assignment, no chained command, no -c/--config-env, only a short list of harmless options,
+    an explicit remote, destination master only, no wildcard, no stored push/url rewrite config,
+    and every push URL git resolves (or the literal URL) matches exactly."""
+    if repo_flag or not positional or not where or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
+        return False
+    if SHELL_EXPANSION.search(where) or (gitdir and SHELL_EXPANSION.search(gitdir)):
+        return False
+    if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
+        return False
+    if any(a.startswith("-") and a not in WIKI_OK_OPTS for a in rest):
+        return False
+    for r in positional[1:]:
+        if r.startswith(("+", ":")) or "*" in r or (r.split(":", 1)[1] if ":" in r else r) != "master":
+            return False
+    if len(positional) == 1:
+        cur = _wiki_git(["symbolic-ref", "--short", "-q", "HEAD"], where, gitdir)
+        if cur is None or cur.returncode != 0 or cur.stdout.strip() != "master":
+            return False
+    cfg = _wiki_git(["config", "--get-regexp", WIKI_CFG_BAD], where, gitdir)
+    if cfg is None or cfg.returncode not in (0, 1):
+        return False
+    if cfg.returncode == 0 and any(line.split(None, 1)[0].lower() not in WIKI_CFG_HARMLESS
+                                   for line in cfg.stdout.splitlines() if line.strip()):
+        return False
+    remote = positional[0]
+    if WIKI_REMOTE.match(remote):
+        return True
+    if not re.match(r"^[\w][\w.-]*$", remote):
+        return False
+    out = _wiki_git(["remote", "get-url", "--push", "--all", remote], where, gitdir)
+    if out is None or out.returncode != 0:
+        return False
+    urls = [u.strip() for u in out.stdout.splitlines() if u.strip()]
+    return bool(urls) and all(WIKI_REMOTE.match(u) for u in urls)
+
+
 def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
@@ -287,6 +346,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     gitdir = opts["gitdir"]
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
+    if wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+        return
     specs = positional if repo_flag else positional[1:]
     for r in specs:
         if ":" in r:
