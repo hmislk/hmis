@@ -149,7 +149,7 @@
                                                         title="Add New Patient"
                                                         action="#{patientController.quickSearchNewPatient(opdBillController)}" 
                                                         process="btnAddNewPatient"
-                                                        update="ptImp selectPatient editPatient viewPatient payment :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} :#{p:resolveFirstComponentWithId('tblBillItem',view).clientId} :#{p:resolveFirstComponentWithId('paymentDetails',view).clientId}"
+                                                        update="ptImp selectPatient editPatient viewPatient loyaltyBalanceWrap :#{p:resolveFirstComponentWithId('pBillDetails',view).clientId} :#{p:resolveFirstComponentWithId('tblBillItem',view).clientId} :#{p:resolveFirstComponentWithId('paymentDetails',view).clientId}"
                                                         styleClass="btn-sm mx-1"/>
                                                 </h:panelGroup>
                                             </h:panelGroup>
@@ -1179,6 +1179,7 @@
 
                                     </div>
 
+                                    <h:panelGroup id="loyaltyBalanceWrap" layout="block">
                                     <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
                                         <div class="col-5">
                                             <h:outputLabel value="Patient Points balance" />
@@ -1186,6 +1187,7 @@
                                         <div class="col-7">
                                             <h:outputText id="loyaltyBalance" value="#{opdBillController.loyaltyBalanceText}" style="font-weight: bold;" />
                                         </div>
+                                    </h:panelGroup>
                                     </h:panelGroup>
 
                                     <div>

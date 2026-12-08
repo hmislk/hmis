@@ -131,6 +131,7 @@ public class LoyaltyPointService {
     }
 
     /** Text for the screens, such as "120 points". Never throws. */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public String balanceText(Patient patient) {
         if (!isBalanceShown(patient)) {
             return "";
