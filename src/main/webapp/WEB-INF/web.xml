@@ -28,6 +28,17 @@
         <param-value>/faces/</param-value>
     </context-param>
 
+    <!-- Limits concurrent requests per session, API key and application; path and header checks only -->
+    <filter>
+        <filter-name>RequestConcurrencyLimitFilter</filter-name>
+        <filter-class>com.divudi.web.filter.RequestConcurrencyLimitFilter</filter-class>
+    </filter>
+    <filter-mapping>
+        <filter-name>RequestConcurrencyLimitFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+        <dispatcher>REQUEST</dispatcher>
+    </filter-mapping>
+
     <!-- Holds a user who must set up two-factor login on the set-up page -->
     <filter>
         <filter-name>TwoFactorSetupGateFilter</filter-name>
