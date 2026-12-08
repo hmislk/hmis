@@ -36,6 +36,8 @@ For a QA or e2e brief, add:
   in the credentials folder. Never print a masked or shaped form of any line.
   If the login fails or a check refuses a step, stop and return BLOCKED. Do not
   work round it, even for a deadline.
+- Before any UPDATE or DELETE of test data, save the original values to a file
+  in the out-of-repo work directory. Restore from that file after the run.
 
 Task: <what to do, with the exact files in scope and any files to stay out of>
 When done: log_work on the hub and report branch, PR number (or PR body file path) and files changed.
