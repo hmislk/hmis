@@ -592,6 +592,7 @@ public enum Privileges {
     PharmacyReceiveApprove("Pharmacy Receive Approve"),
     PharmacyTransferIssueCancel("Pharmacy Transfer Issue Cancel"),
     PharmacyTransferReceiveCancel("Pharmacy Transfer Receive Cancel"),
+    PharmacyTransferRequestCancel("Pharmacy Transfer Request Cancel"),
     // Pharmacy Inpatient medication management
     InpatientMedicationManagementMenue("Inpatient Medication Management Menu"),
     PharmacyDirectIssueToBht("Pharmacy Direct Issue to BHT"),
@@ -1054,6 +1055,7 @@ public enum Privileges {
             case PharmacyReceiveApprove:
             case PharmacyTransferIssueCancel:
             case PharmacyTransferReceiveCancel:
+            case PharmacyTransferRequestCancel:
 
             // Retail Transactions
             case PharmacyRetailTransaction:
