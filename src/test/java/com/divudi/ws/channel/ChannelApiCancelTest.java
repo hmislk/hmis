@@ -69,4 +69,19 @@ class ChannelApiCancelTest {
         assertTrue(body.contains("get(\"activePatients\")"));
         assertTrue(!body.contains("\"Patient-canceled\""));
     }
+
+    @Test
+    void completeAndHistoryUseActiveBookingCount() throws Exception {
+        String src = new String(Files.readAllBytes(
+                Paths.get("src/main/java/com/divudi/ws/channel/ChannelApi.java")), StandardCharsets.UTF_8);
+        for (String name : new String[]{"completeBooking(", "getBookingDetails("}) {
+            int start = src.indexOf("public Response " + name);
+            int end = src.indexOf("\n    @POST", start);
+            String body = src.substring(start, end < 0 ? src.length() : end);
+            assertTrue(body.contains("\"allPatientNo\", channelService.nextAvailableAppoinmentNumberForSession("), name);
+            assertTrue(body.contains(".get(\"activePatients\"));"), name);
+            assertTrue(!body.contains("get(\"nextNumber\"));"), name);
+            assertTrue(!body.contains("get(\"nextNumber\") - 1"), name);
+        }
+    }
 }

@@ -456,7 +456,7 @@ Finalizes a temporary booking, converting it to a paid confirmed appointment.
 {
   "refNo": "AGT-REF-001",
   "statusId": 1,
-  "price": "1500.00",
+  "price": "0",
   "payment": {
     "paymentChannel": "AGENT_CODE",
     "paymentMode": "Agent Name"
