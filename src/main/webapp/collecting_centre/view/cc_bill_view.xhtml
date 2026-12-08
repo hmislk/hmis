@@ -55,6 +55,15 @@
                                             target="#{billReturnController.originalBillToReturn}" />
                                     </p:commandButton>
                                     <p:commandButton
+                                        id="btnAddMissingRefDoc"
+                                        value="Add Missing Referring Dr."
+                                        icon="fas fa-pen"
+                                        class="ui-button-warning m-1"
+                                        type="button"
+                                        rendered="#{webUserController.hasPrivilege('EditData')}"
+                                        onclick="PF('editBill').show()">
+                                    </p:commandButton>
+                                    <p:commandButton
                                         value="To Sample Management"
                                         icon="fas fa-flask"
                                         class="ui-button-info mx-1"
