@@ -631,6 +631,13 @@ Cancels a confirmed (paid) booking. Only active bookings can be cancelled; tempo
 }
 ```
 
+Notes:
+
+- A bad or missing key gives HTTP 401.
+- A missing or empty `refNo`, or a missing `payment` object, gives HTTP 406 with a message.
+- `status` follows the booking state: `Patient-canceled` after a cancel from this call.
+- `allPatientNo` is the number of active (not cancelled) patients in the session after the cancel.
+
 ---
 
 ## Typical Booking Workflow

@@ -68,6 +68,7 @@ public class InstitutionController implements Serializable {
     private List<Institution> items = null;
     private List<Institution> itemsToRemove = null;
     private List<Institution> companies = null;
+    private List<Institution> institutionsForUsers = null;
     private List<Institution> creditCompanies = null;
     private List<Institution> banks = null;
     private List<Institution> suppliers = null;
@@ -438,6 +439,20 @@ public class InstitutionController implements Serializable {
         return creditCompanies;
     }
 
+    /**
+     * Institution types that may own a web user: companies, agencies and
+     * online booking agents (for example the channel API agency user).
+     */
+    public static final InstitutionType[] USER_INSTITUTION_TYPES = new InstitutionType[]{
+        InstitutionType.Company, InstitutionType.Agency, InstitutionType.OnlineBookingAgent};
+
+    public List<Institution> getInstitutionsForUsers() {
+        if (institutionsForUsers == null) {
+            institutionsForUsers = completeInstitution(null, USER_INSTITUTION_TYPES);
+        }
+        return institutionsForUsers;
+    }
+
     public List<Institution> getCompanies() {
         if (companies == null) {
             companies = completeInstitution(null, InstitutionType.Company);
@@ -628,6 +643,7 @@ public class InstitutionController implements Serializable {
         agencies = null;
         suppliers = null;
         companies = null;
+        institutionsForUsers = null;
         collectingCentresAndManagedInstitutions = null;
         creditCompanies = null;
         banks = null;
