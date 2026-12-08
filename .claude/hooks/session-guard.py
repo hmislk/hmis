@@ -7,6 +7,10 @@ Refused:
      The base comes from `gh pr view --json baseRefName` (gh api for the API path).
      If the base cannot be read (network, auth, parse), the merge is refused too
      (fail closed). A graphql mergePullRequest / auto-merge mutation is refused.
+     A `gh pr merge` into development also needs the merge gate on the PR: a comment or
+     review line `REV OK <10+ hex of the head sha> — <member>`, and no `REV CHG` line newer
+     than the last such REV OK. If the head sha, comments or reviews cannot be read, the
+     merge is refused (fail closed).
   2. git add -A, --all, . (also with git -C, inside && ; | $( ) and bash -c).
   3. git push --force / -f / --force-with-lease / --force-if-includes / +refspec.
      Always refused.
@@ -373,10 +377,72 @@ def check_pr_merge(rest, env, cwd, repo=None):
             i += 1
     if devhub_merge_target(repo, pr):
         return
-    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
+    # One lookup gives the base and, for a development merge, the review record.
+    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName,headRefOid,comments,reviews"]
     if repo:
         args += ["-R", repo]
-    check_base(run_gh(args, env, cwd))
+    raw = run_gh(args, env, cwd)
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("baseRefName"), str):
+        raise Deny(MSG_BASE)
+    base = data["baseRefName"]
+    check_base(base)
+    if re.sub(r"^refs/heads/", "", base.strip()).lower() == "development":
+        check_rev(data)
+
+
+# A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
+# of a line of a PR comment or review body. Leading quote or emphasis marks are allowed.
+REV_OK = re.compile(r"^\s*(?:[>*_`]+\s*)*REV OK\s+([0-9a-fA-F]{10,40})\b\s*[—–-]+\s*[^\s—–-]", re.M)
+REV_CHG = re.compile(r"^\s*(?:[>*_`]+\s*)*REV CHG\b", re.M)
+MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
+                "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
+
+
+def rev_events(data):
+    """(time, kind, sha) for each REV OK / REV CHG line in the PR comments and reviews."""
+    out = []
+    for key, tkey in (("comments", "createdAt"), ("reviews", "submittedAt")):
+        items = data.get(key)
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            raise Deny(MSG_REV_READ)
+        for it in items:
+            if not isinstance(it, dict):
+                raise Deny(MSG_REV_READ)
+            body, when = it.get("body") or "", it.get(tkey) or ""
+            if not isinstance(body, str) or not isinstance(when, str):
+                raise Deny(MSG_REV_READ)
+            for m in REV_OK.finditer(body):
+                out.append((when, "ok", m.group(1).lower()))
+            if REV_CHG.search(body):
+                out.append((when, "chg", None))
+    return out
+
+
+def check_rev(data):
+    """Merge gate for development: a signed REV OK on the head sha, and no REV CHG after it."""
+    head = data.get("headRefOid")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        raise Deny(MSG_REV_READ)
+    head = head.lower()
+    events = rev_events(data)
+    ok_times = [t for t, k, s in events if k == "ok" and head.startswith(s)]
+    short = head[:10]
+    if not ok_times:
+        raise Deny("session-guard hook: merge gate: this pull request has no signed line "
+                   "`REV OK %s — <member>` (10+ characters of the head sha) in a comment or review, "
+                   "so the development merge is refused. A REV OK on an older commit does not count. "
+                   "Get a non-author review of the head first." % short)
+    last_ok = max(ok_times)
+    if any(k == "chg" and t > last_ok for t, k, s in events):
+        raise Deny("session-guard hook: merge gate: a `REV CHG` line is newer than the last "
+                   "`REV OK %s` on the head, so the development merge is refused. "
+                   "Get a new REV OK on the head after the changes." % short)
 
 
 def api_field(rest, name):

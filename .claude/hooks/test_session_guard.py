@@ -24,8 +24,31 @@ if mode == "empty":
     sys.exit(0)
 with open(os.environ["GH_LOG"], "a") as log:
     log.write(" ".join(sys.argv[2:]) + "\\n")
+if any("headRefOid" in a for a in sys.argv[2:]):
+    import json
+    if os.environ.get("PRJSON") == "garbage":
+        print("not json")
+        sys.exit(0)
+    d = json.loads(os.environ.get("PRJSON") or "{}")
+    d.setdefault("baseRefName", os.environ["BASE"])
+    print(json.dumps(d))
+    sys.exit(0)
 print(os.environ["BASE"])
 """)
+
+HEAD = "0123456789abcdef0123456789abcdef01234567"
+OLD = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def pr_json(comments=(), reviews=(), head=HEAD):
+    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs."""
+    return json.dumps({"headRefOid": head,
+                       "comments": [{"createdAt": t, "body": b} for t, b in comments],
+                       "reviews": [{"submittedAt": t, "body": b, "state": "COMMENTED"} for t, b in reviews]})
+
+
+# Default: a signed REV OK on the head, so merges into development pass the gate.
+PR_OK = pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])])
 
 
 MERGE_WORD = "mer" + "ge"
@@ -54,7 +77,7 @@ GH_EMPTY = fake_gh("empty")
 
 def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
-    env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base,
+    env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base, "PRJSON": PR_OK,
                 "GH_LOG": os.path.join(TMP, "gh.log")})
     env.update(extra_env or {})
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
@@ -757,6 +780,66 @@ class FalsePositiveTests(Base):
                   "G=g; H=h; printf -v M %s; $G$H %s$M" % (w, api)):
             self.deny(c)
 
+
+class MergeGateTests(Base):
+    """#26695: a development merge needs a signed REV OK on the head sha."""
+
+    def gate(self, prjson, **kw):
+        return run(merge_cmd("40"), extra_env={"PRJSON": prjson}, **kw)
+
+    def test_allow_rev_ok_on_head(self):
+        for line in ("REV OK %s — Reviewer" % HEAD[:10], "REV OK %s - Reviewer (code)" % HEAD,
+                     "**REV OK %s – Reviewer**" % HEAD[:12].upper()):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "Checked.\n" + line)]))
+            self.assertEqual(rc, 0, "%s: %s" % (line, err))
+        rc, err = self.gate(pr_json(reviews=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])]))
+        self.assertEqual(rc, 0, err)
+
+    def test_refuse_no_rev_ok(self):
+        for body in ("Looks good", "REV OK — Reviewer", "REV OK %s" % HEAD[:10], "REV OK %s — " % HEAD[:10],
+                     "REV OK %s — Reviewer" % HEAD[:9], "text REV OK %s — Reviewer" % HEAD[:10]):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", body)]))
+            self.assertEqual(rc, 2, body)
+            self.assertIn("REV OK %s" % HEAD[:10], err)
+        rc, err = self.gate(pr_json())
+        self.assertEqual(rc, 2)
+
+    def test_refuse_rev_ok_on_older_head(self):
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % OLD[:10])]))
+        self.assertEqual(rc, 2)
+        self.assertIn("older commit does not count", err)
+
+    def test_refuse_rev_chg_after_last_rev_ok(self):
+        ok = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        chg = ("2026-12-08T11:00:00Z", "REV CHG %s — Reviewer: fix the null check" % HEAD[:10])
+        rc, err = self.gate(pr_json(comments=[ok, chg]))
+        self.assertEqual(rc, 2)
+        self.assertIn("REV CHG", err)
+        rc, err = self.gate(pr_json(comments=[ok], reviews=[chg]))
+        self.assertEqual(rc, 2)
+        # A REV CHG before the last REV OK does not block.
+        later_ok = ("2026-12-08T12:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.gate(pr_json(comments=[ok, chg, later_ok]))
+        self.assertEqual(rc, 0, err)
+
+    def test_fail_closed_when_pr_cannot_be_read(self):
+        for bad in ("garbage", json.dumps({"comments": []}),
+                    json.dumps({"headRefOid": "xyz", "comments": []}),
+                    json.dumps({"headRefOid": HEAD, "comments": "x"}),
+                    json.dumps({"headRefOid": HEAD, "comments": [{"createdAt": 5, "body": "REV OK"}]})):
+            rc, err = self.gate(bad)
+            self.assertEqual(rc, 2, bad)
+        rc, err = self.gate(PR_OK, gh=GH_FAIL)
+        self.assertEqual(rc, 2)
+        rc, err = self.gate(PR_OK, gh=GH_EMPTY)
+        self.assertEqual(rc, 2)
+
+    def test_other_bases_unchanged(self):
+        # A feature-branch base needs no REV line; deploy bases stay refused.
+        rc, err = self.gate(pr_json(), base="some-feature")
+        self.assertEqual(rc, 0, err)
+        rc, err = self.gate(PR_OK, base="rh-production")
+        self.assertEqual(rc, 2)
 
 
 if __name__ == "__main__":
