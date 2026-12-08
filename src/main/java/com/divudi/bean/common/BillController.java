@@ -370,7 +370,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -436,6 +436,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // A receipt amount must be above zero; a negative amount would raise the OPD balance and still add to the drawer (#26728).
+    static boolean isPositiveReceiptAmount(double amount) {
+        return amount > 0;
     }
 
     // Controller createPayment() makes the Payment row only; the cash drawer is updated here, once (#26340).

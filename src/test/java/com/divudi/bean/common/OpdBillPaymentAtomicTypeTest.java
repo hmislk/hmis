@@ -94,4 +94,11 @@ public class OpdBillPaymentAtomicTypeTest {
 
         assertEquals(0, applied.size());
     }
+
+    @Test
+    public void receiptAmountMustBeAboveZero() {
+        assertEquals(true, BillController.isPositiveReceiptAmount(50));
+        assertEquals(false, BillController.isPositiveReceiptAmount(0));
+        assertEquals(false, BillController.isPositiveReceiptAmount(-50));
+    }
 }
