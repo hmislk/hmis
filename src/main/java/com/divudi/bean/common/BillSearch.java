@@ -579,6 +579,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToBillPaymentOpdBill() {
+        billController.setPrintPreview(false);
         return "bill_payment_opd?faces-redirect=true";
     }
 
