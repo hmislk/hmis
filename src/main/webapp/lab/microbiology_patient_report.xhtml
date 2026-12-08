@@ -460,7 +460,7 @@
                                                 class="ui-button-channelling"
                                                 icon="fas fa-file-pdf"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
-                                                onclick="printDraftReport();"
+                                                onclick="exportDraftPdf();"
                                                 type="button"
                                                 ajax="false">
                                             </p:commandButton>
@@ -472,7 +472,8 @@
                                                 class="mx-1 ui-button-info"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
                                                 value="Draft Print"
-                                                onclick="printDraftReport();">
+                                                onclick="recordUnapprovedPrintHistory();">
+                                                <p:printer target="divPrint" />
                                             </p:commandButton>
 
                                             <p:commandButton
@@ -1524,23 +1525,6 @@
                                         }
                                         /* Repeat for other elements as needed */
 
-                                        /* Draft print: show only the report (#pdf) and hide the rest of
-                                           the page. Scoped to a body class so it only applies when the
-                                           Draft Print button triggers window.print(), never affecting the
-                                           regular p:printer button or Ctrl+P. */
-                                        body.draft-printing * {
-                                            visibility: hidden !important;
-                                        }
-                                        body.draft-printing #pdf,
-                                        body.draft-printing #pdf * {
-                                            visibility: visible !important;
-                                        }
-                                        body.draft-printing #pdf {
-                                            position: absolute;
-                                            left: 0;
-                                            top: 0;
-                                            width: 100%;
-                                        }
                                     }
 
                                     /* Export PDF only: the microbiology page boxes are 28cm high
@@ -1589,13 +1573,11 @@
                                         });
                                     }
 
-                                    // Draft print for unapproved microbiology reports: record the
-                                    // draft-print history, then print only the report (#pdf) via a
-                                    // scoped @media print rule. Self-contained so it does not depend on
-                                    // the PrimeFaces p:printer behaviour.
-                                    function printDraftReport() {
+                                    // Draft Export PDF for unapproved microbiology reports: record the
+                                    // draft-export history, then download the report (#pdf) as an A4 PDF.
+                                    function exportDraftPdf() {
                                         console.log("Downloading PDF...");
-                                        recordUnapprovedPrintHistory();
+                                        recordUnapprovedExportHistory();
                                         console.log("Add History to Downloading PDF ...");
                                         const element = document.getElementById('pdf');
                                         element.classList.remove('print-only');
