@@ -974,6 +974,11 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public String cancelPharmacyTransferRequestBill() {
+        // The Cancel Request button is hidden without this privilege, but a hidden
+        // button is not a guard: check it again here (issue #26574).
+        if (!isAuthorized("CANCEL_TRANSFER_REQUEST", "PharmacyTransferRequestCancel")) {
+            return "";
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
             return "";
         }
