@@ -1986,12 +1986,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
             // Times before this edit, read from the stored row
             Date oldStartingTime = null;
-            Date oldEndingTime = null;
             if (selectedSessionInstance.getId() != null) {
                 SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
                 if (stored != null) {
                     oldStartingTime = stored.getStartingTime();
-                    oldEndingTime = stored.getEndingTime();
                 }
             }
             selectedSessionInstance.setEditedAt(new Date());
@@ -2001,7 +1999,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
             // Tell the patients only when this save changed the time. The earlier check compared with the
             // session template, so every save of an instance that differed from it sent the SMS again.
-            if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime()) || !sameInstant(oldEndingTime, selectedSessionInstance.getEndingTime())) {
+            if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
                 try {
                     sendSmsChannelSessionTImeChangeNotification();
                 } catch (RuntimeException e) {

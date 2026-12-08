@@ -453,7 +453,8 @@ public class ChannelScheduleController implements Serializable {
         }
         if (ifr.getId() == null) {
             // The fee was added while creating a new session and is not saved yet: drop it from the list.
-            getItemFees().remove(ifr);
+            // Remove by identity: Fee.equals treats two unsaved fees as equal, so remove(ifr) could drop another fee.
+            getItemFees().removeIf(f -> f == ifr);
             updateUnsavedSessionTotals();
             JsfUtil.addSuccessMessage("Fee Removed");
             return;
@@ -1184,7 +1185,9 @@ public class ChannelScheduleController implements Serializable {
         for (ItemFee i : getItemFees()) {
             i.setServiceSession(serviceSession);
             i.setItem(serviceSession);
-            i.setInstitution(serviceSession.getInstitution());
+            if (i.getInstitution() == null) {
+                i.setInstitution(serviceSession.getInstitution());
+            }
             if (i.getId() == null) {
                 i.setCreatedAt(new Date());
                 i.setCreater(sessionController.getLoggedUser());
