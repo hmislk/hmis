@@ -20,8 +20,9 @@ Follow every 🚨 rule in it. Hard rules, restated:
   guard and opens the PR.
 - Before a UI brief sets the Enter key, read developer_docs/ui/data-dense-page-patterns.md:
   `p:defaultCommand` never targets Settle, Finalize or Approve.
-- Hardening brief: the PR body starts with `@coderabbitai ignore`; public text is
-  "hardening, tracked under #N" only.
+- Hardening brief: give the exact neutral branch name and commit subject (e.g.
+  `fix: hardening, tracked under #N`); the PR body starts with
+  `@coderabbitai ignore`; all public text is "hardening, tracked under #N" only.
 - Screenshots, Playwright output, PDFs and DB dumps go to the out-of-repo
   per-machine directory, never inside the repo tree. In-repo tmp/ is for small
   text files only.

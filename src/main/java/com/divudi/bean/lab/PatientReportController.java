@@ -171,6 +171,10 @@ public class PatientReportController implements Serializable {
     private String groupName;
     private PatientReportGroup organismToRename;
     private String organismNewName;
+    /**
+     * Error text for the "same organism name" dialog on the Microbiology page.
+     */
+    private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
     /**
@@ -2137,6 +2141,19 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Also read the saved state: another tab may have approved the report
+        // after this session loaded it.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
+            JsfUtil.addErrorMessage("Cannot add an organism to an approved report");
+            return;
+        }
+        // Results are matched to organisms by name, so two organisms in one
+        // report must not share a name.
+        String newName = groupName.trim();
+        if (refuseDuplicateOrganismName(newName, null)) {
+            return;
+        }
         // Check before the group is saved, so a refused save leaves no new group.
         if (refuseIfValuesChangedElsewhere()) {
             return;
@@ -2145,7 +2162,7 @@ public class PatientReportController implements Serializable {
         // Persist the group first (so it gets a real id), then create a fresh
         // antibiotic sensitivity list assigned to that group.
         PatientReportGroup newlyAddedGroup = getPrBean()
-                .addAntibioticGroupWithValues(currentPatientReport, groupName, sessionController.getLoggedUser());
+                .addAntibioticGroupWithValues(currentPatientReport, newName, sessionController.getLoggedUser());
 
         if (newlyAddedGroup == null) {
             JsfUtil.addErrorMessage("Could not add the antibiotic group");
@@ -2226,15 +2243,8 @@ public class PatientReportController implements Serializable {
             org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
             return;
         }
-        if (currentPatientReport.getPatientReportGroups() != null) {
-            Long renameId = organismToRename.getId();
-            for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
-                boolean sameGroup = g == organismToRename || (renameId != null && renameId.equals(g.getId()));
-                if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
-                    JsfUtil.addErrorMessage("An organism named '" + newName + "' is already added to this report");
-                    return;
-                }
-            }
+        if (refuseDuplicateOrganismName(newName, organismToRename)) {
+            return;
         }
 
         // Check before the rename is saved, so a refused save renames nothing.
@@ -2247,6 +2257,38 @@ public class PatientReportController implements Serializable {
         organismNewName = null;
         org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
         JsfUtil.addSuccessMessage("Organism renamed to " + newName);
+    }
+
+    /**
+     * Refuses an organism name that another organism of the current report
+     * already has (spaces around the name and letter case are ignored). On a
+     * refusal it sets the dialog message and the "organismDuplicate" callback
+     * parameter, so the page shows the error in the middle of the screen.
+     *
+     * @param newName the trimmed name to check
+     * @param exclude the organism being renamed, or null when adding
+     * @return true when the name is already used
+     */
+    private boolean refuseDuplicateOrganismName(String newName, PatientReportGroup exclude) {
+        organismDuplicateMessage = null;
+        if (currentPatientReport == null || currentPatientReport.getPatientReportGroups() == null) {
+            return false;
+        }
+        Long excludeId = exclude == null ? null : exclude.getId();
+        for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
+            if (g == null) {
+                continue;
+            }
+            boolean sameGroup = exclude != null
+                    && (g == exclude || (excludeId != null && excludeId.equals(g.getId())));
+            if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
+                organismDuplicateMessage = "An organism named '" + g.getGroupName().trim()
+                        + "' is already added to this report. Enter a different Organism Name.";
+                org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismDuplicate", true);
+                return true;
+            }
+        }
+        return false;
     }
 
     public PatientReportGroup addPatientReportGroup() {
@@ -3411,6 +3453,21 @@ public class PatientReportController implements Serializable {
      *
      * @return true when the save must stop.
      */
+    /**
+     * Reads the approval flag of the report from the database, not from the
+     * copy held in this session, which can be stale.
+     */
+    private boolean isPatientReportApprovedInDatabase(PatientReport report) {
+        if (report == null || report.getId() == null) {
+            return false;
+        }
+        String jpql = "select r.approved from PatientReport r where r.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", report.getId());
+        List<Object> rows = getFacade().findObjectByJpql(jpql, params, null);
+        return rows != null && !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+    }
+
     private boolean refuseIfValuesChangedElsewhere() {
         if (currentPatientReport == null || currentPatientReport.getId() == null
                 || loadedValues == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
@@ -4088,6 +4145,10 @@ public class PatientReportController implements Serializable {
 
     public void setOrganismNewName(String organismNewName) {
         this.organismNewName = organismNewName;
+    }
+
+    public String getOrganismDuplicateMessage() {
+        return organismDuplicateMessage;
     }
 
     public boolean isCalculatedRequerd() {

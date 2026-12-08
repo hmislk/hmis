@@ -541,6 +541,16 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -1784,6 +1794,10 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         if (errorCheckForSaleBill()) {

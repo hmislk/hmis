@@ -206,6 +206,7 @@ public class PharmacyConfigController implements Serializable {
     // OPD Doctor Payment Settings
     private boolean opdDoctorPaymentA4Paper;
     private boolean opdDoctorPaymentFiveFivePaper;
+    private boolean opdDoctorPaymentFiveFivePrintedPaper;
     private boolean opdDoctorPaymentPosPaper;
     private boolean opdDoctorPaymentHideDetails;
     private boolean opdDoctorPaymentHideFiveFiveHeader;
@@ -442,6 +443,7 @@ public class PharmacyConfigController implements Serializable {
         // OPD Doctor Payment Settings
         opdDoctorPaymentA4Paper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is A4 paper", true);
         opdDoctorPaymentFiveFivePaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is five five paper.", false);
+        opdDoctorPaymentFiveFivePrintedPaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is five five printed paper", false);
         opdDoctorPaymentPosPaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is POS paper", false);
         opdDoctorPaymentHideDetails = configOptionApplicationController.getBooleanValueByKey("Hide the details on the OPD Doctor Payment Bill", false);
         opdDoctorPaymentHideFiveFiveHeader = configOptionApplicationController.getBooleanValueByKey("Hide the Header Details on the OPD Doctor Payment 5x5 Bill", false);
@@ -1007,6 +1009,7 @@ public class PharmacyConfigController implements Serializable {
         try {
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is A4 paper", opdDoctorPaymentA4Paper);
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is five five paper.", opdDoctorPaymentFiveFivePaper);
+            configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is five five printed paper", opdDoctorPaymentFiveFivePrintedPaper);
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is POS paper", opdDoctorPaymentPosPaper);
             configOptionApplicationController.setBooleanValueByKey("Hide the details on the OPD Doctor Payment Bill", opdDoctorPaymentHideDetails);
             configOptionApplicationController.setBooleanValueByKey("Hide the Header Details on the OPD Doctor Payment 5x5 Bill", opdDoctorPaymentHideFiveFiveHeader);
@@ -2157,6 +2160,14 @@ public class PharmacyConfigController implements Serializable {
 
     public void setOpdDoctorPaymentFiveFivePaper(boolean opdDoctorPaymentFiveFivePaper) {
         this.opdDoctorPaymentFiveFivePaper = opdDoctorPaymentFiveFivePaper;
+    }
+
+    public boolean isOpdDoctorPaymentFiveFivePrintedPaper() {
+        return opdDoctorPaymentFiveFivePrintedPaper;
+    }
+
+    public void setOpdDoctorPaymentFiveFivePrintedPaper(boolean opdDoctorPaymentFiveFivePrintedPaper) {
+        this.opdDoctorPaymentFiveFivePrintedPaper = opdDoctorPaymentFiveFivePrintedPaper;
     }
 
     public boolean isOpdDoctorPaymentPosPaper() {

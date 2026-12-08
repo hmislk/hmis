@@ -95,7 +95,7 @@
                                                             process="btnDone editPatient"
                                                             action="#{patientController.saveSelected(opdBillController.patient)}" 
                                                             rendered="#{opdBillController.patientDetailsEditable}" 
-                                                            update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} msg" />
+                                                            update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} payment msg" />
                                                     </h:panelGroup>
                                                 </h:panelGroup>
                                             </h:panelGroup>
@@ -134,7 +134,7 @@
                                                         title="Add New Patient"
                                                         action="#{patientController.quickSearchNewPatient(opdBillController)}" 
                                                         process="btnAddNewPatient"
-                                                        update="ptImp selectPatient editPatient viewPatient"
+                                                        update="ptImp selectPatient editPatient viewPatient payment"
                                                         styleClass="btn-sm mx-1"/>
                                                 </h:panelGroup>
                                             </h:panelGroup>
@@ -1183,11 +1183,51 @@
 
                                 <p:panel class="mb-2" id="payment">
                                     <f:facet name="header" >
-                                        <h:outputText styleClass="fa fa-money-bill-wave" /> 
-                                        <h:outputText value="Payment Details" class="mx-4"></h:outputText>
+                                        <div class="d-flex justify-content-between align-items-center w-100">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-money-bill-wave" />
+                                                <h:outputText value="Payment Details"></h:outputText>
+                                            </div>
+                                            <div class="d-flex gap-2">
+                                                <p:commandButton 
+                                                    value="Lookup" 
+                                                    ajax="false"
+                                                    icon="fa fa-search"
+                                                    title="Search patients"
+                                                    styleClass="ui-button-info ui-button-outlined" 
+                                                    action="#{opdBillController.navigateToSearchPatients()}" 
+                                                    >
+                                                </p:commandButton>
+                                                <p:commandButton 
+                                                    value="Profile" 
+                                                    ajax="false"
+                                                    icon="fa fa-user"
+                                                    title="Open the patient profile"
+                                                    styleClass="ui-button-info ui-button-outlined" 
+                                                    action="#{patientController.navigateToOpdPatientProfile()}" 
+                                                    >
+                                                    <f:setPropertyActionListener 
+                                                        value="#{opdBillController.patient}" 
+                                                        target="#{patientController.current}" ></f:setPropertyActionListener>
+                                                </p:commandButton>
+                                            </div>
+                                            <div class="d-flex gap-2 align-items-center">
+                                                <p:commandButton 
+                                                    value="Settle"
+                                                    ajax="false"
+                                                    icon="fa fa-check"
+                                                    title="Settle this bill"
+                                                    style="min-width:120px"
+                                                    action="#{opdBillController.settleOpdBill()}"
+                                                    onclick="if (!confirm('Are you sure you want to Settle This Bill ?'))
+                                                                return false;"
+                                                    styleClass="ui-button-success">
+                                                </p:commandButton>
+                                            </div>
+                                        </div>
                                     </f:facet>
                                     <div class="row my-1"  >
-                                        <div class="col-5" >
+                                        <div class="col-12" >
                                             <p:selectOneMenu   
                                                 id="pay"
                                                 class="w-100"
@@ -1205,48 +1245,6 @@
                                             </p:selectOneMenu>
                                         </div>
 
-                                        <div class="col-7 " >
-                                            <h:panelGrid columns="3" class="m-1 w-100">
-                                                <p:commandButton 
-                                                    value="Settle"
-                                                    title="Settle this OPD bill"
-                                                    style="float: right;"
-                                                    ajax="false"
-                                                    icon="fa fa-check"
-                                                    action="#{opdBillController.settleOpdBill()}"
-                                                    onclick="if (!confirm('Are you sure you want to Settle This Bill ?'))
-                                                                return false;"
-                                                    class="ui-button-success mx-2 w-100">
-                                                </p:commandButton>
-
-
-
-                                                <p:commandButton 
-                                                    style="float: right;"
-                                                    value="Lookup" 
-                                                    title="Look up another patient"
-                                                    ajax="false"
-                                                    icon="fa fa-search"
-                                                    class="ui-button-info ui-button-outlined mx-1 w-100" 
-                                                    action="#{opdBillController.navigateToSearchPatients()}" 
-                                                    >
-                                                </p:commandButton>
-                                                <p:commandButton 
-                                                    style="float: right;"
-                                                    value="Profile" 
-                                                    title="Open the patient profile"
-                                                    ajax="false"
-                                                    icon="fa fa-user"
-                                                    class="ui-button-info ui-button-outlined w-100" 
-                                                    action="#{patientController.navigateToOpdPatientProfile()}" 
-                                                    >
-                                                    <f:setPropertyActionListener 
-                                                        value="#{opdBillController.patient}" 
-                                                        target="#{patientController.current}" ></f:setPropertyActionListener>
-                                                </p:commandButton>
-
-                                            </h:panelGrid>
-                                        </div>
                                     </div>
 
                                     <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
@@ -1365,6 +1363,7 @@
                                                 id="credit" rendered="#{opdBillController.paymentMethod eq 'Credit'}" >
                                                 <pa:credit paymentMethodData="#{opdBillController.paymentMethodData}"/>
                                             </h:panelGroup>
+                                            <ui:include src="/opd/opd_bill_patient_points_code.xhtml" />
                                             <h:panelGroup 
                                                 class="row my-1"
                                                 layout="block" 

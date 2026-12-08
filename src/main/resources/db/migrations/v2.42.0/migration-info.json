@@ -1,0 +1,20 @@
+{
+  "version": "v2.42.0",
+  "description": "Add PATIENTENCOUNTER.INTERIMBILLDISCOUNT and INTERIMDISCOUNTCOMMENT for the discount given at the Interim Bill",
+  "githubIssue": "26526",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-03",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["patientencounter"],
+  "affectedModules": ["Inpatient", "Interim Bill", "Final Bill"],
+  "preRequisites": [
+    "Run before deploying the build that maps PatientEncounter.interimBillDiscount and interimDiscountComment.",
+    "Idempotent; changes no data. Both columns are nullable."
+  ],
+  "migrationSteps": [
+    {"description": "Add INTERIMBILLDISCOUNT (DOUBLE, nullable) to PATIENTENCOUNTER if missing"},
+    {"description": "Add INTERIMDISCOUNTCOMMENT (VARCHAR 500, nullable) to PATIENTENCOUNTER if missing"}
+  ],
+  "rollbackNotes": ["rollback.sql drops both columns and so deletes every discount saved at the Interim Bill that the Final Bill has not yet taken."]
+}
