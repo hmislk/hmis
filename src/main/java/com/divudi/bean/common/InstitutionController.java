@@ -955,6 +955,7 @@ public class InstitutionController implements Serializable {
             getAgency().setRetiredAt(new Date());
             getAgency().setRetirer(getSessionController().getLoggedUser());
             getFacade().edit(getAgency());
+            institutionsForUsers = null;
             JsfUtil.addSuccessMessage("Deleted Successfully");
         } else {
             JsfUtil.addErrorMessage("Nothing to Delete");
