@@ -1847,6 +1847,42 @@ public class ChannelApi {
 
     }
 
+    /**
+     * Checks the cancel request body. Returns an error message, or null when the body is usable.
+     */
+    static String cancelRequestError(Map<String, Object> requestBody) {
+        if (requestBody == null) {
+            return "Request body is missing.";
+        }
+        Object refNo = requestBody.get("refNo");
+        if (!(refNo instanceof String) || ((String) refNo).trim().isEmpty()) {
+            return "Invalid Ref No";
+        }
+        if (!(requestBody.get("payment") instanceof Map)) {
+            return "Payment details are missing. Send the payment object with paymentChannel.";
+        }
+        return null;
+    }
+
+    /**
+     * Status text of the cancel response, built from the booking state after the cancel.
+     */
+    static String cancelResponseStatus(OnlineBookingStatus status) {
+        if (status == OnlineBookingStatus.DOCTOR_CANCELED) {
+            return "Doctor-canceled";
+        }
+        if (status == OnlineBookingStatus.PATIENT_CANCELED) {
+            return "Patient-canceled";
+        }
+        if (status == OnlineBookingStatus.COMPLETED) {
+            return "Completed";
+        }
+        if (status == OnlineBookingStatus.ABSENT) {
+            return "Absent";
+        }
+        return "Active";
+    }
+
     @POST
     @Path("/cancellation")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -1857,19 +1893,20 @@ public class ChannelApi {
             JSONObject responseError = new JSONObject();
             responseError = errorMessageNotValidKey();
             String json = responseError.toString();
-            return Response.status(Response.Status.ACCEPTED).entity(responseError.toString()).build();
+            return Response.status(Response.Status.UNAUTHORIZED).entity(responseError.toString()).build();
+        }
+
+        String requestError = cancelRequestError(requestBody);
+        if (requestError != null) {
+            JSONObject response = commonFunctionToErrorResponse(requestError);
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         String refNo = (String) requestBody.get("refNo");
         Map paymentDetails = (Map) requestBody.get("payment");
 
-        String agencyCode = (String) paymentDetails.get("paymentChannel");
-        String agencyName = (String) paymentDetails.get("paymentMode");
-
-        if (refNo.isEmpty() || refNo == null) {
-            JSONObject response = commonFunctionToErrorResponse("Invalid Ref No");
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        }
+        String agencyCode = paymentDetails.get("paymentChannel") instanceof String ? (String) paymentDetails.get("paymentChannel") : null;
+        String agencyName = paymentDetails.get("paymentMode") instanceof String ? (String) paymentDetails.get("paymentMode") : null;
 
         Institution agency = null;
 
@@ -1959,12 +1996,14 @@ public class ChannelApi {
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", completedSaveBill.getAgentRefNo());
         appoinment.put("patientNo", currentBillSession.getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber") - 1);
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
         appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());
         appoinment.put("timeInterval", null);
-        appoinment.put("status", "Patient-canceled");
+        OnlineBooking cancelledBooking = completedSaveBill.getReferenceBill() != null && completedSaveBill.getReferenceBill().getOnlineBooking() != null
+                ? completedSaveBill.getReferenceBill().getOnlineBooking() : bookingData;
+        appoinment.put("status", cancelResponseStatus(cancelledBooking.getOnlineBookingStatus()));
 
         Map<String, Object> sessionDetails = new HashMap<>();
         com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
