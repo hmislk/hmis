@@ -400,23 +400,23 @@
                                         <div class="d-flex gap-2 flex-wrap mic-btn-group">
 
                                             <p:remoteCommand 
-                                                name="recordExportHistory"
+                                                name="recordExportHistory" global="false"
                                                 actionListener="#{patientReportController.reportExport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
                                             <p:remoteCommand 
-                                                name="recordPrintHistory"
+                                                name="recordPrintHistory" global="false"
                                                 actionListener="#{patientReportController.printPatientReport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedExportHistory"
+                                            <p:remoteCommand name="recordUnapprovedExportHistory" global="false"
                                                              actionListener="#{patientReportController.exportUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedPrintHistory"
+                                            <p:remoteCommand name="recordUnapprovedPrintHistory" global="false"
                                                              actionListener="#{patientReportController.printUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
