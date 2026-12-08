@@ -556,6 +556,12 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public String cancelPharmacyTransferRequestBill() {
+        // The Cancel Request button is hidden without this privilege, but a hidden
+        // button is not a guard: check it again here (issue #26574).
+        if (webUserController == null || !webUserController.hasPrivilege("PharmacyTransferRequestCancel")) {
+            JsfUtil.addErrorMessage("You don't have permission to cancel transfer request.");
+            return "";
+        }
         if (comment == null || comment.isEmpty()) {
             JsfUtil.addErrorMessage("Please Provide a comment to cancel the bill");
             return "";

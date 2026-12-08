@@ -117,7 +117,7 @@
                                             <p:column headerText="Item" style="min-width: 220px;">
                                                 <h:outputText value="#{r.itemName}"/>
                                             </p:column>
-                                            <p:column headerText="Batch" style="width: 120px; text-align:center;">
+                                            <p:column headerText="Batch" style="width: 120px; text-align:center;" exportValue="#{pharmacyStockTakeController.asExcelText(r.batchNo)}">
                                                 <h:outputText value="#{r.batchNo}"/>
                                             </p:column>
                                             <p:column headerText="Purchase Rate" style="width: 120px; text-align:right;">
