@@ -541,7 +541,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
