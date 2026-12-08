@@ -2403,6 +2403,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 
         double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
         String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(bill, getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return "";
@@ -3171,6 +3174,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
 
         String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(getBill(), getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return;

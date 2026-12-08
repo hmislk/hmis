@@ -136,6 +136,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     @EJB
     PatientFacade ejbFacade;
     @EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
+    @EJB
     FamilyFacade familyFacade;
     @EJB
     FamilyMemberFacade familyMemberFacade;
@@ -906,6 +908,15 @@ public class PatientController implements Serializable, ControllerWithPatient {
         patientEncounterController.fillCurrentPatientLists(current);
         patientEncounterController.fillPatientInvestigations(current);
         return "/optician/sale?faces-redirect=true";
+    }
+
+    /** True when the loyalty points balance of the selected patient is shown. */
+    public boolean isLoyaltyBalanceVisible() {
+        return loyaltyPointService.isBalanceShown(current);
+    }
+
+    public String getLoyaltyBalanceText() {
+        return loyaltyPointService.balanceText(current);
     }
 
     public String navigateToOpdPatientProfile() {
