@@ -73,3 +73,24 @@
         font-size: 11px !important;
     }
 }
+
+/* Room for the "Powered by" line (about 0.2in): less space around the rules, so each voucher stays on one page */
+@media print {
+    .fiveinchbill.inwardLq50 .billline hr {
+        margin: 0.03cm 0 !important;
+    }
+}
+
+/* "Powered by" line, same look as the other 5x5 lines: sans-serif, black, 11px, centred.
+   It sits inside the voucher root, so each voucher has one. */
+.fiveinchbill.inwardLq50 .poweredByLq50 {
+    text-align: center;
+    margin-top: 0.05cm;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
+}
+
+.fiveinchbill.inwardLq50 .poweredByLq50 * {
+    font-size: 11px !important;
+    line-height: 1.1 !important;
+}
