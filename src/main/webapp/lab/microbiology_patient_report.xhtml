@@ -1517,6 +1517,17 @@
 
                                 <style>
                                     @media print {
+                                        /* Each report page box is a full A4 sheet, so the
+                                           sheet must have no margin. With the browser's
+                                           default print margin (about 10mm) a page box does
+                                           not fit on one sheet: it runs over onto the next
+                                           sheet, and the next box's page break then starts
+                                           another sheet, which prints an empty page between
+                                           two report pages. */
+                                        @page {
+                                            size: A4 portrait;
+                                            margin: 0;
+                                        }
                                         .labReport {
                                             position: static !important;
                                         }
