@@ -2836,6 +2836,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         }
 
         String loyaltyRefusal = loyaltyPointService.takeBackRefusalForBills(individualBills);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(batchBill, paymentMethod, getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             batchBillCancellationStarted = false;

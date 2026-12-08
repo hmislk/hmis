@@ -95,6 +95,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
 
     @javax.ejb.EJB
     private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
 
     // <editor-fold defaultstate="collapsed" desc="EJBs">
     @EJB
@@ -224,7 +226,25 @@ public class BillPackageController implements Serializable, ControllerWithPatien
     private boolean originalBillCredit;
 
     //</editor-fold>
-    private void savePatient() {
+
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    private boolean savePatient() {
         if (getPatient().getId() == null) {
             if (getPatient().getPerson().getName() != null) {
                 String updatedPatientName;
@@ -250,6 +270,10 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 getPatientFacade().edit(getPatient());
             }
         } else {
+            // Do not write a patient that was merged or retired after it was selected (#26631)
+            if (patientRetiredOrUnchecked()) {
+                return false;
+            }
             if (getPatient().getPerson().getId() != null) {
 //                getPatientFacade().edit(getPatient());
                 getPersonFacade().edit(getPatient().getPerson());
@@ -260,6 +284,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 getPersonFacade().create(getPatient().getPerson());
             }
         }
+        return true;
     }
 
     @Override
@@ -1725,6 +1750,11 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         if (checkPatientDetails()) {
             return true;
         }
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return true;
+        }
         BillValidation bv = paymentService.checkForErrorsInPaymentDetailsForInBills(getPaymentMethod(), getPaymentMethodData(), netTotal, getPatient(), sessionController.getDepartment());
 
         if (bv.isErrorPresent()) {
@@ -1753,6 +1783,10 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         if (performErrorChecks()) {
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        if (patientRetiredOrUnchecked()) {
+            return;
+        }
 
         if(configOptionApplicationController.getBooleanValueByKey("Package bill – Reloading of Packages with Consideration of Gender")){
             if(getPatient() == null){
@@ -1774,7 +1808,9 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             }
         }
 
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         if (getBillBean().calculateNumberOfBillsPerOrder(getLstBillEntries()) == 1) {
             BilledBill temp = new BilledBill();
             Bill b = saveBill(lstBillEntries.get(0).getBillItem().getItem().getTransDepartment(), temp);

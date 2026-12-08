@@ -572,7 +572,9 @@ public class TokenController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("Please select a patient");
             return "";
         } else {
-            patientController.save(patient);
+            if (!patientController.save(patient)) {
+                return "";
+            }
             currentToken.setPatient(getPatient());
         }
         if (currentToken.getToDepartment() == null) {

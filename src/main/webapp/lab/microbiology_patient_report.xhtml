@@ -22,6 +22,10 @@
                            not collapsed while entering the result. */
                         .micMemoEditor .ql-editor {
                             white-space: pre-wrap;
+                            /* Break a long word with no spaces onto the next
+                               line instead of letting it overflow the box. */
+                            overflow-wrap: anywhere;
+                            word-break: break-word;
                         }
                         .mic-field-label {
                             display: block;
@@ -353,9 +357,9 @@
                                                 rendered="#{!patientReportController.currentPatientReport.approved}"
                                                 icon="fa-solid fa-check"
                                                 disabled ="#{!(webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true)}"   
-                                                value="Approve" 
-                                                action="#{patientReportController.approvePatientReport()}" 
-                                                ajax="false"   >
+                                                value="Approve"
+                                                type="button"
+                                                onclick="PF('wvConfirmApproveReport').show();"   >
                                             </p:commandButton>
 
                                             <!-- Button to Send SMS -->
@@ -387,33 +391,32 @@
                                                 rendered ="#{(webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true)}"   
                                                 value="Cancel Approval"
                                                 icon="fa-solid fa-times"
-                                                onclick="if (!confirm('Are you sure you want to cancel the approval of this report?'))
-                                                            return false;"
-                                                class=" ui-button-danger"
-                                                action="#{patientReportController.reverseApprovalOfPatientReport()}" ajax="false"   >
+                                                type="button"
+                                                onclick="PF('wvConfirmCancelApproval').show();"
+                                                class=" ui-button-danger"   >
                                             </p:commandButton>
                                         </div>
 
                                         <div class="d-flex gap-2 flex-wrap mic-btn-group">
 
                                             <p:remoteCommand 
-                                                name="recordExportHistory"
+                                                name="recordExportHistory" global="false"
                                                 actionListener="#{patientReportController.reportExport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
                                             <p:remoteCommand 
-                                                name="recordPrintHistory"
+                                                name="recordPrintHistory" global="false"
                                                 actionListener="#{patientReportController.printPatientReport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedExportHistory"
+                                            <p:remoteCommand name="recordUnapprovedExportHistory" global="false"
                                                              actionListener="#{patientReportController.exportUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedPrintHistory"
+                                            <p:remoteCommand name="recordUnapprovedPrintHistory" global="false"
                                                              actionListener="#{patientReportController.printUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
@@ -457,7 +460,7 @@
                                                 class="ui-button-channelling"
                                                 icon="fas fa-file-pdf"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
-                                                onclick="printDraftReport();"
+                                                onclick="exportDraftPdf();"
                                                 type="button"
                                                 ajax="false">
                                             </p:commandButton>
@@ -469,7 +472,8 @@
                                                 class="mx-1 ui-button-info"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
                                                 value="Draft Print"
-                                                onclick="printDraftReport();">
+                                                onclick="recordUnapprovedPrintHistory();">
+                                                <p:printer target="divPrint" />
                                             </p:commandButton>
 
                                             <p:commandButton
@@ -622,6 +626,8 @@
                                         </table>
                                     </h:panelGroup>
 
+                                    <!-- Add Organisms is hidden on an approved report, the same as Edit / Delete organism -->
+                                    <h:panelGroup rendered="#{not patientReportController.currentPatientReport.approved}">
                                     <p:divider align="center">
                                         <i class="fa-solid fa-bacterium me-1"></i>
                                         <b>Add Organisms</b>
@@ -644,10 +650,12 @@
                                             icon="fa fa-plus"
                                             title="Add this organism with its antibiotic list"
                                             process="@this txtGroupName"
-                                            update=":#{p:resolveFirstComponentWithId('panelDataEntryForMicrobiology',view).clientId}"
+                                            update=":#{p:resolveFirstComponentWithId('panelDataEntryForMicrobiology',view).clientId} :#{p:resolveFirstComponentWithId('pnlOrganismDuplicate',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId}"
+                                            oncomplete="if (args &amp;&amp; args.organismDuplicate) { PF('dlgOrganismDuplicate').show(); }"
                                             class="ui-button-success"
                                             action="#{patientReportController.addPatientReportGroupForMicrobiology()}">
                                         </p:commandButton>
+                                    </h:panelGroup>
                                     </h:panelGroup>
 
                                     <h:panelGroup layout="block" class="text-muted text-center py-2"
@@ -835,6 +843,92 @@
                                                      styleClass="ui-confirmdialog-yes ui-button-danger"/>
                                 </p:confirmDialog>
 
+                                <!-- Yes / No confirmation for Approve. Yes submits the
+                                     whole form (same as the old Approve button) and shows
+                                     the processing overlay until the page reloads. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmApproveReport"
+                                    header="Approve Report"
+                                    message="Are you sure you want to approve this report? After approval, you cannot edit the results unless the approval is cancelled."
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmApproveReport').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmApprove"
+                                        value="Yes, Approve"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-success"
+                                        rendered="#{webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true and !patientReportController.currentPatientReport.approved}"
+                                        onclick="PF('wvConfirmApproveReport').hide(); PF('wvApproveProcessing').show();"
+                                        action="#{patientReportController.approvePatientReport()}"
+                                        ajax="false"/>
+                                </p:confirmDialog>
+
+                                <!-- Processing overlay for the report approval process -->
+                                <p:dialog
+                                    widgetVar="wvApproveProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-success"></i>
+                                        <div class="mt-3 fw-bold">Approving report...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
+
+                                <!-- Yes / No confirmation for Cancel Approval. Yes submits the
+                                     form (same as the old button) and shows the processing
+                                     overlay until the page reloads. -->
+                                <p:confirmDialog
+                                    widgetVar="wvConfirmCancelApproval"
+                                    header="Cancel Approval"
+                                    message="Are you sure you want to cancel the approval of this report?"
+                                    severity="warn"
+                                    showEffect="fade" hideEffect="fade" responsive="true" width="420">
+                                    <p:commandButton
+                                        value="No"
+                                        type="button"
+                                        icon="pi pi-times"
+                                        styleClass="ui-button-secondary"
+                                        onclick="PF('wvConfirmCancelApproval').hide();"/>
+                                    <p:commandButton
+                                        id="btnConfirmCancelApproval"
+                                        value="Yes, Cancel Approval"
+                                        icon="pi pi-check"
+                                        styleClass="ui-button-danger"
+                                        rendered="#{webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true}"
+                                        onclick="PF('wvConfirmCancelApproval').hide(); PF('wvCancelApprovalProcessing').show();"
+                                        action="#{patientReportController.reverseApprovalOfPatientReport()}"
+                                        ajax="false"/>
+                                </p:confirmDialog>
+
+                                <!-- Processing overlay for the cancel approval process -->
+                                <p:dialog
+                                    widgetVar="wvCancelApprovalProcessing"
+                                    modal="true"
+                                    closable="false"
+                                    draggable="false"
+                                    resizable="false"
+                                    showHeader="false"
+                                    responsive="true"
+                                    width="300">
+                                    <div class="text-center p-3">
+                                        <i class="fa-solid fa-spinner fa-spin fa-3x text-danger"></i>
+                                        <div class="mt-3 fw-bold">Cancelling approval...</div>
+                                        <div class="small text-muted">Please wait.</div>
+                                    </div>
+                                </p:dialog>
+
                                 <!-- Rename organism -->
                                 <p:dialog
                                     id="dlgRenameOrganism"
@@ -864,9 +958,37 @@
                                                 icon="fa fa-check"
                                                 class="ui-button-success"
                                                 process="@this txtRenameOrganism"
-                                                update=":#{p:resolveFirstComponentWithId('panelDataEntryForMicrobiology',view).clientId} :#{p:resolveFirstComponentWithId('divPrint',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId}"
-                                                oncomplete="if (args &amp;&amp; args.organismRenamed) { PF('dlgRenameOrganism').hide(); }"
+                                                update=":#{p:resolveFirstComponentWithId('panelDataEntryForMicrobiology',view).clientId} :#{p:resolveFirstComponentWithId('divPrint',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId} :#{p:resolveFirstComponentWithId('pnlOrganismDuplicate',view).clientId}"
+                                                oncomplete="if (args &amp;&amp; args.organismRenamed) { PF('dlgRenameOrganism').hide(); } else if (args &amp;&amp; args.organismDuplicate) { PF('dlgOrganismDuplicate').show(); }"
                                                 action="#{patientReportController.renamePatientReportGroupForMicrobiology()}"/>
+                                        </div>
+                                    </h:panelGroup>
+                                </p:dialog>
+
+                                <!-- Same organism name error, shown in the middle of the screen (Add and Edit Organism) -->
+                                <p:dialog
+                                    id="dlgOrganismDuplicate"
+                                    widgetVar="dlgOrganismDuplicate"
+                                    header="Organism Already Added"
+                                    modal="true"
+                                    resizable="false"
+                                    draggable="false"
+                                    closeOnEscape="true"
+                                    responsive="true"
+                                    width="420">
+                                    <h:panelGroup id="pnlOrganismDuplicate" layout="block" class="text-center p-2">
+                                        <i class="fa-solid fa-circle-exclamation fa-3x text-danger"></i>
+                                        <div class="mt-3">
+                                            <h:outputText value="#{patientReportController.organismDuplicateMessage}"/>
+                                        </div>
+                                        <div class="d-flex justify-content-center mt-3">
+                                            <p:commandButton
+                                                id="btnCloseOrganismDuplicate"
+                                                value="OK"
+                                                icon="fa fa-check"
+                                                type="button"
+                                                class="ui-button-danger"
+                                                onclick="PF('dlgOrganismDuplicate').hide();"/>
                                         </div>
                                     </h:panelGroup>
                                 </p:dialog>
@@ -885,9 +1007,43 @@
                                         return !!content &amp;&amp; window.getComputedStyle(content).display === 'none';
                                     }
 
+                                    // The organism Comment is a p:textEditor (Quill). PrimeFaces only builds
+                                    // it when it is visible; if its card was closed when the page or AJAX
+                                    // update drew it (e.g. after Save), it waits for a "shown" signal that
+                                    // p:panel never sends, so the user sees a bare, unusable toolbar.
+                                    // Build any such editor once its card is open.
+                                    function micRenderOrganismEditors(card) {
+                                        if (!card || !window.PrimeFaces || !PrimeFaces.getWidgetById) {
+                                            return;
+                                        }
+                                        card.querySelectorAll('.ui-texteditor').forEach(function (el) {
+                                            var w = PrimeFaces.getWidgetById(el.id);
+                                            if (w &amp;&amp; !w.editor &amp;&amp; typeof w.render === 'function') {
+                                                // render() is false while the editor is still hidden;
+                                                // then keep PrimeFaces' deferred render for later.
+                                                // Once built, remove it, or the card toggler builds
+                                                // the editor a second time.
+                                                if (w.render() &amp;&amp; PrimeFaces.removeDeferredRenders) {
+                                                    PrimeFaces.removeDeferredRenders(w.id);
+                                                }
+                                            }
+                                        });
+                                    }
+
+                                    // Run it now and again after the open slide has finished
+                                    function micRenderOrganismEditorsWhenOpen(card) {
+                                        micRenderOrganismEditors(card);
+                                        setTimeout(function () {
+                                            micRenderOrganismEditors(card);
+                                        }, 300);
+                                    }
+
                                     // Open / close one card through its PrimeFaces widget (instant = no slide)
                                     function micSetOrganismCollapsed(card, collapse, instant) {
                                         if (micIsOrganismCollapsed(card) === collapse) {
+                                            if (!collapse) {
+                                                micRenderOrganismEditorsWhenOpen(card);
+                                            }
                                             return;
                                         }
                                         var widget = (window.PrimeFaces &amp;&amp; PrimeFaces.getWidgetById) ? PrimeFaces.getWidgetById(card.id) : null;
@@ -907,6 +1063,9 @@
                                             if (toggler) {
                                                 toggler.click();
                                             }
+                                        }
+                                        if (!collapse) {
+                                            micRenderOrganismEditorsWhenOpen(card);
                                         }
                                     }
 
@@ -1026,6 +1185,7 @@
                                             // Every open / close starts the search afresh
                                             micClearAntibioticSearch(card);
                                             if (opened) {
+                                                micRenderOrganismEditorsWhenOpen(card);
                                                 document.querySelectorAll('.mic-organism-card').forEach(function (other) {
                                                     if (other !== card) {
                                                         micSetOrganismCollapsed(other, true, false);
@@ -1357,6 +1517,17 @@
 
                                 <style>
                                     @media print {
+                                        /* Each report page box is a full A4 sheet, so the
+                                           sheet must have no margin. With the browser's
+                                           default print margin (about 10mm) a page box does
+                                           not fit on one sheet: it runs over onto the next
+                                           sheet, and the next box's page break then starts
+                                           another sheet, which prints an empty page between
+                                           two report pages. */
+                                        @page {
+                                            size: A4 portrait;
+                                            margin: 0;
+                                        }
                                         .labReport {
                                             position: static !important;
                                         }
@@ -1365,23 +1536,19 @@
                                         }
                                         /* Repeat for other elements as needed */
 
-                                        /* Draft print: show only the report (#pdf) and hide the rest of
-                                           the page. Scoped to a body class so it only applies when the
-                                           Draft Print button triggers window.print(), never affecting the
-                                           regular p:printer button or Ctrl+P. */
-                                        body.draft-printing * {
-                                            visibility: hidden !important;
-                                        }
-                                        body.draft-printing #pdf,
-                                        body.draft-printing #pdf * {
-                                            visibility: visible !important;
-                                        }
-                                        body.draft-printing #pdf {
-                                            position: absolute;
-                                            left: 0;
-                                            top: 0;
-                                            width: 100%;
-                                        }
+                                    }
+
+                                    /* Export PDF only: the microbiology page boxes are 28cm high
+                                       with a black border on screen. Make each one a full A4 page
+                                       (as in print) without the border, so the PDF has no line and
+                                       no empty band at the bottom. The class is on the body because a
+                                       multi-page export renders each page box on its own, outside
+                                       #pdf (labReportTrimPdf); html2canvas copies the whole document,
+                                       so the body class still matches the copied box. */
+                                    body.labPdfExport #divReportM,
+                                    body.labPdfExport .micPageCont {
+                                        height: 297mm !important;
+                                        border: 0 !important;
                                     }
 
                                 </style>
@@ -1394,6 +1561,7 @@
                                         console.log("Add History to Downloading PDF ...");
                                         const element = document.getElementById('pdf');
                                         element.classList.remove('print-only');
+                                        document.body.classList.add('labPdfExport');
 
                                         const opt = {
                                             margin: [0, 0, 0, 0], // top, left, bottom, right
@@ -1410,20 +1578,24 @@
                                         html2pdf().from(element).set(opt).toPdf().get('pdf').then(function (pdf) {
                                             return labReportTrimPdf(pdf, element); // Remove the second page if it exists
                                         }).save().then(() => {
+                                            document.body.classList.remove('labPdfExport');
                                             element.classList.add('print-only');
+                                        }).catch((e) => {
+                                            document.body.classList.remove('labPdfExport');
+                                            element.classList.add('print-only');
+                                            console.error(e);
                                         });
                                     }
 
-                                    // Draft print for unapproved microbiology reports: record the
-                                    // draft-print history, then print only the report (#pdf) via a
-                                    // scoped @media print rule. Self-contained so it does not depend on
-                                    // the PrimeFaces p:printer behaviour.
-                                    function printDraftReport() {
+                                    // Draft Export PDF for unapproved microbiology reports: record the
+                                    // draft-export history, then download the report (#pdf) as an A4 PDF.
+                                    function exportDraftPdf() {
                                         console.log("Downloading PDF...");
-                                        recordUnapprovedPrintHistory();
+                                        recordUnapprovedExportHistory();
                                         console.log("Add History to Downloading PDF ...");
                                         const element = document.getElementById('pdf');
                                         element.classList.remove('print-only');
+                                        document.body.classList.add('labPdfExport');
 
                                         const opt = {
                                             margin: [0, 0, 0, 0], // top, left, bottom, right
@@ -1440,7 +1612,12 @@
                                         html2pdf().from(element).set(opt).toPdf().get('pdf').then(function (pdf) {
                                             return labReportTrimPdf(pdf, element); // Remove the second page if it exists
                                         }).save().then(() => {
+                                            document.body.classList.remove('labPdfExport');
                                             element.classList.add('print-only');
+                                        }).catch((e) => {
+                                            document.body.classList.remove('labPdfExport');
+                                            element.classList.add('print-only');
+                                            console.error(e);
                                         });
                                     }
                                 </script>

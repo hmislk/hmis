@@ -9,6 +9,7 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <h:outputStylesheet library="css" name="inward_combined_receipt_lq50.css" />
                 <h:form id="frmCombinedReceipt">
                     <p:panel>
                         <f:facet name="header">
@@ -25,12 +26,15 @@
                                                      styleClass="ui-button-info ui-button-outlined"
                                                      title="Back to the Inpatient Dashboard"
                                                      action="#{admissionController.navigateToInpatientDashboard(inwardCombinedPaymentReceiptController.patientEncounter)}"/>
+                                </div>
+                                <div class="d-flex gap-2">
                                     <p:commandButton id="btnPrintReceipt"
                                                      value="Print"
                                                      icon="fas fa-print"
                                                      ajax="false"
                                                      action="#"
                                                      styleClass="ui-button-success"
+                                                     style="min-width:120px"
                                                      title="Print the combined payment receipt">
                                         <p:printer target="gpCombinedReceipt"/>
                                     </p:commandButton>
@@ -38,11 +42,15 @@
                             </div>
                         </f:facet>
 
-                        <h:panelGroup id="gpCombinedReceipt" layout="block" style="max-width: 210mm; margin: 0 auto;">
+                        <h:panelGroup id="gpCombinedReceipt" layout="block"
+                                      styleClass="combinedReceipt #{inwardCombinedPaymentReceiptController.fiveFive ? 'combinedReceiptLq50' : ''}"
+                                      style="max-width: #{inwardCombinedPaymentReceiptController.fiveFive ? '5in' : '210mm'}; margin: 0 auto; padding-top: #{inwardCombinedPaymentReceiptController.topOffset};">
                             <style type="text/css" media="print">
-                                @page { size: A4; margin: 10mm; }
+                                @page { size: #{inwardCombinedPaymentReceiptController.fiveFive ? '5in 5in' : 'A4'}; margin: #{inwardCombinedPaymentReceiptController.fiveFive ? '0' : '10mm'}; }
+                                .combinedReceipt { padding-left: 10mm !important; padding-right: 10mm !important; }
                             </style>
                             <div style="text-align: center;">
+                                <h:panelGroup layout="block" rendered="#{inwardCombinedPaymentReceiptController.headerPrinted}">
                                 <div style="font-size: 20px; font-weight: bold;">
                                     <h:outputText value="#{sessionController.department.printingName}"/>
                                 </div>
@@ -58,7 +66,8 @@
                                                   rendered="#{not empty sessionController.department.email}"/>
                                 </div>
                                 <hr/>
-                                <div style="font-size: 18px; font-weight: bold;">
+                                </h:panelGroup>
+                                <div class="combinedReceiptTitle" style="font-size: 18px; font-weight: bold;">
                                     <h:outputText value="Combined Payment Receipt"/>
                                 </div>
                                 <hr/>
@@ -66,13 +75,15 @@
 
                             <table style="width: 100%;" id="tblReceiptHeader">
                                 <tr>
-                                    <td style="width: 18%;"><h:outputText value="Name"/></td>
+                                    <td style="width: 25%;"><h:outputText value="Name"/></td>
                                     <td style="width: 2%;">:</td>
-                                    <td style="width: 30%;">
+                                    <td>
                                         <h:outputText value="#{inwardCombinedPaymentReceiptController.patientEncounter.patient.person.nameWithTitle}"/>
                                     </td>
-                                    <td style="width: 18%;"><h:outputText value="BHT No"/></td>
-                                    <td style="width: 2%;">:</td>
+                                </tr>
+                                <tr>
+                                    <td><h:outputText value="BHT No"/></td>
+                                    <td>:</td>
                                     <td>
                                         <h:outputText value="#{inwardCombinedPaymentReceiptController.patientEncounter.bhtNo}"/>
                                     </td>
@@ -85,6 +96,8 @@
                                             <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
                                         </h:outputText>
                                     </td>
+                                </tr>
+                                <tr>
                                     <td><h:outputText value="Department"/></td>
                                     <td>:</td>
                                     <td>
@@ -103,24 +116,29 @@
                                          summary="Payments of this admission"
                                          styleClass="ui-datatable-sm"
                                          emptyMessage="No payments for this admission">
-                                <p:column headerText="No" style="width: 3rem;">
+                                <p:column headerText="No" style="width: 1rem;">
                                     <h:outputText value="#{rowIndex + 1}"/>
                                 </p:column>
                                 <p:column headerText="Date">
-                                    <h:outputText value="#{ln.createdAt}">
+                                    <h:outputText value="#{ln.createdAt}"
+                                                  rendered="#{not inwardCombinedPaymentReceiptController.fiveFive}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                    </h:outputText>
+                                    <h:outputText value="#{ln.createdAt}"
+                                                  rendered="#{inwardCombinedPaymentReceiptController.fiveFive}">
+                                        <f:convertDateTime pattern="dd/MM/yy HH:mm"/>
                                     </h:outputText>
                                 </p:column>
                                 <p:column headerText="Receipt No">
                                     <h:outputText value="#{ln.billNo}"/>
                                 </p:column>
                                 <p:column headerText="Type">
-                                    <h:outputText value="#{ln.typeLabel}"/>
+                                    <h:outputText value="#{inwardCombinedPaymentReceiptController.fiveFive ? ln.shortTypeLabel : ln.typeLabel}"/>
                                 </p:column>
-                                <p:column headerText="Payment Method">
+                                <p:column headerText="Payment Method" style="width: 3rem;">
                                     <h:outputText value="#{ln.paymentMethodLabel}"/>
                                 </p:column>
-                                <p:column headerText="Amount" style="text-align: right;">
+                                <p:column headerText="Amount" style="text-align: right; width: 2.5rem;">
                                     <h:outputText value="#{ln.signedAmount}">
                                         <f:convertNumber pattern="#,##0.00;-#,##0.00"/>
                                     </h:outputText>
@@ -139,9 +157,13 @@
                                 </p:columnGroup>
                             </p:dataTable>
 
-                            <div style="margin-top: 8px; font-size: 11px;">
+                            <div style="margin-top: 8px; font-size: 11px; text-align: center;">
                                 <h:outputText value="Patient payments only. Refunds are shown as minus. Cancelled payments and credit company shares are not included. This is a statement, not a new receipt."/>
                             </div>
+                            <h:panelGroup layout="block" styleClass="combinedReceiptPowered" style="margin-top: 30px; font-size: 10px; text-align: center;"
+                                          rendered="#{inwardCombinedPaymentReceiptController.fiveFive}">
+                                <h:outputText value="Powered by CareCode (Pvt) Ltd." class="mt-2"/>
+                            </h:panelGroup>
                         </h:panelGroup>
                     </p:panel>
                 </h:form>

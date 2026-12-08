@@ -21,6 +21,7 @@
     <!-- IMPLEMENTATION -->
     <cc:implementation>
         <h:outputStylesheet library="css" name="opd_five_five.css" />
+        <h:outputStylesheet library="css" name="inward_five_five_lq50.css" />
         <style>
             .inwardFiveFiveCompact .billline hr { margin: 0.1cm 0 !important; }
             .inwardFiveFiveCompact .h6 { margin-top: 0.1cm !important; margin-bottom: 0.1cm !important; }
@@ -28,7 +29,7 @@
             .inwardFiveFiveCompact td, .inwardFiveFiveCompact th { padding-top: 1px !important; padding-bottom: 1px !important; line-height: 1.2 !important; }
             @media print { .fiveinchbill.inwardFiveFiveCompact { height: auto !important; min-height: 0 !important; } }
         </style>
-        <div class="fiveinchbill inwardFiveFiveCompact" style="page-break-after: always;" >
+        <div class="fiveinchbill inwardFiveFiveCompact#{cc.attrs.prePrinted ? ' inwardLq50' : ''}" style="page-break-after: always;" >
             <div style="margin-left: 5%; margin-right: 5%">
                 <!-- Pre-printed paper: no header, printing starts at the configured top offset -->
                 <h:panelGroup rendered="#{cc.attrs.prePrinted}">
@@ -199,6 +200,10 @@
                     <div class="footer" style="text-align: center; margin-top: 0.1cm;">
                         <h:outputLabel value="#{sessionController.userPreference.pharmacyBillFooter}"/>
                     </div>
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{cc.attrs.prePrinted}">
+                    <div class="poweredByLq50"><h:outputLabel value="Powered by CareCode (Pvt) Ltd."/></div>
                 </h:panelGroup>
             </div>
         </div>

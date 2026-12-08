@@ -614,6 +614,7 @@ public enum Privileges {
     PharmacyReceiveApprove("Pharmacy Receive Approve"),
     PharmacyTransferIssueCancel("Pharmacy Transfer Issue Cancel"),
     PharmacyTransferReceiveCancel("Pharmacy Transfer Receive Cancel"),
+    PharmacyTransferRequestCancel("Pharmacy Transfer Request Cancel"),
     // Pharmacy Inpatient medication management
     InpatientMedicationManagementMenue("Inpatient Medication Management Menu"),
     PharmacyDirectIssueToBht("Pharmacy Direct Issue to BHT"),
@@ -1320,6 +1321,9 @@ public enum Privileges {
     //</editor-fold>
     //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
     LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
+    LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
+    LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
+    LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
     //</editor-fold>
     ;
 
@@ -1535,6 +1539,7 @@ public enum Privileges {
             case PharmacyReceiveApprove:
             case PharmacyTransferIssueCancel:
             case PharmacyTransferReceiveCancel:
+            case PharmacyTransferRequestCancel:
 
             // Retail Transactions
             case PharmacyRetailTransaction:

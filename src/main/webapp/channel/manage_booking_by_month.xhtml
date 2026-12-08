@@ -1528,11 +1528,11 @@
                         <p:tab 
                             title="Change Patient"
                             id="change" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
                             <p:panelGrid columns="2" class="w-100">
                                 <f:facet name="header" >
                                     <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
-                                    <p:commandButton ajax="false" value="Change Patient" action="#{bookingControllerViewScopeMonth.changePatient()}" ></p:commandButton>
+                                    <p:commandButton ajax="false" value="Change Patient" icon="fa fa-user-edit" styleClass="ui-button-warning" title="Replace the patient of this booking" action="#{bookingControllerViewScopeMonth.changePatient()}" ></p:commandButton>
                                 </f:facet>
                                 <p:panel header="Current Patient for Booking" >
                                     <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
@@ -1544,7 +1544,7 @@
                         <p:tab 
                             title="Change Appointment Details"
                             id="changeNumber" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
 
                             <h:panelGrid columns="2" class="my-2">
                                 <p:outputLabel value="Patient Name"/>
@@ -1567,6 +1567,7 @@
                                                              or bookingControllerViewScopeMonth.selectedBillSession.bill.refunded==true}" onclick="onSubmitButton();"/>
 
                                 <p:commandButton ajax="false" value="Update Serial" action="#{bookingControllerViewScopeMonth.updateSerial()}"
+                                                 icon="fa fa-save" styleClass="ui-button-success" title="Save the new appointment number"
                                                  disabled="#{bookingControllerViewScopeMonth.selectedBillSession.bill.cancelled==true
                                                              or bookingControllerViewScopeMonth.selectedBillSession.bill.refunded==true}" />
                             </h:panelGrid>
@@ -1777,7 +1778,9 @@
                                 <f:facet name="header">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <h:outputLabel value="Reshedule"/>
-                                        <p:commandButton value="Reshedule" action="#{bookingControllerViewScopeMonth.sessionReschedule()}" ajax="false" >
+                                        <p:commandButton value="Reshedule" action="#{bookingControllerViewScopeMonth.sessionReschedule()}" ajax="false"
+                                                         icon="fa fa-calendar-check" styleClass="ui-button-success"
+                                                         title="Move this booking to the selected session" >
                                         </p:commandButton>
                                     </div>
                                 </f:facet>
@@ -1785,12 +1788,26 @@
                                     <div class="row">
                                         <div class="col-6">
                                             <p:panel header="Patient Details">
-                                                <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
+                                                    <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                </h:panelGroup>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient eq null and bookingControllerViewScopeMonth.selectedOnlineBooking ne null}">
+                                                    <p:panelGrid columns="2" layout="tabular" styleClass="w-100">
+                                                        <p:outputLabel value="Online Booking" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.bill.agentRefNo}" />
+                                                        <p:outputLabel value="Patient Name" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedOnlineBooking.patientName}" />
+                                                        <p:outputLabel value="Phone" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedOnlineBooking.phoneNo}" />
+                                                    </p:panelGrid>
+                                                </h:panelGroup>
                                             </p:panel>
                                         </div>
                                         <div class="col-6">
                                             <p:panel header="Other Sessions">
-                                                <p:commandButton id="btnFill" class="m-1" value="FIll" action="#{bookingControllerViewScopeMonth.fillSessionInstanceByDoctor()}" process="btnFill" update="lstSelect" />
+                                                <p:commandButton id="btnFill" class="m-1 ui-button-info ui-button-outlined" value="FIll" icon="fa fa-list"
+                                                                 title="List the other sessions of this doctor"
+                                                                 action="#{bookingControllerViewScopeMonth.fillSessionInstanceByDoctor()}" process="btnFill" update="lstSelect" />
                                                 <h:panelGroup id="lstSelect">
                                                     <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.sessionInstanceByDoctor}" var="myItem" selection="#{bookingControllerViewScopeMonth.selectedSessionInstanceForRechedule}" selectionMode="single"  rowKey="#{myItem.id}">
                                                         <p:column>
