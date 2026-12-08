@@ -400,23 +400,23 @@
                                         <div class="d-flex gap-2 flex-wrap mic-btn-group">
 
                                             <p:remoteCommand 
-                                                name="recordExportHistory"
+                                                name="recordExportHistory" global="false"
                                                 actionListener="#{patientReportController.reportExport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
                                             <p:remoteCommand 
-                                                name="recordPrintHistory"
+                                                name="recordPrintHistory" global="false"
                                                 actionListener="#{patientReportController.printPatientReport()}"
                                                 async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedExportHistory"
+                                            <p:remoteCommand name="recordUnapprovedExportHistory" global="false"
                                                              actionListener="#{patientReportController.exportUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
 
-                                            <p:remoteCommand name="recordUnapprovedPrintHistory"
+                                            <p:remoteCommand name="recordUnapprovedPrintHistory" global="false"
                                                              actionListener="#{patientReportController.printUnapprovedReport()}"
                                                              async="true">
                                             </p:remoteCommand>
@@ -460,7 +460,7 @@
                                                 class="ui-button-channelling"
                                                 icon="fas fa-file-pdf"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
-                                                onclick="printDraftReport();"
+                                                onclick="exportDraftPdf();"
                                                 type="button"
                                                 ajax="false">
                                             </p:commandButton>
@@ -472,7 +472,8 @@
                                                 class="mx-1 ui-button-info"
                                                 rendered="#{not patientReportController.currentPatientReport.approved}"
                                                 value="Draft Print"
-                                                onclick="printDraftReport();">
+                                                onclick="recordUnapprovedPrintHistory();">
+                                                <p:printer target="divPrint" />
                                             </p:commandButton>
 
                                             <p:commandButton
@@ -1516,6 +1517,17 @@
 
                                 <style>
                                     @media print {
+                                        /* Each report page box is a full A4 sheet, so the
+                                           sheet must have no margin. With the browser's
+                                           default print margin (about 10mm) a page box does
+                                           not fit on one sheet: it runs over onto the next
+                                           sheet, and the next box's page break then starts
+                                           another sheet, which prints an empty page between
+                                           two report pages. */
+                                        @page {
+                                            size: A4 portrait;
+                                            margin: 0;
+                                        }
                                         .labReport {
                                             position: static !important;
                                         }
@@ -1524,23 +1536,19 @@
                                         }
                                         /* Repeat for other elements as needed */
 
-                                        /* Draft print: show only the report (#pdf) and hide the rest of
-                                           the page. Scoped to a body class so it only applies when the
-                                           Draft Print button triggers window.print(), never affecting the
-                                           regular p:printer button or Ctrl+P. */
-                                        body.draft-printing * {
-                                            visibility: hidden !important;
-                                        }
-                                        body.draft-printing #pdf,
-                                        body.draft-printing #pdf * {
-                                            visibility: visible !important;
-                                        }
-                                        body.draft-printing #pdf {
-                                            position: absolute;
-                                            left: 0;
-                                            top: 0;
-                                            width: 100%;
-                                        }
+                                    }
+
+                                    /* Export PDF only: the microbiology page boxes are 28cm high
+                                       with a black border on screen. Make each one a full A4 page
+                                       (as in print) without the border, so the PDF has no line and
+                                       no empty band at the bottom. The class is on the body because a
+                                       multi-page export renders each page box on its own, outside
+                                       #pdf (labReportTrimPdf); html2canvas copies the whole document,
+                                       so the body class still matches the copied box. */
+                                    body.labPdfExport #divReportM,
+                                    body.labPdfExport .micPageCont {
+                                        height: 297mm !important;
+                                        border: 0 !important;
                                     }
 
                                 </style>
@@ -1553,6 +1561,7 @@
                                         console.log("Add History to Downloading PDF ...");
                                         const element = document.getElementById('pdf');
                                         element.classList.remove('print-only');
+                                        document.body.classList.add('labPdfExport');
 
                                         const opt = {
                                             margin: [0, 0, 0, 0], // top, left, bottom, right
@@ -1569,20 +1578,24 @@
                                         html2pdf().from(element).set(opt).toPdf().get('pdf').then(function (pdf) {
                                             return labReportTrimPdf(pdf, element); // Remove the second page if it exists
                                         }).save().then(() => {
+                                            document.body.classList.remove('labPdfExport');
                                             element.classList.add('print-only');
+                                        }).catch((e) => {
+                                            document.body.classList.remove('labPdfExport');
+                                            element.classList.add('print-only');
+                                            console.error(e);
                                         });
                                     }
 
-                                    // Draft print for unapproved microbiology reports: record the
-                                    // draft-print history, then print only the report (#pdf) via a
-                                    // scoped @media print rule. Self-contained so it does not depend on
-                                    // the PrimeFaces p:printer behaviour.
-                                    function printDraftReport() {
+                                    // Draft Export PDF for unapproved microbiology reports: record the
+                                    // draft-export history, then download the report (#pdf) as an A4 PDF.
+                                    function exportDraftPdf() {
                                         console.log("Downloading PDF...");
-                                        recordUnapprovedPrintHistory();
+                                        recordUnapprovedExportHistory();
                                         console.log("Add History to Downloading PDF ...");
                                         const element = document.getElementById('pdf');
                                         element.classList.remove('print-only');
+                                        document.body.classList.add('labPdfExport');
 
                                         const opt = {
                                             margin: [0, 0, 0, 0], // top, left, bottom, right
@@ -1599,7 +1612,12 @@
                                         html2pdf().from(element).set(opt).toPdf().get('pdf').then(function (pdf) {
                                             return labReportTrimPdf(pdf, element); // Remove the second page if it exists
                                         }).save().then(() => {
+                                            document.body.classList.remove('labPdfExport');
                                             element.classList.add('print-only');
+                                        }).catch((e) => {
+                                            document.body.classList.remove('labPdfExport');
+                                            element.classList.add('print-only');
+                                            console.error(e);
                                         });
                                     }
                                 </script>
