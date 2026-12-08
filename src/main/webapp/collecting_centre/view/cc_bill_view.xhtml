@@ -54,8 +54,8 @@
                                             value="#{billSearch.bill}" 
                                             target="#{billReturnController.originalBillToReturn}" />
                                     </p:commandButton>
-                                    <p:commandButton 
-                                        value="To Sample Management" 
+                                    <p:commandButton
+                                        value="To Sample Management"
                                         icon="fas fa-flask"
                                         class="ui-button-info mx-1"
                                         action="#{patientInvestigationController.navigateToSampleManagementFromOPDBatchBillView(billSearch.bill)}"
@@ -159,6 +159,34 @@
                             </div>                            
                         </div>
                     </p:panel>
+
+                    <p:dialog header="Add Missing Referring Doctor" widgetVar="editBill" resizable="false" showEffect="fade" hideEffect="fade" width="800">
+                        <h:panelGroup id="pnlAddMissingRefDoc" class="m-2" >
+                            <h:panelGrid columns="2" class="w-100">
+                                <h:outputLabel style="font-size: 18pt" value="Referring Doctor"/>
+                                <p:autoComplete
+                                    forceSelection="true"
+                                    id="cmbDoc"
+                                    value="#{billSearch.referredBy}"
+                                    completeMethod="#{doctorController.completeDoctor}" var="ix"
+                                    itemLabel="#{ix.person.name}"
+                                    itemValue="#{ix}"
+                                    inputStyleClass="form-control w-100"
+                                    class="w-100"
+                                    scrollHeight="500">
+                                    <p:column headerText="Name" style="padding: 2px;">
+                                        <h:outputText value="#{ix.person.nameWithTitle}" ></h:outputText>
+                                    </p:column>
+                                    <p:column headerText="Code" style="padding: 2px;">
+                                        <h:outputText value="#{ix.code}" ></h:outputText>
+                                    </p:column>
+                                </p:autoComplete>
+                            </h:panelGrid>
+                        </h:panelGroup>
+                        <f:facet name="footer">
+                            <p:commandButton class="my-2" ajax="false" value="Save" action="#{billSearch.editBillDetails()}" />
+                        </f:facet>
+                    </p:dialog>
                 </h:form>
             </ui:define>
         </ui:composition>
