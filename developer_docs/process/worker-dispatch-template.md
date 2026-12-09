@@ -37,8 +37,10 @@ For a QA or e2e brief, add:
   If the login fails or a check refuses a step, stop and return BLOCKED. Do not
   work round it, even for a deadline.
 - Before any UPDATE or DELETE of test data, save the original values to a file
-  in the out-of-repo work directory. Restore from that file after the run, also
-  when you return BLOCKED. Restore only a row that still holds the value you
+  in the out-of-repo per-machine directory. For a DELETE, save the whole row,
+  every column. Restore from that file after the run, also when you return
+  BLOCKED: put back an updated value with an UPDATE, and a deleted row with an
+  INSERT of the saved row. Restore only a row that still holds the value you
   set. If another member changed it since, do not overwrite it: report it. If a
   check refuses the restore, return BLOCKED with the saved file path and the
   restore that is still needed.
