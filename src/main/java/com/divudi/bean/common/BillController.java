@@ -370,7 +370,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -387,6 +387,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         temp.setDeptId(getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill));
         temp.setInsId(getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill, BillNumberSuffix.NONE));
         temp.setBillType(BillType.CashRecieveBill);
+        temp.setBillTypeAtomic(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
 
         temp.setDepartment(getSessionController().getLoggedUser().getDepartment());
         temp.setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
@@ -410,6 +411,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         reminingCashPaid = opdPaymentCredit;
 
         Payment p = createPayment(temp, paymentMethod);
+        if (p != null) {
+            copyPaymentReferences(temp, p);
+            getPaymentFacade().edit(p);
+            updateDrawerForReceipt(p);
+        }
 
         String sql = "Select bi From BillItem bi where bi.retired=false and bi.bill.id=" + opdBill.getId();
         List<BillItem> billItems = getBillItemFacade().findByJpql(sql);
@@ -430,6 +436,28 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // A receipt amount must be above zero; a negative amount would raise the OPD balance and still add to the drawer (#26728).
+    static boolean isPositiveReceiptAmount(double amount) {
+        return amount > 0;
+    }
+
+    // Controller createPayment() makes the Payment row only; the cash drawer is updated here, once (#26340).
+    void updateDrawerForReceipt(Payment payment) {
+        if (payment == null) {
+            return;
+        }
+        drawerController.updateDrawerForIns(payment);
+    }
+
+    // The receipt bill holds the bank, card and cheque details; the Payment row needs them too (#26340).
+    static void copyPaymentReferences(Bill receipt, Payment payment) {
+        payment.setBank(receipt.getBank());
+        payment.setCreditCardRefNo(receipt.getCreditCardRefNo());
+        payment.setChequeRefNo(receipt.getChequeRefNo());
+        payment.setChequeDate(receipt.getChequeDate());
+        payment.setComments(receipt.getComments());
     }
 
     public boolean hasRefunded(BillFee bf) {
