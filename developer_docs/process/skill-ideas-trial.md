@@ -14,6 +14,10 @@ We copy ideas only. We do not install outside skills: a skill is instructions th
 | 4 | Test seams: before writing tests, state where the tests attach (the method or screen) and get the reviewer's OK. | `dev-issue` work | Fewer review rounds that ask for different tests. |
 | 5 | Debt list: a shortcut is recorded in the PR text, never hidden. A reviewer also asks: can this code be deleted or reused? | PR review | At least one review removes code or reuses existing code. |
 | 6 | Package map: a short hand-written map of the main packages and their calls, in `developer_docs/`. Sessions read it before wide searches. | New doc, to be written if the trial keeps it | Members report fewer wide searches. Check usage lines. |
+| 7 | Next-step line: each handover ends with the next step and its trigger (for example, "re-arm the hub listener at restart"). A step that lives in no file gets lost. | Handover template | No restart loses a step that the handover names. |
+| 8 | Situation section: each handover starts with one short section: what is open, what waits on whom, what to do first. | Handover template | A restarted member needs no extra reads to learn the situation. |
+
+Source of items 7 and 8: a post that splits agent knowledge into three parts: the business (our docs and memory), the current situation (hub inbox and handover), and the next action (skills, hooks, gates). We are weakest on the second and third, so we only add these two lines to the handover. No graph tool is needed.
 
 Not taken: the outside tools themselves (runtime installs, hooks on search tools, always-on hooks, a full multi-phase audit run). Reasons: risk in a public repo and high usage cost.
 
