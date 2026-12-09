@@ -5858,11 +5858,17 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
     /**
      * Balance as at a receipt: unclamped live balance plus later patient receipts and cancellations
-     * plus later credit company settlement items (cancellations carry negative values, so a later
-     * cancel lowers the figure again), clamped at 0 (#26738, #26762).
+     * plus later credit company settlement items plus later bill refunds (cancellations carry
+     * negative values, so a later cancel lowers the figure again; refunds reduce the live balance
+     * via CreditBean, so later refunds are added back), clamped at 0 (#26738, #26762).
      */
     static double balanceAsAt(double currentBalance, double laterPatientTotal, double laterCompanyTotal) {
-        return Math.max(0.0, currentBalance + laterPatientTotal + laterCompanyTotal);
+        return balanceAsAt(currentBalance, laterPatientTotal, laterCompanyTotal, 0.0);
+    }
+
+    static double balanceAsAt(double currentBalance, double laterPatientTotal,
+            double laterCompanyTotal, double laterRefundsTotal) {
+        return Math.max(0.0, currentBalance + laterPatientTotal + laterCompanyTotal + laterRefundsTotal);
     }
 
     /**
@@ -5951,7 +5957,9 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             m3.put("at", receipt.getCreatedAt());
             Double laterCompany = billItemFacade.findSingleResultByJpql(
                     LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
-            return balanceAsAt(live, laterPatient, laterCompany == null ? 0.0 : laterCompany);
+            double laterRefunds = getCreditBean() == null ? 0.0
+                    : Math.abs(getCreditBean().getRefundAmountAfter(freshOpd, receipt.getId()));
+            return balanceAsAt(live, laterPatient, laterCompany == null ? 0.0 : laterCompany, laterRefunds);
         } catch (Exception ex) {
             RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
             addReceiptAmountsErrorOnce();

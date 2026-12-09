@@ -805,8 +805,23 @@ public class CreditBean {
         return getRefundAmount(b, false);
     }
 
+    /**
+     * Sum of refunds linked to {@code b} saved after {@code afterBillId}, used when
+     * reconstructing an earlier receipt's as-at balance (#26762).
+     */
+    public double getRefundAmountAfter(Bill b, Long afterBillId) {
+        if (afterBillId == null) {
+            return 0.0;
+        }
+        return getRefundAmount(b, true, afterBillId);
+    }
+
     // strict: a failed lookup (null id list) throws, so the caller's transaction rolls back; not strict: it counts as no refunds.
     private double getRefundAmount(Bill b, boolean strict) {
+        return getRefundAmount(b, strict, null);
+    }
+
+    private double getRefundAmount(Bill b, boolean strict, Long afterBillId) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
         // 2. Via billedBill.referenceBill: rb.billedBill.referenceBill = b (pharmacy/other bills)
@@ -816,12 +831,19 @@ public class CreditBean {
         //    (the cancellation links via billedBill to the individual bill, which points to the batch bill)
         // A refund bill can match more than one of these (an OPD fee refund has billedBill and
         // referenceBill both pointing to the individual bill), so the ids are collected first and
-        // each bill is counted once (#16982).
+        // each bill is counted once (#16982). Receipt cancellations (CashRecieveBill) are excluded
+        // because cancelling a receipt reverses settledAmount rather than refunding billed services.
         if (b == null || b.getId() == null) {
             return 0.0;
         }
         HashMap params = new HashMap();
         params.put("bid", b.getId());
+        params.put("receiptBillTypes", Arrays.asList(BillType.CashRecieveBill, BillType.PatientPaymentReceiveBill));
+        String extraFilters = " and (rb.billType is null or rb.billType not in :receiptBillTypes)";
+        if (afterBillId != null) {
+            params.put("afterId", afterBillId);
+            extraFilters += " and rb.id > :afterId";
+        }
 
         Set<Long> refundBillIds = new HashSet<>();
         String[] conditions = {
@@ -831,7 +853,7 @@ public class CreditBean {
             "rb.billedBill.backwardReferenceBill.id=:bid"
         };
         for (String condition : conditions) {
-            String jpql = "Select rb.id From Bill rb where rb.retired=false and " + condition;
+            String jpql = "Select rb.id From Bill rb where rb.retired=false and " + condition + extraFilters;
             List<Long> ids = getBillFacade().findLongList(jpql, params);
             if (ids != null) {
                 refundBillIds.addAll(ids);
