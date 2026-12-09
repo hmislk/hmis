@@ -688,7 +688,8 @@ public class CreditBean {
         String receiptJpql = "select sum(r.netTotal) from Bill r"
                 + " where r.retired=false and r.cancelled=false"
                 + " and r.referenceBill.id=:bid"
-                + " and r.billTypeAtomic=:bta";
+                + " and r.billTypeAtomic=:bta"
+                + " and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false)";
         HashMap<String, Object> rp = new HashMap<>();
         rp.put("bid", b.getId());
         rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
