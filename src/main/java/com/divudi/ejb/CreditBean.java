@@ -671,8 +671,9 @@ public class CreditBean {
         if (cashPaid != null) {
             bill.setCashPaid(cashPaid);
         }
-        double settledByCompany = getSettledAmountByCompany(bill);
-        double settledByPatient = getSettledAmountByPatient(bill);
+        // strict: a failed sum query must roll the transaction back, not save zero (#26741)
+        double settledByCompany = settledAmountByCompany(bill, true);
+        double settledByPatient = settledAmountByPatient(bill, true);
         bill.setPaidAmount(settledByCompany + settledByPatient);
         bill.setSettledAmountByPatient(settledByPatient);
         bill.setSettledAmountBySponsor(settledByCompany);
@@ -682,6 +683,10 @@ public class CreditBean {
     }
 
     public double getSettledAmountByCompany(Bill b) {
+        return settledAmountByCompany(b, false);
+    }
+
+    private double settledAmountByCompany(Bill b, boolean strict) {
 
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
@@ -695,11 +700,14 @@ public class CreditBean {
         hm.put("rB", b);
         hm.put("btas", btas);
 
-        double result = getBillItemFacade().findDoubleByJpql(sql, hm);
-        return result;
+        return runSum(getBillItemFacade(), sql, hm, strict);
     }
 
     public double getSettledAmountByPatient(Bill b) {
+        return settledAmountByPatient(b, false);
+    }
+
+    private double settledAmountByPatient(Bill b, boolean strict) {
         if (b == null || b.getId() == null) {
             return 0.0;
         }
@@ -712,7 +720,7 @@ public class CreditBean {
         List<BillTypeAtomic> btas = BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_PATIENT);
         hm.put("rB", b);
         hm.put("btas", btas);
-        double itemSum = getBillItemFacade().findDoubleByJpql(sql, hm);
+        double itemSum = runSum(getBillItemFacade(), sql, hm, strict);
         // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
         String receiptJpql = "select sum(r.netTotal) from Bill r"
                 + " where r.retired=false and r.cancelled=false"
@@ -722,8 +730,17 @@ public class CreditBean {
         HashMap<String, Object> rp = new HashMap<>();
         rp.put("bid", b.getId());
         rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
-        double receiptSum = getBillFacade().findDoubleByJpql(receiptJpql, rp);
+        double receiptSum = runSum(getBillFacade(), receiptJpql, rp, strict);
         return combineSettledAmounts(itemSum, receiptSum);
+    }
+
+    // strict: findSingleResultByJpql throws on a query error (null = empty sum = 0); not strict: findDoubleByJpql swallows errors and returns 0.
+    private static double runSum(com.divudi.core.facade.AbstractFacade<?> facade, String jpql, Map<String, Object> params, boolean strict) {
+        if (!strict) {
+            return facade.findDoubleByJpql(jpql, params);
+        }
+        Double d = facade.findSingleResultByJpql(jpql, params);
+        return d == null ? 0.0 : d;
     }
 
     static double combineSettledAmounts(double itemSum, double receiptSum) {

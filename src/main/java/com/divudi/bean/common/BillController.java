@@ -443,7 +443,12 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         }
         // Recount from the saved receipts in one transaction under a row lock, so a settlement saved in between is not overwritten (#26741).
         double cashPaidValue = calBillPaidValue(opdBill);
-        Bill recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        Bill recounted = null;
+        try {
+            recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "Credit settlement recount failed for bill id " + opdBill.getId(), ex);
+        }
         if (recounted == null) {
             JsfUtil.addErrorMessage("The bill balance could not be updated. Please check the bill.");
         }

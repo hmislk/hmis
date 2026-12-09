@@ -11,6 +11,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
@@ -120,9 +121,20 @@ class CreditBeanSettledAmountTest {
             editCalls++;
         }
 
+        Double strictReceiptSum;
+        RuntimeException strictFailure;
+
         @Override
         public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
             return receiptSum;
+        }
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
+            if (strictFailure != null) {
+                throw strictFailure;
+            }
+            return strictReceiptSum;
         }
 
         @Override
@@ -135,18 +147,23 @@ class CreditBeanSettledAmountTest {
 
         @Override
         public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
+            throw new AssertionError("recount must use the strict query");
+        }
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
             Object btas = parameters.get("btas");
             if (BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY).equals(btas)) {
                 return 100.0;
             }
-            return 0.0;
+            return null;
         }
     }
 
     @Test
     void recountUsesLockedBillAndSavesOnce() {
         LockingBillFacade bf = new LockingBillFacade();
-        bf.receiptSum = 200.0;
+        bf.strictReceiptSum = 200.0;
         Bill b = new Bill();
         b.setId(5L);
         b.setNetTotal(850.0);
@@ -198,5 +215,56 @@ class CreditBeanSettledAmountTest {
         assertNull(cb.recountCreditSettlementsOfBill(9L, 1.0));
         assertEquals(1, bf.lockCalls);
         assertEquals(0, bf.editCalls);
+    }
+
+    @Test
+    void recountStopsWithoutSavingWhenAQueryFails() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        bf.locked = b;
+        bf.strictFailure = new IllegalStateException("query failed");
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        assertThrows(IllegalStateException.class, () -> cb.recountCreditSettlementsOfBill(5L, 1.0));
+        assertEquals(0, bf.editCalls);
+    }
+
+    @Test
+    void recountCountsNullSumAsZero() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(500.0);
+        b.setVat(0.0);
+        bf.locked = b;
+        bf.strictReceiptSum = null;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        cb.recountCreditSettlementsOfBill(5L, null);
+
+        assertEquals(0.0, b.getSettledAmountByPatient(), 0.001);
+        assertEquals(100.0, b.getPaidAmount(), 0.001);
+        assertEquals(1, bf.editCalls);
+    }
+
+    @Test
+    void publicPatientSumStaysNonStrict() {
+        LockingBillFacade bf = new LockingBillFacade();
+        bf.receiptSum = 30.0;
+        bf.strictFailure = new IllegalStateException("must not be called");
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        RecordingBillItemFacade bif = new RecordingBillItemFacade();
+        bif.result = 20.0;
+        cb.setBillItemFacade(bif);
+        Bill b = new Bill();
+        b.setId(5L);
+
+        assertEquals(50.0, cb.getSettledAmountByPatient(b), 0.001);
     }
 }
