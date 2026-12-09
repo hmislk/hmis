@@ -25,9 +25,10 @@
         <div class="receipt-container" >
 
             <!-- No department header. The billed department shows in the Billed At row. -->
-            <h:panelGroup layout="block" styleClass="hospital-name" rendered="#{cc.attrs.duplicate eq true or cc.attrs.bill.cancelled eq true}">
+            <h:panelGroup layout="block" styleClass="hospital-name" rendered="#{cc.attrs.duplicate eq true or cc.attrs.bill.cancelled eq true or cc.attrs.bill.refunded eq true}">
                 <h:outputLabel value="**Duplicate**"  rendered="#{cc.attrs.duplicate eq true}" />
                 <h:outputLabel value="**Cancelled**"  rendered="#{cc.attrs.bill.cancelled eq true}" />
+                <h:outputLabel value="**Refunded**"  rendered="#{cc.attrs.bill.refunded eq true}" />
             </h:panelGroup>
 
             <table class="info-table" >
