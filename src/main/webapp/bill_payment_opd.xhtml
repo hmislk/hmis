@@ -411,13 +411,13 @@
                                                 </tr>
 
 
-                                                <h:panelGroup rendered="#{billController.opdBill.referenceBill.balance gt 1}" >
+                                                <h:panelGroup rendered="#{billController.receiptBalanceAsAt(billController.opdBill) gt 1}" >
                                                     <tr>
                                                         <td class="totalsBlock" style="text-align: left; width: 60%;">
                                                             <h:outputLabel value="Balance" style="  text-align: right!important;  font-size: 15px!important;   "/>
                                                         </td>
                                                         <td class="totalsBlock" style="text-align: right; width: 40%; padding-right: 30px;">
-                                                            <h:outputLabel value="#{billController.opdBill.referenceBill.balance}"  style=" font-weight: bold ; text-align: right!important; font-size: 15px!important;    ">
+                                                            <h:outputLabel value="#{billController.receiptBalanceAsAt(billController.opdBill)}"  style=" font-weight: bold ; text-align: right!important; font-size: 15px!important;    ">
                                                                 <f:convertNumber pattern="#,#00.00" />
                                                             </h:outputLabel>
                                                         </td>
