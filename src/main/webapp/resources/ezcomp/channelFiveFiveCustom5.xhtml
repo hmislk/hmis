@@ -367,7 +367,33 @@
                         <h:outputLabel value=":" ></h:outputLabel>
                     </td>
                     <td>
-                        <h:outputLabel value="#{cc.attrs.bill.paidBill ne null and cc.attrs.bill.paidBill.paymentMethod ne null ? cc.attrs.bill.paidBill.paymentMethod.label : cc.attrs.bill.paymentMethod.label}"></h:outputLabel>
+                        <ui:param name="c5PayBill" value="#{cc.attrs.bill.paidBill ne null and cc.attrs.bill.paidBill.paymentMethod ne null ? cc.attrs.bill.paidBill : cc.attrs.bill}" />
+                        <h:outputLabel rendered="#{c5PayBill.paymentMethod ne 'MultiplePaymentMethods'}" value="#{c5PayBill.paymentMethod.label}"></h:outputLabel>
+                        <h:panelGroup rendered="#{c5PayBill.paymentMethod eq 'MultiplePaymentMethods'}">
+                            <table class="payment-table">
+                                <thead>
+                                    <tr>
+                                        <td>Pay Type</td>
+                                        <td class="amount">Amount</td>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ui:repeat value="#{billSearch.fetchBillPayments(c5PayBill)}" var="c5p">
+                                        <tr>
+                                            <td>
+                                                <h:outputText value="#{c5p.paymentMethod.label}"/>
+                                                <h:outputText value=" (#{c5p.creditCardRefNo})" rendered="#{c5p.paymentMethod eq 'Card' and not empty c5p.creditCardRefNo}"/>
+                                            </td>
+                                            <td class="amount">
+                                                <h:outputText value="#{c5p.paidValue}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputText>
+                                            </td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                            </table>
+                        </h:panelGroup>
                     </td>
                 </tr>
 

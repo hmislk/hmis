@@ -58,6 +58,25 @@
     width: 10px; /* Adds space between the two columns */
 }
 
+/* Multiple Payment Methods table inside the Payment row */
+.payment-table {
+    border-collapse: collapse;
+    width: 6cm;
+}
+
+/* Same row spacing as the other bill rows */
+.info-table .payment-table td {
+    padding: 5px 2px;
+}
+
+.payment-table thead td {
+    border-bottom: 1px dashed #000;
+}
+
+.payment-table .amount {
+    text-align: right;
+}
+
 /* Item Table */
 .receipt-table {
     width: 100%;
