@@ -780,13 +780,25 @@ public class CreditBean {
         return calculateOutstandingBalance(b, false);
     }
 
+    /**
+     * Live outstanding balance before clamping at 0, used when rebuilding an
+     * earlier receipt's as-at balance on an overpaid bill (#26762).
+     */
+    public double calculateUnclampedOutstandingBalance(Bill b) {
+        return rawOutstandingBalance(b, true);
+    }
+
     private double calculateOutstandingBalance(Bill b, boolean strict) {
+        return Math.max(0.0, rawOutstandingBalance(b, strict));
+    }
+
+    private double rawOutstandingBalance(Bill b, boolean strict) {
         if (b == null) {
             return 0.0;
         }
         double billTotal = Math.abs(b.getNetTotal() + b.getVat());
         double refund = Math.abs(getRefundAmount(b, strict));
-        return Math.max(0.0, billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount()));
+        return billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount());
     }
 
     public double getRefundAmount(Bill b) {

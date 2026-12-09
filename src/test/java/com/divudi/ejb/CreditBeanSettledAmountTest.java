@@ -330,4 +330,20 @@ class CreditBeanSettledAmountTest {
 
         assertEquals(50.0, cb.getSettledAmountByPatient(b), 0.001);
     }
+
+    @Test
+    void overpaidBillClampsOutstandingBalanceToZeroButKeepsUnclampedNegative() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(850.0);
+        b.setVat(0.0);
+        b.setPaidAmount(900.0);
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        assertEquals(0.0, cb.calculateOutstandingBalance(b), 0.001);
+        assertEquals(-50.0, cb.calculateUnclampedOutstandingBalance(b), 0.001);
+    }
 }
