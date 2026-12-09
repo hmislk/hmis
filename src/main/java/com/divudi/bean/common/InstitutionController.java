@@ -138,6 +138,7 @@ public class InstitutionController implements Serializable {
 
         currentRetiredInstitution.setRetired(false);
         getFacade().edit(currentRetiredInstitution);
+        institutionsForUsers = null;
 
         JsfUtil.addSuccessMessage("Successfully Reactiveed");
     }
@@ -197,6 +198,7 @@ public class InstitutionController implements Serializable {
         } else {
             getFacade().edit(current);
         }
+        institutionsForUsers = null;
         if (current.isDefaultInstitution()) {
             getFacade().clearDefaultInstitutionExceptFor(current.getId());
         }
@@ -1555,6 +1557,7 @@ public class InstitutionController implements Serializable {
                 getFacade().edit(current);
                 JsfUtil.addSuccessMessage("Institution '" + current.getName() + "' updated successfully");
             }
+            institutionsForUsers = null;
 
             Map<String, Object> afterData = createAuditMap(current);
             String action = isNew ? "Create Institution" : "Update Institution";
