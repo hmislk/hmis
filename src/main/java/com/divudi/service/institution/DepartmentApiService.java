@@ -212,6 +212,15 @@ public class DepartmentApiService implements Serializable {
             throw new Exception("User is required for updating department");
         }
 
+        // Reject a blank departmentCode before any field is changed
+        String newDepartmentCode = null;
+        if (request.getDepartmentCode() != null) {
+            newDepartmentCode = request.getDepartmentCode().trim();
+            if (newDepartmentCode.isEmpty()) {
+                throw new IllegalArgumentException("departmentCode cannot be empty");
+            }
+        }
+
         Department department = loadAndValidateDepartment(id);
 
         // Update fields only if provided
@@ -221,6 +230,11 @@ public class DepartmentApiService implements Serializable {
 
         if (request.getCode() != null && !request.getCode().trim().isEmpty()) {
             department.setCode(request.getCode());
+        }
+
+        // Code used in new bill numbers (issue #26747)
+        if (newDepartmentCode != null) {
+            department.setDepartmentCode(newDepartmentCode);
         }
 
         if (request.getDepartmentType() != null) {
@@ -591,6 +605,7 @@ public class DepartmentApiService implements Serializable {
         response.setId(department.getId());
         response.setName(department.getName());
         response.setCode(department.getCode());
+        response.setDepartmentCode(department.getDepartmentCode());
         response.setDepartmentType(department.getDepartmentType());
         response.setDescription(department.getDescription());
         response.setPrintingName(department.getPrintingName());
