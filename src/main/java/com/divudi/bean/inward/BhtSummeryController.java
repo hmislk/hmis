@@ -3481,6 +3481,9 @@ public class BhtSummeryController implements Serializable {
                 // session's confirmed flag, so a later one could undo the unconfirming
                 // done by a concurrent save of another version.
                 getCurrent().setReferenceBill(originalBill);
+                // The bill was only persisted (IDENTITY id): flush so it has its id before the
+                // unconfirm query binds it (#26767).
+                getBillFacade().flush();
                 getInwardBean().unconfirmOtherFinalBills(getPatientEncounter(), getCurrent());
                 getBillFacade().edit(getCurrent());
 
