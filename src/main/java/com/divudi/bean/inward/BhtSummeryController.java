@@ -5651,8 +5651,29 @@ public class BhtSummeryController implements Serializable {
         for (BillFee m : merged.values()) {
             if (persist) {
                 getBillFeeFacade().create(m);
+                keepSavedFeeInMemory(bItem, m);
             }
             bItem.getProFees().add(m);
+        }
+    }
+
+    /**
+     * Adds a fee that was just saved on its own (create) to the bill item's and
+     * the bill's fee lists, which are the owning sides of orphanRemoval. Without
+     * this, a later merge of the in-memory bill, whose lists are empty, removes
+     * the saved fees from the database as orphans, and the printed final bill
+     * has no doctor or room fees.
+     */
+    static void keepSavedFeeInMemory(BillItem bItem, BillFee fee) {
+        if (bItem == null || fee == null) {
+            return;
+        }
+        if (!bItem.getBillFees().contains(fee)) {
+            bItem.getBillFees().add(fee);
+        }
+        Bill bill = bItem.getBill();
+        if (bill != null && !bill.getBillFees().contains(fee)) {
+            bill.getBillFees().add(fee);
         }
     }
 
@@ -5698,11 +5719,13 @@ public class BhtSummeryController implements Serializable {
             }
 
             list.add(tmp);
+            keepSavedFeeInMemory(bItem, tmp);
 
         }
 
-        bItem.setBillFees(list);
-
+        // The fees are already on the item and the bill (keepSavedFeeInMemory), so
+        // the lists stay in step with the database and a later merge of the bill
+        // cannot remove them as orphans.
     }
 
     private void saveTempRoomBillFee(List<PatientRoom> patientRooms, BillItem bItem) {
