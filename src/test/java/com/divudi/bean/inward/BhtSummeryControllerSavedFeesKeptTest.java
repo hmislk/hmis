@@ -60,4 +60,53 @@ class BhtSummeryControllerSavedFeesKeptTest {
         assertTrue(item.getBillFees().contains(fee));
         assertEquals(1, item.getBillFees().size());
     }
+
+    private static BillFee savedFee(Bill bill, BillItem item) {
+        BillFee fee = new BillFee();
+        fee.setBill(bill);
+        fee.setBillItem(item);
+        BhtSummeryController.keepSavedFeeInMemory(item, fee);
+        return fee;
+    }
+
+    @Test
+    void retryAfterFailureLeavesOneSetOfFees() {
+        Bill bill = new BilledBill();
+        // First attempt: item 1 complete, item 2 failed after its fee was saved.
+        BillItem first1 = new BillItem();
+        first1.setBill(bill);
+        BillFee fee1 = savedFee(bill, first1);
+        bill.getBillItems().add(first1);
+        BillItem first2 = new BillItem();
+        first2.setBill(bill);
+        BillFee fee2 = savedFee(bill, first2);
+
+        // Retry.
+        BhtSummeryController.dropFeesOfEarlierAttempt(bill);
+        assertTrue(bill.getBillFees().isEmpty());
+        assertTrue(first1.getBillFees().isEmpty());
+
+        BillItem retry1 = new BillItem();
+        retry1.setBill(bill);
+        BillFee retryFee1 = savedFee(bill, retry1);
+        bill.getBillItems().add(retry1);
+
+        assertEquals(1, bill.getBillFees().size());
+        assertSame(retryFee1, bill.getBillFees().get(0));
+        assertTrue(!bill.getBillFees().contains(fee1));
+        assertTrue(!bill.getBillFees().contains(fee2));
+    }
+
+    @Test
+    void cleanSettleKeepsItsFees() {
+        Bill bill = new BilledBill();
+        BillItem item = new BillItem();
+        item.setBill(bill);
+        BhtSummeryController.dropFeesOfEarlierAttempt(bill);
+        BhtSummeryController.dropFeesOfEarlierAttempt(null);
+        BillFee fee = savedFee(bill, item);
+
+        assertEquals(1, bill.getBillFees().size());
+        assertSame(fee, item.getBillFees().get(0));
+    }
 }

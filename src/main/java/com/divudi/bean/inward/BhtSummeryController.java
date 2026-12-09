@@ -1926,6 +1926,7 @@ public class BhtSummeryController implements Serializable {
 //    public void edit
     // private void saveAdmissionBillFee
     private void saveBillItem() {
+        dropFeesOfEarlierAttempt(getCurrent());
         double temProfFee = 0;
         double temHosFee = 0.0;
         for (ChargeItemTotal cit : chargeItemTotals) {
@@ -2126,6 +2127,24 @@ public class BhtSummeryController implements Serializable {
         // The fees are already on the item and the bill (keepSavedFeeInMemory), so
         // the lists stay in step with the database and a later merge of the bill
         // cannot remove them as orphans.
+    }
+
+    /**
+     * A settle that failed part way has already saved fees and kept them in the
+     * bill's fee list (keepSavedFeeInMemory). The retry builds new bill items and
+     * saves a new set of fees, so the fees of the earlier attempt are taken out
+     * of the bill and of its items here. The next merge then removes them as
+     * orphans and the retry leaves one set of fees, as one clean settle does.
+     */
+    static void dropFeesOfEarlierAttempt(Bill bill) {
+        if (bill == null || bill.getBillFees().isEmpty()) {
+            return;
+        }
+        List<BillFee> earlier = new ArrayList<>(bill.getBillFees());
+        for (BillItem item : bill.getBillItems()) {
+            item.getBillFees().removeAll(earlier);
+        }
+        bill.getBillFees().clear();
     }
 
     /**
