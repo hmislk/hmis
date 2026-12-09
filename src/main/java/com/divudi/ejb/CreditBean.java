@@ -652,6 +652,35 @@ public class CreditBean {
         return getBillItemFacade().findDoubleByJpql(sql, hm);
     }
 
+    /**
+     * Recounts what has been settled against a bill and saves the result, in
+     * one transaction under a row lock on the bill, so two settlements saved at
+     * the same time cannot overwrite each other's recount (#26741). The counts
+     * are read after the lock is taken. A null cashPaid leaves cashPaid as it is.
+     *
+     * @return the saved bill, or null when the bill id is null or not found
+     */
+    public Bill recountCreditSettlementsOfBill(Long billId, Double cashPaid) {
+        if (billId == null) {
+            return null;
+        }
+        Bill bill = getBillFacade().findWithLock(billId);
+        if (bill == null) {
+            return null;
+        }
+        if (cashPaid != null) {
+            bill.setCashPaid(cashPaid);
+        }
+        double settledByCompany = getSettledAmountByCompany(bill);
+        double settledByPatient = getSettledAmountByPatient(bill);
+        bill.setPaidAmount(settledByCompany + settledByPatient);
+        bill.setSettledAmountByPatient(settledByPatient);
+        bill.setSettledAmountBySponsor(settledByCompany);
+        bill.setBalance(calculateOutstandingBalance(bill));
+        getBillFacade().edit(bill);
+        return bill;
+    }
+
     public double getSettledAmountByCompany(Bill b) {
 
         String sql = "Select sum(b.netValue)"

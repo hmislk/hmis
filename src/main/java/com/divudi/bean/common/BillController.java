@@ -441,19 +441,12 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
             calculateBillfeePayments(billFees, p);
         }
-        // Recount from the saved receipts on a fresh copy, so a missing payment or a settlement saved in between is not overwritten (#26741).
-        Bill recountBill = getBillFacade().findWithoutCache(opdBill.getId());
-        if (recountBill == null) {
-            recountBill = opdBill;
+        // Recount from the saved receipts in one transaction under a row lock, so a settlement saved in between is not overwritten (#26741).
+        double cashPaidValue = calBillPaidValue(opdBill);
+        Bill recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        if (recounted == null) {
+            JsfUtil.addErrorMessage("The bill balance could not be updated. Please check the bill.");
         }
-        recountBill.setCashPaid(calBillPaidValue(recountBill));
-        double settledByCompany = getCreditBean().getSettledAmountByCompany(recountBill);
-        double settledByPatient = getCreditBean().getSettledAmountByPatient(recountBill);
-        recountBill.setPaidAmount(settledByCompany + settledByPatient);
-        recountBill.setSettledAmountByPatient(settledByPatient);
-        recountBill.setSettledAmountBySponsor(settledByCompany);
-        recountBill.setBalance(getCreditBean().calculateOutstandingBalance(recountBill));
-        getBillFacade().edit(recountBill);
 
         JsfUtil.addSuccessMessage("Paid");
         opdBill = temp;

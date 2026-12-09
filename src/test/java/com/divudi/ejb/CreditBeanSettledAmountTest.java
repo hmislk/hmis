@@ -1,6 +1,7 @@
 package com.divudi.ejb;
 
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
@@ -89,5 +91,112 @@ class CreditBeanSettledAmountTest {
         assertEquals(0.0, cb.getSettledAmountByPatient(new Bill()), 0.0);
         assertTrue(bf.jpqls.isEmpty());
         assertTrue(bif.jpqls.isEmpty());
+    }
+
+    static class LockingBillFacade extends BillFacade {
+
+        Bill locked;
+        Long lockedId;
+        int lockCalls;
+        int editCalls;
+        int cacheFinds;
+        double receiptSum;
+
+        @Override
+        public Bill findWithLock(Object id) {
+            lockCalls++;
+            lockedId = (Long) id;
+            return locked;
+        }
+
+        @Override
+        public Bill findWithoutCache(Object id) {
+            cacheFinds++;
+            return null;
+        }
+
+        @Override
+        public void edit(Bill b) {
+            editCalls++;
+        }
+
+        @Override
+        public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
+            return receiptSum;
+        }
+
+        @Override
+        public List<Long> findLongList(String jpql, Map<String, Object> parameters) {
+            return new ArrayList<>();
+        }
+    }
+
+    static class KeyedBillItemFacade extends BillItemFacade {
+
+        @Override
+        public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
+            Object btas = parameters.get("btas");
+            if (BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY).equals(btas)) {
+                return 100.0;
+            }
+            return 0.0;
+        }
+    }
+
+    @Test
+    void recountUsesLockedBillAndSavesOnce() {
+        LockingBillFacade bf = new LockingBillFacade();
+        bf.receiptSum = 200.0;
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(850.0);
+        b.setVat(0.0);
+        bf.locked = b;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        Bill r = cb.recountCreditSettlementsOfBill(5L, 12.5);
+
+        assertSame(b, r);
+        assertEquals(300.0, b.getPaidAmount(), 0.001);
+        assertEquals(200.0, b.getSettledAmountByPatient(), 0.001);
+        assertEquals(100.0, b.getSettledAmountBySponsor(), 0.001);
+        assertEquals(550.0, b.getBalance(), 0.001);
+        assertEquals(12.5, b.getCashPaid(), 0.001);
+        assertEquals(1, bf.editCalls);
+        assertEquals(1, bf.lockCalls);
+        assertEquals(5L, bf.lockedId);
+        assertEquals(0, bf.cacheFinds);
+    }
+
+    @Test
+    void recountWithNullCashPaidKeepsCashPaid() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setCashPaid(7.0);
+        bf.locked = b;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        cb.recountCreditSettlementsOfBill(5L, null);
+
+        assertEquals(7.0, b.getCashPaid(), 0.001);
+    }
+
+    @Test
+    void recountWithNullIdOrMissingBillReturnsNull() {
+        LockingBillFacade bf = new LockingBillFacade();
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        assertNull(cb.recountCreditSettlementsOfBill(null, 1.0));
+        assertEquals(0, bf.lockCalls);
+        assertNull(cb.recountCreditSettlementsOfBill(9L, 1.0));
+        assertEquals(1, bf.lockCalls);
+        assertEquals(0, bf.editCalls);
     }
 }
