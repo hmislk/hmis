@@ -110,11 +110,6 @@
                     </div>
                     <div class="separator"></div>
                 </h:panelGroup>
-                <h:panelGroup rendered="#{not empty configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}">
-                    <div class="vat-reg-no" style="text-align: center; font-size: 12px;">
-                        <h:outputLabel value="VAT Reg. No. : #{configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}"/>
-                    </div>
-                </h:panelGroup>
                 <!-- Header Section -->
                 <div class="hospital-name">
                     <h:outputLabel value="INWARD PAYMENT REFUND RECEIPT"/>
@@ -217,6 +212,13 @@
                             </td>
                         </h:panelGroup>
                     </tr>
+
+                    <h:panelGroup rendered="#{not empty configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}">
+                        <tr>
+                            <td style="padding: 2px;">VAT Reg. No.</td>
+                            <td style="padding: 2px;" colspan="7">: #{configOptionApplicationController.getLongTextValueByKey('VAT Reg. No.','')}</td>
+                        </tr>
+                    </h:panelGroup>
 
                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Comment on Inward Deposit Bill',false) and cc.attrs.bill.comments ne null and cc.attrs.bill.comments ne '' and !configOptionApplicationController.getBooleanValueByKey('Show Payment Type on Inward Deposit Bill',false)}" >
                         <tr>
