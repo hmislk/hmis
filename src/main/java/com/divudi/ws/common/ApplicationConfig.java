@@ -85,13 +85,13 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.inward.ItemRequestApi.class);
         resources.add(com.divudi.ws.inward.PriceMatrixInwardApi.class);
         resources.add(com.divudi.ws.inward.TimedItemApi.class);
-        resources.add(com.divudi.ws.membership.LoyaltyRateApi.class);
         resources.add(com.divudi.ws.lims.AnalyzerTestApi.class);
         resources.add(com.divudi.ws.lims.Lims.class);
         resources.add(com.divudi.ws.lims.LimsMiddlewareController.class);
         resources.add(com.divudi.ws.lims.MachineApi.class);
         resources.add(com.divudi.ws.lims.MiddlewareController.class);
         resources.add(com.divudi.ws.lims.PatientSampleApi.class);
+        resources.add(com.divudi.ws.membership.LoyaltyRateApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmaceuticalConfigApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmaceuticalItemApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmacyAdjustmentApi.class);
