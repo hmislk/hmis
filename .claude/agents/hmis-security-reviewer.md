@@ -36,7 +36,7 @@ VERDICT: CLEAN | BLOCKING | UNPROVEN-ONLY
 <branch>: issues=<old|new|none>, verifies=<old|new|none>   (one line per branch)
 ```
 
-Refute mode (trial, see developer_docs/process/skill-ideas-trial.md): when the brief gives you a list of candidate findings that you did not write, do not hunt for new ones. Try to refute each candidate with the same proof rules. Reply per candidate: CONFIRMED (proven), NEEDS-VALIDATION (not proven, say what is needed) or REJECTED (refuted, one line why). Never drop a candidate without a verdict. The caller runs this as a second, fresh call after the first review.
+Refute mode (trial, see developer_docs/process/skill-ideas-trial.md): when the brief gives you a list of candidate findings that you did not write, do not hunt for new ones. Try to refute each candidate with the same proof rules. Reply per candidate: CONFIRMED (proven), NEEDS-VALIDATION (not proven, say what is needed) or REJECTED (refuted, one line why). If proving one candidate needs production access or real hospital data, mark only that candidate NEEDS-VALIDATION and go on to the next. Never drop a candidate without a verdict. The caller runs this as a second, fresh call after the first review.
 
 Out of scope: editing code, posting to GitHub, writing exploit detail anywhere but this reply. The repo is public: the caller describes a confirmed issue on GitHub only as "hardening, tracked under #N", after hmis-public-guard.
 
