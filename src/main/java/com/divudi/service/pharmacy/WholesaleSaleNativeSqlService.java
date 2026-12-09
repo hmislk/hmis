@@ -114,30 +114,7 @@ public class WholesaleSaleNativeSqlService {
 
         for (int i = 0; i < items.size(); i++) {
             BillItemData d = items.get(i);
-            Date createdAt = d.getCreatedAt() != null ? d.getCreatedAt() : new Date();
-
-            double absQty       = Math.abs(d.getQty());
-            double absNetValue  = Math.abs(d.getNetValue());
-            double absGrossValue = Math.abs(d.getGrossValue());
-            double netRate      = absQty > 0 ? absNetValue / absQty : 0.0;
-
-            em.createNativeQuery(
-                "INSERT INTO " + billItemTable()
-                + " (bill_ID, item_ID, qty, descreption, netValue, grossValue, netRate,"
-                + " createdAt, creater_ID, retired, refunded, billItemRefunded,"
-                + " consideredForCosting, inwardChargeType)"
-                + " VALUES (?,?,?,?,?,?,?,?,?,0,0,0,1,'Medicine')")
-                .setParameter(1, preBillId)
-                .setParameter(2, d.getItemId())
-                .setParameter(3, absQty)
-                .setParameter(4, d.getDescription())
-                .setParameter(5, absNetValue)
-                .setParameter(6, absGrossValue)
-                .setParameter(7, netRate)
-                .setParameter(8, new Timestamp(createdAt.getTime()))
-                .setParameter(9, d.getCreaterId())
-                .executeUpdate();
-            biPreIds[i] = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+            biPreIds[i] = insertBillItemRow(preBillId, d);
 
             // PreBill PBI: rates only, cost/retail/purchase values are 0 (matches old flow)
             em.createNativeQuery(
@@ -167,30 +144,7 @@ public class WholesaleSaleNativeSqlService {
 
         for (int i = 0; i < items.size(); i++) {
             BillItemData d = items.get(i);
-            Date createdAt = d.getCreatedAt() != null ? d.getCreatedAt() : new Date();
-
-            double absQty       = Math.abs(d.getQty());
-            double absNetValue  = Math.abs(d.getNetValue());
-            double absGrossValue = Math.abs(d.getGrossValue());
-            double netRate      = absQty > 0 ? absNetValue / absQty : 0.0;
-
-            em.createNativeQuery(
-                "INSERT INTO " + billItemTable()
-                + " (bill_ID, item_ID, qty, descreption, netValue, grossValue, netRate,"
-                + " createdAt, creater_ID, retired, refunded, billItemRefunded,"
-                + " consideredForCosting, inwardChargeType)"
-                + " VALUES (?,?,?,?,?,?,?,?,?,0,0,0,1,'Medicine')")
-                .setParameter(1, billId)
-                .setParameter(2, d.getItemId())
-                .setParameter(3, absQty)
-                .setParameter(4, d.getDescription())
-                .setParameter(5, absNetValue)
-                .setParameter(6, absGrossValue)
-                .setParameter(7, netRate)
-                .setParameter(8, new Timestamp(createdAt.getTime()))
-                .setParameter(9, d.getCreaterId())
-                .executeUpdate();
-            biIds[i] = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+            biIds[i] = insertBillItemRow(billId, d);
 
             // BilledBill PBI: fully populated (matches old flow BilledBill PBI)
             em.createNativeQuery(
@@ -862,6 +816,43 @@ public class WholesaleSaleNativeSqlService {
 
     private static String safeStr(String s) {
         return s != null ? s : "";
+    }
+
+    /**
+     * Inserts a BILLITEM row for either the PreBill or BilledBill of a native
+     * wholesale sale, preserving unit rate, item discount, per-unit discount rate,
+     * and margin (matching RetailSaleNativeSqlService, #26491).
+     */
+    long insertBillItemRow(long targetBillId, BillItemData d) {
+        Date createdAt = d.getCreatedAt() != null ? d.getCreatedAt() : new Date();
+        double absQty = Math.abs(d.getQty());
+        double absNetValue = Math.abs(d.getNetValue());
+        double absGrossValue = Math.abs(d.getGrossValue());
+        double netRate = absQty > 0 ? absNetValue / absQty : 0.0;
+        double discountRate = absQty > 0 ? (d.getDiscountValue() / absQty) : 0.0;
+
+        em.createNativeQuery(
+            "INSERT INTO " + billItemTable()
+            + " (bill_ID, item_ID, qty, descreption, netValue, grossValue, Rate, netRate,"
+            + " discount, discountRate, marginValue,"
+            + " createdAt, creater_ID, retired, refunded, billItemRefunded,"
+            + " consideredForCosting, inwardChargeType)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,1,'Medicine')")
+            .setParameter(1, targetBillId)
+            .setParameter(2, d.getItemId())
+            .setParameter(3, absQty)
+            .setParameter(4, d.getDescription())
+            .setParameter(5, absNetValue)
+            .setParameter(6, absGrossValue)
+            .setParameter(7, d.getRate())
+            .setParameter(8, netRate)
+            .setParameter(9, d.getDiscountValue())
+            .setParameter(10, discountRate)
+            .setParameter(11, d.getMarginValue())
+            .setParameter(12, new Timestamp(createdAt.getTime()))
+            .setParameter(13, d.getCreaterId())
+            .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
     }
 
     /**

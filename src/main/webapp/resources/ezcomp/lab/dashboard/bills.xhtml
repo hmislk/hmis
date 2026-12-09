@@ -290,7 +290,14 @@
                             </div>
                         </div>
                     </h:panelGroup>
-                    
+                    <h:panelGroup rendered="#{b.needSpecialAttention}" layout="block">
+                        <div class="alert alert-danger d-inline-flex align-items-center gap-2 py-1 px-2 mt-2 mb-0 small fw-semibold"
+                             role="alert"
+                             title="This bill needs special attention">
+                            <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
+                            <span>Need Special Attention</span>
+                        </div>
+                    </h:panelGroup>
                 </p:column>
 
                 <p:column headerText="Status" width="10em;" style="vertical-align: top; text-align: center;">

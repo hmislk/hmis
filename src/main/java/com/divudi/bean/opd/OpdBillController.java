@@ -353,6 +353,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private Priority currentBillItemPriority;
 
     private List<CreditCompanyDetailsDto> previousCreditCompany;
+    
+    private boolean needSpecialAttentionInOpdBilling;
 
     @PostConstruct
     public void init() {
@@ -2650,6 +2652,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         auditEventController.completeAuditEvent(audirEvent);
         billSettlingStarted = false;
+        // The flag is now saved on the settled bills; clear it so it does not carry over to the next bill.
+        needSpecialAttentionInOpdBilling = false;
         if (minimumBillValueNotice != null) {
             JsfUtil.addSuccessMessage(minimumBillValueNotice);
         }
@@ -3285,6 +3289,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBatchBill.setCreditCompany(creditCompany);
         newBatchBill.setComments(comment);
         newBatchBill.setIndication(indication);
+        newBatchBill.setNeedSpecialAttention(needSpecialAttentionInOpdBilling);
         newBatchBill.setIpOpOrCc("OP");
         boolean billNumberByYear;
         String batchBillId;
@@ -3440,6 +3445,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         newBill.setFromDepartment(getSessionController().getLoggedUser().getDepartment());
         newBill.setFromInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
         newBill.setStaff(staff);
+        newBill.setNeedSpecialAttention(needSpecialAttentionInOpdBilling);
         newBill.setToStaff(toStaff);
         newBill.setFromStaff(selectedCurrentlyWorkingStaff);
         newBill.setReferredBy(referredBy);
@@ -3573,6 +3579,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         newBill.setCreditCompany(creditCompany);
         newBill.setCollectingCentre(collectingCentre);
+        
+        newBill.setNeedSpecialAttention(needSpecialAttentionInOpdBilling);
+        
         newBill.setComments(comment);
         newBill.setIndication(indication);
         newBill.setIpOpOrCc("OP");
@@ -4875,6 +4884,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 currentPatientMembershipScheme = null;
                 chiefHouseHolder = null;
                 currentPatientFamily = null;
+                needSpecialAttentionInOpdBilling = false;
                 previousCreditCompany = new ArrayList<>();
                 if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Doctor on New Bill", true)) {
                     referredBy = null;
@@ -4898,6 +4908,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             paymentMethodData = null;
             previousCreditCompany = new ArrayList<>();
             paymentScheme = null;
+            needSpecialAttentionInOpdBilling = false;
             paymentMethod = PaymentMethod.Cash;
             patientEncounter = null;
             if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Doctor on New Bill", true)) {
@@ -4921,6 +4932,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (financialTransactionController.getNonClosedShiftStartFundBill() != null) {
                 clearBillItemValues();
                 clearBillValues();
+                needSpecialAttentionInOpdBilling = false;
                 paymentMethodData = null;
                 paymentScheme = null;
                 paymentMethod = PaymentMethod.Cash;
@@ -4938,6 +4950,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         } else {
             clearBillItemValues();
             clearBillValues();
+            needSpecialAttentionInOpdBilling = false;
             paymentMethodData = null;
             paymentScheme = null;
             paymentMethod = PaymentMethod.Cash;
@@ -4959,6 +4972,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 clearBillValues();
                 paymentMethodData = null;
                 paymentScheme = null;
+                needSpecialAttentionInOpdBilling = false;
                 paymentMethod = PaymentMethod.Cash;
                 collectingCentreBillController.setCollectingCentre(null);
                 return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4972,6 +4986,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             paymentMethodData = null;
             paymentScheme = null;
             paymentMethod = PaymentMethod.Cash;
+            needSpecialAttentionInOpdBilling = false;
             collectingCentreBillController.setCollectingCentre(null);
             return "/opd/opd_bill_ac?faces-redirect=true";
         }
@@ -5038,6 +5053,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 paymentMethodData = null;
                 paymentScheme = null;
                 paymentMethod = PaymentMethod.Cash;
+                needSpecialAttentionInOpdBilling = false;
                 collectingCentreBillController.setCollectingCentre(null);
                 if (getToken() != null) {
                     setPatient(token.getPatient());
@@ -5055,6 +5071,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             paymentMethodData = null;
             paymentScheme = null;
             paymentMethod = PaymentMethod.Cash;
+            needSpecialAttentionInOpdBilling = false;
             collectingCentreBillController.setCollectingCentre(null);
             if (getToken() != null) {
                 setPatient(token.getPatient());
@@ -5105,6 +5122,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         navigateToNewOpdBill();
         patient = pt;
         paymentScheme = ps;
+        needSpecialAttentionInOpdBilling = false;
         if (sessionController.getOpdBillItemSearchByAutocomplete()) {
             return "/opd/opd_bill_ac?faces-redirect=true";
         } else {
@@ -5135,6 +5153,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             patient = currentPatient;
             chiefHouseHolder = currentFamily.getChiefHouseHolder();
             currentPatientFamily = currentFamily;
+            needSpecialAttentionInOpdBilling = false;
             currentPatientMembershipScheme = currentFamily.getMembershipScheme();
             paymentScheme = ps;
 
@@ -5147,6 +5166,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public String toOpdBilling() {
+        needSpecialAttentionInOpdBilling = false;
         if (sessionController.getOpdBillItemSearchByAutocomplete()) {
             return "/opd/opd_bill_ac?faces-redirect=true";
         } else {
@@ -6534,6 +6554,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     public void setPreviousCreditCompany(List<CreditCompanyDetailsDto> previousCreditCompany) {
         this.previousCreditCompany = previousCreditCompany;
+    }
+
+    public boolean isNeedSpecialAttentionInOpdBilling() {
+        return needSpecialAttentionInOpdBilling;
+    }
+
+    public void setNeedSpecialAttentionInOpdBilling(boolean needSpecialAttentionInOpdBilling) {
+        this.needSpecialAttentionInOpdBilling = needSpecialAttentionInOpdBilling;
     }
 
 }

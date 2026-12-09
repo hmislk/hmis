@@ -133,6 +133,13 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 | --- | --- | --- | --- |
 | `Inpatient Payment - Warn When Payment Is Less Than Patient Due` | Boolean | `false` | When `true`, a warning (never a stop) shows when the payment is less than the patient's due amount by 1.00 or more. It shows on Make a Payment only: under the Cash paying amount as it is changed, and after any payment is saved. The due is the final bill due that Make a Payment uses (the credit company share is never counted); it is read from the database. The warning clears when the BHT or the payment method changes. The action always completes. Shared check: `PatientDueWarning`. See issue #26403. |
 
+## Inward Payment Refund Receipt
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Inward Payment Refund Bill Five Five Custom 3 Paper` | Boolean | `false` | When `true`, the inward refund receipt (print after the refund is saved in `inward_bill_refund.xhtml`, and the reprint in `inward_reprint_bill_refund.xhtml`) shows the Five Five Custom 3 layout (composite `five_five_custom_3_inward_refund`, title "INWARD PAYMENT REFUND RECEIPT", "Refund Amount" as a positive number) in Original and Duplicate panels, and the old refund receipt is hidden. When `false`, the old refund receipt shows. Separate from `Inward Payment Bill Five Five Custom 3 Paper`, which only controls the payment receipt. The option is read by department first: a department row ("<Department name> - Inward Payment Refund Bill Five Five Custom 3 Paper") is made on first use. Set that row to `true` too for each department that needs the layout; setting only the application row may not take effect. Set it from the application options page. See issue #26764. |
+| `VAT Reg. No.` | Long text | empty | The VAT registration number. Prints as "VAT Reg. No. : <value>" on the Custom Bill 4 inward final bill and on the inward payment and refund receipts in the Five Five Custom 3 layout (Original and Duplicate), under the hospital header, whether or not `Enable Inward Payment Custom 3 Bill Header` is on. On the Five Five Custom 3 receipts the line is hidden when the value is empty. The Custom Bill 4 final bill shows the label even when the value is empty. See issue #26772. |
+
 ## Inward Combined Payment Receipt
 
 | Key | Type | Default | Description |

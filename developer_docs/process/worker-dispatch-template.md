@@ -36,6 +36,21 @@ For a QA or e2e brief, add:
   in the credentials folder. Never print a masked or shaped form of any line.
   If the login fails or a check refuses a step, stop and return BLOCKED. Do not
   work round it, even for a deadline.
+- Before any UPDATE or DELETE of test data, save the original values to a file
+  in the out-of-repo per-machine directory. For a DELETE, save the whole row,
+  every column. Keep the first saved value of each row: a later save adds to
+  the file and never replaces it.
+  Make each test write conditional on the value the row holds just before that
+  write: the saved value for your first write, your own last value after that
+  (for example `UPDATE ... WHERE id = ? AND col = <expected value>`). A DELETE
+  must match every column of the saved row. If a write changes no row, another
+  member changed the row: stop and report it.
+  Restore from that file after the run, also when you return BLOCKED: put back
+  an updated value with an UPDATE that is conditional on your own last value,
+  and a deleted row with an INSERT of the saved row. If the restore changes no
+  row, the INSERT fails because the row exists again, or a check refuses the
+  restore, do not overwrite: return BLOCKED with the saved file path and the
+  restore that is still needed.
 
 Task: <what to do, with the exact files in scope and any files to stay out of>
 When done: log_work on the hub and report branch, PR number (or PR body file path) and files changed.
