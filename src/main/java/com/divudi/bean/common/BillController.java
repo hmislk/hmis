@@ -5798,4 +5798,34 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         return billSearch.navigateToViewBillByAtomicBillTypeByBillId(billId);
     }
 
+    static double balanceAsAt(double currentBalance, double laterSettlementsTotal) {
+        return currentBalance + laterSettlementsTotal;
+    }
+
+    public double receiptBalanceAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0;
+        }
+        Bill opd = receipt.getReferenceBill();
+        if (receipt.getId() == null || opd.getId() == null) {
+            return opd.getBalance();
+        }
+        String jpql = "select sum(b.netTotal) from Bill b "
+                + " where b.retired=false and b.cancelled=false "
+                + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id";
+        Map<String, Object> m = new HashMap<>();
+        m.put("bt", BillType.CashRecieveBill);
+        m.put("rid", opd.getId());
+        m.put("id", receipt.getId());
+        double later = billFacade.findDoubleByJpql(jpql, m);
+        return balanceAsAt(opd.getBalance(), later);
+    }
+
+    public double receiptPreviousPaymentsAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0;
+        }
+        return receipt.getReferenceBill().getTotal() - receiptBalanceAsAt(receipt) - receipt.getTotal();
+    }
+
 }
