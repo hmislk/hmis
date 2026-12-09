@@ -1524,8 +1524,18 @@
 
                                 <p:panel id="pBillDetails" >
                                     <f:facet name="header" >
-                                        <h:outputText styleClass="fa fa-money-bill-wave" /> 
-                                        <h:outputText value="Bill Details" class="mx-4"></h:outputText>
+                                        <div class="d-flex justify-content-between">
+                                            <div>
+                                                <h:outputText styleClass="fa fa-money-bill-wave" />
+                                                <h:outputText value="Bill Details" class="mx-4"></h:outputText>
+                                            </div>
+                                            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Need to Mark Special Attention Note in OPD Billing', false)}">
+                                                <div class="d-flex gap-3">
+                                                    <h:outputText value="Need Special Attention"></h:outputText>
+                                                    <p:toggleSwitch value="#{opdBillController.needSpecialAttentionInOpdBilling}" onIcon="pi pi-check" offIcon="pi pi-times" />
+                                                </div>
+                                            </h:panelGroup>
+                                        </div>
                                     </f:facet>
                                     <div class="row">
                                         <div class="col-6">
