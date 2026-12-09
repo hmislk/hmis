@@ -556,6 +556,8 @@ public class Bill implements Serializable, RetirableEntity {
 
     @Enumerated(EnumType.STRING)
     private CollectingCentreBillingType ccBillingType;
+    
+    private boolean needSpecialAttention;
 
     public Bill() {
         if (status == null) {
@@ -3370,6 +3372,14 @@ public class Bill implements Serializable, RetirableEntity {
 
     public void setCcBillingType(CollectingCentreBillingType ccBillingType) {
         this.ccBillingType = ccBillingType;
+    }
+
+    public boolean isNeedSpecialAttention() {
+        return needSpecialAttention;
+    }
+
+    public void setNeedSpecialAttention(boolean needSpecialAttention) {
+        this.needSpecialAttention = needSpecialAttention;
     }
 
 }
