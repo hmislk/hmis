@@ -733,6 +733,7 @@ public class InstitutionController implements Serializable {
             getFacade().create(getCurrent());
             JsfUtil.addSuccessMessage("Saved Successfully");
         }
+        institutionsForUsers = null;
         fillItems();
     }
 
@@ -1064,6 +1065,7 @@ public class InstitutionController implements Serializable {
         }
         itemsToRemove = null;
         items = null;
+        institutionsForUsers = null;
     }
 
     public List<Institution> getSelectedAgencies() {
@@ -1172,6 +1174,7 @@ public class InstitutionController implements Serializable {
             ins.setRetirer(sessionController.getLoggedUser());
             save(ins);
         }
+        institutionsForUsers = null;
         detectDuplicateInstitutions();
         JsfUtil.addSuccessMessage("Duplicates retired for " + g.getName());
     }
@@ -1280,6 +1283,7 @@ public class InstitutionController implements Serializable {
         }
 
         getFacade().edit(current);
+        institutionsForUsers = null;
 
         Map<String, Object> afterData = createAuditMap(current);
         String action = wasInactive ? "Activate Institution" : "Deactivate Institution";
