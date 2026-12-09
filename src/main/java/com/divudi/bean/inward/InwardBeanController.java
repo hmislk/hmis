@@ -2805,6 +2805,10 @@ public class InwardBeanController implements Serializable {
      * leave two confirmed final bills for reports to count (issue #24966).
      */
     public void unconfirmOtherFinalBills(PatientEncounter pe, Bill keep) {
+        if (keep == null || keep.getId() == null) {
+            // A null id binds as NULL, matches no row, and leaves older versions confirmed (#26767).
+            throw new IllegalStateException("The final bill to keep must be saved before the older versions are unconfirmed.");
+        }
         String jpql = "select b from Bill b"
                 + " where b.patientEncounter.id = :peId"
                 + " and b.billTypeAtomic = :bta"
