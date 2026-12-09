@@ -677,7 +677,8 @@ public class CreditBean {
         bill.setPaidAmount(settledByCompany + settledByPatient);
         bill.setSettledAmountByPatient(settledByPatient);
         bill.setSettledAmountBySponsor(settledByCompany);
-        bill.setBalance(calculateOutstandingBalance(bill));
+        // strict: a failed refund lookup must roll the transaction back, not count zero refunds (#26741)
+        bill.setBalance(calculateOutstandingBalance(bill, true));
         getBillFacade().edit(bill);
         return bill;
     }
@@ -776,15 +777,24 @@ public class CreditBean {
      * its cancel and the post final share recount (#26159).
      */
     public double calculateOutstandingBalance(Bill b) {
+        return calculateOutstandingBalance(b, false);
+    }
+
+    private double calculateOutstandingBalance(Bill b, boolean strict) {
         if (b == null) {
             return 0.0;
         }
         double billTotal = Math.abs(b.getNetTotal() + b.getVat());
-        double refund = Math.abs(getRefundAmount(b));
+        double refund = Math.abs(getRefundAmount(b, strict));
         return Math.max(0.0, billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount()));
     }
 
     public double getRefundAmount(Bill b) {
+        return getRefundAmount(b, false);
+    }
+
+    // strict: a failed lookup (null id list) throws, so the caller's transaction rolls back; not strict: it counts as no refunds.
+    private double getRefundAmount(Bill b, boolean strict) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
         // 2. Via billedBill.referenceBill: rb.billedBill.referenceBill = b (pharmacy/other bills)
@@ -813,6 +823,8 @@ public class CreditBean {
             List<Long> ids = getBillFacade().findLongList(jpql, params);
             if (ids != null) {
                 refundBillIds.addAll(ids);
+            } else if (strict) {
+                throw new IllegalStateException("Refund lookup failed for bill id " + b.getId());
             }
         }
         if (refundBillIds.isEmpty()) {
@@ -821,8 +833,8 @@ public class CreditBean {
 
         HashMap sumParams = new HashMap();
         sumParams.put("ids", new ArrayList<>(refundBillIds));
-        return getBillItemFacade().findDoubleByJpql(
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams);
+        return runSum(getBillItemFacade(),
+                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams, strict);
     }
 
     public Object[] getRefundAmounts(Bill b) {

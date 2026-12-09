@@ -102,6 +102,8 @@ class CreditBeanSettledAmountTest {
         int editCalls;
         int cacheFinds;
         double receiptSum;
+        boolean refundLookupFails;
+        List<Long> refundIds = new ArrayList<>();
 
         @Override
         public Bill findWithLock(Object id) {
@@ -139,11 +141,16 @@ class CreditBeanSettledAmountTest {
 
         @Override
         public List<Long> findLongList(String jpql, Map<String, Object> parameters) {
-            return new ArrayList<>();
+            if (refundLookupFails) {
+                return null;
+            }
+            return jpql.contains("rb.billedBill.id=:bid") ? new ArrayList<>(refundIds) : new ArrayList<>();
         }
     }
 
     static class KeyedBillItemFacade extends BillItemFacade {
+
+        Double refundSum;
 
         @Override
         public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
@@ -156,8 +163,64 @@ class CreditBeanSettledAmountTest {
             if (BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY).equals(btas)) {
                 return 100.0;
             }
+            if (parameters.containsKey("ids")) {
+                return refundSum;
+            }
             return null;
         }
+    }
+
+    @Test
+    void recountStopsWithoutSavingWhenRefundLookupFails() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(500.0);
+        bf.locked = b;
+        bf.refundLookupFails = true;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        assertThrows(IllegalStateException.class, () -> cb.recountCreditSettlementsOfBill(5L, null));
+        assertEquals(0, bf.editCalls);
+    }
+
+    @Test
+    void recountWithNoRefundsKeepsBalance() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(500.0);
+        bf.locked = b;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        cb.recountCreditSettlementsOfBill(5L, null);
+
+        assertEquals(400.0, b.getBalance(), 0.001);
+        assertEquals(1, bf.editCalls);
+    }
+
+    @Test
+    void recountReducesBalanceByRefunds() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(500.0);
+        bf.locked = b;
+        bf.refundIds = new ArrayList<>(java.util.Arrays.asList(77L));
+        KeyedBillItemFacade bif = new KeyedBillItemFacade();
+        bif.refundSum = -150.0;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(bif);
+
+        cb.recountCreditSettlementsOfBill(5L, null);
+
+        assertEquals(250.0, b.getBalance(), 0.001);
+        assertEquals(1, bf.editCalls);
     }
 
     @Test
