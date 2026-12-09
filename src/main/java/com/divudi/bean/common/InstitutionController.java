@@ -68,6 +68,7 @@ public class InstitutionController implements Serializable {
     private List<Institution> items = null;
     private List<Institution> itemsToRemove = null;
     private List<Institution> companies = null;
+    private List<Institution> institutionsForUsers = null;
     private List<Institution> creditCompanies = null;
     private List<Institution> banks = null;
     private List<Institution> suppliers = null;
@@ -137,6 +138,7 @@ public class InstitutionController implements Serializable {
 
         currentRetiredInstitution.setRetired(false);
         getFacade().edit(currentRetiredInstitution);
+        institutionsForUsers = null;
 
         JsfUtil.addSuccessMessage("Successfully Reactiveed");
     }
@@ -196,6 +198,7 @@ public class InstitutionController implements Serializable {
         } else {
             getFacade().edit(current);
         }
+        institutionsForUsers = null;
         if (current.isDefaultInstitution()) {
             getFacade().clearDefaultInstitutionExceptFor(current.getId());
         }
@@ -438,6 +441,20 @@ public class InstitutionController implements Serializable {
         return creditCompanies;
     }
 
+    /**
+     * Institution types that may own a web user: companies, agencies and
+     * online booking agents (for example the channel API agency user).
+     */
+    public static final InstitutionType[] USER_INSTITUTION_TYPES = new InstitutionType[]{
+        InstitutionType.Company, InstitutionType.Agency, InstitutionType.OnlineBookingAgent};
+
+    public List<Institution> getInstitutionsForUsers() {
+        if (institutionsForUsers == null) {
+            institutionsForUsers = completeInstitution(null, USER_INSTITUTION_TYPES);
+        }
+        return institutionsForUsers;
+    }
+
     public List<Institution> getCompanies() {
         if (companies == null) {
             companies = completeInstitution(null, InstitutionType.Company);
@@ -628,6 +645,7 @@ public class InstitutionController implements Serializable {
         agencies = null;
         suppliers = null;
         companies = null;
+        institutionsForUsers = null;
         collectingCentresAndManagedInstitutions = null;
         creditCompanies = null;
         banks = null;
@@ -715,6 +733,7 @@ public class InstitutionController implements Serializable {
             getFacade().create(getCurrent());
             JsfUtil.addSuccessMessage("Saved Successfully");
         }
+        institutionsForUsers = null;
         fillItems();
     }
 
@@ -939,6 +958,7 @@ public class InstitutionController implements Serializable {
             getAgency().setRetiredAt(new Date());
             getAgency().setRetirer(getSessionController().getLoggedUser());
             getFacade().edit(getAgency());
+            institutionsForUsers = null;
             JsfUtil.addSuccessMessage("Deleted Successfully");
         } else {
             JsfUtil.addErrorMessage("Nothing to Delete");
@@ -1045,6 +1065,7 @@ public class InstitutionController implements Serializable {
         }
         itemsToRemove = null;
         items = null;
+        institutionsForUsers = null;
     }
 
     public List<Institution> getSelectedAgencies() {
@@ -1153,6 +1174,7 @@ public class InstitutionController implements Serializable {
             ins.setRetirer(sessionController.getLoggedUser());
             save(ins);
         }
+        institutionsForUsers = null;
         detectDuplicateInstitutions();
         JsfUtil.addSuccessMessage("Duplicates retired for " + g.getName());
     }
@@ -1261,6 +1283,7 @@ public class InstitutionController implements Serializable {
         }
 
         getFacade().edit(current);
+        institutionsForUsers = null;
 
         Map<String, Object> afterData = createAuditMap(current);
         String action = wasInactive ? "Activate Institution" : "Deactivate Institution";
@@ -1538,6 +1561,7 @@ public class InstitutionController implements Serializable {
                 getFacade().edit(current);
                 JsfUtil.addSuccessMessage("Institution '" + current.getName() + "' updated successfully");
             }
+            institutionsForUsers = null;
 
             Map<String, Object> afterData = createAuditMap(current);
             String action = isNew ? "Create Institution" : "Update Institution";
