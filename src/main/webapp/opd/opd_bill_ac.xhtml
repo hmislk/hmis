@@ -421,7 +421,7 @@
                                                     <h:outputLabel value=" : " class="mx-3"/>
                                                     <h:panelGroup class="d-flex">
 
-                                                        
+
                                                         <p:badge style="transform: translate(110%, -40%);background-color: #{opdBillController.patient.specificStatus != null and opdBillController.patient.specificStatus.name() != 'NORMAL' ? '#FF401F' : 'white'} ; font-style: italic;" value="#{opdBillController.patient.specificStatus}" severity="danger">
                                                             <p:outputLabel value="#{opdBillController.patient.person.nameWithTitle}" rendered="#{not empty opdBillController.patient.person.nameWithTitle}" />
                                                         </p:badge> 
@@ -481,7 +481,7 @@
                                                     <h:outputText value="#{patientDepositController.checkDepositOfThePatient(opdBillController.patient, sessionController.department).balance}" rendered="#{opdBillController.patient.hasAnAccount}">
                                                         <f:convertNumber pattern="#,##0.00" />
                                                     </h:outputText>
-                                                    
+
                                                     <h:outputLabel value="Registration Source" class="mx-3" rendered="#{not empty opdBillController.patient.registrationSource}"/>
                                                     <h:outputLabel value=" : " class="mx-3" rendered="#{not empty opdBillController.patient.registrationSource}"/>
                                                     <p:badge
@@ -1180,14 +1180,14 @@
                                     </div>
 
                                     <h:panelGroup id="loyaltyBalanceWrap" layout="block">
-                                    <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
-                                        <div class="col-5">
-                                            <h:outputLabel value="Patient Points balance" />
-                                        </div>
-                                        <div class="col-7">
-                                            <h:outputText id="loyaltyBalance" value="#{opdBillController.loyaltyBalanceText}" style="font-weight: bold;" />
-                                        </div>
-                                    </h:panelGroup>
+                                        <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
+                                            <div class="col-5">
+                                                <h:outputLabel value="Patient Points balance" />
+                                            </div>
+                                            <div class="col-7">
+                                                <h:outputText id="loyaltyBalance" value="#{opdBillController.loyaltyBalanceText}" style="font-weight: bold;" />
+                                            </div>
+                                        </h:panelGroup>
                                     </h:panelGroup>
 
                                     <div>
