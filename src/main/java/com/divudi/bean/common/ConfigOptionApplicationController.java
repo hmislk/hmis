@@ -1181,6 +1181,9 @@ public class ConfigOptionApplicationController implements Serializable {
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Status Label Font Size in Pixels", 20);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of Called Tokens to Show (0 for All)", 0);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of In-Progress Tokens to Show (0 for All)", 0);
+        // Anonymous board: off by default, so login stays required. Department id 0 shows nothing.
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Open Without Login", false);
+        getLongValueByKey("Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login", 0L);
     }
 
     public ConfigOption getApplicationOption(String key) {
@@ -1419,6 +1422,34 @@ public class ConfigOptionApplicationController implements Serializable {
         if (option == null || option.getValueType() != OptionValueType.LONG) {
             String dv = defaultValue != null ? "" + defaultValue : "0";
             option = createApplicationOptionIfAbsent(key, OptionValueType.LONG, dv);
+        }
+        try {
+            return Long.parseLong(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Read-only: never creates a row. Used on paths an anonymous request can
+     * reach. Returns the default when the option is missing or not a BOOLEAN.
+     */
+    public boolean getBooleanValueByKeyReadOnly(String key, boolean defaultValue) {
+        ConfigOption option = getApplicationOption(key);
+        if (option == null || option.getValueType() != OptionValueType.BOOLEAN) {
+            return defaultValue;
+        }
+        return Boolean.parseBoolean(option.getOptionValue());
+    }
+
+    /**
+     * Read-only: never creates a row. Used on paths an anonymous request can
+     * reach. Returns null when the option is missing, not a LONG, or unparsable.
+     */
+    public Long getLongValueByKeyReadOnly(String key) {
+        ConfigOption option = getApplicationOption(key);
+        if (option == null || option.getValueType() != OptionValueType.LONG) {
+            return null;
         }
         try {
             return Long.parseLong(option.getOptionValue());

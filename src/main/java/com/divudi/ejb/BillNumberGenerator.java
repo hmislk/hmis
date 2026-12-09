@@ -3679,6 +3679,12 @@ public class BillNumberGenerator {
             admissionNumberFacade.createAndFlush(an);
         }
 
+        // Database row lock, so another app server on the same database waits (#26694).
+        an = lockCounterRow(an);
+        if (an == null) {
+            throw new IllegalStateException("The BHT counter row could not be read. Try again.");
+        }
+
         // Increment
         Long last = an.getLastAdmissionNumber();
         if (last == null) {
@@ -3688,6 +3694,24 @@ public class BillNumberGenerator {
         admissionNumberFacade.editAndFlush(an);
 
         return an;
+    }
+
+    /**
+     * Takes a database row lock (PESSIMISTIC_WRITE) on a counter row and returns
+     * the row read fresh under that lock (#26694). The JVM lock above serializes
+     * callers on one app server only; this lock also makes another app server on
+     * the same database wait. Each public counter method runs in its own
+     * transaction (the callers are CDI beans), so the lock is released when the
+     * method returns. A new row that is not yet saved has nothing to lock.
+     *
+     * @return the locked row, the same row when it has no id, null when the row
+     *         is null or no longer exists
+     */
+    AdmissionNumber lockCounterRow(AdmissionNumber an) {
+        if (an == null || an.getId() == null) {
+            return an;
+        }
+        return admissionNumberFacade.findWithLock(an.getId());
     }
 
     private AdmissionNumber findAdmissionNumberRecord(AdmissionType admissionType, Institution institution, boolean institutionBased) {

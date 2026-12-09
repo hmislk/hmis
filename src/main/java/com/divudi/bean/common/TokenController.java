@@ -18,6 +18,7 @@ import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Token;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.DepartmentFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.PaymentMethod;
@@ -49,6 +50,8 @@ public class TokenController implements Serializable, ControllerWithPatient {
     BillFacade billFacade;
     @EJB
     BillItemFacade billItemFacade;
+    @EJB
+    DepartmentFacade departmentFacade;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Controllers">
@@ -210,6 +213,53 @@ public class TokenController implements Serializable, ControllerWithPatient {
         return c.getTime();
     }
 
+    public static final String BOARD_NO_LOGIN_KEY
+            = "Pharmacy Sale for Cashier Token Display - Open Without Login";
+    public static final String BOARD_NO_LOGIN_DEPARTMENT_KEY
+            = "Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login";
+
+    // True only for an anonymous request on a hospital that turned the option on.
+    // Read-only option read: an anonymous request must never create a config row.
+    public boolean isNoLoginBoard() {
+        return !sessionController.isLogged()
+                && configOptionApplicationController.getBooleanValueByKeyReadOnly(BOARD_NO_LOGIN_KEY, false);
+    }
+
+    // The department the Sale for Cashier board shows. A logged-in user: the
+    // session department (as before). Without login, and only with the option
+    // on: the one department set in the option. Never taken from the request,
+    // so a caller cannot choose or list other departments.
+    public Department getBoardDepartment() {
+        if (!isNoLoginBoard()) {
+            return sessionController.getDepartment();
+        }
+        Long id = configOptionApplicationController.getLongValueByKeyReadOnly(BOARD_NO_LOGIN_DEPARTMENT_KEY);
+        if (id == null || id <= 0) {
+            return null;
+        }
+        Department d = departmentFacade.find(id);
+        if (d == null || d.isRetired()) {
+            return null;
+        }
+        return d;
+    }
+
+    public Institution getBoardInstitution() {
+        if (!isNoLoginBoard()) {
+            return sessionController.getInstitution();
+        }
+        Department d = getBoardDepartment();
+        return d == null ? null : d.getInstitution();
+    }
+
+    // Patient name, bill number and bill value are never shown without login.
+    public boolean isBoardOptionOn(String key, boolean defaultValue) {
+        if (isNoLoginBoard()) {
+            return false;
+        }
+        return configOptionApplicationController.getBooleanValueByKey(key, defaultValue);
+    }
+
     public void fillSaleForCashierCalledBillsTokens(){
         Map m = new HashMap();
         String j = "Select t "
@@ -228,7 +278,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
         
         Bill b = new Bill();
         b.getBillTypeAtomic();
-        m.put("dep", sessionController.getDepartment());
+        m.put("dep", getBoardDepartment());
         m.put("bta", BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
         m.put("cal", true); // Tokens that are called
         m.put("com", false); // Tokens that are not completed
@@ -260,7 +310,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
         
         Bill b = new Bill();
         b.getBillTypeAtomic();
-        m.put("dep", sessionController.getDepartment());
+        m.put("dep", getBoardDepartment());
         m.put("bta", BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
         m.put("cal", false); // Tokens that are called
         m.put("prog", true); // Tokens that are not in progress
