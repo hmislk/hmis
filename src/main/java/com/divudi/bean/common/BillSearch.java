@@ -579,6 +579,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToBillPaymentOpdBill() {
+        billController.setPrintPreview(false);
         return "bill_payment_opd?faces-redirect=true";
     }
 
@@ -2403,6 +2404,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 
         double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
         String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(bill, getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return "";
@@ -3171,6 +3175,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
 
         String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(getBill(), getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return;
@@ -4854,6 +4861,20 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return "/credit/credit_compnay_bill_opd?faces-redirect=true";
     }
 
+    public String navigateToViewOpdCreditSettleByPatient() {
+        if (bill == null) {
+            JsfUtil.addErrorMessage("Nothing to view");
+            return null;
+        }
+        if (!(bill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("This bill cannot be viewed here");
+            return null;
+        }
+        billController.setOpdBill((BilledBill) bill);
+        billController.setPrintPreview(true);
+        return "/bill_payment_opd?faces-redirect=true";
+    }
+
     public String navigateToViewInpatientCreditBatchBillSettle() {
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to view");
@@ -5357,6 +5378,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:
@@ -5718,6 +5741,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:

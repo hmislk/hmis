@@ -5,10 +5,19 @@
  * no border, sans-serif 12px, pure black, no capital-letter transform.
  * The layout does not change. Label, colon and value columns get fixed widths and long values wrap,
  * so a value no longer runs into the next label.
- * Compact for one 5x5 page: body 11px, headings 12px, line height 1.1, small row spacing (content about 3.2in).
+ * Full printable area of the 5x5 page, three size tiers (one page for each):
+ * default 13px/14px, line height 1.05 (long names with the bill section);
+ * appointmentLq50Mid 12px/13px, line height 1.0 (Procedure and Procedure Category rows);
+ * appointmentLq50Dense 11px/12px, line height 1.0 (split payments, reservation or cancelled bill).
+ * Section headings have a thin rule under them; the "Powered by" line is at the bottom with a rule above.
+ * Patient details stack in one column. The bill is at least 4.8in high including the top offset; free height
+ * is shared between the sections.
  * Used only when the paper type is pre-printed (class appointmentLq50). A4 and blank paper are not changed.
  */
 .appointmentLq50 {
+    --lq-fs: 13px;
+    --lq-fh: 14px;
+    --lq-lh: 1.05;
     background: #fff;
     color: #000;
     text-transform: none;
@@ -32,14 +41,14 @@
     display: inline !important;
     margin: 0 !important;
     padding: 0 !important;
-    font-size: 11px !important;
-    line-height: 1.1 !important;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
 }
 
 .appointmentLq50 th,
 .appointmentLq50 td {
-    font-size: 11px !important;
-    line-height: 1.1 !important;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
     padding: 0 2px !important;
     vertical-align: top;
     text-align: left;
@@ -48,29 +57,57 @@
     word-break: break-word;
 }
 
-/* Section headings */
+/* Procedure rows (one payment, not cancelled, no reservation) */
+.appointmentLq50.appointmentLq50Mid {
+    --lq-fs: 12px;
+    --lq-fh: 13px;
+    --lq-lh: 1.0;
+}
+
+/* Dense bills (split payments, reservation or a cancelled bill) use the small size so they stay on one page */
+.appointmentLq50.appointmentLq50Dense {
+    --lq-fs: 11px;
+    --lq-fh: 12px;
+    --lq-lh: 1.0;
+}
+
+/* Section headings: a thin rule under each heading marks the start of a section, as the rules of the voucher do */
 .appointmentLq50 .text-center[style*="bold"],
 .appointmentLq50 .text-center[style*="bold"] label {
-    font-size: 12px !important;
-    line-height: 1.1 !important;
+    font-size: var(--lq-fh) !important;
+    line-height: var(--lq-lh) !important;
+}
+
+.appointmentLq50 .text-center[style*="bold"] {
+    border-bottom: 1px solid #000;
+    padding-bottom: 1px !important;
+    margin-bottom: 4px !important;
 }
 
 /* Label, colon, value */
-.appointmentLq50 th { width: 34%; }
+.appointmentLq50 th { width: 36%; }
 .appointmentLq50 td:nth-child(2) { width: 12px; font-size: 0 !important; padding: 0 !important; text-align: center; }
-.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: 11px; }
-.appointmentLq50 .col-6 table th { width: 38%; }
+.appointmentLq50 td:nth-child(2)::before { content: ":"; font-size: var(--lq-fs); }
+.appointmentLq50 .col-6 table th { width: 36%; }
 
 .appointmentLq50 .col-6 {
     padding-left: 2px;
     padding-right: 2px;
 }
 
+/* "Powered by" line: sans-serif, black, centred, as the other 5x5 lines */
+.appointmentLq50 .poweredByLq50,
+.appointmentLq50 .poweredByLq50 label {
+    justify-content: center;
+    text-align: center;
+    font-size: var(--lq-fs) !important;
+    line-height: var(--lq-lh) !important;
+}
+
 @media print {
     .appointmentLq50 {
         position: relative !important;
         width: 5in !important;
-        height: auto !important;
         min-height: 0 !important;
         box-sizing: border-box;
         margin: 0 !important;
@@ -78,8 +115,12 @@
         padding-right: 0.25cm !important;
         padding-bottom: 0 !important;
         border: none !important;
-        font-size: 11px !important;
-        line-height: 1.1;
+        font-size: var(--lq-fs) !important;
+        line-height: var(--lq-lh);
+        /* Fixed height with the top offset inside (border-box): the free height goes to the section gaps */
+        min-height: 4.8in !important;
+        display: flex;
+        flex-direction: column;
         /* No page break before or after the bill */
         page-break-before: avoid !important;
         page-break-after: avoid !important;
@@ -90,16 +131,45 @@
         --bs-gutter-x: 0;
     }
 
-    /* Tight space between the three sections */
-    .appointmentLq50 .my-2,
+    /* The content row fills the height; auto margins on the section titles share the free height */
+    .appointmentLq50 > .row {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+
+    .appointmentLq50 .col-6 {
+        flex: 0 0 100% !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
     .appointmentLq50 .my-3,
-    .appointmentLq50 .mt-3 {
-        margin-top: 4px !important;
+    .appointmentLq50 .my-3 ~ .my-3 {
+        margin-top: auto !important;
         margin-bottom: 1px !important;
+    }
+
+
+    .appointmentLq50 .my-2 {
+        margin: 0 0 1px 0 !important;
+    }
+
+    .appointmentLq50 hr {
+        margin: 1px 0 !important;
     }
 
     .appointmentLq50 .d-flex {
         margin: 0 !important;
+    }
+
+    /* Pinned to the bottom of the bill. The selector is as specific as the .d-flex rule below and comes
+       after it, so the auto margin wins; a rule above separates it from the last section. */
+    .appointmentLq50 .d-flex.poweredByLq50 {
+        margin-top: auto !important;
+        padding-top: 3px;
+        border-top: 1px solid #000;
     }
 
     /* The template (resources/template/template.xhtml, also template_without_menu and

@@ -209,7 +209,7 @@
                                                          class="w-100"
                                                          disabled="#{!institutionController.editable}" />
 
-                                            <h:outputText value="Bill Prefix" />
+                                            <h:outputText value="Institution Code (bill number prefix)" />
                                             <p:inputText autocomplete="off"
                                                          value="#{institutionController.current.institutionCode}"
                                                          class="w-100"
@@ -331,7 +331,7 @@
                                             value="Save"
                                             icon="fas fa-save"
                                             action="#{institutionController.saveInstitution()}"
-                                            class="m-1 ui-button-warning w-25"
+                                            class="m-1 ui-button-success w-25"
                                             process="btnSave gpDetail"
                                             update="acInst gpDetail form:msg actionButtons instDetails statusFilterPanel"
                                             disabled="#{!institutionController.editable}"
