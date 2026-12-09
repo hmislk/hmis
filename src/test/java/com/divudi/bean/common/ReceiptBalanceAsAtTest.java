@@ -32,4 +32,12 @@ public class ReceiptBalanceAsAtTest {
     public void noLaterCompanyRowsKeepsThePatientOnlyFigure() {
         assertEquals(BillController.balanceAsAt(500, 300), BillController.balanceAsAt(500, 300, 0), 0.0001);
     }
+
+    @Test
+    public void companyCutoffUsesTheItemSaveTimeNotTheBillId() {
+        String q = BillController.LATER_COMPANY_ITEMS_JPQL;
+        org.junit.jupiter.api.Assertions.assertTrue(q.contains("b.createdAt > :at"));
+        org.junit.jupiter.api.Assertions.assertTrue(q.contains("b.bill.createdAt > :at"));
+        org.junit.jupiter.api.Assertions.assertFalse(q.contains("bill.id"));
+    }
 }

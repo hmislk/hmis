@@ -5861,6 +5861,18 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         return currentBalance + laterPatientTotal + laterCompanyTotal;
     }
 
+    /**
+     * Company settlement items saved after the patient receipt. The cutoff is the item's own save
+     * time, not the bill id: an approved company voucher is created first and receives its items
+     * later, and Bill and BillItem ids come from separate sequences. Cancel items get their own
+     * save time (copy() does not carry createdAt). An item with no save time falls back to its
+     * bill's creation time (#26738).
+     */
+    static final String LATER_COMPANY_ITEMS_JPQL = "select sum(b.netValue) from BillItem b "
+            + " where b.retired=false and b.referenceBill=:rB "
+            + " and b.bill.billTypeAtomic in :btas "
+            + " and (b.createdAt > :at or (b.createdAt is null and b.bill.createdAt > :at))";
+
     private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
     private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
 
@@ -5903,11 +5915,9 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             Map<String, Object> m3 = new HashMap<>();
             m3.put("rB", opd);
             m3.put("btas", BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY));
-            m3.put("id", receipt.getId());
+            m3.put("at", receipt.getCreatedAt());
             Double laterCompany = billItemFacade.findSingleResultByJpql(
-                    "select sum(b.netValue) from BillItem b "
-                    + " where b.retired=false and b.referenceBill=:rB "
-                    + " and b.bill.billTypeAtomic in :btas and b.bill.id > :id", m3);
+                    LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
             return balanceAsAt(live, later == null ? 0.0 : later, laterCompany == null ? 0.0 : laterCompany);
         } catch (Exception ex) {
             RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
