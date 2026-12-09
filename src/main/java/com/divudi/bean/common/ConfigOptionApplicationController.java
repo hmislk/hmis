@@ -238,7 +238,20 @@ public class ConfigOptionApplicationController implements Serializable {
             "Channel Booking By Dates Settling Bill is FiveFiveCustom5",
             "Channel Booking By Dates Duplicate Bill is FiveFiveCustom5",
             "Channel Booking By Dates Reprint Original Bill is FiveFiveCustom5",
-            "Channel Booking By Dates Cancel Bill is FiveFiveCustom5"
+            "Channel Booking By Dates Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Refund Bill is FiveFiveCustom5",
+            "Channel Booking Bill is FiveFiveCustom5",
+            "Channel Booking Settling Bill is FiveFiveCustom5",
+            "Channel Booking Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking Cancel Bill is FiveFiveCustom5",
+            "Channel Booking Refund Bill is FiveFiveCustom5",
+            "Channel Booking By Month Bill is FiveFiveCustom5",
+            "Channel Booking By Month Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Month Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Month Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Month Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Month Refund Bill is FiveFiveCustom5"
         };
         for (String key : keys) {
             getBooleanValueByKey(key, false);
