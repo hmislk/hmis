@@ -2652,6 +2652,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
         auditEventController.completeAuditEvent(audirEvent);
         billSettlingStarted = false;
+        // The flag is now saved on the settled bills; clear it so it does not carry over to the next bill.
+        needSpecialAttentionInOpdBilling = false;
         if (minimumBillValueNotice != null) {
             JsfUtil.addSuccessMessage(minimumBillValueNotice);
         }
@@ -4930,6 +4932,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (financialTransactionController.getNonClosedShiftStartFundBill() != null) {
                 clearBillItemValues();
                 clearBillValues();
+                needSpecialAttentionInOpdBilling = false;
                 paymentMethodData = null;
                 paymentScheme = null;
                 paymentMethod = PaymentMethod.Cash;
@@ -4947,6 +4950,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         } else {
             clearBillItemValues();
             clearBillValues();
+            needSpecialAttentionInOpdBilling = false;
             paymentMethodData = null;
             paymentScheme = null;
             paymentMethod = PaymentMethod.Cash;
