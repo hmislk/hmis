@@ -1169,6 +1169,7 @@
                                                 <f:selectItem itemValue="FiveFivePaper" itemLabel="5 inch to 5 inch Paper with headings" />
                                                 <f:selectItem itemValue="FiveFIvePaperCustom2" itemLabel="5 inch to 5 inch Paper with out heading Custom 2" />
                                                 <f:selectItem itemValue="FiveFiveCustom3" itemLabel="5 inch to 5 inch Paper with out heading Custom 3" />
+                                                <f:selectItem itemValue="FiveFiveCustom5" itemLabel="5 inch to 5 inch Paper with out heading Custom 5" />
                                                 <f:selectItem itemValue="FiveFivePrintedPaper" itemLabel="5 inch to 5 inch Paper without headings" />
                                             </p:selectOneMenu>
                                         </div>
@@ -1205,6 +1206,9 @@
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFIvePaperCustom3',true) : bookingControllerViewScope.previewPaperType eq 'FiveFiveCustom3'}">
                                                 <ez:fivefivePapaerCustom3 bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFiveCustom5',false) : bookingControllerViewScope.previewPaperType eq 'FiveFiveCustom5'}">
+                                                <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFivePrintedPaper',true) : bookingControllerViewScope.previewPaperType eq 'FiveFivePrintedPaper'}">
                                                 <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>
