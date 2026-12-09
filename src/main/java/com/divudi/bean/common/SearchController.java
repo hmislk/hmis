@@ -5312,7 +5312,13 @@ public class SearchController implements Serializable {
      * an implicit path (b.cancelledBill.createdAt) would be an inner join and
      * drop every request that was never cancelled.</p>
      */
-    public void createRequestTableDto() {
+    /**
+     * Builds the JPQL for {@link #createRequestTableDto()}. Checks both the
+     * approved request ({@code b}) and its paired pre-bill ({@code ref}) so
+     * approved requests whose pre-bill was cancelled also display as Cancelled
+     * (#26726).
+     */
+    static String buildTransferRequestListDtoJpql(boolean hasBillNoFilter) {
         String jpql = "select new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
                 + " b.id, "
                 + " b.deptId, "
@@ -5321,31 +5327,43 @@ public class SearchController implements Serializable {
                 + " b.creater.webUserPerson.name, "
                 + " b.completed, "
                 + " b.fullyIssued, "
-                + " b.cancelled, "
-                + " cb.createdAt, "
-                + " cbp.name)"
+                + " case when b.cancelled = true or ref.cancelled = true then true else false end, "
+                + " coalesce(cb.createdAt, refCb.createdAt), "
+                + " coalesce(cbp.name, refCbp.name))"
                 + " from Bill b"
                 + " left join b.cancelledBill cb"
                 + " left join cb.creater cbu"
                 + " left join cbu.webUserPerson cbp"
+                + " left join b.referenceBill ref"
+                + " left join ref.cancelledBill refCb"
+                + " left join refCb.creater refCbu"
+                + " left join refCbu.webUserPerson refCbp"
                 + " where b.retired=false "
                 + " and  b.toDepartment=:toDep"
                 + " and b.billTypeAtomic = :billTypeAtomic"
                 + " and b.createdAt between :fromDate and :toDate";
+        if (hasBillNoFilter) {
+            jpql += " and ((b.deptId) like :billNo)";
+        }
+        // Open requests first, so cancelled ones never push them out of the 50-row limit.
+        // CASE keeps the order null-safe for databases where the cancelled column holds NULL.
+        jpql += " order by case when b.cancelled = true or ref.cancelled = true then 1 else 0 end, b.createdAt desc";
+        return jpql;
+    }
+
+    public void createRequestTableDto() {
+        boolean hasBillNoFilter = getSearchKeyword().getBillNo() != null
+                && !getSearchKeyword().getBillNo().trim().equals("");
+        String jpql = buildTransferRequestListDtoJpql(hasBillNoFilter);
         HashMap<String, Object> params = new HashMap<>();
         params.put("fromDate", getFromDate());
         params.put("toDate", getToDate());
         params.put("toDep", getSessionController().getDepartment());
         params.put("billTypeAtomic", BillTypeAtomic.PHARMACY_TRANSFER_REQUEST);
 
-        if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            jpql += " and ((b.deptId) like :billNo)";
+        if (hasBillNoFilter) {
             params.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
         }
-
-        // Open requests first, so cancelled ones never push them out of the 50-row limit.
-        // CASE keeps the order null-safe for databases where the cancelled column holds NULL.
-        jpql += " order by case when b.cancelled = true then 1 else 0 end, b.createdAt desc";
 
         transferRequestDtos = (List<PharmacyTransferRequestListDTO>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 50, true);
 

@@ -134,6 +134,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (refuseIfRequestCancelled(requestedBill)) {
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         if (isFullyIssued(requestedBill)) {
             JsfUtil.addErrorMessage("All items have already been issued.");
@@ -155,7 +158,7 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("There is already a pending issue for this department. Please Finalize or Approve it before starting a new one.");
             return "";
         }
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         return navigateToPharmacyIssueForRequests();
     }
 
@@ -493,6 +496,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("No items to save");
             return;
         }
+        if (refuseIfRequestCancelled(requestedBill)) {
+            return;
+        }
 
         // Retire removed items on re-save
         if (getIssuedBill().getId() != null) {
@@ -599,6 +605,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("This draft has already been finalized.");
             return;
         }
+        if (refuseIfRequestCancelled(resolveTargetRequest(fresh))) {
+            return;
+        }
         if (!validateNoOverIssueAgainstLiveRemaining(loadDraftIssueItems(fresh))) {
             return;
         }
@@ -630,6 +639,26 @@ public class TransferIssueForRequestsController implements Serializable {
             }
             approveDraftIssueLocked(lockedRequestId);
         }
+    }
+
+    private Bill resolveTargetRequest(Bill draftBill) {
+        if (draftBill != null) {
+            if (draftBill.getBackwardReferenceBill() != null) {
+                return draftBill.getBackwardReferenceBill();
+            }
+            if (draftBill.getReferenceBill() != null) {
+                return draftBill.getReferenceBill();
+            }
+        }
+        return requestedBill;
+    }
+
+    private boolean refuseIfRequestCancelled(Bill req) {
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), req)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -682,6 +711,9 @@ public class TransferIssueForRequestsController implements Serializable {
         }
         if (fresh.isChecked()) {
             JsfUtil.addErrorMessage("This draft has already been approved.");
+            return;
+        }
+        if (refuseIfRequestCancelled(resolveTargetRequest(fresh))) {
             return;
         }
 
@@ -983,6 +1015,9 @@ public class TransferIssueForRequestsController implements Serializable {
         }
         if (getBillItems() == null || getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No Bill Items are added to Transfer");
+            return;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return;
         }
         // Live stock check: fetch current DB values for every item before committing anything.
