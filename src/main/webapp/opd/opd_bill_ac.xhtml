@@ -1481,7 +1481,9 @@
                                             <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Need to Mark Special Attention Note in OPD Billing', false)}">
                                                 <div class="d-flex gap-3">
                                                     <h:outputText value="Need Special Attention"></h:outputText>
-                                                    <p:toggleSwitch value="#{opdBillController.needSpecialAttentionInOpdBilling}" onIcon="pi pi-check" offIcon="pi pi-times" />
+                                                    <p:toggleSwitch value="#{opdBillController.needSpecialAttentionInOpdBilling}" onIcon="pi pi-check" offIcon="pi pi-times">
+                                                        <p:ajax event="change" process="@this"/>
+                                                    </p:toggleSwitch>
                                                 </div>
                                             </h:panelGroup>
                                         </div>
