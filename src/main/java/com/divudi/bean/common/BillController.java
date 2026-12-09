@@ -59,6 +59,7 @@ import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.entity.FamilyMember;
@@ -5851,6 +5852,15 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         return currentBalance + laterSettlementsTotal;
     }
 
+    /**
+     * Balance as at a receipt: live balance plus later patient receipts plus later
+     * credit company settlement items (cancellations carry negative values, so a later
+     * cancel of an earlier company payment lowers the figure again) (#26738).
+     */
+    static double balanceAsAt(double currentBalance, double laterPatientTotal, double laterCompanyTotal) {
+        return currentBalance + laterPatientTotal + laterCompanyTotal;
+    }
+
     private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
     private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
 
@@ -5889,7 +5899,16 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     "select sum(b.netTotal) from Bill b "
                     + " where b.retired=false and b.cancelled=false "
                     + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id", m2);
-            return balanceAsAt(live, later == null ? 0.0 : later);
+            // Same query as CreditBean.settledAmountByCompany, limited to bills saved after the receipt (#26738).
+            Map<String, Object> m3 = new HashMap<>();
+            m3.put("rB", opd);
+            m3.put("btas", BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY));
+            m3.put("id", receipt.getId());
+            Double laterCompany = billItemFacade.findSingleResultByJpql(
+                    "select sum(b.netValue) from BillItem b "
+                    + " where b.retired=false and b.referenceBill=:rB "
+                    + " and b.bill.billTypeAtomic in :btas and b.bill.id > :id", m3);
+            return balanceAsAt(live, later == null ? 0.0 : later, laterCompany == null ? 0.0 : laterCompany);
         } catch (Exception ex) {
             RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
             addReceiptAmountsErrorOnce();
