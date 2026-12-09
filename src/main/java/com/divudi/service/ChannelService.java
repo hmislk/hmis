@@ -396,7 +396,7 @@ public class ChannelService {
         if (billSessionList != null && !billSessionList.isEmpty()) {
             for (BillSession bs : billSessionList) {
                 if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT) {
-                    if (!bs.getBill().isCancelled()) {
+                    if (!bs.getBill().isCancelled() && bs.getRescheduledToBillSession() == null) {
                         activePatientCount++;
                     }
                 }
