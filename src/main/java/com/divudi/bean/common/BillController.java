@@ -5826,4 +5826,65 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         return billSearch.navigateToViewBillByAtomicBillTypeByBillId(billId);
     }
 
+    static double balanceAsAt(double currentBalance, double laterSettlementsTotal) {
+        return currentBalance + laterSettlementsTotal;
+    }
+
+    private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
+    private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
+
+    private void addReceiptAmountsErrorOnce() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            for (javax.faces.application.FacesMessage fm : fc.getMessageList()) {
+                if (RECEIPT_AMOUNTS_ERROR.equals(fm.getSummary())) {
+                    return;
+                }
+            }
+        }
+        JsfUtil.addErrorMessage(RECEIPT_AMOUNTS_ERROR);
+    }
+
+    public Double receiptBalanceAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Bill opd = receipt.getReferenceBill();
+        if (receipt.getId() == null || opd.getId() == null) {
+            return opd.getBalance();
+        }
+        try {
+            Map<String, Object> m1 = new HashMap<>();
+            m1.put("rid", opd.getId());
+            Double live = billFacade.findSingleResultByJpql("select b.balance from Bill b where b.id=:rid", m1);
+            if (live == null) {
+                throw new IllegalStateException("OPD bill not found: " + opd.getId());
+            }
+            Map<String, Object> m2 = new HashMap<>();
+            m2.put("bt", BillType.CashRecieveBill);
+            m2.put("rid", opd.getId());
+            m2.put("id", receipt.getId());
+            Double later = billFacade.findSingleResultByJpql(
+                    "select sum(b.netTotal) from Bill b "
+                    + " where b.retired=false and b.cancelled=false "
+                    + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id", m2);
+            return balanceAsAt(live, later == null ? 0.0 : later);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
+            addReceiptAmountsErrorOnce();
+            return null;
+        }
+    }
+
+    public Double receiptPreviousPaymentsAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Double balance = receiptBalanceAsAt(receipt);
+        if (balance == null) {
+            return null;
+        }
+        return receipt.getReferenceBill().getTotal() - balance - receipt.getTotal();
+    }
+
 }
