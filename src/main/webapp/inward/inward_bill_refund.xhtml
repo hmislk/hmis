@@ -9,6 +9,7 @@
                 xmlns:in="http://xmlns.jcp.org/jsf/composite/inward"
                 xmlns:pa="http://xmlns.jcp.org/jsf/composite/paymentMethod"
                 xmlns:bill="http://xmlns.jcp.org/jsf/composite/inward/bill"
+                xmlns:prints="http://xmlns.jcp.org/jsf/composite/ezcomp/prints"
                 xmlns:admcc="http://xmlns.jcp.org/jsf/composite/ezcomp/inpatient">
 
 
@@ -222,7 +223,47 @@
                             action="#{inwardRefundController.navigateToInpationDashbord()}"
                             />
                     </div>
-                    <bill:paymentRefund_1 bill="#{inwardRefundController.current}"/>
+                    <h:panelGroup rendered="#{configOptionController.getBooleanValueByKey('Inward Payment Refund Bill Five Five Custom 3 Paper', false)}" layout="block">
+                        <div class="row">
+                            <div class="col-lg-6">
+                                <p:panel>
+                                    <f:facet name="header">
+                                        <div class="d-flex justify-content-between">
+                                            <div><h:outputLabel value="Original" class="mt-2"/></div>
+                                            <div>
+                                                <p:commandButton icon="fa fa-print" value="Print" class="ui-button-info" ajax="false">
+                                                    <p:printer target="originalCustom3RefundBillPreview" ></p:printer>
+                                                </p:commandButton>
+                                            </div>
+                                        </div>
+                                    </f:facet>
+                                    <h:panelGroup id="originalCustom3RefundBillPreview">
+                                        <prints:five_five_custom_3_inward_refund bill="#{inwardRefundController.current}" duplicate="false" />
+                                    </h:panelGroup>
+                                </p:panel>
+                            </div>
+                            <div class="col-lg-6">
+                                <p:panel>
+                                    <f:facet name="header">
+                                        <div class="d-flex justify-content-between">
+                                            <div><h:outputLabel value="Duplicate" class="mt-2"/></div>
+                                            <div>
+                                                <p:commandButton icon="fa fa-print" value="Print" class="ui-button-info" ajax="false">
+                                                    <p:printer target="duplicateCustom3RefundBillPreview" ></p:printer>
+                                                </p:commandButton>
+                                            </div>
+                                        </div>
+                                    </f:facet>
+                                    <h:panelGroup id="duplicateCustom3RefundBillPreview">
+                                        <prints:five_five_custom_3_inward_refund bill="#{inwardRefundController.current}" duplicate="true" />
+                                    </h:panelGroup>
+                                </p:panel>
+                            </div>
+                        </div>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{!configOptionController.getBooleanValueByKey('Inward Payment Refund Bill Five Five Custom 3 Paper', false)}" layout="block">
+                        <bill:paymentRefund_1 bill="#{inwardRefundController.current}"/>
+                    </h:panelGroup>
                 </p:panel>
 
             </h:form>

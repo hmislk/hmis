@@ -5,7 +5,8 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
-      xmlns:bi="http://xmlns.jcp.org/jsf/composite/inward/bill">
+      xmlns:bi="http://xmlns.jcp.org/jsf/composite/inward/bill"
+      xmlns:prints="http://xmlns.jcp.org/jsf/composite/ezcomp/prints">
 
     <h:body>
 
@@ -21,7 +22,7 @@
                                     <h:outputLabel value="Refund Reprint" />
                                 </div>
                             <div>
-                                 <p:commandButton class="ui-button-info mx-1" icon="fas fa-print" value="Print" ajax="false"  >
+                                 <p:commandButton class="ui-button-info mx-1" icon="fas fa-print" value="Print" ajax="false" rendered="#{!configOptionController.getBooleanValueByKey('Inward Payment Refund Bill Five Five Custom 3 Paper', false)}" >
                                     <p:printer target="gpBillPreview" ></p:printer>
                                 </p:commandButton>
                                 <p:commandButton ajax="false" value="Cancel"
@@ -154,8 +155,48 @@
                         </p:panel>
                     </p:panel>
 
-                    <h:panelGroup id="gpBillPreview">
-                        <bi:paymentRefund_1 bill="#{inwardSearch.bill}" duplicate="true" />
+                    <h:panelGroup rendered="#{configOptionController.getBooleanValueByKey('Inward Payment Refund Bill Five Five Custom 3 Paper', false)}" layout="block">
+                        <div class="row">
+                            <div class="col-lg-6">
+                                <p:panel>
+                                    <f:facet name="header">
+                                        <div class="d-flex justify-content-between">
+                                            <div><h:outputLabel value="Original" class="mt-2"/></div>
+                                            <div>
+                                                <p:commandButton icon="fa fa-print" value="Print" class="ui-button-info" ajax="false">
+                                                    <p:printer target="originalCustom3RefundBillPreview" ></p:printer>
+                                                </p:commandButton>
+                                            </div>
+                                        </div>
+                                    </f:facet>
+                                    <h:panelGroup id="originalCustom3RefundBillPreview">
+                                        <prints:five_five_custom_3_inward_refund bill="#{inwardSearch.bill}" duplicate="false" />
+                                    </h:panelGroup>
+                                </p:panel>
+                            </div>
+                            <div class="col-lg-6">
+                                <p:panel>
+                                    <f:facet name="header">
+                                        <div class="d-flex justify-content-between">
+                                            <div><h:outputLabel value="Duplicate" class="mt-2"/></div>
+                                            <div>
+                                                <p:commandButton icon="fa fa-print" value="Print" class="ui-button-info" ajax="false">
+                                                    <p:printer target="duplicateCustom3RefundBillPreview" ></p:printer>
+                                                </p:commandButton>
+                                            </div>
+                                        </div>
+                                    </f:facet>
+                                    <h:panelGroup id="duplicateCustom3RefundBillPreview">
+                                        <prints:five_five_custom_3_inward_refund bill="#{inwardSearch.bill}" duplicate="true" />
+                                    </h:panelGroup>
+                                </p:panel>
+                            </div>
+                        </div>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{!configOptionController.getBooleanValueByKey('Inward Payment Refund Bill Five Five Custom 3 Paper', false)}" layout="block">
+                        <h:panelGroup id="gpBillPreview">
+                            <bi:paymentRefund_1 bill="#{inwardSearch.bill}" duplicate="true" />
+                        </h:panelGroup>
                     </h:panelGroup>
                 </h:form>
             </ui:define>
