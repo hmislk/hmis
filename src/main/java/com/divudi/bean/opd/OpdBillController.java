@@ -5162,8 +5162,8 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     }
 
     public String toOpdBilling() {
+        needSpecialAttentionInOpdBilling = false;
         if (sessionController.getOpdBillItemSearchByAutocomplete()) {
-            needSpecialAttentionInOpdBilling = false;
             return "/opd/opd_bill_ac?faces-redirect=true";
         } else {
             return "/opd/opd_bill?faces-redirect=true";
