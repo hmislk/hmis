@@ -24,16 +24,11 @@
 
         <div class="receipt-container" >
 
-            <!-- Header Section -->
-            <div class="hospital-name">
-                <h:outputLabel rendered="#{configOptionApplicationController.getBooleanValueByKey('Set Logging department name in channel FivefiveCustom3 Bill',true)}" value="#{cc.attrs.bill.department.name}"/>
-                 <h:outputLabel rendered="#{!configOptionApplicationController.getBooleanValueByKey('Set Logging department name in channel FivefiveCustom3 Bill', true)}" value="Channeling"/>
+            <!-- No department header. The billed department shows in the Billed At row. -->
+            <h:panelGroup layout="block" styleClass="hospital-name" rendered="#{cc.attrs.duplicate eq true or cc.attrs.bill.cancelled eq true}">
                 <h:outputLabel value="**Duplicate**"  rendered="#{cc.attrs.duplicate eq true}" />
                 <h:outputLabel value="**Cancelled**"  rendered="#{cc.attrs.bill.cancelled eq true}" />
-            </div>
-
-            <!-- Separator Line -->
-            <div class="separator"></div>
+            </h:panelGroup>
 
             <table class="info-table" >
                 <tr style="font-size: 12pt;">
@@ -422,6 +417,21 @@
                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  ></f:convertDateTime>
                             </h:outputLabel>
                         </h:panelGroup>
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>
+                        <h:outputLabel value="Billed At" ></h:outputLabel>
+                    </td>
+                    <td>
+                        <p:spacer width="10" ></p:spacer>
+                    </td>
+                    <td>
+                        <h:outputLabel value=":" ></h:outputLabel>
+                    </td>
+                    <td>
+                        <h:outputLabel value="#{cc.attrs.bill.paidBill ne null ? cc.attrs.bill.paidBill.department.name : cc.attrs.bill.department.name}"></h:outputLabel>
                     </td>
                 </tr>
 
