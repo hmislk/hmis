@@ -429,7 +429,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         }
         opdBill.setBalance(opdBill.getBalance() - opdPaymentCredit);
         opdBill.setCashPaid(calBillPaidValue(opdBill));
-        opdBill.setNetTotal(calBillPaidValue(opdBill));
+        opdBill.setPaidAmount(opdBill.getPaidAmount() + opdPaymentCredit);
+        opdBill.setSettledAmountByPatient(opdBill.getSettledAmountByPatient() + opdPaymentCredit);
         getBillFacade().edit(opdBill);
 
         JsfUtil.addSuccessMessage("Paid");

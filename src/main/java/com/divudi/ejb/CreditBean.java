@@ -671,6 +671,9 @@ public class CreditBean {
     }
 
     public double getSettledAmountByPatient(Bill b) {
+        if (b == null || b.getId() == null) {
+            return 0.0;
+        }
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
                 + " where b.retired=false "
@@ -680,7 +683,21 @@ public class CreditBean {
         List<BillTypeAtomic> btas = BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_PATIENT);
         hm.put("rB", b);
         hm.put("btas", btas);
-        return getBillItemFacade().findDoubleByJpql(sql, hm);
+        double itemSum = getBillItemFacade().findDoubleByJpql(sql, hm);
+        // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
+        String receiptJpql = "select sum(r.netTotal) from Bill r"
+                + " where r.retired=false and r.cancelled=false"
+                + " and r.referenceBill.id=:bid"
+                + " and r.billTypeAtomic=:bta";
+        HashMap<String, Object> rp = new HashMap<>();
+        rp.put("bid", b.getId());
+        rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        double receiptSum = getBillFacade().findDoubleByJpql(receiptJpql, rp);
+        return combineSettledAmounts(itemSum, receiptSum);
+    }
+
+    static double combineSettledAmounts(double itemSum, double receiptSum) {
+        return itemSum + receiptSum;
     }
 
     /**
