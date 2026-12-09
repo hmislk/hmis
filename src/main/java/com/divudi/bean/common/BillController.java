@@ -123,6 +123,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @EJB
     BillNumberGenerator billNumberGenerator;
     @EJB
+    private com.divudi.ejb.CreditBean creditBean;
+    @EJB
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
@@ -366,9 +368,21 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         searchController.createTablePharmacyCreditToPayBills();
     }
 
+    private com.divudi.ejb.CreditBean getCreditBean() {
+        return creditBean;
+    }
+
     public void saveBillOPDCredit() {
 
         BilledBill temp = new BilledBill();
+
+        // Read the bill fresh: the copy held since selection may miss payments saved since (#26741).
+        Bill freshOpdBill = opdBill == null || opdBill.getId() == null ? null : getBillFacade().findWithoutCache(opdBill.getId());
+        if (!(freshOpdBill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("The bill could not be read. Please select it again.");
+            return;
+        }
+        opdBill = (BilledBill) freshOpdBill;
 
         if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
@@ -427,11 +441,17 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
             calculateBillfeePayments(billFees, p);
         }
-        opdBill.setBalance(opdBill.getBalance() - opdPaymentCredit);
-        opdBill.setCashPaid(calBillPaidValue(opdBill));
-        opdBill.setPaidAmount(opdBill.getPaidAmount() + opdPaymentCredit);
-        opdBill.setSettledAmountByPatient(opdBill.getSettledAmountByPatient() + opdPaymentCredit);
-        getBillFacade().edit(opdBill);
+        // Recount from the saved receipts in one transaction under a row lock, so a settlement saved in between is not overwritten (#26741).
+        double cashPaidValue = calBillPaidValue(opdBill);
+        Bill recounted = null;
+        try {
+            recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "Credit settlement recount failed for bill id " + opdBill.getId(), ex);
+        }
+        if (recounted == null) {
+            JsfUtil.addErrorMessage("The bill balance could not be updated. Please check the bill.");
+        }
 
         JsfUtil.addSuccessMessage("Paid");
         opdBill = temp;
