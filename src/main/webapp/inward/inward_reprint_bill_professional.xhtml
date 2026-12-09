@@ -128,13 +128,13 @@
                                 <p:column headerText="Payee">
                                     <p:cellEditor>  
                                         <f:facet name="output"> 
-                                            <h:outputLabel value="#{bip.staff.person.name}"  ></h:outputLabel>
+                                            <h:outputLabel value="#{bip.staff.person.nameWithTitle}"  ></h:outputLabel>
                                         </f:facet>  
                                         <f:facet name="input">  
                                             <p:autoComplete value="#{bip.staff}"
                                                             disabled="#{bip.paidValue!=0 or bip.sourcePackageItem ne null or !webUserController.hasPrivilege('ChangeProfessionalFee')}"
                                                             completeMethod="#{inwardProfessionalBillController.completeStaff}"
-                                                            var="bifs" itemLabel="#{bifs.person.name}" itemValue="#{bifs}"
+                                                            var="bifs" itemLabel="#{bifs.person.nameWithTitle}" itemValue="#{bifs}"
                                                             maxResults="20"
                                                             forceSelection="true"/>
 
