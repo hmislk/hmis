@@ -75,14 +75,6 @@
                                     rendered="#{webUserController.hasPrivilege('TheaterIssuePharmacy')}"
                                     icon="pi pi-check"
                                     ajax="false"/>
-                                <p:commandButton
-                                    value="Search Issue Bill"
-                                    class="w-100"
-                                    action="/store/store_search_sale_bill_bht?faces-redirect=true"
-                                    actionListener="#{searchController.makeListNull}"
-                                    rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBill')}"
-                                    icon="pi pi-search"
-                                    ajax="false"/>
                                 <p:commandButton 
                                     value="Search Issue Bill Items"
                                     class="w-100"
