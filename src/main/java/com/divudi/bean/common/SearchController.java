@@ -5957,7 +5957,9 @@ public class SearchController implements Serializable {
                 + " and b.billTypeAtomic in :billTypeAtomics"
                 + " and b.createdAt between :fromDate and :toDate";
 
-        if (site != null) {
+        // Skip the site filter only for a selected department that has no site;
+        // such a department can never match a site.
+        if (site != null && (department == null || department.getSite() != null)) {
             jpql += " and b.department.site = :site";
             m.put("site", site);
         }
