@@ -9,7 +9,7 @@
   "affectedTables": ["bill"],
   "affectedModules": ["OPD Billing", "Laboratory"],
   "preRequisites": [
-    "Idempotent. A column that already exists is left as it is. Existing rows read false (default 0).",
+    "Idempotent. A column that already exists is left as it is. Existing rows get the false default (0) only when this migration adds the column; an existing column and its values are not changed.",
     "Run migration.sql by hand on the database BEFORE deploying a build that maps Bill.needSpecialAttention."
   ],
   "migrationSteps": [
