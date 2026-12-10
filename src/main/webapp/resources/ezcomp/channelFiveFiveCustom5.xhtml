@@ -436,8 +436,11 @@
                     </td>
                 </tr>
 
-                <!-- Refund print mode (ref="true"): the refund transaction. After a credit settle, the refund of the paid bill holds the money paid back. -->
-                <ui:param name="c5RefBill" value="#{cc.attrs.bill.paidBill ne null and cc.attrs.bill.paidBill.refundedBill ne null ? cc.attrs.bill.paidBill.refundedBill : cc.attrs.bill.refundedBill}" />
+                <!-- Refund print mode (ref="true"): the refund transaction. After a credit settle, the refund payments are on the
+                     paid-bill refund (by-date flow) or on the booking refund (by-month flow), so use the one that has payment rows. -->
+                <ui:param name="c5PaidRefBill" value="#{cc.attrs.bill.paidBill ne null ? cc.attrs.bill.paidBill.refundedBill : null}" />
+                <ui:param name="c5RefBill" value="#{c5PaidRefBill ne null and not empty billSearch.fetchBillPayments(c5PaidRefBill) ? c5PaidRefBill : cc.attrs.bill.refundedBill}" />
+                <ui:param name="c5RefPays" value="#{c5RefBill ne null ? billSearch.fetchBillPayments(c5RefBill) : null}" />
                 <h:panelGroup rendered="#{cc.attrs.ref eq true and c5RefBill ne null}">
                     <tr>
                         <td>
@@ -470,8 +473,10 @@
                             <h:outputLabel value=":" ></h:outputLabel>
                         </td>
                         <td>
-                            <h:outputLabel rendered="#{c5RefBill.paymentMethod ne 'MultiplePaymentMethods'}" value="#{c5RefBill.paymentMethod.label}"></h:outputLabel>
-                            <h:panelGroup rendered="#{c5RefBill.paymentMethod eq 'MultiplePaymentMethods'}">
+                            <!-- One row or none: show the method name. More rows: show each payment. -->
+                            <h:outputLabel rendered="#{c5RefPays.size() eq 1}" value="#{c5RefPays[0].paymentMethod.label}"></h:outputLabel>
+                            <h:outputLabel rendered="#{empty c5RefPays}" value="#{c5RefBill.paymentMethod.label}"></h:outputLabel>
+                            <h:panelGroup rendered="#{c5RefPays.size() gt 1}">
                                 <table class="payment-table">
                                     <thead>
                                         <tr>
@@ -480,7 +485,7 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <ui:repeat value="#{billSearch.fetchBillPayments(c5RefBill)}" var="c5rp">
+                                        <ui:repeat value="#{c5RefPays}" var="c5rp">
                                             <tr>
                                                 <td>
                                                     <h:outputText value="#{c5rp.paymentMethod.label}"/>
