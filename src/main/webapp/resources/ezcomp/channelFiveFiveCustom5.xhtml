@@ -436,6 +436,88 @@
                     </td>
                 </tr>
 
+                <!-- Refund print mode (ref="true"): the refund transaction. After a credit settle, the refund of the paid bill holds the money paid back. -->
+                <ui:param name="c5RefBill" value="#{cc.attrs.bill.paidBill ne null and cc.attrs.bill.paidBill.refundedBill ne null ? cc.attrs.bill.paidBill.refundedBill : cc.attrs.bill.refundedBill}" />
+                <h:panelGroup rendered="#{cc.attrs.ref eq true and c5RefBill ne null}">
+                    <tr>
+                        <td>
+                            <b>
+                                <h:outputLabel value="Refunded Total" ></h:outputLabel>
+                            </b>
+                        </td>
+                        <td>
+                            <p:spacer width="10" ></p:spacer>
+                        </td>
+                        <td>
+                            <h:outputLabel value=":" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <b>
+                                <h:outputLabel value="#{0 - c5RefBill.netTotal}" >
+                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                </h:outputLabel>
+                            </b>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <h:outputLabel value="Refund Payment" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <p:spacer width="10" ></p:spacer>
+                        </td>
+                        <td>
+                            <h:outputLabel value=":" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <h:outputLabel rendered="#{c5RefBill.paymentMethod ne 'MultiplePaymentMethods'}" value="#{c5RefBill.paymentMethod.label}"></h:outputLabel>
+                            <h:panelGroup rendered="#{c5RefBill.paymentMethod eq 'MultiplePaymentMethods'}">
+                                <table class="payment-table">
+                                    <thead>
+                                        <tr>
+                                            <td>Pay Type</td>
+                                            <td class="amount">Amount</td>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <ui:repeat value="#{billSearch.fetchBillPayments(c5RefBill)}" var="c5rp">
+                                            <tr>
+                                                <td>
+                                                    <h:outputText value="#{c5rp.paymentMethod.label}"/>
+                                                    <h:outputText value=" (#{c5rp.creditCardRefNo})" rendered="#{c5rp.paymentMethod eq 'Card' and not empty c5rp.creditCardRefNo}"/>
+                                                </td>
+                                                <td class="amount">
+                                                    <h:outputText value="#{0 - c5rp.paidValue}">
+                                                        <f:convertNumber pattern="#,##0.00" />
+                                                    </h:outputText>
+                                                </td>
+                                            </tr>
+                                        </ui:repeat>
+                                    </tbody>
+                                </table>
+                            </h:panelGroup>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <h:outputLabel value="Refunded By" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <p:spacer width="10" ></p:spacer>
+                        </td>
+                        <td>
+                            <h:outputLabel value=":" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <h:outputLabel value="#{c5RefBill.creater.webUserPerson.name}"></h:outputLabel>
+                            <p:spacer height="1" width="10" ></p:spacer>
+                            <h:outputLabel value="#{c5RefBill.createdAt}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  ></f:convertDateTime>
+                            </h:outputLabel>
+                        </td>
+                    </tr>
+                </h:panelGroup>
+
                 <tr>
                     <td>
                         <h:outputLabel value="Printed By" ></h:outputLabel>
