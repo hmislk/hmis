@@ -62,7 +62,7 @@
                                             onclick="if (window.addToStockSubmitted) { return false; } window.addToStockSubmitted = true; return true;"
                                             icon="fas fa-plus"
                                             styleClass="ui-button-success"
-                                            disabled="#{!webUserController.hasPrivilege('PharmacyAddToStock') or empty searchController.selectedBills}">
+                                            disabled="#{!webUserController.hasPrivilege('PharmacyAddToStock')}">
                                         </p:commandButton>
                                         
                                         <p:commandButton 
