@@ -59,6 +59,7 @@
                                             ajax="false"
                                             value="Add To Stock"
                                             action="#{searchController.addToStock}"
+                                            onclick="if (window.addToStockSubmitted) { return false; } window.addToStockSubmitted = true; return true;"
                                             icon="fas fa-plus"
                                             styleClass="ui-button-success"
                                             disabled="#{!webUserController.hasPrivilege('PharmacyAddToStock') or empty searchController.selectedBills}">
