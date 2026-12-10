@@ -10717,7 +10717,7 @@ public class SearchController implements Serializable {
 
     public void addToStock() {
         if (getSelectedBills().isEmpty()) {
-            JsfUtil.addErrorMessage("Please select a bill from the list to proceed.");
+            JsfUtil.addErrorMessage("No bill is selected, so nothing was added to stock. The list may have changed (for example in another tab). Press Process and select a bill again.");
             return;
         }
         // Claim every selected pre-bill first. A pre-bill that is already cancelled, already
