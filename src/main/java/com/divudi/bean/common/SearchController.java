@@ -10740,27 +10740,39 @@ public class SearchController implements Serializable {
             return;
         }
 
-        bill = new Bill();
-        bill.setBillDate(new Date());
-        bill.setBillTime(new Date());
-        bill.setCreatedAt(new Date());
+        try {
+            bill = new Bill();
+            bill.setBillDate(new Date());
+            bill.setBillTime(new Date());
+            bill.setCreatedAt(new Date());
 
-        bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
-        bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
+            bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
+            bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
 
-        bill.setBillClassType(BillClassType.Bill);
-        bill.setBillType(BillType.PharmacyAddtoStock);
-        bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
+            bill.setBillClassType(BillClassType.Bill);
+            bill.setBillType(BillType.PharmacyAddtoStock);
+            bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
 
-        bill.setCreater(getSessionController().getLoggedUser());
-        bill.setDepartment(getSessionController().getDepartment());
-        bill.setInstitution(sessionController.getInstitution());
+            bill.setCreater(getSessionController().getLoggedUser());
+            bill.setDepartment(getSessionController().getDepartment());
+            bill.setInstitution(sessionController.getInstitution());
 
-        getBillFacade().create(bill);
+            getBillFacade().create(bill);
+        } catch (RuntimeException e) {
+            // No stock was returned yet: give every claim back so the user can try again.
+            logger.error("Add to stock: could not create the batch bill", e);
+            for (Bill c : claimedBills) {
+                releasePreBillClaim(c);
+            }
+            JsfUtil.addErrorMessage("Add to stock failed before any stock was returned. Please try again.");
+            createPreBillsNotPaid();
+            return;
+        }
 
         List<BillItem> billItems = new ArrayList<>();
 
         double totalValue = 0.0;
+        int processedCount = 0;
 
         for (Bill b : claimedBills) {
             Bill prebill;
@@ -10780,6 +10792,7 @@ public class SearchController implements Serializable {
             b.setCancelledBill(prebill);
             getBillFacade().edit(b);
 
+            processedCount++;
             totalValue += b.getNetTotal();
 
             for (BillItem bi : b.getBillItems()) {
@@ -10802,6 +10815,13 @@ public class SearchController implements Serializable {
                 billItemFacade.edit(nbi);
                 billItems.add(nbi);
             }
+        }
+        if (processedCount == 0) {
+            // Every stock return failed: retire the empty batch bill and keep the list view.
+            bill.setRetired(true);
+            getBillFacade().edit(bill);
+            createPreBillsNotPaid();
+            return;
         }
         bill.setNetTotal(totalValue);
         bill.setBillItems(billItems);

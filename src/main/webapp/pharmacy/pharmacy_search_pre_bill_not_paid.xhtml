@@ -40,7 +40,7 @@
                                         ajax="false"
                                         value="Add To Stock"
                                         action="#{searchController.addToStock}"
-                                        onclick="if (window.addToStockSubmitted) { return false; } window.addToStockSubmitted = true; return true;"
+                                        onclick="if (window.addToStockSubmitted) { alert('The first Add To Stock request is still being processed. Please wait.'); return false; } window.addToStockSubmitted = true; return true;"
                                         icon="fas fa-plus"
                                         style="min-width:120px"
                                         styleClass="ui-button-success"
@@ -50,7 +50,7 @@
                             </div>
                         </f:facet>
                         <p:poll interval="30" rendered="#{!searchController.printPreview}"
-                                listener="#{searchController.createPreBillsNotPaid()}" update="@all" />
+                                listener="#{searchController.createPreBillsNotPaid()}" update="tblBills" />
                         <div class="row mb-3">
                             <div class="col-12">
                                 <p:panel header="Search Filters" styleClass="shadow-sm">
