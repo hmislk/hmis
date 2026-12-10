@@ -6920,6 +6920,15 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Error - Null Bundle");
             return null;
         }
+        ShiftHandoverReceipt handoverReceipt = bundle.getShiftHandoverReceipt();
+        if (handoverReceipt != null) {
+            Double enteredCash = ShiftHandoverReceipt.sumEnteredCash(bundle.getDenominationTransactions());
+            handoverReceipt.setActualCash(enteredCash == null ? 0.0 : enteredCash);
+            if (handoverReceipt.isCarriedForwardMoreThanCashInHand()) {
+                JsfUtil.addErrorMessage("Cash Left for Next Cashier cannot be more than the cash in hand.");
+                return null;
+            }
+        }
 
         bundle.setFromUser(sessionController.getLoggedUser());
         bundle.setToUser(user);
@@ -6956,10 +6965,7 @@ public class FinancialTransactionController implements Serializable {
         currentBill.setFromWebUser(sessionController.getLoggedUser());
         currentBill.setToWebUser(user);
 
-        ShiftHandoverReceipt handoverReceipt = bundle.getShiftHandoverReceipt();
         if (handoverReceipt != null) {
-            Double enteredCash = ShiftHandoverReceipt.sumEnteredCash(bundle.getDenominationTransactions());
-            handoverReceipt.setActualCash(enteredCash == null ? 0.0 : enteredCash);
             handoverReceipt.setOtherMethodsFrom(bundle.getPaymentMethodHandoverTransactions());
             currentBill.setPaymentBreakdown(handoverReceipt.toJson());
         }

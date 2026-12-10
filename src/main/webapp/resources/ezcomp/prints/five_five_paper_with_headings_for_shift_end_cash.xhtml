@@ -56,7 +56,7 @@
                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                             </h:outputText>
 
-                            <h:outputText value="Total :" styleClass="handover-label" style="font-weight: normal"/>
+                            <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt ne null ? 'Total (All Payment Methods) :' : 'Total :'}" styleClass="handover-label" style="font-weight: normal"/>
                             <h:outputText value="#{cc.attrs.bundle.handoverBill.total}">
                                 <f:convertNumber pattern="#,##0.00" />
                             </h:outputText>
@@ -69,15 +69,15 @@
 
                 <h:panelGroup layout="block" rendered="#{cc.attrs.bundle.shiftHandoverReceipt ne null}">
                     <table style="width: 100%; border-collapse: collapse;">
-                        <ui:fragment rendered="#{not empty cc.attrs.bundle.shiftHandoverReceipt.drawerName}">
+                        <h:panelGroup rendered="#{not empty cc.attrs.bundle.shiftHandoverReceipt.drawerName}">
                             <tr>
                                 <td>Drawer</td>
                                 <td style="text-align: right;">
                                     <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.drawerName}" />
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment rendered="#{cc.attrs.bundle.startBill.referenceBill ne null}">
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.startBill.referenceBill ne null}">
                             <tr>
                                 <td>Shift Ended At</td>
                                 <td style="text-align: right;">
@@ -86,7 +86,7 @@
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
+                        </h:panelGroup>
                         <tr>
                             <td>Cash Counted At</td>
                             <td style="text-align: right;">
@@ -99,27 +99,33 @@
                             <td>Cash Balance</td>
                             <td style="text-align: right;">Amount</td>
                         </tr>
-                        <ui:fragment>
+                        <tr>
+                            <td>Brought forward</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.broughtForward}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.receivedFromOthers ne 0}">
                             <tr>
-                                <td>Brought forward</td>
+                                <td>Received from other cashiers</td>
                                 <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.broughtForward}">
+                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.receivedFromOthers}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr>
-                                <td>Cash receipts</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.cashReceipts}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
-                        <ui:fragment rendered="#{cc.attrs.bundle.shiftHandoverReceipt.floatTransfers ne 0}">
+                        </h:panelGroup>
+                        <tr>
+                            <td>Cash receipts</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.cashReceipts}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.floatTransfers ne 0}">
                             <tr>
                                 <td>Float and bank transfers (net)</td>
                                 <td style="text-align: right;">
@@ -128,38 +134,42 @@
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr style="font-weight: bold;">
-                                <td>TOTAL CASH RECEIVED</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.totalCashReceived}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
-                        <ui:fragment>
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.doctorPaymentReturns ne 0}">
                             <tr>
-                                <td>Doctor payments</td>
+                                <td>Doctor payments returned</td>
                                 <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.doctorPayments}">
+                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.doctorPaymentReturns}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr>
-                                <td>Refunds and cancellations</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.refunds}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
-                        <ui:fragment rendered="#{cc.attrs.bundle.shiftHandoverReceipt.otherPayments ne 0}">
+                        </h:panelGroup>
+                        <tr style="font-weight: bold;">
+                            <td>TOTAL CASH RECEIVED</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.totalCashReceived}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Doctor payments</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.doctorPayments}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Refunds and cancellations</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.refunds}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.otherPayments ne 0}">
                             <tr>
                                 <td>Other payments</td>
                                 <td style="text-align: right;">
@@ -168,37 +178,31 @@
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr style="font-weight: bold;">
-                                <td>TOTAL CASH PAYMENTS</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.totalCashPayments}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr style="font-weight: bold;">
-                                <td>SYSTEM CASH BALANCE</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.systemCashBalance}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr style="font-weight: bold;">
-                                <td>ACTUAL CASH IN HAND</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.actualCash}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
+                        </h:panelGroup>
+                        <tr style="font-weight: bold;">
+                            <td>TOTAL CASH PAYMENTS</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.totalCashPayments}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr style="font-weight: bold;">
+                            <td>SYSTEM CASH BALANCE</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.systemCashBalance}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
+                        <tr style="font-weight: bold;">
+                            <td>ACTUAL CASH IN HAND</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.actualCash}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
                         <tr style="font-weight: bold; border-top: 1px solid #000; border-bottom: 1px solid #000;">
                             <td>
                                 <h:outputText value="CASH " />
@@ -210,7 +214,7 @@
                                 </h:outputText>
                             </td>
                         </tr>
-                        <ui:fragment rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null}">
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null}">
                             <tr>
                                 <td>Carried forward to next cashier</td>
                                 <td style="text-align: right;">
@@ -219,8 +223,8 @@
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null}">
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null}">
                             <tr style="font-weight: bold;">
                                 <td>NET CASH IN HAND</td>
                                 <td style="text-align: right;">
@@ -229,17 +233,15 @@
                                     </h:outputText>
                                 </td>
                             </tr>
-                        </ui:fragment>
-                        <ui:fragment>
-                            <tr>
-                                <td>Card receipts</td>
-                                <td style="text-align: right;">
-                                    <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.cardReceipts}">
-                                        <f:convertNumber pattern="#,##0.00" />
-                                    </h:outputText>
-                                </td>
-                            </tr>
-                        </ui:fragment>
+                        </h:panelGroup>
+                        <tr>
+                            <td>Card receipts</td>
+                            <td style="text-align: right;">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.cardReceipts}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </td>
+                        </tr>
                     </table>
 
                     <h:panelGroup layout="block" class="mt-2" rendered="#{not empty cc.attrs.bundle.shiftHandoverReceipt.otherMethods}">

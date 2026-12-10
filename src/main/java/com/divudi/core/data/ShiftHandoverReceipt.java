@@ -33,9 +33,11 @@ public class ShiftHandoverReceipt implements Serializable {
 
     // Cash that makes up the system cash balance. Money going out is held as a positive figure.
     private double broughtForward;
+    private double receivedFromOthers;
     private double cashReceipts;
     private double floatTransfers;
     private double doctorPayments;
+    private double doctorPaymentReturns;
     private double refunds;
     private double otherPayments;
     private double systemCashBalance;
@@ -84,9 +86,18 @@ public class ShiftHandoverReceipt implements Serializable {
             broughtForward += value;
             return;
         }
+        if (isCollectedByAnotherUser(payment, startBill)) {
+            receivedFromOthers += value;
+            return;
+        }
         if (billType != null) {
             if (billType.name().contains("PROFESSIONAL_PAYMENT")) {
-                doctorPayments -= value;
+                // A return or cancellation of a doctor payment brings cash back
+                if (value > 0) {
+                    doctorPaymentReturns += value;
+                } else {
+                    doctorPayments -= value;
+                }
                 return;
             }
             if (isFloatOrBankMovement(billType.getBillFinanceType())) {
@@ -112,24 +123,27 @@ public class ShiftHandoverReceipt implements Serializable {
     }
 
     /**
-     * Cash the cashier did not collect in this shift: the shift starting
-     * balance, cash received from another user, and cash still held from an
-     * earlier shift.
+     * The shift starting balance, and cash from before this shift started.
      */
     private static boolean isBroughtForward(Payment payment, Bill startBill) {
         Bill bill = payment.getBill();
-        if (bill != null && bill.getBillTypeAtomic() == BillTypeAtomic.FUND_SHIFT_START_BILL) {
-            return true;
-        }
-        if (startBill == null) {
+        if (bill == null) {
             return false;
         }
-        WebUser shiftOwner = startBill.getCreater();
-        if (shiftOwner != null && payment.getCreater() != null && !shiftOwner.equals(payment.getCreater())) {
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.FUND_SHIFT_START_BILL) {
             return true;
         }
-        return bill != null && bill.getCreatedAt() != null && startBill.getCreatedAt() != null
+        return startBill != null && bill.getCreatedAt() != null && startBill.getCreatedAt() != null
                 && bill.getCreatedAt().before(startBill.getCreatedAt());
+    }
+
+    /**
+     * Cash another user collected during this shift and handed over to this
+     * cashier.
+     */
+    private static boolean isCollectedByAnotherUser(Payment payment, Bill startBill) {
+        WebUser shiftOwner = startBill == null ? null : startBill.getCreater();
+        return shiftOwner != null && payment.getCreater() != null && !shiftOwner.equals(payment.getCreater());
     }
 
     /**
@@ -191,7 +205,7 @@ public class ShiftHandoverReceipt implements Serializable {
     }
 
     public double getTotalCashReceived() {
-        return broughtForward + cashReceipts + floatTransfers;
+        return broughtForward + receivedFromOthers + cashReceipts + floatTransfers + doctorPaymentReturns;
     }
 
     public double getTotalCashPayments() {
@@ -222,6 +236,15 @@ public class ShiftHandoverReceipt implements Serializable {
         return "Balanced";
     }
 
+    /**
+     * True when the cash to be left for the next cashier is more than the cash
+     * in hand.
+     */
+    public boolean isCarriedForwardMoreThanCashInHand() {
+        return cashCarriedForward != null
+                && cashCarriedForward - (actualCash == null ? 0.0 : actualCash) > TOLERANCE;
+    }
+
     public double getNetCashInHand() {
         return (actualCash == null ? 0.0 : actualCash)
                 - (cashCarriedForward == null ? 0.0 : cashCarriedForward);
@@ -239,6 +262,10 @@ public class ShiftHandoverReceipt implements Serializable {
         return broughtForward;
     }
 
+    public double getReceivedFromOthers() {
+        return receivedFromOthers;
+    }
+
     public double getCashReceipts() {
         return cashReceipts;
     }
@@ -249,6 +276,10 @@ public class ShiftHandoverReceipt implements Serializable {
 
     public double getDoctorPayments() {
         return doctorPayments;
+    }
+
+    public double getDoctorPaymentReturns() {
+        return doctorPaymentReturns;
     }
 
     public double getRefunds() {

@@ -2,12 +2,15 @@ package com.divudi.core.data;
 
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Payment;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.cashTransaction.DenominationTransaction;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
 
@@ -73,6 +76,48 @@ class ShiftHandoverReceiptTest {
 
         receipt.setActualCash(950.001);
         assertEquals("Balanced", receipt.getDifferenceStatus());
+    }
+
+    @Test
+    void showsCashFromOtherCashiersAndReturnedDoctorPaymentsOnTheirOwnLines() {
+        WebUser cashier = new WebUser();
+        cashier.setId(1L);
+        WebUser otherCashier = new WebUser();
+        otherCashier.setId(2L);
+        ReportTemplateRow handedOver = cashRow(BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, 400, IN_SHIFT);
+        handedOver.getPayment().setCreater(otherCashier);
+        ReportTemplateRowBundle child = new ReportTemplateRowBundle();
+        child.setReportTemplateRows(new ArrayList<>(Arrays.asList(
+                handedOver,
+                cashRow(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_OPD_SERVICES, -250, IN_SHIFT),
+                cashRow(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_OPD_SERVICES_RETURN, 50, IN_SHIFT)
+        )));
+        ReportTemplateRowBundle bundle = new ReportTemplateRowBundle();
+        bundle.setBundles(new ArrayList<>(Collections.singletonList(child)));
+        bundle.setCashHandoverValue(200);
+        Bill startBill = new Bill();
+        startBill.setCreatedAt(SHIFT_START);
+        startBill.setCreater(cashier);
+
+        ShiftHandoverReceipt receipt = ShiftHandoverReceipt.fromBundle(bundle, startBill);
+
+        assertEquals(0, receipt.getBroughtForward(), 0.001);
+        assertEquals(400, receipt.getReceivedFromOthers(), 0.001);
+        assertEquals(250, receipt.getDoctorPayments(), 0.001);
+        assertEquals(50, receipt.getDoctorPaymentReturns(), 0.001);
+        assertEquals(receipt.getSystemCashBalance(),
+                receipt.getTotalCashReceived() - receipt.getTotalCashPayments(), 0.001);
+    }
+
+    @Test
+    void rejectsLeavingMoreCashThanIsInHand() {
+        ShiftHandoverReceipt receipt = sampleReceipt();
+        receipt.setActualCash(900.0);
+        assertFalse(receipt.isCarriedForwardMoreThanCashInHand());
+        receipt.setCashCarriedForward(900.0);
+        assertFalse(receipt.isCarriedForwardMoreThanCashInHand());
+        receipt.setCashCarriedForward(901.0);
+        assertTrue(receipt.isCarriedForwardMoreThanCashInHand());
     }
 
     @Test
