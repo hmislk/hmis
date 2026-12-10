@@ -105,6 +105,45 @@
                                         </h:panelGroup>
                                     </p:panelGrid>
 
+                                    <h:panelGroup rendered="#{financialTransactionController.bundle.shiftHandoverReceipt ne null}">
+                                        <h:panelGroup id="gpDifference" layout="block" class="mt-3">
+                                            <p:panelGrid layout="tabular" columns="2" class="w-100">
+                                                <f:facet name="header">
+                                                    <p:outputLabel value="Cash Balance" class="font-weight-bold" style="float:left;"/>
+                                                </f:facet>
+                                                <p:outputLabel value="System Cash Balance" />
+                                                <h:outputText value="#{financialTransactionController.bundle.shiftHandoverReceipt.systemCashBalance}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputText>
+                                                <p:outputLabel value="Actual Cash in Hand" />
+                                                <h:outputText value="#{financialTransactionController.bundle.shiftHandoverReceipt.actualCash}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputText>
+                                                <p:outputLabel value="Difference" />
+                                                <h:panelGroup>
+                                                    <p:badge value="#{financialTransactionController.bundle.shiftHandoverReceipt.differenceStatus}"
+                                                             severity="#{financialTransactionController.bundle.shiftHandoverReceipt.differenceStatus eq 'Balanced' ? 'success' : financialTransactionController.bundle.shiftHandoverReceipt.differenceStatus eq 'Short' ? 'danger' : 'warning'}" />
+                                                    <h:outputText value="#{financialTransactionController.bundle.shiftHandoverReceipt.differenceAmount}"
+                                                                  class="mx-2"
+                                                                  rendered="#{financialTransactionController.bundle.shiftHandoverReceipt.actualCash ne null}">
+                                                        <f:convertNumber pattern="#,##0.00" />
+                                                    </h:outputText>
+                                                </h:panelGroup>
+                                            </p:panelGrid>
+                                        </h:panelGroup>
+                                        <div class="d-flex align-items-center justify-content-between mt-2">
+                                            <p:outputLabel for="txtCashCarriedForward" value="Cash Left for Next Cashier" />
+                                            <p:inputText id="txtCashCarriedForward"
+                                                         class="text-end"
+                                                         label="Cash Left for Next Cashier"
+                                                         value="#{financialTransactionController.bundle.shiftHandoverReceipt.cashCarriedForward}"
+                                                         onfocus="this.select()">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                                <f:validateDoubleRange minimum="0" />
+                                            </p:inputText>
+                                        </div>
+                                    </h:panelGroup>
+
                                 </div>
 
                                 <div class="col-6" >
@@ -129,7 +168,7 @@
                                                         event="blur"
                                                         process="txtDenoQtyHandover"
                                                         listener="#{financialTransactionController.bundle.calculateTotalHandoverByDenominationQuantities()}"
-                                                        update="txtDenoVal :#{p:resolveFirstComponentWithId('tblCashier',view).clientId} :growl" ></p:ajax>
+                                                        update="txtDenoVal :#{p:resolveFirstComponentWithId('tblCashier',view).clientId} :#{p:resolveFirstComponentWithId('gpDifference',view).clientId} :growl" ></p:ajax>
                                                 </p:inputText>
                                             </p:column>
                                             <p:column >
@@ -166,7 +205,7 @@
                                                         async="true"
                                                         process="txtCashLumpSum"
                                                         listener="#{financialTransactionController.bundle.calculateTotalHandoverByDenominationQuantities()}"
-                                                        update=":#{p:resolveFirstComponentWithId('tblCashier',view).clientId} :growl" ></p:ajax>
+                                                        update=":#{p:resolveFirstComponentWithId('tblCashier',view).clientId} :#{p:resolveFirstComponentWithId('gpDifference',view).clientId} :growl" ></p:ajax>
                                                 </p:inputText>
                                             </p:column>
                                         </p:dataTable>

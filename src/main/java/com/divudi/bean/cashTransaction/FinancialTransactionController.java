@@ -4291,6 +4291,13 @@ public class FinancialTransactionController implements Serializable {
         }
         bundle.setPaymentMethodHandoverTransactions(bundle.createPaymentMethodHandoverTransactions());
 
+        ShiftHandoverReceipt handoverReceipt = ShiftHandoverReceipt.fromBundle(bundle, startBill);
+        Drawer drawer = sessionController.getLoggedUserDrawer();
+        if (drawer != null) {
+            handoverReceipt.setDrawerName(drawer.getName());
+        }
+        bundle.setShiftHandoverReceipt(handoverReceipt);
+
         return "/cashier/shift_end_cash_in_hand?faces-redirect=true";
     }
 
@@ -6904,6 +6911,7 @@ public class FinancialTransactionController implements Serializable {
         bundle.setStartBill(cashInHandBillToView.getReferenceBill());
         List<DenominationTransaction> denominationTransactionsInCashHandover = billService.fetchDenominationTransactionFromBill(cashInHandBillToView);
         bundle.setDenominationTransactions(denominationTransactionsInCashHandover);
+        bundle.setShiftHandoverReceipt(ShiftHandoverReceipt.fromJson(cashInHandBillToView.getPaymentBreakdown()));
         return "shift_end_cash_in_hand_print?faces-redirect=true";
     }
 
@@ -6947,6 +6955,14 @@ public class FinancialTransactionController implements Serializable {
 
         currentBill.setFromWebUser(sessionController.getLoggedUser());
         currentBill.setToWebUser(user);
+
+        ShiftHandoverReceipt handoverReceipt = bundle.getShiftHandoverReceipt();
+        if (handoverReceipt != null) {
+            Double enteredCash = ShiftHandoverReceipt.sumEnteredCash(bundle.getDenominationTransactions());
+            handoverReceipt.setActualCash(enteredCash == null ? 0.0 : enteredCash);
+            handoverReceipt.setOtherMethodsFrom(bundle.getPaymentMethodHandoverTransactions());
+            currentBill.setPaymentBreakdown(handoverReceipt.toJson());
+        }
 
         billController.save(currentBill);
 
