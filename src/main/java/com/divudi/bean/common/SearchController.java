@@ -9404,6 +9404,9 @@ public class SearchController implements Serializable {
     }
 
     public void addToStock() {
+        // The bean is session scoped. Show the list again unless this request adds stock, so a
+        // stale tab never shows the preview of another tab and its messages stay visible.
+        printPreview = false;
         if (getSelectedBills().isEmpty()) {
             JsfUtil.addErrorMessage("No bill is selected, so nothing was added to stock. The list may have changed (for example in another tab). Press Process and select a bill again.");
             return;
