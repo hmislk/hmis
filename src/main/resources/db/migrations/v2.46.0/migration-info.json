@@ -1,0 +1,19 @@
+{
+  "version": "v2.46.0",
+  "description": "Add BILL.NEEDSPECIALATTENTION (Bill.needSpecialAttention) that shipped without a migration, if missing",
+  "githubIssue": "26790",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-10",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["bill"],
+  "affectedModules": ["OPD Billing", "Laboratory"],
+  "preRequisites": [
+    "Idempotent. A column that already exists is left as it is. Existing rows read false (default 0).",
+    "Run migration.sql by hand on the database BEFORE deploying a build that maps Bill.needSpecialAttention."
+  ],
+  "migrationSteps": [
+    {"description": "Add the BILL.NEEDSPECIALATTENTION column, TINYINT(1) NOT NULL DEFAULT 0, when missing"}
+  ],
+  "rollbackNotes": ["rollback.sql changes nothing: the column may have existed before this migration and hold data. Drop it by hand only after checking."]
+}
