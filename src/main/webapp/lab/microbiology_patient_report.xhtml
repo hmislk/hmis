@@ -37,8 +37,17 @@
                             border-left: 4px solid #dc3545;
                             margin-bottom: 10px;
                         }
+                        /* A long name wraps inside the bar, so Edit / Delete keep their place at the right */
                         .mic-organism-name {
                             font-style: italic;
+                            flex: 1 1 auto;
+                            min-width: 0;
+                            white-space: normal;
+                            overflow-wrap: anywhere;
+                            word-break: break-word;
+                        }
+                        .mic-organism-card .ui-panel-title > i {
+                            flex: 0 0 auto;
                         }
                         /* Title fills the bar so Edit / Delete sit at the right, before the toggle icon */
                         .mic-organism-card .ui-panel-titlebar {
@@ -52,12 +61,13 @@
                             min-width: 0;
                         }
                         .mic-organism-edit.ui-button {
-                            margin-left: auto;
+                            margin-left: 8px;
                         }
                         .mic-organism-delete.ui-button {
                             margin-left: 4px;
                         }
                         .mic-organism-card .ui-panel-titlebar-toggler {
+                            flex: 0 0 auto;
                             margin-left: 8px;
                         }
                         .mic-organism-edit.ui-button,

@@ -1965,27 +1965,58 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
         sessionInstanceStartedEdited = true;
+        // The flag blocks a double click. It must always be cleared: a failure used to leave it set,
+        // and every later save on the page then returned without a message and saved nothing.
+        try {
+            if (selectedSessionInstance == null) {
+                JsfUtil.addErrorMessage("No Session Instance is Selected");
+                return;
+            }
+            if (selectedSessionInstance.getStartingTime() == null || selectedSessionInstance.getEndingTime() == null) {
+                JsfUtil.addErrorMessage("Starting Time and Endtime must be filled");
+                return;
+            }
+            if (selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getStartingTime()) || selectedSessionInstance.getEndingTime().before(selectedSessionInstance.getStartingTime())) {
+                JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+                return;
+            }
+            if (selectedSessionInstance.getMaxNo() < 0) {
+                JsfUtil.addErrorMessage("Max Number cannot be negative");
+                return;
+            }
+            // Times before this edit, read from the stored row
+            Date oldStartingTime = null;
+            if (selectedSessionInstance.getId() != null) {
+                SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+                if (stored != null) {
+                    oldStartingTime = stored.getStartingTime();
+                }
+            }
+            selectedSessionInstance.setEditedAt(new Date());
+            selectedSessionInstance.setEditer(sessionController.getLoggedUser());
+            sessionInstanceFacade.edit(selectedSessionInstance);
+            JsfUtil.addSuccessMessage("Updated");
 
-        if (selectedSessionInstance == null) {
-            JsfUtil.addErrorMessage("No Session Instance is Selected");
+            // Tell the patients only when this save changed the time. The earlier check compared with the
+            // session template, so every save of an instance that differed from it sent the SMS again.
+            if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
+                try {
+                    sendSmsChannelSessionTImeChangeNotification();
+                } catch (RuntimeException e) {
+                    JsfUtil.addErrorMessage("The session instance is saved, but the SMS to the patients failed.");
+                }
+            }
+        } finally {
             sessionInstanceStartedEdited = false;
-            return;
         }
-        if (selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getStartingTime()) || selectedSessionInstance.getEndingTime().before(selectedSessionInstance.getStartingTime())) {
-            JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
-            sessionInstanceStartedEdited = false;
-            return;
-        }
-        selectedSessionInstance.setEditedAt(new Date());
-        selectedSessionInstance.setEditer(sessionController.getLoggedUser());
-        sessionInstanceFacade.edit(selectedSessionInstance);
+    }
 
-        if (!selectedSessionInstance.getStartingTime().equals(selectedSessionInstance.getOriginatingSession().getStartingTime()) || !selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getOriginatingSession().getEndingTime())) {
-            sendSmsChannelSessionTImeChangeNotification();
+    // A stored time can be a java.sql.Timestamp, and Timestamp is not equal to Date in Date.equals, so compare the instants.
+    private static boolean sameInstant(Date a, Date b) {
+        if (a == null || b == null) {
+            return a == b;
         }
-        sessionInstanceStartedEdited = false;
-
-        JsfUtil.addSuccessMessage("Updated");
+        return a.getTime() == b.getTime();
     }
 
     public String navigateToEditSessionInstance() {

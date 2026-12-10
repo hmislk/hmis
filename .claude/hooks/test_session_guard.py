@@ -24,8 +24,31 @@ if mode == "empty":
     sys.exit(0)
 with open(os.environ["GH_LOG"], "a") as log:
     log.write(" ".join(sys.argv[2:]) + "\\n")
+if any("headRefOid" in a for a in sys.argv[2:]):
+    import json
+    if os.environ.get("PRJSON") == "garbage":
+        print("not json")
+        sys.exit(0)
+    d = json.loads(os.environ.get("PRJSON") or "{}")
+    d.setdefault("baseRefName", os.environ["BASE"])
+    print(json.dumps(d))
+    sys.exit(0)
 print(os.environ["BASE"])
 """)
+
+HEAD = "0123456789abcdef0123456789abcdef01234567"
+OLD = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def pr_json(comments=(), reviews=(), head=HEAD):
+    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs."""
+    return json.dumps({"headRefOid": head,
+                       "comments": [{"createdAt": t, "body": b} for t, b in comments],
+                       "reviews": [{"submittedAt": t, "body": b, "state": "COMMENTED"} for t, b in reviews]})
+
+
+# Default: a signed REV OK on the head, so merges into development pass the gate.
+PR_OK = pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])])
 
 
 MERGE_WORD = "mer" + "ge"
@@ -52,9 +75,16 @@ GH_FAIL = fake_gh("fail")
 GH_EMPTY = fake_gh("empty")
 
 
+# Isolate git from the developer's own global/system config, so a personal push.* setting cannot change results.
+EMPTY_GITCONFIG = os.path.join(TMP, "empty.gitconfig")
+open(EMPTY_GITCONFIG, "a").close()
+os.environ["GIT_CONFIG_GLOBAL"] = EMPTY_GITCONFIG
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+
+
 def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
-    env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base,
+    env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base, "PRJSON": PR_OK,
                 "GH_LOG": os.path.join(TMP, "gh.log")})
     env.update(extra_env or {})
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
@@ -226,7 +256,7 @@ class DevHubTests(Base):
         hmis = "https://github.com/hmislk/hmis.git"
         for url in ("https://github.com/%s.git" % DEVHUB, "git@github.com:%s.git" % DEVHUB, hmis):
             d = tempfile.mkdtemp(prefix="devhub-push-", dir=TMP)
-            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "init", "-q", "-b", "master", d], check=True)
             subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
             for c in ("git push origin master", "git push origin HEAD:master", "git -C %s push origin master" % d,
                       "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=%s git push origin master" % hmis,
@@ -239,6 +269,111 @@ class DevHubTests(Base):
                 rc, _ = run(c, cwd=d)
                 self.assertEqual(rc, 2, "%s -> %s" % (c, url))
         self.deny("git push https://github.com/%s.git master" % DEVHUB)
+
+
+WIKI = "hmislk/hmis.wiki"
+
+
+def make_repo(url, push_url=None):
+    d = tempfile.mkdtemp(prefix="wiki-push-", dir=TMP)
+    subprocess.run(["git", "init", "-q", d], check=True)
+    subprocess.run(["git", "-C", d, "remote", "add", "origin", url], check=True)
+    if push_url:
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--push", "origin", push_url], check=True)
+    return d
+
+
+class WikiPushTests(Base):
+    """Push (never merge) to master is allowed only when the remote URL is exactly hmislk/hmis.wiki."""
+
+    URLS = ("https://github.com/%s.git" % WIKI, "https://github.com/%s" % WIKI,
+            "git@github.com:%s.git" % WIKI, "ssh://git@github.com/%s.git" % WIKI)
+
+    def test_wiki_push_allowed(self):
+        for url in self.URLS:
+            d = make_repo(url)
+            for c in ("git push origin master", "git -C %s push origin master" % d.replace("\\", "/"),
+                      "git push origin HEAD:master", "git push -u origin master", "git push origin"):
+                rc, err = run(c, cwd=d)
+                self.assertEqual(rc, 0, "%s -> %s (%s)" % (c, url, err))
+        self.allow("git push https://github.com/%s.git master" % WIKI, cwd=make_repo(self.URLS[0]))
+
+    def test_wiki_force_and_variants_refused(self):
+        d = make_repo(self.URLS[0])
+        for c in ("git push --force origin master", "git push -f origin master", "git push origin +master",
+                  "git push --force-with-lease origin master", "git push --all origin", "git push --mirror origin",
+                  "git push origin 'refs/heads/*:refs/heads/*'", "git push --delete origin master",
+                  "git push origin :master", "git push -d origin master", "git push origin master --prune",
+                  "git -c remote.origin.pushurl=https://github.com/hmislk/hmis.git push origin master",
+                  "git push --receive-pack=x origin master", "git push -o x origin master",
+                  "git push --repo=origin master",
+                  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl "
+                  "GIT_CONFIG_VALUE_0=https://github.com/hmislk/hmis.git git push origin master",
+                  "GIT_DIR=%s/.git git push origin master" % d, "HOME=%s git push origin master" % d,
+                  "cd %s && git push origin master" % d, "git status; git push origin master"):
+            rc, _ = run(c, cwd=d)
+            self.assertEqual(rc, 2, "should deny: %s" % c)
+
+    def test_other_repos_refused(self):
+        for url in ("https://github.com/hmislk/hmis.git", "https://github.com/hmislk/hmis",
+                    "git@github.com:hmislk/hmis.git", "https://github.com/hmislk/hmis.wiki-evil.git",
+                    "https://github.com/hmislk/hmis.wiki-evil", "https://github.com/hmislk/hmis.wiki.git/x",
+                    "https://github.com/someone/hmis.wiki.git", "https://evil.com/hmislk/hmis.wiki.git",
+                    "https://github.com/hmislk/hmis.wikix.git"):
+            d = make_repo(url)
+            for c in ("git push origin master", "git -C %s push origin master" % d, "git push origin HEAD:master"):
+                rc, _ = run(c, cwd=d)
+                self.assertEqual(rc, 2, "%s -> %s" % (c, url))
+        for u in ("https://github.com/hmislk/hmis.wiki-evil.git", "https://github.com/hmislk/hmis.git"):
+            self.deny("git push %s master" % u)
+
+    def test_push_url_must_be_wiki(self):
+        d = make_repo(self.URLS[0], push_url="https://github.com/hmislk/hmis.git")
+        self.deny("git push origin master", cwd=d)
+
+    def test_unprovable_remote_refused(self):
+        d = tempfile.mkdtemp(prefix="wiki-norepo-", dir=TMP)  # not a git repo
+        self.deny("git push origin master", cwd=d)
+        self.deny("git push missing master", cwd=make_repo(self.URLS[0]))
+
+    def test_every_push_url_must_be_wiki(self):
+        d = make_repo(self.URLS[0])
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--add", "--push", "origin", self.URLS[0]], check=True)
+        self.allow("git push origin master", cwd=d)
+        subprocess.run(["git", "-C", d, "remote", "set-url", "--add", "--push", "origin",
+                        "https://github.com/hmislk/hmis.git"], check=True)
+        self.deny("git push origin master", cwd=d)
+
+    def test_wiki_stored_config_and_branch_refused(self):
+        for key, val in (("remote.origin.mirror", "true"), ("remote.origin.push", "+master"),
+                         ("remote.origin.push", ":master"), ("push.followTags", "true"),
+                         ("url.https://github.com/other/.insteadOf", "https://github.com/hmislk/")):
+            d = make_repo(self.URLS[0])
+            subprocess.run(["git", "-C", d, "config", key, val], check=True)
+            self.deny("git push origin master", cwd=d)
+            self.deny("git push https://github.com/%s.git master" % WIKI, cwd=d)
+        d = make_repo(self.URLS[0])
+        for c in ("git push origin staging", "git push origin HEAD:staging", "git push origin master:staging",
+                  "git push --force-with-leas origin master", "git push --dele origin master",
+                  "git push --no-verify origin master"):
+            self.deny(c, cwd=d)
+        subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "staging"], check=True)
+        self.deny("git push origin", cwd=d)
+
+    def test_wiki_harmless_config_and_expansion(self):
+        d = make_repo(self.URLS[0])
+        subprocess.run(["git", "-C", d, "config", "push.default", "simple"], check=True)
+        self.allow("git push origin master", cwd=d)
+        subprocess.run(["git", "-C", d, "config", "remote.origin.vcs", "x"], check=True)
+        self.deny("git push origin master", cwd=d)
+        d = make_repo(self.URLS[0])
+        for c in ("git -C ~ push origin master", "git -C " + "$" + "HOME push origin master",
+                  "git -C %s/* push origin master" % d.replace("\\", "/")):
+            self.deny(c, cwd=d)
+
+    def test_wiki_merge_still_refused(self):
+        self.deny(merge_cmd("1", "--merge", ["-R", WIKI]), base="master")
 
 
 class AddTests(Base):
@@ -757,6 +892,105 @@ class FalsePositiveTests(Base):
                   "G=g; H=h; printf -v M %s; $G$H %s$M" % (w, api)):
             self.deny(c)
 
+
+class MergeGateTests(Base):
+    """#26695: a development merge needs a signed REV OK on the head sha."""
+
+    def gate(self, prjson, **kw):
+        return run(merge_cmd("40"), extra_env={"PRJSON": prjson}, **kw)
+
+    def test_allow_rev_ok_on_head(self):
+        for line in ("REV OK %s — Reviewer" % HEAD[:10], "REV OK %s - Reviewer (code)" % HEAD,
+                     "**REV OK %s – Reviewer**" % HEAD[:12].upper()):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "Checked.\n" + line)]))
+            self.assertEqual(rc, 0, "%s: %s" % (line, err))
+        rc, err = self.gate(pr_json(reviews=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])]))
+        self.assertEqual(rc, 0, err)
+
+    def test_refuse_no_rev_ok(self):
+        for body in ("Looks good", "REV OK — Reviewer", "REV OK %s" % HEAD[:10], "REV OK %s — " % HEAD[:10],
+                     "REV OK %s — Reviewer" % HEAD[:9], "text REV OK %s — Reviewer" % HEAD[:10]):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", body)]))
+            self.assertEqual(rc, 2, body)
+            self.assertIn("REV OK %s" % HEAD[:10], err)
+        rc, err = self.gate(pr_json())
+        self.assertEqual(rc, 2)
+        # The member name must be on the same line, not taken from the next line.
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s —\nPlease review" % HEAD[:10])]))
+        self.assertEqual(rc, 2)
+        # Markdown marks after the dash are not a member name.
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "**REV OK %s — **" % HEAD[:10])]))
+        self.assertEqual(rc, 2)
+
+    def test_allow_bold_signed_rev_ok(self):
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "**REV OK %s — Reviewer**" % HEAD[:10])]))
+        self.assertEqual(rc, 0, err)
+
+    def test_long_mark_prefix_is_fast(self):
+        # A long run of quote/emphasis marks must not make the regex slow (no nested repeat).
+        import time
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_guard", HOOK)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        body = ("*" * 5000 + "\n") * 20 + "> " * 3000
+        start = time.time()
+        self.assertEqual(guard.REV_OK.findall(body), [])
+        self.assertIsNone(guard.REV_CHG.search(body))
+        self.assertLess(time.time() - start, 1.0)
+
+    def test_refuse_rev_ok_on_older_head(self):
+        rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % OLD[:10])]))
+        self.assertEqual(rc, 2)
+        self.assertIn("older commit does not count", err)
+
+    def test_refuse_rev_chg_after_last_rev_ok(self):
+        ok = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        chg = ("2026-12-08T11:00:00Z", "REV CHG %s — Reviewer: fix the null check" % HEAD[:10])
+        rc, err = self.gate(pr_json(comments=[ok, chg]))
+        self.assertEqual(rc, 2)
+        self.assertIn("REV CHG", err)
+        rc, err = self.gate(pr_json(comments=[ok], reviews=[chg]))
+        self.assertEqual(rc, 2)
+        # A REV CHG before the last REV OK does not block.
+        later_ok = ("2026-12-08T12:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.gate(pr_json(comments=[ok, chg, later_ok]))
+        self.assertEqual(rc, 0, err)
+
+    def test_fail_closed_when_pr_cannot_be_read(self):
+        for bad in ("garbage", json.dumps({"comments": []}),
+                    json.dumps({"headRefOid": "xyz", "comments": []}),
+                    json.dumps({"headRefOid": HEAD, "comments": "x"}),
+                    json.dumps({"headRefOid": HEAD, "comments": [{"createdAt": 5, "body": "REV OK"}]})):
+            rc, err = self.gate(bad)
+            self.assertEqual(rc, 2, bad)
+        # A missing or null comments/reviews list is unreadable, not empty.
+        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10]}]
+        for bad in (json.dumps({"headRefOid": HEAD, "comments": ok_line}),
+                    json.dumps({"headRefOid": HEAD, "comments": ok_line, "reviews": None})):
+            rc, err = self.gate(bad)
+            self.assertEqual(rc, 2, bad)
+        # A REV line without a time cannot be ordered.
+        for body in ("REV OK %s — Reviewer" % HEAD[:10], "REV CHG — Reviewer"):
+            no_time = json.dumps({"headRefOid": HEAD, "comments": ok_line,
+                                  "reviews": [{"submittedAt": None, "body": body}]})
+            rc, err = self.gate(no_time)
+            self.assertEqual(rc, 2, body)
+        # A record without a REV line may have no time.
+        rc, err = self.gate(json.dumps({"headRefOid": HEAD, "comments": ok_line,
+                                        "reviews": [{"submittedAt": None, "body": "pending"}]}))
+        self.assertEqual(rc, 0, err)
+        rc, err = self.gate(PR_OK, gh=GH_FAIL)
+        self.assertEqual(rc, 2)
+        rc, err = self.gate(PR_OK, gh=GH_EMPTY)
+        self.assertEqual(rc, 2)
+
+    def test_other_bases_unchanged(self):
+        # A feature-branch base needs no REV line; deploy bases stay refused.
+        rc, err = self.gate(pr_json(), base="some-feature")
+        self.assertEqual(rc, 0, err)
+        rc, err = self.gate(PR_OK, base="rh-production")
+        self.assertEqual(rc, 2)
 
 
 if __name__ == "__main__":
