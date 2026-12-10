@@ -9,17 +9,48 @@
 
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
+            <!-- This page shows its own growls (errors stay until closed); skip the template growl so messages do not show twice -->
+            <ui:param name="hideTemplateGrowl" value="true" />
             <ui:define name="content">
                 <h:form>
-                    <p:panel rendered="#{!searchController.printPreview}">
+                    <p:growl id="panelError" sticky="true" severity="error,fatal" showDetail="false" />
+                    <p:growl id="panelInfo" life="6000" severity="info,warn" showDetail="false" />
+                    <!-- Hidden, not unrendered, while the preview shows: JSF skips the buttons of an unrendered panel,
+                         so a stale tab's Add To Stock click would do nothing and show another tab's preview. -->
+                    <p:panel style="#{searchController.printPreview ? 'display:none' : ''}">
                         <f:facet name="header">
-                            <div class="d-flex align-items-center">
-                                <i class="fas fa-money-bill text-primary me-2"></i>
-                                <h:outputText value="Pharmacy Bills Not Paid" styleClass="text-primary fw-bold"/>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="fas fa-money-bill text-primary"></i>
+                                    <h:outputText value="Pharmacy Bills Not Paid" styleClass="text-primary fw-bold"/>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        ajax="false"
+                                        value="To Bill List"
+                                        icon="fas fa-arrow-left"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        actionListener="#{searchController.makeNull()}"
+                                        action="#{searchController.navigateToAddToStockBillList()}">
+                                    </p:commandButton>
+                                </div>
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        id="btnAddToStock"
+                                        ajax="false"
+                                        value="Add To Stock"
+                                        action="#{searchController.addToStock}"
+                                        onclick="if (window.addToStockSubmitted) { alert('The first Add To Stock request is still being processed. Please wait.'); return false; } window.addToStockSubmitted = true; return true;"
+                                        icon="fas fa-plus"
+                                        style="min-width:120px"
+                                        styleClass="ui-button-success"
+                                        disabled="#{!webUserController.hasPrivilege('PharmacyAddToStock')}">
+                                    </p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
-                        <p:poll interval="30"   
-                                listener="#{searchController.createPreBillsNotPaid()}" update="@all" />
+                        <p:poll interval="30" rendered="#{!searchController.printPreview}"
+                                listener="#{searchController.createPreBillsNotPaid()}" update="tblBills" />
                         <div class="row mb-3">
                             <div class="col-12">
                                 <p:panel header="Search Filters" styleClass="shadow-sm">
@@ -46,32 +77,15 @@
                                             </p:calendar>
                                         </div>
 
-                                        <p:commandButton 
-                                            ajax="false" 
-                                            value="Process" 
+                                        <p:commandButton
+                                            id="btnProcess"
+                                            ajax="false"
+                                            value="Process"
                                             icon="fas fa-arrows-rotate"
                                             styleClass="ui-button-warning"
                                             actionListener="#{searchController.createPreBillsNotPaid()}">
                                         </p:commandButton>
-                                        
-                                        <p:commandButton
-                                            id="btnAddToStock"
-                                            ajax="false"
-                                            value="Add To Stock"
-                                            action="#{searchController.addToStock}"
-                                            icon="fas fa-plus"
-                                            styleClass="ui-button-success"
-                                            disabled="#{!webUserController.hasPrivilege('PharmacyAddToStock') or empty searchController.selectedBills}">
-                                        </p:commandButton>
-                                        
-                                        <p:commandButton 
-                                            ajax="false" 
-                                            value="To Bill List" 
-                                            icon="fas fa-arrow-left"
-                                            styleClass="ui-button-info ms-auto"
-                                            actionListener="#{searchController.makeNull()}"
-                                            action="#{searchController.navigateToAddToStockBillList()}">
-                                        </p:commandButton>
+                                        <p:defaultCommand target="btnProcess"/>
                                     </div>
                                 </p:panel>
                             </div>
@@ -91,10 +105,7 @@
                             selectionPageOnly="false"
                             selectionRowMode="add"
                             selectionMode="multiple"
-                            styleClass="table-striped">
-                            <p:ajax event="rowSelectCheckbox"   update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
-                            <p:ajax event="rowUnselectCheckbox" update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
-                            <p:ajax event="toggleSelect"        update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
+                            styleClass="table-striped p-datatable-sm">
                             <p:column selectionBox="true" width="3em" styleClass="text-center"></p:column>
 
                             <p:column headerText="Pre Bill No">
@@ -136,7 +147,7 @@
                                     title="View Pre-Bill" 
                                     icon="fas fa-eye" 
                                     value="View Bill"
-                                    styleClass="ui-button-info"
+                                    styleClass="ui-button-info ui-button-sm"
                                     action="#{billSearch.navigateToViewBillByAtomicBillTypeByBillId(bill.id)}"
                                     ajax="false">
                                 </p:commandButton>
