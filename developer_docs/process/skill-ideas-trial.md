@@ -16,6 +16,9 @@ We copy ideas only. We do not install outside skills: a skill is instructions th
 | 6 | Package map: a short hand-written map of the main packages and their calls, in `developer_docs/`. Sessions read it before wide searches. | Not part of the test. The retro decides without a trial whether to write it. | Not tested. |
 | 7 | Next-step line: each handover ends with the next step and its trigger (for example, "re-arm the hub listener at restart"). A step that lives in no file gets lost. | Handover template | No restart loses a step that the handover names. |
 | 8 | Situation section: each handover starts with one short section: what is open, what waits on whom, what to do first. | Handover template | A restarted member needs no extra reads to learn the situation. |
+| 9 | Plan with the large model, build with the cheaper one: for a change that needs design, one member sets `/model opusplan` (the large model plans, the cheaper model implements). Check first that the command exists in your version. | One member, two or three real PRs | Weekly usage line is lower than for similar PRs, with no extra review rounds and no extra bugs found later. |
+
+Item 9 comes from a public article with one build per setup and no quality measurement, so we test it ourselves. We do not try advisor mode (a cheaper model consults the large one): it is experimental, and each consultation makes the large model re-read the whole conversation without the cache, which is costly with our long contexts. Claude models only, so no new data exposure.
 
 Source of items 7 and 8: a post that splits agent knowledge into three parts: the business (our docs and memory), the current situation (hub inbox and handover), and the next action (skills, hooks, gates). We are weakest on the second and third, so we only add these two lines to the handover. No graph tool is needed.
 
