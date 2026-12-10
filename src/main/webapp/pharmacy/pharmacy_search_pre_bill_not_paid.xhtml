@@ -49,7 +49,7 @@
                                 </div>
                             </div>
                         </f:facet>
-                        <p:poll interval="30"   
+                        <p:poll interval="30" rendered="#{!searchController.printPreview}"
                                 listener="#{searchController.createPreBillsNotPaid()}" update="@all" />
                         <div class="row mb-3">
                             <div class="col-12">
