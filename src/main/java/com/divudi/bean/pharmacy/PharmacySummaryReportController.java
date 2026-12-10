@@ -1451,14 +1451,14 @@ public class PharmacySummaryReportController implements Serializable {
             if (infoTable != null) {
                 document.add(infoTable);
             }
-            PdfPTable table = new PdfPTable(21);
+            PdfPTable table = new PdfPTable(22);
             table.setWidthPercentage(100);
-            float[] columnWidths = {2f, 3f, 3f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
+            float[] columnWidths = {2f, 2f, 3f, 3f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
             table.setWidths(columnWidths);
 
             String[] headers ={
                     "Bill No", "Patient", "Bill Type", "Date", "Net Total",
-                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet",
+                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet", "Online Settlement",
                     "Patient Deposit", "Inpatient Credit", "Outpatient Credit", "Staff Credit", "Agent Credit",
                     "Total", "Discount", "Service Charge", "Actual Total", "Cost"
             };
@@ -1494,6 +1494,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(f.getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(f.getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(f.getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(f.getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(f.getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(f.getInpatientCreditValue(), bodyFontSmall));
@@ -1520,6 +1521,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(bundle.getSummaryRow().getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(bundle.getSummaryRow().getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(bundle.getSummaryRow().getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getInpatientCreditValue(), bodyFontSmall));
@@ -1578,14 +1580,14 @@ public class PharmacySummaryReportController implements Serializable {
                 document.add(infoTable);
             }
             
-            PdfPTable table = new PdfPTable(18);
+            PdfPTable table = new PdfPTable(19);
             table.setWidthPercentage(100);
-            float[] columnWidths = { 3f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
+            float[] columnWidths = { 3f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
             table.setWidths(columnWidths);
 
             String[] headers ={
                     "Bill Type", "Net Total",
-                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet",
+                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet", "Online Settlement",
                     "Patient Deposit", "Inpatient Credit", "Outpatient Credit", "Staff Credit", "Agent Credit",
                     "Total", "Discount", "Service Charge", "Actual Total", "Cost"
             };
@@ -1613,6 +1615,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(f.getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(f.getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(f.getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(f.getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(f.getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(f.getInpatientCreditValue(), bodyFontSmall));
@@ -1639,6 +1642,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(bundle.getSummaryRow().getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(bundle.getSummaryRow().getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(bundle.getSummaryRow().getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getInpatientCreditValue(), bodyFontSmall));
@@ -1713,14 +1717,14 @@ public class PharmacySummaryReportController implements Serializable {
                 document.add(infoTable);
             }
             
-            PdfPTable table = new PdfPTable(18);
+            PdfPTable table = new PdfPTable(19);
             table.setWidthPercentage(100);
-            float[] columnWidths = { 3f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
+            float[] columnWidths = { 3f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
             table.setWidths(columnWidths);
 
             String[] headers ={
                     columnTitle, "Net Total",
-                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet",
+                    "Cash", "Card", "Cheque", "Slip","Staff Welfare","e Wallet", "Online Settlement",
                     "Patient Deposit", "Inpatient Credit", "Outpatient Credit", "Staff Credit", "Agent Credit",
                     "Total", "Discount", "Service Charge", "Actual Total", "Cost"
             };
@@ -1748,6 +1752,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(f.getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(f.getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(f.getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(f.getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(f.getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(f.getInpatientCreditValue(), bodyFontSmall));
@@ -1774,6 +1779,7 @@ public class PharmacySummaryReportController implements Serializable {
                 table.addCell(numCell(bundle.getSummaryRow().getSlipValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getStaffWelfareValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getEwalletValue(), bodyFontSmall));
+                table.addCell(numCell(bundle.getSummaryRow().getOnlineSettlementValue(), bodyFontSmall));
 
                 table.addCell(numCell(bundle.getSummaryRow().getPatientDepositValue(), bodyFontSmall));
                 table.addCell(numCell(bundle.getSummaryRow().getInpatientCreditValue(), bodyFontSmall));
