@@ -95,7 +95,7 @@
                                                             process="btnDone editPatient"
                                                             action="#{patientController.saveSelected(opdBillController.patient)}" 
                                                             rendered="#{opdBillController.patientDetailsEditable}" 
-                                                            update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} msg" />
+                                                            update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} loyaltyBalanceWrap msg" />
                                                     </h:panelGroup>
                                                 </h:panelGroup>
                                             </h:panelGroup>
@@ -134,7 +134,7 @@
                                                         title="Add New Patient"
                                                         action="#{patientController.quickSearchNewPatient(opdBillController)}" 
                                                         process="btnAddNewPatient"
-                                                        update="ptImp selectPatient editPatient viewPatient"
+                                                        update="ptImp selectPatient editPatient viewPatient loyaltyBalanceWrap"
                                                         styleClass="btn-sm mx-1"/>
                                                 </h:panelGroup>
                                             </h:panelGroup>
@@ -483,6 +483,10 @@
                                                     <h:outputLabel value="Membership" class="mx-3" rendered="#{opdBillController.patient.person.membershipScheme ne null}"/>
                                                     <h:outputLabel value=" : " class="mx-3" rendered="#{opdBillController.patient.person.membershipScheme ne null}"/>
                                                     <h:outputText value="#{opdBillController.patient.person.membershipScheme.name}"  rendered="#{opdBillController.patient.person.membershipScheme ne null}"/>
+
+                                                    <h:outputLabel value="Loyalty Points" class="mx-3" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
+                                                    <h:outputLabel value=" : " class="mx-3" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
+                                                    <h:outputText id="loyaltyBalanceView" value="#{opdBillController.loyaltyBalanceText}" rendered="#{opdBillController.loyaltyBalanceVisible}"/>
 
                                                     <h:outputLabel value="Discount Scheme " class="mx-3"  rendered="#{opdBillController.patient.person.membershipScheme.paymentScheme ne null}"/>
                                                     <h:outputLabel value=" : " class="mx-3"  rendered="#{opdBillController.patient.person.membershipScheme.paymentScheme ne null}"/>
@@ -1243,6 +1247,17 @@
 
                                     </div>
 
+                                    <h:panelGroup id="loyaltyBalanceWrap" layout="block">
+                                    <h:panelGroup layout="block" id="loyaltyBalancePanel" class="row my-1" rendered="#{opdBillController.loyaltyBalanceVisible}">
+                                        <div class="col-5">
+                                            <h:outputLabel value="Patient Points balance" />
+                                        </div>
+                                        <div class="col-7">
+                                            <h:outputText id="loyaltyBalance" value="#{opdBillController.loyaltyBalanceText}" style="font-weight: bold;" />
+                                        </div>
+                                    </h:panelGroup>
+                                    </h:panelGroup>
+
                                     <div>
                                         <h:panelGroup id="paymentDetails"  >
                                             <h:panelGroup
@@ -1509,8 +1524,20 @@
 
                                 <p:panel id="pBillDetails" >
                                     <f:facet name="header" >
-                                        <h:outputText styleClass="fa fa-money-bill-wave" /> 
-                                        <h:outputText value="Bill Details" class="mx-4"></h:outputText>
+                                        <div class="d-flex justify-content-between">
+                                            <div>
+                                                <h:outputText styleClass="fa fa-money-bill-wave" />
+                                                <h:outputText value="Bill Details" class="mx-4"></h:outputText>
+                                            </div>
+                                            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Need to Mark Special Attention Note in OPD Billing', false)}">
+                                                <div class="d-flex gap-3">
+                                                    <h:outputText value="Need Special Attention"></h:outputText>
+                                                    <p:toggleSwitch value="#{opdBillController.needSpecialAttentionInOpdBilling}" onIcon="pi pi-check" offIcon="pi pi-times">
+                                                        <p:ajax event="change" process="@this"/>
+                                                    </p:toggleSwitch>
+                                                </div>
+                                            </h:panelGroup>
+                                        </div>
                                     </f:facet>
                                     <div class="row">
                                         <div class="col-6">

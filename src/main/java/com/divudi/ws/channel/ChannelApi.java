@@ -1567,7 +1567,7 @@ public class ChannelApi {
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingDetails.getReferenceNo());
         appoinment.put("patientNo", Integer.parseInt(completedBill.getSingleBillSession().getSerialNoStr()));
-        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber"));
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
         appoinment.put("givenTime", null);
@@ -1761,7 +1761,7 @@ public class ChannelApi {
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingBill.getAgentRefNo());
         appoinment.put("patientNo", currentBillSession.getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(currentBillSession.getSessionInstance()).get("nextNumber") - 1);
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(currentBillSession.getSessionInstance()).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
         appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());

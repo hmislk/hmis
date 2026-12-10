@@ -59,6 +59,7 @@ import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.entity.FamilyMember;
@@ -122,6 +123,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
      */
     @EJB
     BillNumberGenerator billNumberGenerator;
+    @EJB
+    private com.divudi.ejb.CreditBean creditBean;
     @EJB
     private BillFacade billFacade;
     @EJB
@@ -366,11 +369,23 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         searchController.createTablePharmacyCreditToPayBills();
     }
 
+    private com.divudi.ejb.CreditBean getCreditBean() {
+        return creditBean;
+    }
+
     public void saveBillOPDCredit() {
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        // Read the bill fresh: the copy held since selection may miss payments saved since (#26741).
+        Bill freshOpdBill = opdBill == null || opdBill.getId() == null ? null : getBillFacade().findWithoutCache(opdBill.getId());
+        if (!(freshOpdBill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("The bill could not be read. Please select it again.");
+            return;
+        }
+        opdBill = (BilledBill) freshOpdBill;
+
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -387,6 +402,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         temp.setDeptId(getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill));
         temp.setInsId(getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill, BillNumberSuffix.NONE));
         temp.setBillType(BillType.CashRecieveBill);
+        temp.setBillTypeAtomic(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
 
         temp.setDepartment(getSessionController().getLoggedUser().getDepartment());
         temp.setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
@@ -410,6 +426,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         reminingCashPaid = opdPaymentCredit;
 
         Payment p = createPayment(temp, paymentMethod);
+        if (p != null) {
+            copyPaymentReferences(temp, p);
+            getPaymentFacade().edit(p);
+            updateDrawerForReceipt(p);
+        }
 
         String sql = "Select bi From BillItem bi where bi.retired=false and bi.bill.id=" + opdBill.getId();
         List<BillItem> billItems = getBillItemFacade().findByJpql(sql);
@@ -421,15 +442,44 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
             calculateBillfeePayments(billFees, p);
         }
-        opdBill.setBalance(opdBill.getBalance() - opdPaymentCredit);
-        opdBill.setCashPaid(calBillPaidValue(opdBill));
-        opdBill.setNetTotal(calBillPaidValue(opdBill));
-        getBillFacade().edit(opdBill);
+        // Recount from the saved receipts in one transaction under a row lock, so a settlement saved in between is not overwritten (#26741).
+        double cashPaidValue = calBillPaidValue(opdBill);
+        Bill recounted = null;
+        try {
+            recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "Credit settlement recount failed for bill id " + opdBill.getId(), ex);
+        }
+        if (recounted == null) {
+            JsfUtil.addErrorMessage("The bill balance could not be updated. Please check the bill.");
+        }
 
         JsfUtil.addSuccessMessage("Paid");
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // A receipt amount must be above zero; a negative amount would raise the OPD balance and still add to the drawer (#26728).
+    static boolean isPositiveReceiptAmount(double amount) {
+        return amount > 0;
+    }
+
+    // Controller createPayment() makes the Payment row only; the cash drawer is updated here, once (#26340).
+    void updateDrawerForReceipt(Payment payment) {
+        if (payment == null) {
+            return;
+        }
+        drawerController.updateDrawerForIns(payment);
+    }
+
+    // The receipt bill holds the bank, card and cheque details; the Payment row needs them too (#26340).
+    static void copyPaymentReferences(Bill receipt, Payment payment) {
+        payment.setBank(receipt.getBank());
+        payment.setCreditCardRefNo(receipt.getCreditCardRefNo());
+        payment.setChequeRefNo(receipt.getChequeRefNo());
+        payment.setChequeDate(receipt.getChequeDate());
+        payment.setComments(receipt.getComments());
     }
 
     public boolean hasRefunded(BillFee bf) {
@@ -513,7 +563,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -5796,6 +5846,95 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         }
 
         return billSearch.navigateToViewBillByAtomicBillTypeByBillId(billId);
+    }
+
+    static double balanceAsAt(double currentBalance, double laterSettlementsTotal) {
+        return currentBalance + laterSettlementsTotal;
+    }
+
+    /**
+     * Balance as at a receipt: live balance plus later patient receipts plus later
+     * credit company settlement items (cancellations carry negative values, so a later
+     * cancel of an earlier company payment lowers the figure again) (#26738).
+     */
+    static double balanceAsAt(double currentBalance, double laterPatientTotal, double laterCompanyTotal) {
+        return currentBalance + laterPatientTotal + laterCompanyTotal;
+    }
+
+    /**
+     * Company settlement items saved after the patient receipt. The cutoff is the item's own save
+     * time, not the bill id: an approved company voucher is created first and receives its items
+     * later, and Bill and BillItem ids come from separate sequences. Cancel items get their own
+     * save time (copy() does not carry createdAt). An item with no save time falls back to its
+     * bill's creation time (#26738).
+     */
+    static final String LATER_COMPANY_ITEMS_JPQL = "select sum(b.netValue) from BillItem b "
+            + " where b.retired=false and b.referenceBill=:rB "
+            + " and b.bill.billTypeAtomic in :btas "
+            + " and (b.createdAt > :at or (b.createdAt is null and b.bill.createdAt > :at))";
+
+    private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
+    private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
+
+    private void addReceiptAmountsErrorOnce() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            for (javax.faces.application.FacesMessage fm : fc.getMessageList()) {
+                if (RECEIPT_AMOUNTS_ERROR.equals(fm.getSummary())) {
+                    return;
+                }
+            }
+        }
+        JsfUtil.addErrorMessage(RECEIPT_AMOUNTS_ERROR);
+    }
+
+    public Double receiptBalanceAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Bill opd = receipt.getReferenceBill();
+        if (receipt.getId() == null || opd.getId() == null) {
+            return opd.getBalance();
+        }
+        try {
+            Map<String, Object> m1 = new HashMap<>();
+            m1.put("rid", opd.getId());
+            Double live = billFacade.findSingleResultByJpql("select b.balance from Bill b where b.id=:rid", m1);
+            if (live == null) {
+                throw new IllegalStateException("OPD bill not found: " + opd.getId());
+            }
+            Map<String, Object> m2 = new HashMap<>();
+            m2.put("bt", BillType.CashRecieveBill);
+            m2.put("rid", opd.getId());
+            m2.put("id", receipt.getId());
+            Double later = billFacade.findSingleResultByJpql(
+                    "select sum(b.netTotal) from Bill b "
+                    + " where b.retired=false and b.cancelled=false "
+                    + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id", m2);
+            // Same query as CreditBean.settledAmountByCompany, limited to bills saved after the receipt (#26738).
+            Map<String, Object> m3 = new HashMap<>();
+            m3.put("rB", opd);
+            m3.put("btas", BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY));
+            m3.put("at", receipt.getCreatedAt());
+            Double laterCompany = billItemFacade.findSingleResultByJpql(
+                    LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
+            return balanceAsAt(live, later == null ? 0.0 : later, laterCompany == null ? 0.0 : laterCompany);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
+            addReceiptAmountsErrorOnce();
+            return null;
+        }
+    }
+
+    public Double receiptPreviousPaymentsAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Double balance = receiptBalanceAsAt(receipt);
+        if (balance == null) {
+            return null;
+        }
+        return receipt.getReferenceBill().getTotal() - balance - receipt.getTotal();
     }
 
 }

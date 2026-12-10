@@ -7,6 +7,10 @@ Refused:
      The base comes from `gh pr view --json baseRefName` (gh api for the API path).
      If the base cannot be read (network, auth, parse), the merge is refused too
      (fail closed). A graphql mergePullRequest / auto-merge mutation is refused.
+     A `gh pr merge` into development also needs the merge gate on the PR: a comment or
+     review line `REV OK <10+ hex of the head sha> — <member>`, and no `REV CHG` line newer
+     than the last such REV OK. If the head sha, comments or reviews cannot be read, the
+     merge is refused (fail closed).
   2. git add -A, --all, . (also with git -C, inside && ; | $( ) and bash -c).
   3. git push --force / -f / --force-with-lease / --force-if-includes / +refspec.
      Always refused.
@@ -38,6 +42,8 @@ import urllib.parse
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
 # The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
 DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+# The public wiki repo (no PRs): push only, never a merge. The remote URL must match exactly.
+WIKI_REMOTE = re.compile(r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)hmislk/hmis\.wiki(?:\.git)?$", re.I)
 PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
@@ -252,6 +258,63 @@ def devhub_merge_target(repo, pr):
     return False
 
 
+WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push|vcs)$|url\..*\.(insteadof|pushinsteadof)$)"
+# Stored keys under push.* that only pick the default refspec or upstream; they never change the target.
+WIKI_CFG_HARMLESS = {"push.default", "push.autosetupremote"}
+# A path with shell expansion (~, $, globs, braces) is not checked literally; the shell may pick another repo.
+SHELL_EXPANSION = re.compile(r"[~$`*?\[\]{}]")
+WIKI_OK_OPTS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose")
+
+
+def _wiki_git(args, where, gitdir):
+    left = time_left()
+    if left <= 0.5:
+        return None
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+    except Exception:
+        return None
+
+
+def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+    """True only for a plain push of master whose every push URL is provably hmislk/hmis.wiki on github.com:
+    no env assignment, no chained command, no -c/--config-env, only a short list of harmless options,
+    an explicit remote, destination master only, no wildcard, no stored push/url rewrite config,
+    and every push URL git resolves (or the literal URL) matches exactly."""
+    if repo_flag or not positional or not where or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
+        return False
+    if SHELL_EXPANSION.search(where) or (gitdir and SHELL_EXPANSION.search(gitdir)):
+        return False
+    if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
+        return False
+    if any(a.startswith("-") and a not in WIKI_OK_OPTS for a in rest):
+        return False
+    for r in positional[1:]:
+        if r.startswith(("+", ":")) or "*" in r or (r.split(":", 1)[1] if ":" in r else r) != "master":
+            return False
+    if len(positional) == 1:
+        cur = _wiki_git(["symbolic-ref", "--short", "-q", "HEAD"], where, gitdir)
+        if cur is None or cur.returncode != 0 or cur.stdout.strip() != "master":
+            return False
+    cfg = _wiki_git(["config", "--get-regexp", WIKI_CFG_BAD], where, gitdir)
+    if cfg is None or cfg.returncode not in (0, 1):
+        return False
+    if cfg.returncode == 0 and any(line.split(None, 1)[0].lower() not in WIKI_CFG_HARMLESS
+                                   for line in cfg.stdout.splitlines() if line.strip()):
+        return False
+    remote = positional[0]
+    if WIKI_REMOTE.match(remote):
+        return True
+    if not re.match(r"^[\w][\w.-]*$", remote):
+        return False
+    out = _wiki_git(["remote", "get-url", "--push", "--all", remote], where, gitdir)
+    if out is None or out.returncode != 0:
+        return False
+    urls = [u.strip() for u in out.stdout.splitlines() if u.strip()]
+    return bool(urls) and all(WIKI_REMOTE.match(u) for u in urls)
+
+
 def check_push(rest, cwd=None, opts=None, prefix=()):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
@@ -283,6 +346,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     gitdir = opts["gitdir"]
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
+    if wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+        return
     specs = positional if repo_flag else positional[1:]
     for r in specs:
         if ":" in r:
@@ -373,10 +438,79 @@ def check_pr_merge(rest, env, cwd, repo=None):
             i += 1
     if devhub_merge_target(repo, pr):
         return
-    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
+    # One lookup gives the base and, for a development merge, the review record.
+    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName,headRefOid,comments,reviews"]
     if repo:
         args += ["-R", repo]
-    check_base(run_gh(args, env, cwd))
+    raw = run_gh(args, env, cwd)
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("baseRefName"), str):
+        raise Deny(MSG_BASE)
+    base = data["baseRefName"]
+    check_base(base)
+    if re.sub(r"^refs/heads/", "", base.strip()).lower() == "development":
+        check_rev(data)
+
+
+# A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
+# of a line of a PR comment or review body. Leading quote or emphasis marks are allowed.
+# Only spaces and tabs between the fields: the member name must be on the same line, and it
+# must start with a letter, so markdown marks such as "**" are not a name. The leading marks are
+# one flat character class (no nested repeat), so a long run of marks cannot make the match slow.
+REV_OK = re.compile(r"^[ \t>*_`]*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–-]+[ \t]*[A-Za-z]", re.M)
+REV_CHG = re.compile(r"^[ \t>*_`]*REV CHG\b", re.M)
+MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
+                "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
+
+
+def rev_events(data):
+    """(time, kind, sha) for each REV OK / REV CHG line in the PR comments and reviews."""
+    out = []
+    for key, tkey in (("comments", "createdAt"), ("reviews", "submittedAt")):
+        items = data.get(key)
+        # A missing or null list is unreadable, not empty: a REV CHG in it could be missed.
+        if not isinstance(items, list):
+            raise Deny(MSG_REV_READ)
+        for it in items:
+            if not isinstance(it, dict):
+                raise Deny(MSG_REV_READ)
+            body, when = it.get("body") or "", it.get(tkey) or ""
+            if not isinstance(body, str) or not isinstance(when, str):
+                raise Deny(MSG_REV_READ)
+            oks = [m.group(1).lower() for m in REV_OK.finditer(body)]
+            chg = bool(REV_CHG.search(body))
+            # A REV line without a time cannot be ordered, so it cannot be trusted.
+            if (oks or chg) and not when:
+                raise Deny(MSG_REV_READ)
+            for sha in oks:
+                out.append((when, "ok", sha))
+            if chg:
+                out.append((when, "chg", None))
+    return out
+
+
+def check_rev(data):
+    """Merge gate for development: a signed REV OK on the head sha, and no REV CHG after it."""
+    head = data.get("headRefOid")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        raise Deny(MSG_REV_READ)
+    head = head.lower()
+    events = rev_events(data)
+    ok_times = [t for t, k, s in events if k == "ok" and head.startswith(s)]
+    short = head[:10]
+    if not ok_times:
+        raise Deny("session-guard hook: merge gate: this pull request has no signed line "
+                   "`REV OK %s — <member>` (10+ characters of the head sha) in a comment or review, "
+                   "so the development merge is refused. A REV OK on an older commit does not count. "
+                   "Get a non-author review of the head first." % short)
+    last_ok = max(ok_times)
+    if any(k == "chg" and t > last_ok for t, k, s in events):
+        raise Deny("session-guard hook: merge gate: a `REV CHG` line is newer than the last "
+                   "`REV OK %s` on the head, so the development merge is refused. "
+                   "Get a new REV OK on the head after the changes." % short)
 
 
 def api_field(rest, name):

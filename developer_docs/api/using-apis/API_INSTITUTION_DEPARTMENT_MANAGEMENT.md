@@ -391,6 +391,7 @@ GET /api/institutions/1
 ```
 
 **Validation Rules**:
+- `id`: Optional in request body (populated automatically from the path `{id}`); if provided, it must match `{id}`
 - `name`: Optional, but cannot be empty if provided
 - `institutionType`: Optional, must be valid InstitutionType enum if provided
 - All fields are optional - only provided fields will be updated
@@ -637,6 +638,7 @@ GET /api/departments/101
 ```
 
 **Validation Rules**:
+- `id`: Optional in request body (populated automatically from the path `{id}`); if provided, it must match `{id}`
 - All fields are optional - only provided fields will be updated
 - `name`: Cannot be empty if provided
 - `departmentType`: Must be valid DepartmentType enum if provided
@@ -851,6 +853,7 @@ GET /api/sites/501
 ```
 
 **Validation Rules**:
+- `id`: Optional in request body (populated automatically from the path `{id}`); if provided, it must match `{id}`
 - All fields are optional - only provided fields will be updated
 - `name`: Cannot be empty if provided
 

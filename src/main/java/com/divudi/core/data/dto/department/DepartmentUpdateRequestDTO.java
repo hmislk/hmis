@@ -17,7 +17,7 @@ public class DepartmentUpdateRequestDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private Long id; // Required
+    private Long id; // Optional in PUT payload (populated from path parameter)
     private String name; // Optional - update if provided
     private String code; // Optional - update if provided
     private DepartmentType departmentType; // Optional - update if provided
