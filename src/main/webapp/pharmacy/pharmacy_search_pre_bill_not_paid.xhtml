@@ -9,8 +9,12 @@
 
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
+            <!-- This page shows its own growls (errors stay until closed); skip the template growl so messages do not show twice -->
+            <ui:param name="hideTemplateGrowl" value="true" />
             <ui:define name="content">
                 <h:form>
+                    <p:growl id="panelError" sticky="true" severity="error,fatal" showDetail="false" />
+                    <p:growl id="panelInfo" life="6000" severity="info,warn" showDetail="false" />
                     <p:panel rendered="#{!searchController.printPreview}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100">
@@ -100,9 +104,6 @@
                             selectionRowMode="add"
                             selectionMode="multiple"
                             styleClass="table-striped p-datatable-sm">
-                            <p:ajax event="rowSelectCheckbox"   update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
-                            <p:ajax event="rowUnselectCheckbox" update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
-                            <p:ajax event="toggleSelect"        update=":#{p:resolveFirstComponentWithId('btnAddToStock', view).clientId}" />
                             <p:column selectionBox="true" width="3em" styleClass="text-center"></p:column>
 
                             <p:column headerText="Pre Bill No">
