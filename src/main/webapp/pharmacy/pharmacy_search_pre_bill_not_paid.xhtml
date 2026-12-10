@@ -15,7 +15,9 @@
                 <h:form>
                     <p:growl id="panelError" sticky="true" severity="error,fatal" showDetail="false" />
                     <p:growl id="panelInfo" life="6000" severity="info,warn" showDetail="false" />
-                    <p:panel rendered="#{!searchController.printPreview}">
+                    <!-- Hidden, not unrendered, while the preview shows: JSF skips the buttons of an unrendered panel,
+                         so a stale tab's Add To Stock click would do nothing and show another tab's preview. -->
+                    <p:panel style="#{searchController.printPreview ? 'display:none' : ''}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100">
                                 <div class="d-flex align-items-center gap-2">
