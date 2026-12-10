@@ -229,7 +229,7 @@
 
                 </h:panelGroup>
 
-                <h:panelGroup rendered="#{cc.attrs.bill.discount lt 1}" >
+                <h:panelGroup rendered="#{not (cc.attrs.bill.discount gt 0)}" >
                     <tr>
                         <td>
                             <h:outputLabel style="font-weight: bolder" value="Total" ></h:outputLabel>
@@ -254,7 +254,7 @@
 
                 </h:panelGroup>
 
-                <h:panelGroup rendered="#{cc.attrs.bill.discount gt 1}" >
+                <h:panelGroup rendered="#{cc.attrs.bill.discount gt 0}" >
 
                     <tr>
                         <td>
