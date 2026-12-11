@@ -390,7 +390,14 @@ public class StoreTransferIssueController implements Serializable {
         }
     }
 
+    static final String ALREADY_SAVED_MESSAGE = "This issue is already saved.";
+
     private void settleLocked() {
+        // Hardening, tracked under #26854.
+        if (issuedBill != null && issuedBill.getId() != null) {
+            JsfUtil.addErrorMessage(ALREADY_SAVED_MESSAGE);
+            return;
+        }
         if (refuseIfRequestCancelled()) {
             return;
         }

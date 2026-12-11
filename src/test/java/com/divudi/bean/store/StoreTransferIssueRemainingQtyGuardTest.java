@@ -365,4 +365,24 @@ class StoreTransferIssueRemainingQtyGuardTest {
         assertTrue(facade.edited.isEmpty());
         assertTrue(canTakeLock(11L));
     }
+
+    @Test
+    void settleGuardSavedPage() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(12L);
+        facade.store.put(12L, req);
+        FakeCalculation calc = new FakeCalculation();
+        UserStockContainer mine = containerWithOneStock(12L);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(1201L, 5)), calc, mine);
+        BilledBill saved = new BilledBill();
+        saved.setId(99L);
+        inject(c, "issuedBill", saved);
+
+        // No store bean is injected: any stock call would throw.
+        c.settle();
+        assertTrue(faces.messages.toString().contains("This issue is already saved."));
+        assertTrue(facade.edited.isEmpty());
+        assertFalse(mine.isRetired());
+        assertTrue(canTakeLock(12L));
+    }
 }
