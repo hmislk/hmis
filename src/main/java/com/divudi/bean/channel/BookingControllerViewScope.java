@@ -661,9 +661,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
-        if (isDefaultCashForCancelAndRefund()) {
-            // The hospital pays the money back in cash (#26833)
-            cancelPaymentMethod = allowedOrNull(PaymentMethod.Cash, true);
+        if (isDefaultCashForCancelAndRefund() && allowedOrNull(PaymentMethod.Cash, true) != null) {
+            // The hospital pays the money back in cash (#26833). Without Cash, the paid method stays the default.
+            cancelPaymentMethod = PaymentMethod.Cash;
             return;
         }
         cancelPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), true);
@@ -691,9 +691,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
-        if (isDefaultCashForCancelAndRefund()) {
-            // The hospital pays the money back in cash (#26833)
-            refundPaymentMethod = allowedOrNull(PaymentMethod.Cash, false);
+        if (isDefaultCashForCancelAndRefund() && allowedOrNull(PaymentMethod.Cash, false) != null) {
+            // The hospital pays the money back in cash (#26833). Without Cash, the paid method stays the default.
+            refundPaymentMethod = PaymentMethod.Cash;
             return;
         }
         // On Call and the methods the code cannot reverse are not defaults: the cashier chooses

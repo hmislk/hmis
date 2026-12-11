@@ -115,7 +115,7 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Channel - Default Cash as Cancellation and Refund Payment Method` | Boolean | `false` | Manage Booking (by date). When `true`, the Cancel tab and the Refund tab open with Cash selected, also for a booking paid with Multiple Payment Methods. The cashier can select another method. When `false`, they open with the method the booking was paid with. Agent, online and credit bookings keep their own default. See issue #26833. |
+| `Channel - Default Cash as Cancellation and Refund Payment Method` | Boolean | `false` | Manage Booking (by date). When `true`, the Cancel tab and the Refund tab open with Cash selected, also for a booking paid with Multiple Payment Methods. The cashier can select another method. If Cash is not available for channelling, the paid method stays the default. When `false`, they open with the method the booking was paid with. Agent, online and credit bookings keep their own default. See issue #26833. |
 
 ## OPD Doctor Payment Voucher
 
