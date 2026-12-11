@@ -3,6 +3,7 @@ package com.divudi.core.data;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.cashTransaction.Denomination;
 import com.divudi.core.entity.cashTransaction.DenominationTransaction;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -118,6 +119,28 @@ class ShiftHandoverReceiptTest {
         assertFalse(receipt.isCarriedForwardMoreThanCashInHand());
         receipt.setCashCarriedForward(901.0);
         assertTrue(receipt.isCarriedForwardMoreThanCashInHand());
+    }
+
+    @Test
+    void recalculatingReplacesStaleDenominationValuesAndKeepsABlankCountAsNotEntered() {
+        Denomination note = new Denomination();
+        note.setDenominationValue(100.0);
+        DenominationTransaction count = new DenominationTransaction();
+        count.setDenomination(note);
+        count.setPaymentMethod(PaymentMethod.Cash);
+        count.setDenominationQty(5L);
+        count.setDenominationValue(1000.0);
+        ReportTemplateRowBundle bundle = new ReportTemplateRowBundle();
+        bundle.setDenominationTransactions(new ArrayList<>(Collections.singletonList(count)));
+        bundle.setShiftHandoverReceipt(sampleReceipt());
+
+        bundle.calculateTotalHandoverByDenominationQuantities();
+        assertEquals(500.0, bundle.getShiftHandoverReceipt().getActualCash(), 0.001);
+
+        count.setDenominationQty(null);
+        bundle.calculateTotalHandoverByDenominationQuantities();
+        assertNull(bundle.getShiftHandoverReceipt().getActualCash());
+        assertEquals("Not Entered", bundle.getShiftHandoverReceipt().getDifferenceStatus());
     }
 
     @Test

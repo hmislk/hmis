@@ -209,7 +209,8 @@
                                 <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.differenceStatus.toUpperCase()}" />
                             </td>
                             <td style="text-align: right;">
-                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.differenceAmount}">
+                                <h:outputText value="#{cc.attrs.bundle.shiftHandoverReceipt.differenceAmount}"
+                                              rendered="#{cc.attrs.bundle.shiftHandoverReceipt.actualCash ne null}">
                                     <f:convertNumber pattern="#,##0.00" />
                                 </h:outputText>
                             </td>
@@ -224,7 +225,7 @@
                                 </td>
                             </tr>
                         </h:panelGroup>
-                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null}">
+                        <h:panelGroup rendered="#{cc.attrs.bundle.shiftHandoverReceipt.cashCarriedForward ne null and cc.attrs.bundle.shiftHandoverReceipt.actualCash ne null}">
                             <tr style="font-weight: bold;">
                                 <td>NET CASH IN HAND</td>
                                 <td style="text-align: right;">

@@ -6920,14 +6920,14 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Error - Null Bundle");
             return null;
         }
+        // Pressing Enter submits without the blur event, so work the denomination
+        // values out again from the submitted counts. This also refreshes the
+        // receipt's actual cash, which stays null when no cash was typed.
+        bundle.calculateTotalHandoverByDenominationQuantities();
         ShiftHandoverReceipt handoverReceipt = bundle.getShiftHandoverReceipt();
-        if (handoverReceipt != null) {
-            Double enteredCash = ShiftHandoverReceipt.sumEnteredCash(bundle.getDenominationTransactions());
-            handoverReceipt.setActualCash(enteredCash == null ? 0.0 : enteredCash);
-            if (handoverReceipt.isCarriedForwardMoreThanCashInHand()) {
-                JsfUtil.addErrorMessage("Cash Left for Next Cashier cannot be more than the cash in hand.");
-                return null;
-            }
+        if (handoverReceipt != null && handoverReceipt.isCarriedForwardMoreThanCashInHand()) {
+            JsfUtil.addErrorMessage("Cash Left for Next Cashier cannot be more than the cash in hand.");
+            return null;
         }
 
         bundle.setFromUser(sessionController.getLoggedUser());
