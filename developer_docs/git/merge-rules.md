@@ -13,8 +13,8 @@ Dev-hub team sessions (the user's own Claude sessions) may open a PR without ask
 8. The PR author merges. A reviewer merges only after the author posts "MERGE YOURS <PR>" on the hub. Before `gh pr merge`, the member who merges posts "#<PR> MERGING" on the hub, so two sessions do not merge the same PR at the same time.
    - The author may not be a hub member (an outside developer). Then the member who posted the E2E PASS on the head merges. If no e2e is needed, the member who posted the REV OK merges.
    - Before the merge, that member posts "#<PR> MERGING in 10 min" on the hub and waits 10 minutes. The member merges only if no member objects.
-   - The full gate still applies. The REV OK need not come from another member than the merger. The REV OK and the E2E PASS must both be on the head sha. CI is green, CodeRabbit is on the head sha or `CR skipped`, and 0 threads are open.
-   - A PR that changes money, clinical meaning, a flow or a design needs the user's OK first, recorded on the hub or the PR.
+   - The full gate still applies, rule 5 too (merge with `--match-head-commit`). The author is not a member, so any member may give the REV OK, and that member may also merge. The REV OK and the E2E PASS must both be on the head sha. CI is green, CodeRabbit is on the head sha or `CR skipped`, and 0 threads are open.
+   - A PR that changes money, clinical meaning, a flow or a design needs the user's OK first (see CLAUDE.md, "Discuss with the user only").
    - After the merge, the merger writes one short comment to the author on the PR and closes the hub task.
 9. The PR body has a `Production steps` section. It gives each step production needs after the deploy (config option key and value, migration, restart, data step), or says `none`. A PR without the section is not ready to merge.
 If the author is not sure the fix is right, two members must e2e-test it before merge (the author plus one other, on a different machine/app) and record both results on the PR. Minor changes need only the REV OK.
