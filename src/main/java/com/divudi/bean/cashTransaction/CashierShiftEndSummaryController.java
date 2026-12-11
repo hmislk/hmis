@@ -398,10 +398,11 @@ public class CashierShiftEndSummaryController implements Serializable {
     /**
      * Pharmacy sales, including sale-for-cashier bills settled at the cashier,
      * with their cancellations and refunds. Based on the bill types of the
-     * Cashier Summary report (SearchController#generateMyCashierSummary), plus
-     * the cancellation and refund of "sale without stock" so every counted
-     * sale type also has its reversals. Purchases, GRNs, donations, orders and
-     * credit company payments are not income and are left out.
+     * Cashier Summary reports (SearchController), with every sale type that
+     * takes a payment (including sale without stock) and every reversal of
+     * those sales (cancellations, refunds, and the cancellation of a refund).
+     * Purchases, GRNs, donations, orders and credit company payments are not
+     * income and are left out.
      */
     private List<BillTypeAtomic> pharmacyIncomeBillTypes() {
         return new ArrayList<>(Arrays.asList(
@@ -410,10 +411,13 @@ public class CashierShiftEndSummaryController implements Serializable {
                 BillTypeAtomic.PHARMACY_RETAIL_SALE_PREBILL_SETTLED_AT_CASHIER,
                 BillTypeAtomic.PHARMACY_WHOLESALE,
                 BillTypeAtomic.PHARMACY_SALE_WITHOUT_STOCK,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_WITHOUT_STOCKS,
                 // Cancellations
                 BillTypeAtomic.PHARMACY_RETAIL_SALE_CANCELLED,
                 BillTypeAtomic.PHARMACY_WHOLESALE_CANCELLED,
                 BillTypeAtomic.PHARMACY_SALE_WITHOUT_STOCK_CANCELLED,
+                // A cancelled refund gives the money back to income.
+                BillTypeAtomic.PHARMACY_RETURN_ITEMS_AND_PAYMENTS_CANCELLATION,
                 // Refunds
                 BillTypeAtomic.PHARMACY_RETAIL_SALE_REFUND,
                 BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_AND_PAYMENTS,
