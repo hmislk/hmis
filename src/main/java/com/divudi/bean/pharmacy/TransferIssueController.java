@@ -165,8 +165,7 @@ public class TransferIssueController implements Serializable {
         if (userStockContainer == null || userStockController == null) {
             return;
         }
-        userStockController.releaseUserStockContainer(userStockContainer,
-                getSessionController().getLoggedUser(), "Transfer request cancelled");
+        userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
         userStockContainer = null;
     }
 
@@ -956,9 +955,8 @@ public class TransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
-        // Saves only the issued bill. Hardening, tracked under #26852.
+        // Hardening, tracked under #26852: the request bill is not saved here.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getIssuedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());

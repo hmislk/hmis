@@ -146,9 +146,8 @@ public class StoreTransferIssueController implements Serializable {
             return false;
         }
         JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
-        if (userStockContainer != null && userStockController != null) {
-            userStockController.releaseUserStockContainer(userStockContainer,
-                    getSessionController().getLoggedUser(), "Transfer request cancelled");
+        if (userStockController != null) {
+            userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
             userStockContainer = null;
         }
         return true;
@@ -390,7 +389,7 @@ public class StoreTransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
-        // Saves only the issued bill. Hardening, tracked under #26852.
+        // Hardening, tracked under #26852: the request bill is not saved here.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());

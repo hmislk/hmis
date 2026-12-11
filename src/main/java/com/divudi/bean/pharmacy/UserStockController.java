@@ -143,6 +143,14 @@ public class UserStockController implements Serializable {
         }
     }
 
+    /**
+     * Releases the reservations of one container after a cancelled transfer
+     * request is refused (#26852). Null-safe; other containers are not touched.
+     */
+    public void releaseForRefusedRequest(UserStockContainer userStockContainer, WebUser webUser) {
+        releaseUserStockContainer(userStockContainer, webUser, "Transfer request cancelled");
+    }
+
     public UserStockContainer saveUserStockContainer(UserStockContainer userStockContainer, WebUser webUser) {
         if (userStockContainer.getId() == null) {
             retiredAllUserStockContainer(webUser);

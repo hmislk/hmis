@@ -653,9 +653,22 @@ public class TransferIssueForRequestsController implements Serializable {
         return requestedBill;
     }
 
+    /**
+     * Adds the issued bill to the in-memory forward list of the request. The list is the
+     * inverse side, so nothing is saved here. Hardening, tracked under #26852: the request
+     * bill is not saved by settle.
+     */
+    void linkIssuedBillToRequest() {
+        getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
+    }
+
     private boolean refuseIfRequestCancelled(Bill req) {
         if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), req)) {
             JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            if (userStockController != null) {
+                userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
+                userStockContainer = null;
+            }
             return true;
         }
         return false;
@@ -1250,8 +1263,7 @@ public class TransferIssueForRequestsController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
-        getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
+        linkIssuedBillToRequest();
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
