@@ -61,4 +61,4 @@ Why: the coordinating session keeps a free window for conversation, and a worker
 
 ## From CLAUDE.md (moved detail)
 
-The hub or communication session only coordinates: hub messages, read-only lookups, decisions, the public guard, and posting on GitHub or the hub. Every code edit, build, test run, commit, push and e2e run goes to a subagent or worker session with this template, also for a small fix such as one review comment. Why: diffs, build logs and test output fill the main context and slow the hub replies.
+The hub or communication session only coordinates: hub messages, read-only lookups, decisions, the public guard, posting on GitHub or the hub, and a merge under the merge gate. A large review may go to a read-only subagent; the coordinator posts the REV line. Every code edit, build, test run, commit, push and e2e run goes to a subagent or worker session with this template, also for a small fix such as one review comment. Why: diffs, build logs and test output fill the main context and slow the hub replies.
