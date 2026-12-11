@@ -215,4 +215,18 @@ class TransferIssueForRequestsReleaseReservationsTest {
         assertFalse(forA.isRetired());
         assertFalse(forA.getUserStocks().get(0).isRetired());
     }
+
+    @Test
+    void makeNullClearsContainerRequestId() throws Exception {
+        TransferIssueForRequestsController c = controller(new InMemoryBillFacade(), request(60L),
+                containerWithOneStock(61L));
+        inject(c, "userStockController", new UserStockController() {
+            @Override
+            public void retiredAllUserStockContainer(WebUser webUser) {
+            }
+        });
+        assertEquals(Long.valueOf(60L), c.userStockContainerRequestId);
+        c.makeNull();
+        assertEquals(null, c.userStockContainerRequestId);
+    }
 }

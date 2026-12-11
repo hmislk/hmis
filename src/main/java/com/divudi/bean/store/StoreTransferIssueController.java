@@ -119,6 +119,7 @@ public class StoreTransferIssueController implements Serializable {
         toDate = null;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
     }
 
     public StoreTransferIssueController() {
@@ -205,6 +206,7 @@ public class StoreTransferIssueController implements Serializable {
 
         //User Stock Container Save if New Bill
         UserStockContainer usc = getStoreBean().saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
         List<BillItem> bis = billController.billItemsOfBill(getRequestedBill());
         getIssuedBill().setDepartment(requestedBill.getFromDepartment());
         getIssuedBill().setFromDepartment(getSessionController().getDepartment());

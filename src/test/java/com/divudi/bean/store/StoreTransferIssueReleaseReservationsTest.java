@@ -1,9 +1,11 @@
 package com.divudi.bean.store;
 
 import com.divudi.bean.RecordingFacesContext;
+import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.pharmacy.UserStockController;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.UserStock;
@@ -166,5 +168,62 @@ class StoreTransferIssueReleaseReservationsTest {
 
         assertFalse(forA.isRetired());
         assertFalse(forA.getUserStocks().get(0).isRetired());
+    }
+
+    private static StoreTransferIssueController realPathController(InMemoryBillFacade facade) throws Exception {
+        SessionController sc = new SessionController();
+        sc.setLoggedUser(new WebUser());
+        StoreTransferIssueController c = new StoreTransferIssueController();
+        inject(c, "billFacade", facade);
+        inject(c, "sessionController", sc);
+        inject(c, "userStockController", new UserStockController() {
+            @Override
+            public void retiredAllUserStockContainer(WebUser webUser) {
+            }
+        });
+        inject(c, "storeBean", new StoreBean() {
+            @Override
+            public void retiredAllUserStockContainer(WebUser webUser) {
+            }
+
+            @Override
+            public UserStockContainer saveUserStockContainer(UserStockContainer container, WebUser webUser) {
+                return container;
+            }
+        });
+        inject(c, "billController", new BillController() {
+            @Override
+            public List<BillItem> billItemsOfBill(Bill bill) {
+                return new ArrayList<>();
+            }
+        });
+        return c;
+    }
+
+    @Test
+    void realPathSetRequestedBillThenOpenReleasesCancelledRequestReservations() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill dbCopy = request(40L);
+        dbCopy.setCancelled(true);
+        facade.store.put(40L, dbCopy);
+
+        StoreTransferIssueController c = realPathController(facade);
+        c.setRequestedBill(request(40L));
+        UserStockContainer made = c.getUserStockContainer();
+        assertFalse(made.isRetired());
+
+        assertEquals("", c.navigateToStoreIssueForRequests());
+        assertTrue(made.isRetired());
+    }
+
+    @Test
+    void makeNullClearsContainerRequestId() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        StoreTransferIssueController c = realPathController(facade);
+        inject(c, "userStockContainerRequestId", 41L);
+        c.makeNull();
+        Field f = StoreTransferIssueController.class.getDeclaredField("userStockContainerRequestId");
+        f.setAccessible(true);
+        assertEquals(null, f.get(c));
     }
 }

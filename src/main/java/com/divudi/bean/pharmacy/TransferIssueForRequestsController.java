@@ -236,6 +236,7 @@ public class TransferIssueForRequestsController implements Serializable {
         draftMode = false;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
         selectedBillItem = null;
     }
 
@@ -291,6 +292,7 @@ public class TransferIssueForRequestsController implements Serializable {
     public void generateBillComponent(Bill requestedBill) {
         // Save the user stock container if this is a new bill
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
 
         List<BillItem> billItemsOfRequest = billController.billItemsOfBill(requestedBill);
 
@@ -583,6 +585,7 @@ public class TransferIssueForRequestsController implements Serializable {
         // Release UserStock locks — stock is not yet committed
         userStockController.retiredAllUserStockContainer(sessionController.getLoggedUser());
         userStockContainer = null;
+        userStockContainerRequestId = null;
 
         draftMode = true;
         JsfUtil.addSuccessMessage("Issue draft saved successfully.");

@@ -306,6 +306,7 @@ public class TransferIssueController implements Serializable {
         toDate = null;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
         tmpStock = null;
         selectedBillItem = null;
     }
@@ -375,6 +376,7 @@ public class TransferIssueController implements Serializable {
     public void generateBillComponent() {
         // Save the user stock container if this is a new bill
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
 
         List<BillItem> billItemsOfRequest = billController.billItemsOfBill(getRequestedBill());
 
@@ -521,6 +523,7 @@ public class TransferIssueController implements Serializable {
 
     public void generateBillComponentsForIssueBillFromGrn(Bill grn) {
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = null; // not made for a transfer request
 
         List<BillItem> grnBillItems = billController.billItemsOfBill(grn);
         getIssuedBill().setDepartment(null);
