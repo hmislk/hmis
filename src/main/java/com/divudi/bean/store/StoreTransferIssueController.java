@@ -24,6 +24,7 @@ import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.entity.pharmacy.UserStock;
 import com.divudi.core.entity.pharmacy.UserStockContainer;
 import com.divudi.core.entity.pharmacy.Vmp;
+import com.divudi.core.entity.pharmacy.Ampp;
 import com.divudi.core.entity.pharmacy.Vmpp;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -98,12 +99,10 @@ public class StoreTransferIssueController implements Serializable {
 
     public void remove(BillItem billItem) {
         if (billItem.getTransUserStock() != null) {
-            if (billItem.getTransUserStock().isRetired()) {
-                JsfUtil.addErrorMessage("This Item Already removed");
-                return;
+            // Hardening, tracked under #26854.
+            if (!billItem.getTransUserStock().isRetired()) {
+                userStockController.removeUserStock(billItem.getTransUserStock(), getSessionController().getLoggedUser());
             }
-
-            userStockController.removeUserStock(billItem.getTransUserStock(), getSessionController().getLoggedUser());
         }
 
         getBillItems().remove(billItem.getSearialNo());
@@ -230,10 +229,11 @@ public class StoreTransferIssueController implements Serializable {
         Map<BillItem, Double> issuing = new LinkedHashMap<>();
         for (BillItem i : getBillItems()) {
             BillItem ref = i.getReferanceBillItem();
-            if (ref == null || i.getQty() <= 0) {
+            double qty = issueQtyOf(i);
+            if (ref == null || qty <= 0) {
                 continue;
             }
-            issuing.merge(ref, i.getQty(), Double::sum);
+            issuing.merge(ref, qty, Double::sum);
         }
         for (Map.Entry<BillItem, Double> e : issuing.entrySet()) {
             if (e.getValue() > remainingQtyOf(e.getKey()) + REMAINING_TOLERANCE) {
@@ -244,6 +244,18 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     private static final double REMAINING_TOLERANCE = 0.001;
+
+    /**
+     * Hardening, tracked under #26854. Quantity used for the remaining-quantity check.
+     */
+    static double issueQtyOf(BillItem row) {
+        double qty = Math.abs(row.getPharmaceuticalBillItem().getQty());
+        if ((row.getItem() instanceof Ampp || row.getItem() instanceof Vmpp)
+                && row.getItem().getDblValue() > 0) {
+            qty = qty / row.getItem().getDblValue();
+        }
+        return qty;
+    }
 
     static final String CANCELLED_REQUEST_MESSAGE = "This transfer request has been cancelled and cannot be issued.";
 
@@ -518,7 +530,7 @@ public class StoreTransferIssueController implements Serializable {
         Bill b = getBillFacade().find(getIssuedBill().getId());
 
         // Hardening, tracked under #26854.
-        markRequestFullyIssuedIfDone();
+        markRequestFullyIssuedSafely();
 
         getStoreBean().retiredAllUserStockContainer(getSessionController().getLoggedUser());
 
@@ -527,6 +539,19 @@ public class StoreTransferIssueController implements Serializable {
 
         printPreview = true;
 
+    }
+
+    /**
+     * Hardening, tracked under #26854. Failure of this update is logged and shown.
+     */
+    void markRequestFullyIssuedSafely() {
+        try {
+            markRequestFullyIssuedIfDone();
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(StoreTransferIssueController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Request completion update failed", e);
+            JsfUtil.addErrorMessage("The issue is saved, but the request status was not updated.");
+        }
     }
 
     /**

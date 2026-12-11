@@ -1537,6 +1537,24 @@ public class StoreBillSearch implements Serializable {
         }
     }
 
+    /**
+     * Hardening, tracked under #26854. Clears the fully-issued fields of the request after a cancel.
+     */
+    void clearFullyIssuedOnRequest(Bill issue) {
+        Bill request = issue != null ? issue.getReferenceBill() : null;
+        if (request == null || request.getId() == null) {
+            return;
+        }
+        Bill fresh = getBillFacade().findWithoutCache(request.getId());
+        if (fresh == null || !fresh.isFullyIssued()) {
+            return;
+        }
+        fresh.setFullyIssued(false);
+        fresh.setFullyIssuedAt(null);
+        fresh.setFullyIssuedBy(null);
+        getBillFacade().edit(fresh);
+    }
+
     public void pharmacyTransferIssueCancel() {
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
@@ -1554,6 +1572,7 @@ public class StoreBillSearch implements Serializable {
             getBill().setCancelled(true);
             getBill().setCancelledBill(cb);
             getBillFacade().edit(getBill());
+            clearFullyIssuedOnRequest(getBill());
 
 //            getBill().getBackwardReferenceBill().setForwardReferenceBill(null);
 //            getBillFacade().edit(getBill().getBackwardReferenceBill());

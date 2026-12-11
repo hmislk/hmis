@@ -323,8 +323,8 @@ class StoreTransferIssueRemainingQtyGuardTest {
             }
         });
         holder.start();
-        assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS));
         try {
+            assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS));
             c.settle();
         } finally {
             done.countDown();
@@ -384,5 +384,73 @@ class StoreTransferIssueRemainingQtyGuardTest {
         assertTrue(facade.edited.isEmpty());
         assertFalse(mine.isRetired());
         assertTrue(canTakeLock(12L));
+    }
+
+    private static BillItem pageRow(BillItem reqLine, double qty) {
+        BillItem page = new BillItem();
+        page.setItem(reqLine.getItem());
+        page.setReferanceBillItem(reqLine);
+        page.setQty(1.0);
+        page.getPharmaceuticalBillItem().setQty(qty);
+        return page;
+    }
+
+    @Test
+    void pageEditedQuantityIsChecked() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(13L);
+        facade.store.put(13L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(1301L, 2.0);
+        BillItem reqLine = line(1301L, 4);
+        UserStockContainer mine = containerWithOneStock(13L);
+        StoreTransferIssueController c = controller(facade, req, List.of(reqLine), calc, mine);
+        BillItem row = pageRow(reqLine, 3);
+        c.getBillItems().add(row);
+
+        assertEquals("Item1301", c.firstOverIssuedItem());
+        c.settle();
+        assertTrue(faces.messages.toString().contains("more than the remaining quantity"));
+        assertTrue(facade.edited.isEmpty());
+        assertTrue(mine.isRetired());
+
+        row.getPharmaceuticalBillItem().setQty(2);
+        assertNull(c.firstOverIssuedItem());
+    }
+
+    @Test
+    void removeRetiredRowTest() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(14L);
+        StoreTransferIssueController c = controller(facade, req, List.of(), new FakeCalculation(),
+                containerWithOneStock(14L));
+        BillItem row = new BillItem();
+        UserStock us = new UserStock();
+        us.setRetired(true);
+        row.setTransUserStock(us);
+        c.getBillItems().add(row);
+
+        c.remove(row);
+        assertTrue(c.getBillItems().isEmpty());
+        assertTrue(faces.messages.isEmpty());
+    }
+
+    @Test
+    void markRequestFullyIssuedSafelyTest() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade() {
+            @Override
+            public void edit(Bill entity) {
+                throw new IllegalStateException("fail");
+            }
+        };
+        BilledBill req = request(15L);
+        facade.store.put(15L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(1501L, 4.0);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(1501L, 4)), calc,
+                containerWithOneStock(15L));
+
+        c.markRequestFullyIssuedSafely();
+        assertTrue(faces.messages.toString().contains("request status was not updated"));
     }
 }
