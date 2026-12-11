@@ -148,6 +148,7 @@ import com.itextpdf.html2pdf.ConverterProperties;
 import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfWriter;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import com.lowagie.text.Document;
@@ -298,6 +299,12 @@ public class InwardReportController implements Serializable {
     private Category category;
     private List<RoomCategory> roomCategories;
     private boolean withProfessionalFee;
+    // Filters used for the current IP income bundle, so labels and exports match its rows
+    private String ipIncomeAppliedVisitType;
+    private String ipIncomeAppliedPaymentType;
+    private boolean ipIncomeAppliedWithProfessionalFee;
+    private String ipIncomeAppliedAdmissionTypesLabel;
+    private String ipIncomeAppliedRoomCategoriesLabel;
     private double ipIncomeTotalSponsorPay;
     private double ipIncomeTotalPatientPay;
     private ReportTemplateRowBundle bundle;
@@ -1146,6 +1153,33 @@ public class InwardReportController implements Serializable {
             return;
         }
         bundle = generateIpIncomeCategoryWiseReport();
+        ipIncomeAppliedVisitType = visitType;
+        ipIncomeAppliedPaymentType = paymentType;
+        ipIncomeAppliedWithProfessionalFee = withProfessionalFee;
+        ipIncomeAppliedAdmissionTypesLabel = joinNames(admissionTypes, AdmissionType::getName);
+        ipIncomeAppliedRoomCategoriesLabel = joinNames(roomCategories, RoomCategory::getName);
+    }
+
+    private static <T> String joinNames(List<T> list, java.util.function.Function<T, String> nameOf) {
+        if (list == null || list.isEmpty()) {
+            return "All";
+        }
+        return list.stream()
+                .filter(Objects::nonNull)
+                .map(nameOf)
+                .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * True when the current bundle was built as a detail report. Read from the
+     * bundle, not from the editable report type filter.
+     */
+    public boolean isIpIncomeDetailBundle() {
+        return bundle != null && "ip_income_category_wise_detail".equals(bundle.getBundleType());
+    }
+
+    public boolean isIpIncomeSummaryBundle() {
+        return bundle != null && "ip_income_category_wise_summary".equals(bundle.getBundleType());
     }
 
     public ReportTemplateRowBundle generateIpIncomeCategoryWiseReport() {
@@ -1162,11 +1196,11 @@ public class InwardReportController implements Serializable {
             btasIP.addAll(ipIncomeChargeableBillTypes());
         }
         if ("OP".equals(visitType)) {
-            btasOP.addAll(BillTypeAtomic.findByServiceType(ServiceType.OPD));
+            btasOP.addAll(ipIncomeOpdBillTypes());
         }
         if ("Any".equals(visitType)) {
             btasIP.addAll(ipIncomeChargeableBillTypes());
-            btasOP.addAll(BillTypeAtomic.findByServiceType(ServiceType.OPD));
+            btasOP.addAll(ipIncomeOpdBillTypes());
 
         }
 
@@ -1236,6 +1270,17 @@ public class InwardReportController implements Serializable {
             = " and (b.billTypeAtomic <> :retCancel or b.patientEncounter is not null) ";
 
     /**
+     * A batch cancellation of an OPD prebill batch reverses the prebills. A
+     * collected prebill points to its cashier collection bill, which the report
+     * counts, so the reversal nets it off. An uncollected prebill has no
+     * collection bill and is not counted, so its reversal is left out too.
+     * Otherwise it shows as negative income.
+     */
+    private static final String OPD_INCOME_SKIP_UNCOLLECTED_PREBILL_REVERSAL
+            = " and (origB is null or b.billTypeAtomic not in :batchCancelTypes"
+            + " or origB.billTypeAtomic not in :preBillTypes or origB.referenceBill is not null) ";
+
+    /**
      * Inward bills that are actually charged to a BHT. Requests, drafts,
      * acceptances, theatre store transfers and ward consumption bills share
      * ServiceType.INWARD_SERVICE but are not income, and counting them
@@ -1256,6 +1301,29 @@ public class InwardReportController implements Serializable {
         ));
         btas.addAll(inwardBeanController.getInwardMedicineBillTypes());
         return btas;
+    }
+
+    /**
+     * OPD bills that carry the service income, one bill per service (#25996).
+     * Every ServiceType.OPD bill type was used before. That counted the cashier
+     * flow twice: the "to collect payment at cashier" bill and the cashier
+     * collection bill hold the same items. A batch cancellation then took off
+     * only one copy. Batch bills hold no items, and credit settlement bills
+     * pay for bills that are already counted, so neither is listed here.
+     */
+    private List<BillTypeAtomic> ipIncomeOpdBillTypes() {
+        return new ArrayList<>(Arrays.asList(
+                BillTypeAtomic.OPD_BILL_WITH_PAYMENT,
+                BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER,
+                BillTypeAtomic.OPD_BILL_CANCELLATION,
+                BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION,
+                BillTypeAtomic.OPD_BILL_REFUND,
+                BillTypeAtomic.PACKAGE_OPD_BILL_WITH_PAYMENT,
+                BillTypeAtomic.PACKAGE_OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER,
+                BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION,
+                BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION,
+                BillTypeAtomic.PACKAGE_OPD_BILL_REFUND
+        ));
     }
 
     private List<IpIncomeCategoryWiseRowDTO> findIpIncomeCategoryWiseRowsSingleQuery(List<BillTypeAtomic> btasOP, List<BillTypeAtomic> btasIP) {
@@ -1279,6 +1347,7 @@ public class InwardReportController implements Serializable {
                 + " left join bi.item i"
                 + " left join i.category c"
                 + " left join b.patientEncounter pe"
+                + " left join b.referenceBill origB"
                 + " left join bi.referanceBillItem refBi"
                 + " left join refBi.item refI"
                 + " left join refI.category refC"
@@ -1342,6 +1411,16 @@ public class InwardReportController implements Serializable {
                     m.put("pmAny", "Credit".equals(paymentType) ? creditPaymentMethods : nonCreditPaymentMethods);
                 }
                 break;
+        }
+
+        if (btasOP != null && !btasOP.isEmpty() && !"IP".equals(visitType)) {
+            jpql.append(OPD_INCOME_SKIP_UNCOLLECTED_PREBILL_REVERSAL);
+            m.put("batchCancelTypes", Arrays.asList(
+                    BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION,
+                    BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
+            m.put("preBillTypes", Arrays.asList(
+                    BillTypeAtomic.OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER,
+                    BillTypeAtomic.PACKAGE_OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER));
         }
 
         if (department != null) {
@@ -8139,7 +8218,7 @@ public class InwardReportController implements Serializable {
                 i41.setCellValue("Report Type");
                 i41.setCellStyle(infoLabelStyle);
                 Cell i42 = info4.createCell(1);
-                i42.setCellValue(reportType != null ? reportType : "");
+                i42.setCellValue(getIpIncomeReportTypeLabel());
                 i42.setCellStyle(infoValueStyle);
 
                 rowNum++;
@@ -8414,8 +8493,9 @@ public class InwardReportController implements Serializable {
         ExternalContext externalContext = context.getExternalContext();
         HttpServletResponse response = (HttpServletResponse) externalContext.getResponse();
 
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM yyyy");
-        SimpleDateFormat sdt = new SimpleDateFormat("dd MMM yyyy HH:mm");
+        String longDateTimeFormat = sessionController.getApplicationPreference().getLongDateTimeFormat();
+        SimpleDateFormat sdt = new SimpleDateFormat(longDateTimeFormat != null && !longDateTimeFormat.trim().isEmpty()
+                ? longDateTimeFormat : "dd MMM yyyy HH:mm");
         String dates = CommonFunctions.dateRangeForFileName(
                 fromDate, toDate,
                 sessionController.getApplicationPreference().getLongDateFormat());
@@ -8431,6 +8511,11 @@ public class InwardReportController implements Serializable {
             try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
                 Document document = new Document(com.lowagie.text.PageSize.A4.rotate(), 18, 18, 24, 18);
                 com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
+                com.lowagie.text.HeaderFooter pageFooter = new com.lowagie.text.HeaderFooter(
+                        new Phrase("Page ", FontFactory.getFont(FontFactory.HELVETICA, 8)), true);
+                pageFooter.setAlignment(Element.ALIGN_RIGHT);
+                pageFooter.setBorder(com.lowagie.text.Rectangle.NO_BORDER);
+                document.setFooter(pageFooter);
                 document.open();
 
                 String institutionName = sessionController.getInstitution() != null
@@ -8447,7 +8532,9 @@ public class InwardReportController implements Serializable {
                 p2.setAlignment(Element.ALIGN_CENTER);
                 document.add(p2);
 
-                Paragraph p3 = new Paragraph("Generated Date : " + sdf.format(new Date()),
+                Paragraph p3 = new Paragraph("Generated : " + sdt.format(new Date())
+                        + (sessionController.getLoggedUser() != null && sessionController.getLoggedUser().getWebUserPerson() != null
+                        ? "   |   By : " + sessionController.getLoggedUser().getWebUserPerson().getName() : ""),
                         FontFactory.getFont(FontFactory.HELVETICA, 10));
                 p3.setAlignment(Element.ALIGN_CENTER);
                 document.add(p3);
@@ -8469,9 +8556,13 @@ public class InwardReportController implements Serializable {
 
                 java.awt.Color totalBg = new java.awt.Color(255, 242, 204);
 
+                java.awt.Color categoryBg = new java.awt.Color(240, 247, 245);
+                com.lowagie.text.Font categoryFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8);
+                boolean detailReport = isIpIncomeDetailBundle();
+
                 String[] headers = {
                     "Group Name",
-                    "Qty",
+                    "Quantity",
                     "Base Price",
                     "Discount",
                     "Sponsor Discount",
@@ -8493,29 +8584,56 @@ public class InwardReportController implements Serializable {
                     cell.setPaddingRight(4f);
                     table.addCell(cell);
                 }
+                // Repeat the column headings on every page of a long report
+                table.setHeaderRows(1);
+
+                if (bundle.getReportTemplateRows().isEmpty()) {
+                    PdfPCell emptyCell = new PdfPCell(new Phrase("No records found", cellFont));
+                    emptyCell.setColspan(headers.length);
+                    emptyCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                    emptyCell.setPadding(6f);
+                    table.addCell(emptyCell);
+                }
 
                 for (ReportTemplateRow row : bundle.getReportTemplateRows()) {
                     String groupName = "";
-                    if (row.getCategory() != null && row.getItem() == null) {
+                    boolean categoryRow = row.getCategory() != null && row.getItem() == null;
+                    if (categoryRow) {
                         groupName = row.getCategory().getName();
                     } else if (row.getItem() != null) {
                         groupName = row.getItem().getName();
                     }
 
-                    addPdfCell(table, groupName, cellFont, Element.ALIGN_LEFT, null);
-                    addPdfCell(table, String.valueOf(row.getItemCount() != null ? row.getItemCount() : 0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemTotal() != null ? row.getItemTotal() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemDiscountAmount() != null ? row.getItemDiscountAmount() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemDiscount() != null ? row.getItemDiscount() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemHospitalFee() != null ? row.getItemHospitalFee() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getRowValueIn() != null ? row.getRowValueIn() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getRowValueOut() != null ? row.getRowValueOut() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemProfessionalFee() != null ? row.getItemProfessionalFee() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
-                    addPdfCell(table, String.format("%,.2f", row.getItemNetTotal() != null ? row.getItemNetTotal() : 0.0), cellFont, Element.ALIGN_RIGHT, null);
+                    // Detail report: category rows are sub-headings, items are indented under them
+                    boolean headingRow = detailReport && categoryRow;
+                    com.lowagie.text.Font rowFont = headingRow ? categoryFont : cellFont;
+                    java.awt.Color rowBg = headingRow ? categoryBg : null;
+
+                    PdfPCell nameCell = new PdfPCell(new Phrase(groupName != null ? groupName : "", rowFont));
+                    nameCell.setHorizontalAlignment(Element.ALIGN_LEFT);
+                    nameCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+                    nameCell.setPaddingTop(5f);
+                    nameCell.setPaddingBottom(5f);
+                    nameCell.setPaddingLeft(detailReport && !categoryRow ? 16f : 4f);
+                    nameCell.setPaddingRight(4f);
+                    if (rowBg != null) {
+                        nameCell.setBackgroundColor(rowBg);
+                    }
+                    table.addCell(nameCell);
+
+                    addPdfCell(table, String.format("%,d", row.getItemCount() != null ? row.getItemCount() : 0L), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemTotal() != null ? row.getItemTotal() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemDiscountAmount() != null ? row.getItemDiscountAmount() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemDiscount() != null ? row.getItemDiscount() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemHospitalFee() != null ? row.getItemHospitalFee() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getRowValueIn() != null ? row.getRowValueIn() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getRowValueOut() != null ? row.getRowValueOut() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemProfessionalFee() != null ? row.getItemProfessionalFee() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
+                    addPdfCell(table, String.format("%,.2f", row.getItemNetTotal() != null ? row.getItemNetTotal() : 0.0), rowFont, Element.ALIGN_RIGHT, rowBg);
                 }
 
                 addPdfCell(table, "Total", totalFont, Element.ALIGN_LEFT, totalBg);
-                addPdfCell(table, String.valueOf(bundle.getCount() != null ? bundle.getCount() : 0), totalFont, Element.ALIGN_RIGHT, totalBg);
+                addPdfCell(table, String.format("%,d", bundle.getCount() != null ? bundle.getCount() : 0L), totalFont, Element.ALIGN_RIGHT, totalBg);
                 addPdfCell(table, String.format("%,.2f", bundle.getGrossTotal() != null ? bundle.getGrossTotal() : 0.0), totalFont, Element.ALIGN_RIGHT, totalBg);
                 addPdfCell(table, String.format("%,.2f", bundle.getDiscount() != null ? bundle.getDiscount() : 0.0), totalFont, Element.ALIGN_RIGHT, totalBg);
                 addPdfCell(table, String.format("%,.2f", 0.0), totalFont, Element.ALIGN_RIGHT, totalBg);
@@ -8622,22 +8740,75 @@ public class InwardReportController implements Serializable {
     }
 
     private PdfPTable buildIpIncomeCategoryWisePdfInfoTable(SimpleDateFormat sdt) throws DocumentException {
-        PdfPTable info = new PdfPTable(2);
-        info.setWidthPercentage(65);
+        PdfPTable info = new PdfPTable(4);
+        info.setWidthPercentage(90);
         info.setHorizontalAlignment(Element.ALIGN_CENTER);
         info.setSpacingBefore(8);
         info.setSpacingAfter(12);
-        info.setWidths(new float[]{1f, 2f});
+        info.setWidths(new float[]{1f, 2f, 1f, 2f});
 
+        addPdfInfoCell(info, "From Date:", fromDate != null ? sdt.format(fromDate) : "-");
+        addPdfInfoCell(info, "To Date:", toDate != null ? sdt.format(toDate) : "-");
         addPdfInfoCell(info, "Institution:", institution != null ? institution.getName() : "All");
         addPdfInfoCell(info, "Site:", site != null ? site.getName() : "All");
         addPdfInfoCell(info, "Department:", department != null ? department.getName() : "All");
         addPdfInfoCell(info, "Service Group:", category != null ? category.getName() : "All");
-        addPdfInfoCell(info, "Report Type:", reportType != null ? reportType : "");
-        addPdfInfoCell(info, "From Date:", fromDate != null ? sdt.format(fromDate) : "-");
-        addPdfInfoCell(info, "To Date:", toDate != null ? sdt.format(toDate) : "-");
+        addPdfInfoCell(info, "Visit Type:", getIpIncomeVisitTypeLabel());
+        addPdfInfoCell(info, "Payment Type:", getIpIncomePaymentTypeLabel());
+        addPdfInfoCell(info, "Professional Fee:", getIpIncomeProfessionalFeeLabel());
+        addPdfInfoCell(info, "Report Type:", getIpIncomeReportTypeLabel());
+        if ("IP".equals(ipIncomeAppliedVisitType)) {
+            addPdfInfoCell(info, "Admission Types:", getIpIncomeAdmissionTypesLabel());
+            addPdfInfoCell(info, "Room Categories:", getIpIncomeRoomCategoriesLabel());
+        }
 
         return info;
+    }
+
+    public String getIpIncomeVisitTypeLabel() {
+        if ("OP".equals(ipIncomeAppliedVisitType)) {
+            return "Out Patients (OP)";
+        }
+        if ("IP".equals(ipIncomeAppliedVisitType)) {
+            return "In Patients (IP)";
+        }
+        return "Any";
+    }
+
+    public String getIpIncomePaymentTypeLabel() {
+        if ("Credit".equals(ipIncomeAppliedPaymentType)) {
+            return "Credit";
+        }
+        if ("NonCredit".equals(ipIncomeAppliedPaymentType)) {
+            return "Non Credit";
+        }
+        return "Any";
+    }
+
+    public String getIpIncomeProfessionalFeeLabel() {
+        return ipIncomeAppliedWithProfessionalFee ? "With Professional Fee" : "Without Professional Fee";
+    }
+
+    public String getIpIncomeReportTypeLabel() {
+        if (isIpIncomeDetailBundle()) {
+            return "Detail";
+        }
+        if (isIpIncomeSummaryBundle()) {
+            return "Summary";
+        }
+        return "";
+    }
+
+    public String getIpIncomeAppliedVisitType() {
+        return ipIncomeAppliedVisitType;
+    }
+
+    public String getIpIncomeAdmissionTypesLabel() {
+        return ipIncomeAppliedAdmissionTypesLabel != null ? ipIncomeAppliedAdmissionTypesLabel : "All";
+    }
+
+    public String getIpIncomeRoomCategoriesLabel() {
+        return ipIncomeAppliedRoomCategoriesLabel != null ? ipIncomeAppliedRoomCategoriesLabel : "All";
     }
 
     private void addPdfInfoCell(PdfPTable table, String label, String value) {
