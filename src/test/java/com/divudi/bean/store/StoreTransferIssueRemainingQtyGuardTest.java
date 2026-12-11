@@ -15,6 +15,7 @@ import com.divudi.core.entity.pharmacy.UserStockContainer;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.UserStockContainerFacade;
 import com.divudi.core.facade.UserStockFacade;
+import com.divudi.core.util.TransferIssueRequestLock;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -254,5 +255,114 @@ class StoreTransferIssueRemainingQtyGuardTest {
         extra.setTmpQty(1);
         c.getBillItems().add(extra);
         assertEquals("Item601", c.firstOverIssuedItem());
+    }
+
+    @Test
+    void markRequestFullyIssuedWhenNothingRemains() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(7L);
+        facade.store.put(7L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(701L, 4.0);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(701L, 4)), calc,
+                containerWithOneStock(7L));
+
+        c.markRequestFullyIssuedIfDone();
+        assertTrue(req.isFullyIssued());
+        assertTrue(facade.store.get(7L).isFullyIssued());
+        assertEquals(1, facade.edited.size());
+    }
+
+    @Test
+    void markRequestFullyIssuedSkippedWhenSomethingRemains() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(8L);
+        facade.store.put(8L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(801L, 3.0);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(801L, 4)), calc,
+                containerWithOneStock(8L));
+
+        c.markRequestFullyIssuedIfDone();
+        assertFalse(req.isFullyIssued());
+        assertFalse(facade.store.get(8L).isFullyIssued());
+        assertTrue(facade.edited.isEmpty());
+    }
+
+    private static boolean canTakeLock(long requestId) throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean ok = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread t = new Thread(() -> {
+            try (TransferIssueRequestLock.Hold h = TransferIssueRequestLock.getInstance()
+                    .tryAcquire(requestId, 1, java.util.concurrent.TimeUnit.SECONDS)) {
+                ok.set(h != null);
+            }
+        });
+        t.start();
+        t.join();
+        return ok.get();
+    }
+
+    @Test
+    void settleGuardHoldsLock() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(9L);
+        facade.store.put(9L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(901L, 5.0);
+        UserStockContainer mine = containerWithOneStock(9L);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(901L, 5)), calc, mine);
+
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            try (TransferIssueRequestLock.Hold h = TransferIssueRequestLock.getInstance().tryAcquire(9L)) {
+                held.countDown();
+                done.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        holder.start();
+        assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        try {
+            c.settle();
+        } finally {
+            done.countDown();
+            holder.join();
+        }
+        assertTrue(faces.messages.toString().contains("Another user is issuing this request"));
+        assertTrue(facade.edited.isEmpty());
+        assertFalse(mine.isRetired());
+    }
+
+    @Test
+    void settleGuardReleasesLockAfterRefusal() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(10L);
+        facade.store.put(10L, req);
+        FakeCalculation calc = new FakeCalculation();
+        calc.issued.put(1001L, 5.0);
+        StoreTransferIssueController c = controller(facade, req, List.of(line(1001L, 5)), calc,
+                containerWithOneStock(10L));
+
+        c.settle();
+        assertTrue(faces.messages.toString().contains("have already been issued"));
+        assertTrue(canTakeLock(10L));
+    }
+
+    @Test
+    void settleGuardReleasesLockAfterNormalPass() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill req = request(11L);
+        facade.store.put(11L, req);
+        FakeCalculation calc = new FakeCalculation();
+        StoreTransferIssueController c = controller(facade, req, List.of(line(1101L, 5)), calc,
+                containerWithOneStock(11L));
+
+        // Passes every guard and stops at the missing staff check, saving nothing.
+        c.settle();
+        assertTrue(faces.messages.toString().contains("Please Select Staff"));
+        assertTrue(facade.edited.isEmpty());
+        assertTrue(canTakeLock(11L));
     }
 }

@@ -7,6 +7,7 @@ package com.divudi.bean.store;
 import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.TransferIssueRequestLock;
 import com.divudi.bean.pharmacy.PharmacyController;
 import com.divudi.bean.pharmacy.UserStockController;
 import com.divudi.core.data.BillClassType;
@@ -377,6 +378,19 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     public void settle() {
+        // Hardening, tracked under #26854.
+        Long lockedRequestId = requestedBill != null ? requestedBill.getId() : null;
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            settleLocked();
+        }
+    }
+
+    private void settleLocked() {
         if (refuseIfRequestCancelled()) {
             return;
         }
