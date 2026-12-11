@@ -76,6 +76,8 @@ public class StoreTransferIssueController implements Serializable {
 
     private List<BillItem> billItems;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
 
     private double totalItemQuantity;
 
@@ -117,6 +119,7 @@ public class StoreTransferIssueController implements Serializable {
         toDate = null;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
     }
 
     public StoreTransferIssueController() {
@@ -127,12 +130,34 @@ public class StoreTransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (refuseIfRequestCancelled()) {
             return "";
         }
         createRequestIssueBillItems(requestedBill);
         return "/store/store_transfer_issue";
+    }
+
+    /**
+     * Refuses a cancelled store transfer request (#26850). On refusal, retires the
+     * stock reservations this issue page holds (#26852). Reservations of other
+     * users and other pages are not touched.
+     *
+     * @return true when the request is cancelled and the operation is refused
+     */
+    boolean refuseIfRequestCancelled() {
+        if (!isRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (userStockController != null) {
+            Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+            if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                    refusedId, getSessionController().getLoggedUser())) {
+                userStockContainer = null;
+                userStockContainerRequestId = null;
+            }
+        }
+        return true;
     }
 
     static final String CANCELLED_REQUEST_MESSAGE = "This transfer request has been cancelled and cannot be issued.";
@@ -157,6 +182,7 @@ public class StoreTransferIssueController implements Serializable {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent();
     }
@@ -180,6 +206,7 @@ public class StoreTransferIssueController implements Serializable {
 
         //User Stock Container Save if New Bill
         UserStockContainer usc = getStoreBean().saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
         List<BillItem> bis = billController.billItemsOfBill(getRequestedBill());
         getIssuedBill().setDepartment(requestedBill.getFromDepartment());
         getIssuedBill().setFromDepartment(getSessionController().getDepartment());
@@ -266,8 +293,7 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     public void settle() {
-        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (refuseIfRequestCancelled()) {
             return;
         }
         if (getIssuedBill().getToStaff() == null) {
@@ -372,8 +398,8 @@ public class StoreTransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
+        // Hardening, tracked under #26852: the request bill is not saved here.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
 
