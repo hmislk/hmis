@@ -1307,6 +1307,10 @@ public class ConfigOptionApplicationController implements Serializable {
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Status Label Font Size in Pixels", 20);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of Called Tokens to Show (0 for All)", 0);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of In-Progress Tokens to Show (0 for All)", 0);
+        // Anonymous board: off by default, so login stays required. Department id 0 shows nothing.
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Open Without Login", false);
+        getLongValueByKey("Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login", 0L);
+        getShortTextValueByKey("Pharmacy Sale for Cashier Token Display - Additional Department Ids Allowed Without Login", "");
     }
 
     private void loadStockHistoryArchiveConfigurationDefaults() {
@@ -1634,6 +1638,40 @@ public class ConfigOptionApplicationController implements Serializable {
         return type.getLabel();
     }
 
+    /**
+     * Charge type label for the final and interim bills when
+     * "Inward Final and Interim Bill - Use Configured Charge Type Order and
+     * Labels" is on: the "Inward Charge Type Label - X" value when set, then
+     * the old "Inward Charge Type - Name For X" value when set, else
+     * {@code fallback}. The caller passes what the same surface shows with the
+     * option off, so a type with neither value looks the same as with the
+     * option off. Read-only: creates no row. Does not change
+     * {@link #getInwardChargeTypeLabel} or {@link #getInwardChargeTypeFinalBillLabel}.
+     */
+    public String getInwardChargeTypeConfiguredLabel(InwardChargeType type, String fallback) {
+        return com.divudi.core.data.inward.InwardChargeTypeDisplay.resolveLabel(
+                getShortTextValueByKeyReadOnly("Inward Charge Type Label - " + type.name(), ""),
+                getLongTextValueByKeyReadOnly("Inward Charge Type - Name For " + type.getLabel(), ""),
+                fallback);
+    }
+
+    /**
+     * The saved Final Bill Order of a charge type, or null when no order row
+     * exists. Read-only: creates no row (unlike
+     * {@link #getInwardChargeTypeFinalBillOrder}).
+     */
+    public Integer getInwardChargeTypeFinalBillOrderIfSet(InwardChargeType type) {
+        ConfigOption option = getApplicationOption("Inward Charge Type Final Bill Order - " + type.name());
+        if (option == null || option.getValueType() != OptionValueType.INTEGER) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public void saveInwardChargeTypeLabel(InwardChargeType type, String customLabel) {
         String key = "Inward Charge Type Label - " + type.name();
         saveShortTextOption(key, customLabel == null ? "" : customLabel.trim());
@@ -1718,6 +1756,38 @@ public class ConfigOptionApplicationController implements Serializable {
         setDoubleValueByKey(inwardVatPercentageKey(type), percentage > 0 ? percentage : 0.0);
     }
 
+    /**
+     * Key holding the "discountable" flag of one inward charge type (issue
+     * #26527). Uses the enum {@code name()}, not the label. Default true.
+     */
+    public static String inwardChargeTypeDiscountableKey(InwardChargeType type) {
+        return "Inward Charge Type Discountable - " + type.name();
+    }
+
+    /**
+     * True when the bill-level discount of the final bill may fall on this
+     * charge type. Read-only: never creates the ConfigOption row. A type with
+     * no key (or a non-boolean row) is discountable, so nothing changes until an
+     * admin unticks a type. The computed VAT row is never discounted.
+     */
+    public boolean isInwardChargeTypeDiscountable(InwardChargeType type) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return false;
+        }
+        return getBooleanValueByKeyReadOnly(inwardChargeTypeDiscountableKey(type), true);
+    }
+
+    /** Saves the flag; a type that is still on the default and stays discountable writes no row. */
+    public void saveInwardChargeTypeDiscountable(InwardChargeType type, boolean discountable) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return;
+        }
+        if (isInwardChargeTypeDiscountable(type) == discountable) {
+            return;
+        }
+        setBooleanValueByKey(inwardChargeTypeDiscountableKey(type), discountable);
+    }
+
     public String getColorValueByKey(String key) {
         ConfigOption option = getApplicationOption(key);
         if (option == null || option.getValueType() != OptionValueType.COLOR) {
@@ -1762,6 +1832,22 @@ public class ConfigOptionApplicationController implements Serializable {
         if (option == null || option.getValueType() != OptionValueType.LONG) {
             String dv = defaultValue != null ? "" + defaultValue : "0";
             option = createApplicationOptionIfAbsent(key, OptionValueType.LONG, dv);
+        }
+        try {
+            return Long.parseLong(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Read-only: never creates a row. Used on paths an anonymous request can
+     * reach. Returns null when the option is missing, not a LONG, or unparsable.
+     */
+    public Long getLongValueByKeyReadOnly(String key) {
+        ConfigOption option = getApplicationOption(key);
+        if (option == null || option.getValueType() != OptionValueType.LONG) {
+            return null;
         }
         try {
             return Long.parseLong(option.getOptionValue());

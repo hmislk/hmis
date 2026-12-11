@@ -413,6 +413,16 @@ public class PharmacySaleWithoutStockController implements Serializable, Control
         editingQty = null;
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -1222,6 +1232,9 @@ public class PharmacySaleWithoutStockController implements Serializable, Control
 
         calculateAllRates();
 
+        if (patientRetiredBlocksSettle()) {
+            return;
+        }
         Patient pt = savePatient();
 
         List<BillItem> tmpBillItems = getPreBill().getBillItems();
@@ -1325,6 +1338,10 @@ public class PharmacySaleWithoutStockController implements Serializable, Control
             return;
         }
         calculateAllRates();
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
         getPreBill().setPaidAmount(getPreBill().getTotal());
         List<BillItem> tmpBillItems = getPreBill().getBillItems();

@@ -70,7 +70,9 @@
                                 <p:outputLabel value="To Date" for="toDate" />
                                 <p:calendar id="toDate" value="#{inwardTechnicianChargesReportController.toDate}"
                                             navigator="false" styleClass="w-100" inputStyleClass="w-100 form-control"
-                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}">
+                                    <p:ajax event="dateSelect" process="@this" update="@this" />
+                                </p:calendar>
                             </div>
                             <div class="col-md-3">
                                 <p:outputLabel value="Admission Type" for="admissionType" />

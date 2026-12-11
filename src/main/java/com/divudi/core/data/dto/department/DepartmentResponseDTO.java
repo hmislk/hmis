@@ -44,6 +44,8 @@ public class DepartmentResponseDTO implements Serializable {
     // Bed-board SVG fields (issue #21592). Additive only — populated via setters.
     private String svgParentView;
     private String svgChildView;
+    // Code used in new bill numbers (issue #26747). Populated via setter.
+    private String departmentCode;
 
     public DepartmentResponseDTO() {
     }
@@ -263,6 +265,14 @@ public class DepartmentResponseDTO implements Serializable {
 
     public void setSvgParentView(String svgParentView) {
         this.svgParentView = svgParentView;
+    }
+
+    public String getDepartmentCode() {
+        return departmentCode;
+    }
+
+    public void setDepartmentCode(String departmentCode) {
+        this.departmentCode = departmentCode;
     }
 
     public String getSvgChildView() {

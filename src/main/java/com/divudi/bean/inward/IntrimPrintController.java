@@ -34,6 +34,7 @@ public class IntrimPrintController implements Serializable {
 
     Bill currentBill;
     Bill previousBill;
+    private double interimDiscount;
     @Inject
     BhtSummeryController bhtSummeryController;
     @Inject
@@ -89,6 +90,23 @@ public class IntrimPrintController implements Serializable {
     public void makeNull() {
         currentBill = null;
         previousBill = null;
+        interimDiscount = 0;
+    }
+
+    /**
+     * Discount to show on the printed Interim Bill (issue #26526). Set when the
+     * bill is made: only when the option is on and a discount was given.
+     */
+    public void setInterimDiscount(double interimDiscount) {
+        this.interimDiscount = interimDiscount > 0 ? interimDiscount : 0;
+    }
+
+    /**
+     * The discount to print for this bill: the one set for the bill being
+     * printed now, and zero for any other bill (for example a reprint).
+     */
+    public double interimDiscountFor(Bill bill) {
+        return bill != null && bill == currentBill ? interimDiscount : 0;
     }
 
     public BhtSummeryController getBhtSummeryController() {

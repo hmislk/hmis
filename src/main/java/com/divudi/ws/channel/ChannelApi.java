@@ -864,7 +864,7 @@ public class ChannelApi {
         sessionData.put("vatDocCharge", null);
         sessionData.put("docFee", hosAndDocLocalFees != null ? hosAndDocLocalFees.get("docFee") : (Object) 0);
         sessionData.put("hosName", session.getInstitution().getName());
-        sessionData.put("startTime", forTime.format(session.getSessionTime()));
+        sessionData.put("startTime", forTime.format(session.getStartingTime()));
         sessionData.put("vatHosCharge", null);
         sessionData.put("amount", session.getOriginatingSession().getTotal());
         sessionData.put("hosForeignFee", hosAndDocForeignFees != null ? hosAndDocForeignFees.get("hosForeignFee") : 0);
@@ -1162,7 +1162,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", session.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1339,7 +1339,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", temporaryBill.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1567,7 +1567,7 @@ public class ChannelApi {
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingDetails.getReferenceNo());
         appoinment.put("patientNo", Integer.parseInt(completedBill.getSingleBillSession().getSerialNoStr()));
-        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber"));
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
         appoinment.put("givenTime", null);
@@ -1678,15 +1678,18 @@ public class ChannelApi {
         for (OnlineBooking ob : bookingList) {
             Bill bill = ob.getBill();
 
+            BillSession currentBillSession = BillSession.currentOfBooking(bill);
+            com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : bill.getStaff();
+
             Map<String, Object> mapDetail = new HashMap<>();
-            mapDetail.put("DoctorName", bill.getStaff() != null ? bill.getStaff().getPerson() != null ? bill.getStaff().getPerson().getNameWithTitle() : bill.getStaff().getName() : "");
+            mapDetail.put("DoctorName", doctor != null ? doctor.getPerson() != null ? doctor.getPerson().getNameWithTitle() : doctor.getName() : "");
             mapDetail.put("PatientName", ob.getPatientName());
             mapDetail.put("HosTelephone", bill.getToInstitution().getPhone());
             mapDetail.put("NicNumber", ob.getNic());
             mapDetail.put("HosName", bill.getToInstitution().getName());
             mapDetail.put("RefNo", bill.getAgentRefNo());
             mapDetail.put("HosLocation", bill.getToInstitution().getAddress());
-            mapDetail.put("AppointmentNumber", Integer.parseInt(bill.getSingleBillSession().getSerialNoStr()));
+            mapDetail.put("AppointmentNumber", Integer.parseInt(currentBillSession.getSerialNoStr()));
             result.add(mapDetail);
         }
 
@@ -1737,6 +1740,8 @@ public class ChannelApi {
         }
 
         Bill bookingBill = channelService.findBillFromOnlineBooking(bookingDetails);
+        // After a staff reschedule the booking follows the new session.
+        BillSession currentBillSession = BillSession.currentOfBooking(bookingBill);
 
         SimpleDateFormat forDate = new SimpleDateFormat("yyyy-MM-dd");
         SimpleDateFormat forTime = new SimpleDateFormat("HH:mm:ss");
@@ -1755,15 +1760,15 @@ public class ChannelApi {
 
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingBill.getAgentRefNo());
-        appoinment.put("patientNo", bookingBill.getSingleBillSession().getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(bookingBill.getSingleBillSession().getSessionInstance()).get("nextNumber") - 1);
+        appoinment.put("patientNo", currentBillSession.getSerialNo());
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(currentBillSession.getSessionInstance()).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
-        appoinment.put("chRoom", bookingBill.getSingleBillSession().getSessionInstance().getRoomNo());
+        appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());
         appoinment.put("timeInterval", null);
         appoinment.put("status", bookingStatus);
 
-        SessionInstance session = bookingBill.getSingleBillSession().getSessionInstance();
+        SessionInstance session = currentBillSession.getSessionInstance();
 
         String sessionStatus = SessionStatusForOnlineBooking.Available.toString();
         if (session.isDoctorHoliday()) {
@@ -1779,13 +1784,14 @@ public class ChannelApi {
         }
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = bookingBill.getSingleBillSession().getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", session.getOriginatingSession().getStaff().getPerson().getNameWithTitle());
+        // A reschedule may move the booking to another doctor; read doctor and hospital from the current session.
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithTitle());
         sessionDetails.put("amount", bookingBill.getNetTotal());
         sessionDetails.put("hosAmount", bookingBill.getHospitalFee());
         sessionDetails.put("docAmount", bookingBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));
@@ -1841,6 +1847,42 @@ public class ChannelApi {
 
     }
 
+    /**
+     * Checks the cancel request body. Returns an error message, or null when the body is usable.
+     */
+    static String cancelRequestError(Map<String, Object> requestBody) {
+        if (requestBody == null) {
+            return "Request body is missing.";
+        }
+        Object refNo = requestBody.get("refNo");
+        if (!(refNo instanceof String) || ((String) refNo).trim().isEmpty()) {
+            return "Invalid Ref No";
+        }
+        if (!(requestBody.get("payment") instanceof Map)) {
+            return "Payment details are missing. Send the payment object with paymentChannel.";
+        }
+        return null;
+    }
+
+    /**
+     * Status text of the cancel response, built from the booking state after the cancel.
+     */
+    static String cancelResponseStatus(OnlineBookingStatus status) {
+        if (status == OnlineBookingStatus.DOCTOR_CANCELED) {
+            return "Doctor-canceled";
+        }
+        if (status == OnlineBookingStatus.PATIENT_CANCELED) {
+            return "Patient-canceled";
+        }
+        if (status == OnlineBookingStatus.COMPLETED) {
+            return "Completed";
+        }
+        if (status == OnlineBookingStatus.ABSENT) {
+            return "Absent";
+        }
+        return "Active";
+    }
+
     @POST
     @Path("/cancellation")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -1851,19 +1893,20 @@ public class ChannelApi {
             JSONObject responseError = new JSONObject();
             responseError = errorMessageNotValidKey();
             String json = responseError.toString();
-            return Response.status(Response.Status.ACCEPTED).entity(responseError.toString()).build();
+            return Response.status(Response.Status.UNAUTHORIZED).entity(responseError.toString()).build();
+        }
+
+        String requestError = cancelRequestError(requestBody);
+        if (requestError != null) {
+            JSONObject response = commonFunctionToErrorResponse(requestError);
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         String refNo = (String) requestBody.get("refNo");
         Map paymentDetails = (Map) requestBody.get("payment");
 
-        String agencyCode = (String) paymentDetails.get("paymentChannel");
-        String agencyName = (String) paymentDetails.get("paymentMode");
-
-        if (refNo.isEmpty() || refNo == null) {
-            JSONObject response = commonFunctionToErrorResponse("Invalid Ref No");
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        }
+        String agencyCode = paymentDetails.get("paymentChannel") instanceof String ? (String) paymentDetails.get("paymentChannel") : null;
+        String agencyName = paymentDetails.get("paymentMode") instanceof String ? (String) paymentDetails.get("paymentMode") : null;
 
         Institution agency = null;
 
@@ -1893,23 +1936,37 @@ public class ChannelApi {
         }
 
         Bill completedSaveBill = channelService.findBillFromOnlineBooking(bookingData).getPaidBill();
+        // After a staff reschedule the patient cancels the new appointment.
+        BillSession currentBillSession = BillSession.followReschedule(completedSaveBill.getSingleBillSession());
 
         try {
-            validateChannelingSession(completedSaveBill.getSingleBillSession().getSessionInstance());
+            validateChannelingSession(currentBillSession.getSessionInstance());
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         if (!configOptionApplicationController.getBooleanValueByKey("Enable Online Bookings cancellation after session is started.", true)) {
-            if (completedSaveBill != null && completedSaveBill.getSingleBillSession().getSessionInstance().isStarted()) {
+            if (completedSaveBill != null && currentBillSession.getSessionInstance().isStarted()) {
                 JSONObject response = commonFunctionToErrorResponse("Can't cancel the appoinment due to hospital restriction. Please contact hospital.");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
 
         }
 
-        BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData);
+        if (channelService.isStaffFeePaidForCurrentBooking(completedSaveBill)) {
+            JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
+
+        // Cancel the same bill session that was validated above, and build the response from it.
+        BillSession bs;
+        try {
+            bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
+        } catch (com.divudi.service.ChannelBookingChangedException e) {
+            JSONObject response = commonFunctionToErrorResponse(e.getMessage());
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
 
         SessionInstance session = bs.getSessionInstance();
 
@@ -1938,22 +1995,24 @@ public class ChannelApi {
 
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", completedSaveBill.getAgentRefNo());
-        appoinment.put("patientNo", completedSaveBill.getSingleBillSession().getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber") - 1);
+        appoinment.put("patientNo", currentBillSession.getSerialNo());
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
-        appoinment.put("chRoom", completedSaveBill.getSingleBillSession().getSessionInstance().getRoomNo());
+        appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());
         appoinment.put("timeInterval", null);
-        appoinment.put("status", "Patient-canceled");
+        OnlineBooking cancelledBooking = completedSaveBill.getReferenceBill() != null && completedSaveBill.getReferenceBill().getOnlineBooking() != null
+                ? completedSaveBill.getReferenceBill().getOnlineBooking() : bookingData;
+        appoinment.put("status", cancelResponseStatus(cancelledBooking.getOnlineBookingStatus()));
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = completedSaveBill.getSingleBillSession().getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", i.getStaff().getPerson().getNameWithInitials());
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithInitials());
         sessionDetails.put("amount", completedSaveBill.getNetTotal());
         sessionDetails.put("hosAmount", completedSaveBill.getHospitalFee());
         sessionDetails.put("docAmount", completedSaveBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));

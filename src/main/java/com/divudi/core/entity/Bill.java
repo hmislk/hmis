@@ -129,6 +129,9 @@ public class Bill implements Serializable, RetirableEntity {
      *
      * Print-only. It is never summed and must not be treated as evidence that money was
      * received - persisted Payment rows remain the single source of truth for that.
+     *
+     * On a "Record Shift End Cash" bill it holds the figures of the shift handover
+     * receipt instead, see {@code ShiftHandoverReceipt} (#26827).
      */
     @Lob
     private String paymentBreakdown;
@@ -556,6 +559,8 @@ public class Bill implements Serializable, RetirableEntity {
 
     @Enumerated(EnumType.STRING)
     private CollectingCentreBillingType ccBillingType;
+    
+    private boolean needSpecialAttention;
 
     public Bill() {
         if (status == null) {
@@ -3370,6 +3375,14 @@ public class Bill implements Serializable, RetirableEntity {
 
     public void setCcBillingType(CollectingCentreBillingType ccBillingType) {
         this.ccBillingType = ccBillingType;
+    }
+
+    public boolean isNeedSpecialAttention() {
+        return needSpecialAttention;
+    }
+
+    public void setNeedSpecialAttention(boolean needSpecialAttention) {
+        this.needSpecialAttention = needSpecialAttention;
     }
 
 }

@@ -323,6 +323,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (patientController.refuseRetiredPatient(patient)) {
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("No Patient Deposit");
             return;
@@ -331,7 +335,9 @@ public class PatientDepositController implements Serializable, ControllerWithPat
             return;
         }
         patient.setHasAnAccount(true);
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            return;
+        }
 
         String deptId = billNumberGenerator.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.PATIENT_DEPOSIT);
 
@@ -423,6 +429,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
     }
 
     public void settlePatientDepositReturn() {
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (patientController.refuseRetiredPatient(patient) || patientController.refuseRetiredPatient(patientController.getCurrent())) {
+            return;
+        }
         if (patient == null) {
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
@@ -620,7 +630,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd.balance from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -648,7 +658,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -688,7 +698,7 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -768,10 +778,11 @@ public class PatientDepositController implements Serializable, ControllerWithPat
                 + "pdh.createdAt, "
                 + "pdh.transactionValue, "
                 + "pdh.historyType, "
-                + "CONCAT(pdh.bill.paymentMethod, ''), "
-                + "pdh.bill.billTypeAtomic, "
-                + "pdh.bill.deptId) "
+                + "CONCAT(b.paymentMethod, ''), "
+                + "b.billTypeAtomic, "
+                + "b.deptId) "
                 + "FROM PatientDepositHistory pdh "
+                + "LEFT JOIN pdh.bill b "
                 + "WHERE pdh.patientDeposit.id = :pd "
                 + "AND pdh.retired = :ret "
                 + "ORDER BY pdh.id DESC";
@@ -780,6 +791,11 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         m.put("ret", false);
 
         latestPatientDepositHistoryDto = (List<PatientDepositHistoryDto>) patientDepositHistoryFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP, 10);
+        if (latestPatientDepositHistoryDto != null) {
+            for (PatientDepositHistoryDto row : latestPatientDepositHistoryDto) {
+                row.fillTypeLabelFromHistoryType();
+            }
+        }
     }
 
     public void refreshLatestTransactions() {

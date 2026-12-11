@@ -212,12 +212,8 @@ public class InwardProfessionalBillController implements Serializable {
             return true;
         }
 
-        if (getBatchBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Final Payment is Finalized");
-            return true;
-        }
-
-        if (inwardBean.blockIfDischarged(getBatchBill().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return true;
         }
 
@@ -399,8 +395,17 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void saveSurgeryProfessional() {
+        saveSurgeryProfessionalChecked();
+    }
+
+    /**
+     * Same save as {@link #saveSurgeryProfessional()}; returns false when the
+     * admission-state check refused it (nothing saved), true when saved. Callers
+     * that do more after the save use this so a refusal stops them too.
+     */
+    boolean saveSurgeryProfessionalChecked() {
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getProEncounterComponents().isEmpty()) {
@@ -412,6 +417,7 @@ public class InwardProfessionalBillController implements Serializable {
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //    makeNull();
+        return true;
     }
 
     private void updateBillFee(BillFee bf) {
@@ -502,7 +508,9 @@ public class InwardProfessionalBillController implements Serializable {
             JsfUtil.addErrorMessage("Add at least one fee before saving.");
             return;
         }
-        saveSurgeryProfessional();
+        if (!saveSurgeryProfessionalChecked()) {
+            return;
+        }
         lastSavedProfessionalFeeBill = current;
         fetchSurgeryProfessionalFeeBills();
         makeNullList();
@@ -813,7 +821,8 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return;
         }
 
@@ -827,6 +836,12 @@ public class InwardProfessionalBillController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to add");
             return;
         }
+
+        // A fee restored after a refused add may still carry the flags of the earlier attempt:
+        // set both switch-derived flags from the current switches on every attempt.
+        currentBillFee.setFreeOfCharge(isFreeOfChargeProfessionalPayment());
+        currentBillFee.setCollectedByDoctorAtBilling(feeCollectedByDoctorProfessionalPayment
+                && getCurrent().getBillTypeAtomic() == BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
 
         if (currentBillFee.getSpeciality() == null) {
             JsfUtil.addErrorMessage("Please select a Speciality");
@@ -859,7 +874,6 @@ public class InwardProfessionalBillController implements Serializable {
                 JsfUtil.addErrorMessage("A fee cannot be both Free of Charge and Collected by Doctor.");
                 return;
             }
-            currentBillFee.setFreeOfCharge(true);
         }
 
         // A fee the doctor collects directly from the patient (never for estimates).
@@ -872,7 +886,6 @@ public class InwardProfessionalBillController implements Serializable {
             }
             // paidValue/settleValue stay 0 so the bill can still be cancelled and the fee
             // removed or edited; the doctor payment due lists and reports skip this flag.
-            currentBillFee.setCollectedByDoctorAtBilling(true);
         }
 
         if (getCurrent().getId() == null) {
@@ -882,14 +895,21 @@ public class InwardProfessionalBillController implements Serializable {
 
         currentBillFee.setPatienEncounter(getCurrent().getPatientEncounter());
         currentBillFee.setOrderNo(getLstBillFees().size() + 1);
-        getLstBillFees().add(getCurrentBillFee());
+        BillFee addedFee = getCurrentBillFee();
+        getLstBillFees().add(addedFee);
 
         calTotals();
         //    clearBillItemValues();
 
         currentBillFee = null;
 
-        save();
+        if (!saveChecked()) {
+            // Refused: take back only the fee this attempt added and give the input back for a retry.
+            getLstBillFees().removeIf(f -> f == addedFee);
+            currentBillFee = addedFee;
+            calTotals();
+            return;
+        }
         freeOfChargeProfessionalPayment = false;
         feeCollectedByDoctorProfessionalPayment = false;
         //   JsfUtil.addSuccessMessage("Fee Added");
@@ -990,7 +1010,8 @@ public class InwardProfessionalBillController implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 
@@ -1009,8 +1030,13 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void save() {
+        saveChecked();
+    }
+
+    /** Same as {@link #save()}; returns false when the checks refused the save. */
+    boolean saveChecked() {
         if (errorCheck()) {
-            return;
+            return false;
         }
 
         saveBill();
@@ -1032,7 +1058,7 @@ public class InwardProfessionalBillController implements Serializable {
         printPreview = true;
 
         JsfUtil.addSuccessMessage("Bill Saved");
-
+        return true;
     }
 
     public void selectBatchBillListener() {

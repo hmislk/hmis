@@ -222,16 +222,23 @@ public class InstitutionApi {
                 return errorResponse("Request body is required", 400);
             }
 
+            String idError = UpdateEndpointHelper.validateAndBindPathId(id, request.getId(), request::setId);
+            if (idError != null) {
+                return errorResponse(idError, 400);
+            }
+
+            // Checked here because the EJB wraps runtime exceptions, which would return 500 (#26747)
+            String codeError = UpdateEndpointHelper.validateOptionalCode(request.getInstitutionCode(), "institutionCode");
+            if (codeError != null) {
+                return errorResponse(codeError, 400);
+            }
+
             // Update institution
             InstitutionResponseDTO response = institutionService.updateInstitution(id, request, user);
             return successResponse(response);
 
         } catch (Exception e) {
-            String msg = e.getMessage();
-            if (msg != null && msg.contains("not found")) {
-                return errorResponse(msg, 404);
-            }
-            return errorResponse("An error occurred: " + (msg != null ? msg : "Unknown error"), 500);
+            return UpdateEndpointHelper.handleUpdateException(e, this::errorResponse, false);
         }
     }
 
@@ -437,7 +444,7 @@ public class InstitutionApi {
     /**
      * Create error response following PharmacyAdjustmentApi pattern
      */
-    private Response errorResponse(String message, int code) {
+    Response errorResponse(String message, int code) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "error");
         response.put("code", code);
@@ -448,7 +455,7 @@ public class InstitutionApi {
     /**
      * Create success response following PharmacyAdjustmentApi pattern
      */
-    private Response successResponse(Object data) {
+    Response successResponse(Object data) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "success");
         response.put("code", 200);

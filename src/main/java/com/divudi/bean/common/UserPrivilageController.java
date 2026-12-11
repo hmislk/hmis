@@ -664,6 +664,9 @@ public class UserPrivilageController implements Serializable {
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipDiscountManagement, "Membership Discount Management"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipAdministration, "Membership Administration"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyRatesManage, "Loyalty Points - Set Earning Rates"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPatientMobileChange, "Change mobile number of a patient with loyalty points"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPointsCorrect, "Loyalty Points - Correct Patient Points"), membershipNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LoyaltyPointsReport, "Loyalty Points - Ledger and Balance Report"), membershipNode);
         TreeNode otherNode = new DefaultTreeNode(new PrivilegeHolder(null, "Other"), membershipNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MembershipSchemes, "Membership Schemes"), otherNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.MemberShipInwardMemberShip, "Inward Membership Menu"), otherNode);
@@ -891,6 +894,7 @@ public class UserPrivilageController implements Serializable {
         TreeNode receiveApprove = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyReceiveApprove, "Receive Approve"), disbursementNode);
         TreeNode transferIssueCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferIssueCancel, "Transfer Issue Cancel"), disbursementNode);
         TreeNode transferReceiveCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferReceiveCancel, "Transfer Receive Cancel"), disbursementNode);
+        TreeNode transferRequestCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferRequestCancel, "Transfer Request Cancel"), disbursementNode);
         TreeNode TransferReciveApproval = new DefaultTreeNode(new PrivilegeHolder(Privileges.TransferReciveApproval, "Recieve Approval"), disbursementNode);
         TreeNode PharmacyDisbursementReports = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyDisbursementReports, "Pharmacy Disbursement Reports"), disbursementNode);
         TreeNode PharmacyTransferViewRates = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferViewRates, "Pharmacy Transfer View Rates"), disbursementNode);

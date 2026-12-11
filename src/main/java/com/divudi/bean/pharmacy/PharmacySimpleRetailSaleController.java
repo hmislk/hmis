@@ -329,6 +329,10 @@ public class PharmacySimpleRetailSaleController implements Serializable, Control
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         boolean hadPaymentRelatedError = paymentService.checkPaymentMethodError(paymentMethod, paymentMethodData, getPreBill().getNetTotal(), cashPaid, getPatient(), toStaff);
@@ -827,6 +831,16 @@ public class PharmacySimpleRetailSaleController implements Serializable, Control
 
         calTotal();
         editingQty = null;
+    }
+
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     private Patient savePatient() {
@@ -1853,6 +1867,10 @@ public class PharmacySimpleRetailSaleController implements Serializable, Control
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (patientRequiredForPharmacySale) {
             if (getPatient() == null

@@ -476,37 +476,39 @@
 
                     <p:panel rendered="#{appointmentController.printPreview}" >
                         <f:facet name="header">
-                            <h:outputLabel class="mt-2" value="Appointment"/>
-                            <div class="d-flex gap-2" style="float: right;">
-                                <p:commandButton
-                                    value="New Appointment"
-                                    action="#{appointmentController.navigateToInwardAppointmentFromMenu()}"
-                                    class="ui-button-success"
-                                    icon="fa fa-plus"
-                                    ajax="false">
-                                </p:commandButton>
-                                <p:commandButton
-                                    value="Patient Lookup"
-                                    ajax="false"
-                                    icon="fa fa-search"
-                                    action="#{opdBillController.navigateToSearchPatients()}"
-                                    class="ui-button-warning">
-                                </p:commandButton>
-
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <h:outputLabel value="Appointment"/>
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        id="btnNewAppointment"
+                                        title="Start a new appointment"
+                                        value="New Appointment"
+                                        action="#{appointmentController.navigateToInwardAppointmentFromMenu()}"
+                                        class="ui-button-success"
+                                        icon="fa fa-plus"
+                                        ajax="false">
+                                    </p:commandButton>
+                                    <p:commandButton
+                                        id="btnPatientLookup"
+                                        title="Search patients"
+                                        value="Patient Lookup"
+                                        ajax="false"
+                                        icon="fa fa-search"
+                                        action="#{opdBillController.navigateToSearchPatients()}"
+                                        class="ui-button-warning">
+                                    </p:commandButton>
+                                    <p:commandButton
+                                        id="btnPrintAppointment"
+                                        title="Print the appointment bill"
+                                        class="ui-button-info"
+                                        icon="fa fa-print"
+                                        value="Print Appointment"
+                                        ajax="false" >
+                                        <p:printer target="gpBillPreview" ></p:printer>
+                                    </p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
-
-                        <div class="row my-3">
-                            <div class="d-flex justify-content-end">
-                                <p:commandButton
-                                    class="ui-button-info"
-                                    icon="fa fa-print"
-                                    value="Print Appointment"
-                                    ajax="false" >
-                                    <p:printer target="gpBillPreview" ></p:printer>
-                                </p:commandButton>
-                            </div>
-                        </div>
 
                         <h:panelGroup id="gpBillPreview">
                             <ez:inward_appointment_print reservation="#{appointmentController.reservation}" appointment="#{appointmentController.currentAppointment}"/>

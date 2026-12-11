@@ -80,6 +80,8 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -2652,6 +2654,127 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
+     * Refuses a step that adds charges when the latest database state of the
+     * admission has a saved final bill or is discharged. The session's copy of
+     * the admission can predate both, so it is not used (issue #26407). No
+     * config option allows adding charges after discharge today.
+     * A state that cannot be read also refuses.
+     * After a refusal the caller reloads the admission with
+     * {@link #reloadAdmission(PatientEncounter)}.
+     *
+     * @return true, after showing the error, when charges are refused
+     */
+    public boolean refuseChargesOnLatestState(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Object[] r = readAdmissionState(
+                "select pe.paymentFinalized, fb.id, fb.createdAt, p.name, u.name,"
+                + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge,"
+                + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
+                + " where pe.id = :id", encounter.getId());
+        if (r == null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = AdmissionStateMessages.preferName((String) r[3], (String) r[4]);
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[2]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[5])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[6] != null ? (Date) r[6] : (Date) r[7]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[11])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[15],
+                    AdmissionStateMessages.preferName((String) r[13], (String) r[14]), (Date) r[12], "add charges"));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[8])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[9] != null ? (Date) r[9] : (Date) r[10]));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Refuses a step that changes charges when the latest database state of the
+     * admission has a saved final bill, or when that state cannot be read.
+     * Discharge alone does not refuse, so a return from an inpatient stays
+     * allowed (issue #26407).
+     *
+     * @return true, after showing the error, when the step is refused
+     */
+    public boolean refuseChangesAfterFinalBill(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Object[] r = readAdmissionState(
+                "select pe.paymentFinalized, fb.createdAt, p.name, u.name,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
+                + " where pe.id = :id", encounter.getId());
+        if (r == null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = AdmissionStateMessages.preferName((String) r[2], (String) r[3]);
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[1], "change charges"));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[4])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[8],
+                    AdmissionStateMessages.preferName((String) r[6], (String) r[7]), (Date) r[5], "change charges"));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The state row of one admission. A failed query and a missing row both
+     * return null after showing the error, so the caller refuses the step.
+     */
+    private Object[] readAdmissionState(String jpql, Long encounterId) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", encounterId);
+        try {
+            List<?> rows = patientEncounterFacade.findLightsByJpqlStrict(jpql, params);
+            if (!rows.isEmpty()) {
+                return (Object[]) rows.get(0);
+            }
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission state lookup failed", e);
+        }
+        JsfUtil.addErrorMessage(AdmissionStateMessages.checkFailed());
+        return null;
+    }
+
+    /**
+     * Reads the admission again from the database, so a page shows the latest
+     * state. Returns the given copy when the admission cannot be read.
+     */
+    public PatientEncounter reloadAdmission(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return encounter;
+        }
+        try {
+            PatientEncounter fresh = patientEncounterFacade.findWithoutCache(encounter.getId());
+            return fresh != null ? fresh : encounter;
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission reload failed", e);
+            return encounter;
+        }
+    }
+
+    /**
      * Nothing can be added to an admission after administrative discharge. The
      * discharge is read from the database, because the session's copy of the
      * admission can predate it. A baby's charges go on the mother's bill, so her
@@ -2682,6 +2805,10 @@ public class InwardBeanController implements Serializable {
      * leave two confirmed final bills for reports to count (issue #24966).
      */
     public void unconfirmOtherFinalBills(PatientEncounter pe, Bill keep) {
+        if (keep == null || keep.getId() == null) {
+            // A null id binds as NULL, matches no row, and leaves older versions confirmed (#26767).
+            throw new IllegalStateException("The final bill to keep must be saved before the older versions are unconfirmed.");
+        }
         String jpql = "select b from Bill b"
                 + " where b.patientEncounter.id = :peId"
                 + " and b.billTypeAtomic = :bta"

@@ -66,6 +66,8 @@ public class PatientPortalController implements Serializable {
     @EJB
     PatientFacade patientFacade;
     @EJB
+    com.divudi.service.patient.PatientMergeService patientMergeService;
+    @EJB
     SmsFacade smsFacade;
     @EJB
     BillSessionFacade billSessionFacade;
@@ -141,8 +143,30 @@ public class PatientPortalController implements Serializable {
         return "/channel/patient_portal.xhtml";
     }
 
+    /**
+     * Returns null when the patient may book and pay. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (patientFacade.isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     public String navigateToPayBooking() {
         if (selectedSessionInstance != null) {
+            // Before the checkout: a patient merged after it was selected is never charged (#26640).
+            String retiredRefusal = retiredPatientRefusal(patient);
+            if (retiredRefusal != null) {
+                JsfUtil.addErrorMessage(retiredRefusal);
+                return null;
+            }
 
             bookingController.setPatient(patient);
             bookingController.setPaymentMethod(PaymentMethod.OnlineSettlement);
@@ -162,11 +186,32 @@ public class PatientPortalController implements Serializable {
 
     }
 
-    public void booking() {
+    /**
+     * After a successful payment: when the patient was merged into another patient in the
+     * meantime, the booking goes to the kept patient of the merge (the same person). When no
+     * kept patient is found, nothing changes and the booking is refused as before (#26640).
+     */
+    private void useKeptPatientWhenMerged() {
+        try {
+            Patient kept = patientMergeService.resolveKeptPatient(patient);
+            if (kept != null && patient != null && !kept.getId().equals(patient.getId())) {
+                patient = kept;
+                bookingController.setPatient(kept);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Kept patient lookup failed", e);
+        }
+    }
+
+    /** Returns true only when the booking was made; false when it was refused or not made. */
+    public boolean booking() {
+        channelBookingBillSession = null;
         if (selectedSessionInstance != null) {
+            useKeptPatientWhenMerged();
             channelBookingBillSession = bookingController.addChannelBookingForOnlinePayment();
             bookingCompleted = false;
         }
+        return channelBookingBillSession != null;
     }
 
     public List<BillSession> fillPastBookings() {
@@ -235,7 +280,9 @@ public class PatientPortalController implements Serializable {
         patient.getPerson().setPhone(patientphoneNumber);
         patient.getPerson().setMobile(patientphoneNumber);
         patient.setRegistrationSource(PatientRegistrationSource.ONLINE_SELF);
-        patientController.save(patient);
+        if (!patientController.save(patient)) {
+            return;
+        }
         addNewPatient = false;
         patientSelected = true;
         Long phoneAsLongForSearch = com.divudi.core.util.CommonFunctions.convertStringToLongOrZero(patientphoneNumber);
@@ -635,16 +682,22 @@ public class PatientPortalController implements Serializable {
     }
 
     public void completeBooking() {
+        completeBookingChecked();
+    }
+
+    /** Returns true only when the booking was settled. */
+    public boolean completeBookingChecked() {
         if (channelBookingBillSession == null) {
             JsfUtil.addErrorMessage("No Chanel Booking Session. Please contact system administator");
-            return;
+            return false;
         }
         if (channelBookingBillSession.getPaidBillSession() != null) {
             JsfUtil.addErrorMessage("This is already Paid");
-            return;
+            return false;
         }
         channelSettlingBillSession = channelBillController.settleCreditForOnlinePayments(channelBookingBillSession);
         bookingCompleted = true;
+        return channelSettlingBillSession != null;
     }
 
     public String getPatientphoneNumber() {
