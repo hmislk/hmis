@@ -116,6 +116,9 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (refuseIfRequestCancelled(requestedBill)) {
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         if (isFullyIssued(requestedBill)) {
             JsfUtil.addErrorMessage("All items have already been issued.");
@@ -132,7 +135,7 @@ public class TransferIssueForRequestsController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         return navigateToPharmacyIssueForRequests();
     }
 
@@ -404,6 +407,14 @@ public class TransferIssueForRequestsController implements Serializable {
         }
     }
 
+    private boolean refuseIfRequestCancelled(Bill req) {
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), req)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            return true;
+        }
+        return false;
+    }
+
     public synchronized void settle() {
         if (getIssuedBill() != null && getIssuedBill().getId() != null) {
             JsfUtil.addErrorMessage("This bill has already been saved.");
@@ -419,6 +430,9 @@ public class TransferIssueForRequestsController implements Serializable {
         }
         if (getBillItems() == null || getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No Bill Items are added to Transfer");
+            return;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return;
         }
         for (BillItem bi : getBillItems()) {

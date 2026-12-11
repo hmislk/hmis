@@ -133,6 +133,10 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         if (isFullyIssued(requestedBill)) {
             JsfUtil.addErrorMessage("All items have already been issued.");
@@ -149,7 +153,7 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         return navigateToPharmacyIssueForRequests();
     }
 
@@ -195,6 +199,10 @@ public class TransferIssueController implements Serializable {
     public String navigateToPharmacyDirectIssueForRequests() {
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
+            return "";
+        }
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
             return "";
         }
         createRequestIssueBillItems(requestedBill);
@@ -746,6 +754,10 @@ public class TransferIssueController implements Serializable {
         }
         if (getBillItems() == null || getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No Bill Items are added to Transfer");
+            return;
+        }
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
             return;
         }
         for (BillItem bi : getBillItems()) {
