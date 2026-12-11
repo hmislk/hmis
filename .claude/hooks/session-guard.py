@@ -201,7 +201,7 @@ def current_branch(cwd, gitdir=None):
     if left <= 0.5:
         raise Deny(MSG_PUSH)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=cwd)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=cwd)
     except subprocess.TimeoutExpired:
         raise Deny(MSG_PUSH)
     except Exception:
@@ -272,7 +272,7 @@ def _wiki_git(args, where, gitdir):
         return None
     cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=where)
     except Exception:
         return None
 
@@ -397,7 +397,7 @@ def run_gh(args, env, cwd):
     full = dict(os.environ)
     full.update(env)
     try:
-        out = subprocess.run(cmd + args, capture_output=True, text=True, timeout=min(8.0, left), env=full, cwd=cwd)
+        out = subprocess.run(cmd + args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(8.0, left), env=full, cwd=cwd)
     except Exception:
         return None
     val = out.stdout.strip() if out.returncode == 0 else None
