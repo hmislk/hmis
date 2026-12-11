@@ -129,6 +129,9 @@ public class Bill implements Serializable, RetirableEntity {
      *
      * Print-only. It is never summed and must not be treated as evidence that money was
      * received - persisted Payment rows remain the single source of truth for that.
+     *
+     * On a "Record Shift End Cash" bill it holds the figures of the shift handover
+     * receipt instead, see {@code ShiftHandoverReceipt} (#26827).
      */
     @Lob
     private String paymentBreakdown;

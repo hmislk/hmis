@@ -1310,6 +1310,7 @@ public class ConfigOptionApplicationController implements Serializable {
         // Anonymous board: off by default, so login stays required. Department id 0 shows nothing.
         getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Open Without Login", false);
         getLongValueByKey("Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login", 0L);
+        getShortTextValueByKey("Pharmacy Sale for Cashier Token Display - Additional Department Ids Allowed Without Login", "");
     }
 
     private void loadStockHistoryArchiveConfigurationDefaults() {
