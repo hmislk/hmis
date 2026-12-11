@@ -5,6 +5,7 @@
 package com.divudi.bean.store;
 
 import com.divudi.bean.common.BillBeanController;
+import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.common.WebUserController;
@@ -1538,9 +1539,23 @@ public class StoreBillSearch implements Serializable {
     }
 
     /**
-     * Hardening, tracked under #26854. Clears the fully-issued fields of the request after a cancel.
+     * Hardening, tracked under #26854. Recomputes request completion from live quantities.
+     * Failure is logged and shown; the cancellation stays saved.
      */
-    void clearFullyIssuedOnRequest(Bill issue) {
+    void recomputeRequestCompletionSafely(Bill issue) {
+        try {
+            recomputeRequestCompletion(issue);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(StoreBillSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Request completion update failed", e);
+            JsfUtil.addErrorMessage("The cancellation is saved, but the request status was not updated.");
+        }
+    }
+
+    /**
+     * Hardening, tracked under #26854. Clears the flag only when quantity remains.
+     */
+    void recomputeRequestCompletion(Bill issue) {
         Bill request = issue != null ? issue.getReferenceBill() : null;
         if (request == null || request.getId() == null) {
             return;
@@ -1549,11 +1564,20 @@ public class StoreBillSearch implements Serializable {
         if (fresh == null || !fresh.isFullyIssued()) {
             return;
         }
+        List<BillItem> lines = billController.billItemsOfBill(fresh);
+        if (!StoreRequestRemaining.anyRemaining(storeCalculation, lines)) {
+            return;
+        }
         fresh.setFullyIssued(false);
         fresh.setFullyIssuedAt(null);
         fresh.setFullyIssuedBy(null);
         getBillFacade().edit(fresh);
     }
+
+    @Inject
+    BillController billController;
+    @Inject
+    StoreCalculation storeCalculation;
 
     public void pharmacyTransferIssueCancel() {
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
@@ -1572,7 +1596,7 @@ public class StoreBillSearch implements Serializable {
             getBill().setCancelled(true);
             getBill().setCancelledBill(cb);
             getBillFacade().edit(getBill());
-            clearFullyIssuedOnRequest(getBill());
+            recomputeRequestCompletionSafely(getBill());
 
 //            getBill().getBackwardReferenceBill().setForwardReferenceBill(null);
 //            getBillFacade().edit(getBill().getBackwardReferenceBill());

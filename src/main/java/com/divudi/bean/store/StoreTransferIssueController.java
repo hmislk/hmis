@@ -198,9 +198,7 @@ public class StoreTransferIssueController implements Serializable {
      * quantity net of cancelled issues. Read fresh from the database.
      */
     double remainingQtyOf(BillItem requestItem) {
-        double billedIssue = storeCalculation.getBilledIssuedByRequestedItem(requestItem, BillType.StoreTransferIssue);
-        double cancelledIssue = storeCalculation.getCancelledIssuedByRequestedItem(requestItem, BillType.StoreTransferIssue);
-        return requestItem.getQty() - (Math.abs(billedIssue) - Math.abs(cancelledIssue));
+        return StoreRequestRemaining.remainingQtyOf(storeCalculation, requestItem);
     }
 
     /**
@@ -243,7 +241,7 @@ public class StoreTransferIssueController implements Serializable {
         return null;
     }
 
-    private static final double REMAINING_TOLERANCE = 0.001;
+    private static final double REMAINING_TOLERANCE = StoreRequestRemaining.TOLERANCE;
 
     /**
      * Hardening, tracked under #26854. Quantity used for the remaining-quantity check.
