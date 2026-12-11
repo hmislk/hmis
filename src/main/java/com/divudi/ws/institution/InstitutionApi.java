@@ -227,6 +227,12 @@ public class InstitutionApi {
                 return errorResponse(idError, 400);
             }
 
+            // Checked here because the EJB wraps runtime exceptions, which would return 500 (#26747)
+            String codeError = UpdateEndpointHelper.validateOptionalCode(request.getInstitutionCode(), "institutionCode");
+            if (codeError != null) {
+                return errorResponse(codeError, 400);
+            }
+
             // Update institution
             InstitutionResponseDTO response = institutionService.updateInstitution(id, request, user);
             return successResponse(response);
