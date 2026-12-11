@@ -1935,6 +1935,17 @@ public class UserSettingsController implements Serializable {
         saveColumnVisibility("pharmacy_income_report", settings);
     }
 
+    // Column: Online Settlement
+    public boolean isPharmacyIncomeReportOnlineSettlementVisible() {
+        return isColumnVisible("pharmacy_income_report", "onlineSettlement");
+    }
+
+    public void setPharmacyIncomeReportOnlineSettlementVisible(boolean visible) {
+        ColumnVisibilitySettings settings = getColumnVisibility("pharmacy_income_report");
+        settings.setColumnVisible("onlineSettlement", visible);
+        saveColumnVisibility("pharmacy_income_report", settings);
+    }
+
     // Column: Voucher
     public boolean isPharmacyIncomeReportVoucherVisible() {
         return isColumnVisible("pharmacy_income_report", "voucher");
