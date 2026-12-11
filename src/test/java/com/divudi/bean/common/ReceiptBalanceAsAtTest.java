@@ -1,9 +1,240 @@
 package com.divudi.bean.common;
 
+import com.divudi.bean.RecordingFacesContext;
+import com.divudi.core.data.BillClassType;
+import com.divudi.core.data.BillType;
+import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.BilledBill;
+import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.entity.RefundBill;
+import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillItemFacade;
+import com.divudi.ejb.CreditBean;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import javax.faces.application.FacesMessage;
+import javax.persistence.TemporalType;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 public class ReceiptBalanceAsAtTest {
+
+    static class InMemoryBillFacade extends BillFacade {
+
+        final List<Bill> bills = new ArrayList<>();
+        boolean failQuery;
+
+        @Override
+        public Bill findWithoutCache(Object id) {
+            if (failQuery) {
+                throw new IllegalStateException("db down");
+            }
+            for (Bill b : bills) {
+                if (b.getId() != null && b.getId().equals(id)) {
+                    return b;
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
+            if (failQuery) {
+                throw new IllegalStateException("query failed");
+            }
+            if (BillController.LATER_PATIENT_RECEIPTS_JPQL.equals(jpql)) {
+                return sumLaterPatientReceipts(parameters);
+            }
+            if (BillController.LATER_PATIENT_CANCELS_JPQL.equals(jpql)) {
+                return sumLaterPatientCancels(parameters);
+            }
+            throw new IllegalArgumentException("Unexpected JPQL: " + jpql);
+        }
+
+        private Double sumLaterPatientReceipts(Map<String, Object> p) {
+            BillClassType cancelClass = (BillClassType) p.get("cancelClass");
+            BillType bt = (BillType) p.get("bt");
+            Long rid = (Long) p.get("rid");
+            Long afterId = (Long) p.get("id");
+            double sum = 0.0;
+            boolean any = false;
+            for (Bill b : bills) {
+                if (!b.isRetired()
+                        && (b.getBillClassType() == null || b.getBillClassType() != cancelClass)
+                        && b.getBillType() == bt
+                        && b.getReferenceBill() != null
+                        && rid.equals(b.getReferenceBill().getId())
+                        && b.getId() != null
+                        && b.getId() > afterId) {
+                    sum += b.getNetTotal();
+                    any = true;
+                }
+            }
+            return any ? sum : null;
+        }
+
+        private Double sumLaterPatientCancels(Map<String, Object> p) {
+            BillType bt = (BillType) p.get("bt");
+            Long rid = (Long) p.get("rid");
+            Long afterId = (Long) p.get("id");
+            double sum = 0.0;
+            boolean any = false;
+            for (Bill r : bills) {
+                Bill c = r.getCancelledBill();
+                if (!r.isRetired()
+                        && r.isCancelled()
+                        && c != null
+                        && !c.isRetired()
+                        && r.getBillType() == bt
+                        && r.getReferenceBill() != null
+                        && rid.equals(r.getReferenceBill().getId())
+                        && c.getId() != null
+                        && c.getId() > afterId) {
+                    sum += c.getNetTotal();
+                    any = true;
+                }
+            }
+            return any ? sum : null;
+        }
+
+        @Override
+        public List<Long> findLongList(String jpql, Map<String, Object> parameters) {
+            if (failQuery) {
+                return null;
+            }
+            Long bid = (Long) parameters.get("bid");
+            Long afterId = (Long) parameters.get("afterId");
+            @SuppressWarnings("unchecked")
+            List<BillType> excludedTypes = (List<BillType>) parameters.get("receiptBillTypes");
+            List<Long> ids = new ArrayList<>();
+            for (Bill rb : bills) {
+                if (rb.isRetired() || rb.getId() == null) {
+                    continue;
+                }
+                if (excludedTypes != null && rb.getBillType() != null && excludedTypes.contains(rb.getBillType())) {
+                    continue;
+                }
+                if (afterId != null && rb.getId() <= afterId) {
+                    continue;
+                }
+                boolean matches = false;
+                if (jpql.contains("rb.billedBill.id=:bid")) {
+                    matches = rb.getBilledBill() != null && bid.equals(rb.getBilledBill().getId());
+                } else if (jpql.contains("rb.billedBill.referenceBill.id=:bid")) {
+                    matches = rb.getBilledBill() != null && rb.getBilledBill().getReferenceBill() != null
+                            && bid.equals(rb.getBilledBill().getReferenceBill().getId());
+                } else if (jpql.contains("rb.referenceBill.backwardReferenceBill.id=:bid")) {
+                    matches = rb.getReferenceBill() != null && rb.getReferenceBill().getBackwardReferenceBill() != null
+                            && bid.equals(rb.getReferenceBill().getBackwardReferenceBill().getId());
+                } else if (jpql.contains("rb.billedBill.backwardReferenceBill.id=:bid")) {
+                    matches = rb.getBilledBill() != null && rb.getBilledBill().getBackwardReferenceBill() != null
+                            && bid.equals(rb.getBilledBill().getBackwardReferenceBill().getId());
+                } else {
+                    throw new IllegalArgumentException("Unexpected refund JPQL: " + jpql);
+                }
+                if (matches) {
+                    ids.add(rb.getId());
+                }
+            }
+            return ids;
+        }
+    }
+
+    static class InMemoryBillItemFacade extends BillItemFacade {
+
+        final List<BillItem> items = new ArrayList<>();
+        List<Bill> bills = new ArrayList<>();
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
+            @SuppressWarnings("unchecked")
+            List<Long> ids = (List<Long>) parameters.get("ids");
+            if (ids == null || ids.isEmpty()) {
+                return null;
+            }
+            double sum = 0.0;
+            boolean any = false;
+            for (Bill b : bills) {
+                if (b.getId() != null && ids.contains(b.getId())) {
+                    sum += b.getNetTotal() + b.getVat();
+                    any = true;
+                }
+            }
+            return any ? sum : null;
+        }
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+            if (!BillController.LATER_COMPANY_ITEMS_JPQL.equals(jpql)) {
+                throw new IllegalArgumentException("Unexpected JPQL: " + jpql);
+            }
+            Bill ref = (Bill) parameters.get("rB");
+            @SuppressWarnings("unchecked")
+            List<BillTypeAtomic> btas = (List<BillTypeAtomic>) parameters.get("btas");
+            Date at = (Date) parameters.get("at");
+            double sum = 0.0;
+            boolean any = false;
+            for (BillItem bi : items) {
+                Date itemAt = bi.getCreatedAt() != null ? bi.getCreatedAt()
+                        : (bi.getBill() == null ? null : bi.getBill().getCreatedAt());
+                if (!bi.isRetired()
+                        && bi.getReferenceBill() != null
+                        && ref.getId().equals(bi.getReferenceBill().getId())
+                        && bi.getBill() != null
+                        && btas.contains(bi.getBill().getBillTypeAtomic())
+                        && itemAt != null
+                        && at != null
+                        && itemAt.after(at)) {
+                    sum += bi.getNetValue();
+                    any = true;
+                }
+            }
+            return any ? sum : null;
+        }
+    }
+
+    private static BillController controllerWith(InMemoryBillFacade bf, InMemoryBillItemFacade bif) {
+        bif.bills = bf.bills;
+        BillController bc = new BillController();
+        bc.setBillFacade(bf);
+        bc.setBillItemFacade(bif);
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(bif);
+        bc.setCreditBean(cb);
+        return bc;
+    }
+
+    private static BilledBill patientReceipt(long id, Bill opd, double amount, Date at) {
+        BilledBill r = new BilledBill();
+        r.setId(id);
+        r.setBillType(BillType.CashRecieveBill);
+        r.setBillTypeAtomic(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        r.setReferenceBill(opd);
+        r.setTotal(amount);
+        r.setNetTotal(amount);
+        r.setCreatedAt(at);
+        return r;
+    }
+
+    private static CancelledBill cancelReceipt(long cancelId, BilledBill original, Date at) {
+        CancelledBill cb = new CancelledBill();
+        cb.setId(cancelId);
+        cb.copy(original);
+        cb.invertAndAssignValuesFromOtherBill(original);
+        cb.setBilledBill(original);
+        cb.setCreatedAt(at);
+        original.setCancelled(true);
+        original.setCancelledBill(cb);
+        return cb;
+    }
 
     @Test
     public void addsLaterSettlementsToCurrentBalance() {
@@ -34,10 +265,316 @@ public class ReceiptBalanceAsAtTest {
     }
 
     @Test
+    public void balanceAsAtClampsNegativeOverpaidResultToZero() {
+        assertEquals(0.0, BillController.balanceAsAt(-50, 0, 0), 0.0001);
+        assertEquals(750.0, BillController.balanceAsAt(-50, 0, 800), 0.0001);
+    }
+
+    @Test
     public void companyCutoffUsesTheItemSaveTimeNotTheBillId() {
         String q = BillController.LATER_COMPANY_ITEMS_JPQL;
-        org.junit.jupiter.api.Assertions.assertTrue(q.contains("b.createdAt > :at"));
-        org.junit.jupiter.api.Assertions.assertTrue(q.contains("b.bill.createdAt > :at"));
-        org.junit.jupiter.api.Assertions.assertFalse(q.contains("bill.id"));
+        assertTrue(q.contains("b.createdAt > :at"));
+        assertTrue(q.contains("b.bill.createdAt > :at"));
+        assertFalse(q.contains("bill.id"));
+    }
+
+    @Test
+    public void patientQueriesUseSignedReceiptsAndCancelsWithoutCancelledFalseFilter() {
+        assertFalse(BillController.LATER_PATIENT_RECEIPTS_JPQL.contains("cancelled=false"));
+        assertTrue(BillController.LATER_PATIENT_CANCELS_JPQL.contains("cancelledBill"));
+        assertTrue(BillController.LATER_PATIENT_CANCELS_JPQL.contains("c.netTotal"));
+    }
+
+    @Test
+    public void earlierPatientReceiptCancelledAfterThisReceiptLowersReprintBalance() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(1000.0);
+        opd.setNetTotal(1000.0);
+        // R1 (200) at id=10, R2 (300) at id=20 -> balance at R2 was 500.
+        // Then R1 is cancelled at id=30 (-200) -> live balance rises to 700.
+        BilledBill r1 = patientReceipt(10L, opd, 200.0, new Date(1000L));
+        BilledBill r2 = patientReceipt(20L, opd, 300.0, new Date(2000L));
+        CancelledBill cb1 = cancelReceipt(30L, r1, new Date(3000L));
+        opd.setPaidAmount(300.0);
+        opd.setBalance(700.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(r2);
+        bf.bills.add(cb1);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(500.0, bc.receiptBalanceAsAt(r2), 0.0001);
+        assertEquals(200.0, bc.receiptPreviousPaymentsAsAt(r2), 0.0001);
+    }
+
+    @Test
+    public void earlierPatientReceiptCancelledBeforeThisReceiptDoesNotSubtractTwice() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(1000.0);
+        opd.setNetTotal(1000.0);
+        // R1 (200) at id=10 cancelled at id=15 BEFORE R2 (300) at id=20 -> balance at R2 was 700.
+        BilledBill r1 = patientReceipt(10L, opd, 200.0, new Date(1000L));
+        CancelledBill cb1 = cancelReceipt(15L, r1, new Date(1500L));
+        BilledBill r2 = patientReceipt(20L, opd, 300.0, new Date(2000L));
+        opd.setPaidAmount(300.0);
+        opd.setBalance(700.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(cb1);
+        bf.bills.add(r2);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(700.0, bc.receiptBalanceAsAt(r2), 0.0001);
+        assertEquals(0.0, bc.receiptPreviousPaymentsAsAt(r2), 0.0001);
+    }
+
+    @Test
+    public void laterPatientReceiptAndItsLaterCancelNetToZero() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(1000.0);
+        opd.setNetTotal(1000.0);
+        BilledBill r1 = patientReceipt(10L, opd, 200.0, new Date(1000L));
+        BilledBill r2 = patientReceipt(20L, opd, 150.0, new Date(2000L));
+        CancelledBill cb2 = cancelReceipt(30L, r2, new Date(3000L));
+        opd.setPaidAmount(200.0);
+        opd.setBalance(800.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(r2);
+        bf.bills.add(cb2);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(800.0, bc.receiptBalanceAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void overpaidBillRestoresExactBalanceAsAtEarlierReceipt() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(850.0);
+        opd.setNetTotal(850.0);
+        // R1 pays 100 -> balance was 750. Then company pays 800 -> total paid 900, live clamped to 0.
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+        Bill companySettle = new BilledBill();
+        companySettle.setId(20L);
+        companySettle.setBillTypeAtomic(BillTypeAtomic.OPD_CREDIT_COMPANY_PAYMENT_RECEIVED);
+        companySettle.setCreatedAt(new Date(2000L));
+        BillItem companyItem = new BillItem();
+        companyItem.setBill(companySettle);
+        companyItem.setReferenceBill(opd);
+        companyItem.setNetValue(800.0);
+        companyItem.setCreatedAt(new Date(2000L));
+
+        opd.setPaidAmount(900.0);
+        opd.setBalance(0.0); // clamped at 0 by CreditBean.calculateOutstandingBalance
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bif.items.add(companyItem);
+
+        BillController bc = controllerWith(bf, bif);
+
+        assertEquals(750.0, bc.receiptBalanceAsAt(r1), 0.0001);
+        assertEquals(0.0, bc.receiptPreviousPaymentsAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void overpaidAtTimeOfReceiptClampsAsAtBalanceToZero() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(850.0);
+        opd.setNetTotal(850.0);
+        // Company settled 800 BEFORE R1, then R1 settled 100 -> balance right after R1 was 0 (clamped from -50).
+        Bill companySettle = new BilledBill();
+        companySettle.setId(5L);
+        companySettle.setBillTypeAtomic(BillTypeAtomic.OPD_CREDIT_COMPANY_PAYMENT_RECEIVED);
+        companySettle.setCreatedAt(new Date(500L));
+        BillItem companyItem = new BillItem();
+        companyItem.setBill(companySettle);
+        companyItem.setReferenceBill(opd);
+        companyItem.setNetValue(800.0);
+        companyItem.setCreatedAt(new Date(500L));
+
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+        opd.setPaidAmount(900.0);
+        opd.setBalance(0.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bif.items.add(companyItem);
+
+        BillController bc = controllerWith(bf, bif);
+
+        assertEquals(0.0, bc.receiptBalanceAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void missingOpdBillReturnsNullInsteadOfWrongBalance() {
+        List<FacesMessage> recorded = new ArrayList<>();
+        RecordingFacesContext faces = new RecordingFacesContext() {
+            @Override
+            public void addMessage(String clientId, FacesMessage message) {
+                super.addMessage(clientId, message);
+                recorded.add(message);
+            }
+
+            @Override
+            public List<FacesMessage> getMessageList() {
+                return recorded;
+            }
+        };
+        faces.install();
+        try {
+            InMemoryBillFacade bf = new InMemoryBillFacade();
+            Bill opd = new BilledBill();
+            opd.setId(999L);
+            BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+            BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+            assertNull(bc.receiptBalanceAsAt(r1));
+            assertNull(bc.receiptPreviousPaymentsAsAt(r1));
+            assertEquals(1, recorded.size());
+        } finally {
+            faces.uninstall();
+        }
+    }
+
+    @Test
+    public void overpaidBillWithLaterRefundRestoresExactBalanceAsAtEarlierReceipt() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(850.0);
+        opd.setNetTotal(850.0);
+
+        // R1 pays 100 -> balance as at R1 was 750.
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+
+        // Later refund of -100 against an individual bill pointing back to opd batch bill.
+        Bill indiv = new BilledBill();
+        indiv.setId(2L);
+        indiv.setBackwardReferenceBill(opd);
+        RefundBill laterRefund = new RefundBill();
+        laterRefund.setId(20L);
+        laterRefund.setBillType(BillType.OpdBill);
+        laterRefund.setReferenceBill(indiv);
+        laterRefund.setNetTotal(-100.0);
+        laterRefund.setCreatedAt(new Date(2000L));
+
+        // Later company payment of 800 makes total paid = 900 (+ 100 refund) -> live clamped to 0.
+        Bill companySettle = new BilledBill();
+        companySettle.setId(30L);
+        companySettle.setBillTypeAtomic(BillTypeAtomic.OPD_CREDIT_COMPANY_PAYMENT_RECEIVED);
+        companySettle.setCreatedAt(new Date(3000L));
+        BillItem companyItem = new BillItem();
+        companyItem.setBill(companySettle);
+        companyItem.setReferenceBill(opd);
+        companyItem.setNetValue(800.0);
+        companyItem.setCreatedAt(new Date(3000L));
+
+        opd.setPaidAmount(900.0);
+        opd.setBalance(0.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(laterRefund);
+        bif.items.add(companyItem);
+
+        BillController bc = controllerWith(bf, bif);
+
+        assertEquals(750.0, bc.receiptBalanceAsAt(r1), 0.0001);
+        assertEquals(0.0, bc.receiptPreviousPaymentsAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void earlierAndLaterRefundsKeepEarlierSubtractedAndAddOnlyLaterBack() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(850.0);
+        opd.setNetTotal(850.0);
+
+        // Refund of -50 saved BEFORE R1 -> balance as at R1 was 850 - 50 - 100 = 700.
+        Bill indiv = new BilledBill();
+        indiv.setId(2L);
+        indiv.setBackwardReferenceBill(opd);
+        RefundBill earlierRefund = new RefundBill();
+        earlierRefund.setId(5L);
+        earlierRefund.setBillType(BillType.OpdBill);
+        earlierRefund.setBilledBill(indiv);
+        earlierRefund.setNetTotal(-50.0);
+        earlierRefund.setCreatedAt(new Date(500L));
+
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+
+        RefundBill laterRefund = new RefundBill();
+        laterRefund.setId(20L);
+        laterRefund.setBillType(BillType.OpdBill);
+        laterRefund.setBilledBill(opd);
+        laterRefund.setNetTotal(-100.0);
+        laterRefund.setCreatedAt(new Date(2000L));
+
+        Bill companySettle = new BilledBill();
+        companySettle.setId(30L);
+        companySettle.setBillTypeAtomic(BillTypeAtomic.OPD_CREDIT_COMPANY_PAYMENT_RECEIVED);
+        companySettle.setCreatedAt(new Date(3000L));
+        BillItem companyItem = new BillItem();
+        companyItem.setBill(companySettle);
+        companyItem.setReferenceBill(opd);
+        companyItem.setNetValue(800.0);
+        companyItem.setCreatedAt(new Date(3000L));
+
+        opd.setPaidAmount(900.0);
+        opd.setBalance(0.0);
+        bf.bills.add(opd);
+        bf.bills.add(earlierRefund);
+        bf.bills.add(r1);
+        bf.bills.add(laterRefund);
+        bif.items.add(companyItem);
+
+        BillController bc = controllerWith(bf, bif);
+
+        assertEquals(700.0, bc.receiptBalanceAsAt(r1), 0.0001);
+        assertEquals(50.0, bc.receiptPreviousPaymentsAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void nonOverpaidBillWithLaterRefundRestoresBalanceAsAtEarlierReceipt() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setTotal(850.0);
+        opd.setNetTotal(850.0);
+
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+        RefundBill laterRefund = new RefundBill();
+        laterRefund.setId(20L);
+        laterRefund.setBillType(BillType.OpdBill);
+        laterRefund.setBilledBill(opd);
+        laterRefund.setNetTotal(-100.0);
+        laterRefund.setCreatedAt(new Date(2000L));
+
+        opd.setPaidAmount(100.0);
+        opd.setBalance(650.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(laterRefund);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(750.0, bc.receiptBalanceAsAt(r1), 0.0001);
+        assertEquals(0.0, bc.receiptPreviousPaymentsAsAt(r1), 0.0001);
     }
 }

@@ -330,4 +330,52 @@ class CreditBeanSettledAmountTest {
 
         assertEquals(50.0, cb.getSettledAmountByPatient(b), 0.001);
     }
+
+    @Test
+    void overpaidBillClampsOutstandingBalanceToZeroButKeepsUnclampedNegative() {
+        LockingBillFacade bf = new LockingBillFacade();
+        Bill b = new Bill();
+        b.setId(5L);
+        b.setNetTotal(850.0);
+        b.setVat(0.0);
+        b.setPaidAmount(900.0);
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(new KeyedBillItemFacade());
+
+        assertEquals(0.0, cb.calculateOutstandingBalance(b), 0.001);
+        assertEquals(-50.0, cb.calculateUnclampedOutstandingBalance(b), 0.001);
+    }
+
+    @Test
+    void refundAmountAfterFiltersByAfterBillIdAndFailsStrictlyWhenQueryReturnsNull() {
+        List<Long> seenAfterIds = new ArrayList<>();
+        List<String> seenJpqls = new ArrayList<>();
+        LockingBillFacade bf = new LockingBillFacade() {
+            @Override
+            public List<Long> findLongList(String jpql, Map<String, Object> parameters) {
+                seenAfterIds.add((Long) parameters.get("afterId"));
+                seenJpqls.add(jpql);
+                return super.findLongList(jpql, parameters);
+            }
+        };
+        bf.refundIds = new ArrayList<>(java.util.Arrays.asList(77L));
+        KeyedBillItemFacade bif = new KeyedBillItemFacade();
+        bif.refundSum = -100.0;
+        CreditBean cb = new CreditBean();
+        cb.setBillFacade(bf);
+        cb.setBillItemFacade(bif);
+
+        Bill b = new Bill();
+        b.setId(5L);
+
+        assertEquals(0.0, cb.getRefundAmountAfter(b, null), 0.001);
+        assertEquals(-100.0, cb.getRefundAmountAfter(b, 10L), 0.001);
+        assertEquals(4, seenAfterIds.size());
+        assertTrue(seenAfterIds.stream().allMatch(id -> Long.valueOf(10L).equals(id)));
+        assertTrue(seenJpqls.stream().allMatch(q -> q.contains("rb.id > :afterId") && q.contains("not in :receiptBillTypes")));
+
+        bf.refundLookupFails = true;
+        assertThrows(IllegalStateException.class, () -> cb.getRefundAmountAfter(b, 10L));
+    }
 }

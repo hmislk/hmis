@@ -373,6 +373,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         return creditBean;
     }
 
+    void setCreditBean(com.divudi.ejb.CreditBean creditBean) {
+        this.creditBean = creditBean;
+    }
+
     public void saveBillOPDCredit() {
 
         BilledBill temp = new BilledBill();
@@ -5849,17 +5853,44 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     }
 
     static double balanceAsAt(double currentBalance, double laterSettlementsTotal) {
-        return currentBalance + laterSettlementsTotal;
+        return balanceAsAt(currentBalance, laterSettlementsTotal, 0.0);
     }
 
     /**
-     * Balance as at a receipt: live balance plus later patient receipts plus later
-     * credit company settlement items (cancellations carry negative values, so a later
-     * cancel of an earlier company payment lowers the figure again) (#26738).
+     * Balance as at a receipt: unclamped live balance plus later patient receipts and cancellations
+     * plus later credit company settlement items plus later bill refunds (cancellations carry
+     * negative values, so a later cancel lowers the figure again; refunds reduce the live balance
+     * via CreditBean, so later refunds are added back), clamped at 0 (#26738, #26762).
      */
     static double balanceAsAt(double currentBalance, double laterPatientTotal, double laterCompanyTotal) {
-        return currentBalance + laterPatientTotal + laterCompanyTotal;
+        return balanceAsAt(currentBalance, laterPatientTotal, laterCompanyTotal, 0.0);
     }
+
+    static double balanceAsAt(double currentBalance, double laterPatientTotal,
+            double laterCompanyTotal, double laterRefundsTotal) {
+        return Math.max(0.0, currentBalance + laterPatientTotal + laterCompanyTotal + laterRefundsTotal);
+    }
+
+    /**
+     * Patient receipts saved after the receipt (#26762). Cancelled receipts stay included here so
+     * that their later cancellation bills subtract them out uniformly, whether the receipt was saved
+     * before or after the reprinted receipt. Excludes CancelledBill rows in case a cancel bill also
+     * carries referenceBill.
+     */
+    static final String LATER_PATIENT_RECEIPTS_JPQL = "select sum(b.netTotal) from Bill b "
+            + " where b.retired=false "
+            + " and (b.billClassType is null or b.billClassType <> :cancelClass) "
+            + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id";
+
+    /**
+     * Signed cancellation bills saved after the receipt for any patient receipt of the same OPD
+     * bill (#26762). A cancellation bill stores the negated netTotal, so cancelling an earlier
+     * patient receipt after this receipt subtracts its amount back out of the live balance.
+     */
+    static final String LATER_PATIENT_CANCELS_JPQL = "select sum(c.netTotal) from Bill r "
+            + " join r.cancelledBill c "
+            + " where r.retired=false and r.cancelled=true and c.retired=false "
+            + " and r.billType=:bt and r.referenceBill.id=:rid and c.id > :id";
 
     /**
      * Company settlement items saved after the patient receipt. The cutoff is the item's own save
@@ -5878,11 +5909,12 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
     private void addReceiptAmountsErrorOnce() {
         FacesContext fc = FacesContext.getCurrentInstance();
-        if (fc != null) {
-            for (javax.faces.application.FacesMessage fm : fc.getMessageList()) {
-                if (RECEIPT_AMOUNTS_ERROR.equals(fm.getSummary())) {
-                    return;
-                }
+        if (fc == null) {
+            return;
+        }
+        for (javax.faces.application.FacesMessage fm : fc.getMessageList()) {
+            if (RECEIPT_AMOUNTS_ERROR.equals(fm.getSummary())) {
+                return;
             }
         }
         JsfUtil.addErrorMessage(RECEIPT_AMOUNTS_ERROR);
@@ -5897,20 +5929,27 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             return opd.getBalance();
         }
         try {
-            Map<String, Object> m1 = new HashMap<>();
-            m1.put("rid", opd.getId());
-            Double live = billFacade.findSingleResultByJpql("select b.balance from Bill b where b.id=:rid", m1);
-            if (live == null) {
+            Bill freshOpd = billFacade.findWithoutCache(opd.getId());
+            if (freshOpd == null) {
                 throw new IllegalStateException("OPD bill not found: " + opd.getId());
             }
+            // Live balance is clamped at 0 in CreditBean, so recompute unclamped when <= 0 (#26762).
+            double live = freshOpd.getBalance();
+            if (live <= 0.0 && getCreditBean() != null) {
+                live = getCreditBean().calculateUnclampedOutstandingBalance(freshOpd);
+            }
             Map<String, Object> m2 = new HashMap<>();
+            m2.put("cancelClass", BillClassType.CancelledBill);
             m2.put("bt", BillType.CashRecieveBill);
             m2.put("rid", opd.getId());
             m2.put("id", receipt.getId());
-            Double later = billFacade.findSingleResultByJpql(
-                    "select sum(b.netTotal) from Bill b "
-                    + " where b.retired=false and b.cancelled=false "
-                    + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id", m2);
+            Double later = billFacade.findSingleResultByJpql(LATER_PATIENT_RECEIPTS_JPQL, m2);
+            Map<String, Object> m2c = new HashMap<>();
+            m2c.put("bt", BillType.CashRecieveBill);
+            m2c.put("rid", opd.getId());
+            m2c.put("id", receipt.getId());
+            Double laterCancels = billFacade.findSingleResultByJpql(LATER_PATIENT_CANCELS_JPQL, m2c);
+            double laterPatient = (later == null ? 0.0 : later) + (laterCancels == null ? 0.0 : laterCancels);
             // Same query as CreditBean.settledAmountByCompany, limited to bills saved after the receipt (#26738).
             Map<String, Object> m3 = new HashMap<>();
             m3.put("rB", opd);
@@ -5918,7 +5957,9 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             m3.put("at", receipt.getCreatedAt());
             Double laterCompany = billItemFacade.findSingleResultByJpql(
                     LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
-            return balanceAsAt(live, later == null ? 0.0 : later, laterCompany == null ? 0.0 : laterCompany);
+            double laterRefunds = getCreditBean() == null ? 0.0
+                    : Math.abs(getCreditBean().getRefundAmountAfter(freshOpd, receipt.getId()));
+            return balanceAsAt(live, laterPatient, laterCompany == null ? 0.0 : laterCompany, laterRefunds);
         } catch (Exception ex) {
             RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
             addReceiptAmountsErrorOnce();
