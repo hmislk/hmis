@@ -45,7 +45,7 @@
 
                             <p:commandButton 
                                 rendered="#{webUserController.hasPrivilege('PharmacyTransferRequestCancel')}"
-                                disabled="#{pharmacyBillSearch.bill.cancelled or pharmacyBillSearch.bill.forwardReferenceBills.size() ne 0}"
+                                disabled="#{!pharmacyBillSearch.isTransferRequestCancellable()}"
                                 class="ui-button-danger mx-1"
                                 style="float: right;"
                                 icon="fas fa-cancel"
