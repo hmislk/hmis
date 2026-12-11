@@ -101,6 +101,7 @@ class StoreTransferIssueReleaseReservationsTest {
         inject(c, "userStockController", usc);
         inject(c, "sessionController", sc);
         c.setUserStockContainer(container);
+        inject(c, "userStockContainerRequestId", requested != null ? requested.getId() : null);
         return c;
     }
 
@@ -149,5 +150,21 @@ class StoreTransferIssueReleaseReservationsTest {
         assertTrue(dbCopy.isCancelled());
         assertTrue(mine.isRetired());
         assertTrue(mine.getUserStocks().get(0).isRetired());
+    }
+
+    @Test
+    void refusingAnotherRequestKeepsReservationsOfRequestInProgress() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill cancelledB = request(30L);
+        cancelledB.setCancelled(true);
+        facade.store.put(30L, cancelledB);
+        UserStockContainer forA = containerWithOneStock(22L);
+
+        StoreTransferIssueController c = controller(facade, request(30L), forA);
+        inject(c, "userStockContainerRequestId", 99L);
+        assertEquals("", c.navigateToStoreIssueForRequests());
+
+        assertFalse(forA.isRetired());
+        assertFalse(forA.getUserStocks().get(0).isRetired());
     }
 }

@@ -142,6 +142,7 @@ class TransferIssueForRequestsReleaseReservationsTest {
         });
         c.setRequestedBill(requested);
         c.setUserStockContainer(container);
+        inject(c, "userStockContainerRequestId", requested != null ? requested.getId() : null);
         return c;
     }
 
@@ -197,5 +198,21 @@ class TransferIssueForRequestsReleaseReservationsTest {
         c.linkIssuedBillToRequest();
         assertTrue(req.getForwardReferenceBills().contains(issued));
         assertTrue(facade.edited.isEmpty(), "request bill must not be written");
+    }
+
+    @Test
+    void refusingAnotherRequestKeepsReservationsOfRequestInProgress() throws Exception {
+        InMemoryBillFacade facade = new InMemoryBillFacade();
+        BilledBill cancelledB = request(30L);
+        cancelledB.setCancelled(true);
+        facade.store.put(30L, cancelledB);
+        UserStockContainer forA = containerWithOneStock(21L);
+
+        TransferIssueForRequestsController c = controller(facade, request(30L), forA);
+        inject(c, "userStockContainerRequestId", 99L);
+        assertEquals("", c.navigateToPharmacyIssueForRequests());
+
+        assertFalse(forA.isRetired());
+        assertFalse(forA.getUserStocks().get(0).isRetired());
     }
 }

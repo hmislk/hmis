@@ -76,6 +76,8 @@ public class StoreTransferIssueController implements Serializable {
 
     private List<BillItem> billItems;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
 
     private double totalItemQuantity;
 
@@ -147,8 +149,12 @@ public class StoreTransferIssueController implements Serializable {
         }
         JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
         if (userStockController != null) {
-            userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
-            userStockContainer = null;
+            Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+            if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                    refusedId, getSessionController().getLoggedUser())) {
+                userStockContainer = null;
+                userStockContainerRequestId = null;
+            }
         }
         return true;
     }
@@ -175,6 +181,7 @@ public class StoreTransferIssueController implements Serializable {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent();
     }

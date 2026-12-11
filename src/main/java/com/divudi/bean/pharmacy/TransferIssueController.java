@@ -119,6 +119,8 @@ public class TransferIssueController implements Serializable {
     private Stock tmpStock;
     private StockDTO stockDto;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
     private List<Stock> substituteStocks;
     private Stock selectedSubstituteStock;
     private BillItem itemForSubstitution;
@@ -165,8 +167,12 @@ public class TransferIssueController implements Serializable {
         if (userStockContainer == null || userStockController == null) {
             return;
         }
-        userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
-        userStockContainer = null;
+        Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+        if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                refusedId, getSessionController().getLoggedUser())) {
+            userStockContainer = null;
+            userStockContainerRequestId = null;
+        }
     }
 
     /**
@@ -336,6 +342,7 @@ public class TransferIssueController implements Serializable {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent();
         calculateBillTotalsForTransferIssue(getIssuedBill());

@@ -126,29 +126,62 @@ public class UserStockController implements Serializable {
             if (us.isRetired()) {
                 continue;
             }
+            WebUser oldRetirer = us.getRetirer();
+            Date oldRetiredAt = us.getRetiredAt();
+            String oldComments = us.getRetireComments();
             us.setRetired(true);
             us.setRetiredAt(now);
             us.setRetirer(webUser);
             us.setRetireComments(reason);
             if (us.getId() != null) {
-                getUserStockFacade().edit(us);
+                try {
+                    getUserStockFacade().edit(us);
+                } catch (RuntimeException e) {
+                    // Keep the object retryable: the write did not happen.
+                    us.setRetired(false);
+                    us.setRetiredAt(oldRetiredAt);
+                    us.setRetirer(oldRetirer);
+                    us.setRetireComments(oldComments);
+                    throw e;
+                }
             }
         }
+        WebUser oldRetirer = userStockContainer.getRetirer();
+        Date oldRetiredAt = userStockContainer.getRetiredAt();
+        String oldComments = userStockContainer.getRetireComments();
         userStockContainer.setRetired(true);
         userStockContainer.setRetiredAt(now);
         userStockContainer.setRetirer(webUser);
         userStockContainer.setRetireComments(reason);
         if (userStockContainer.getId() != null) {
-            getUserStockContainerFacade().edit(userStockContainer);
+            try {
+                getUserStockContainerFacade().edit(userStockContainer);
+            } catch (RuntimeException e) {
+                userStockContainer.setRetired(false);
+                userStockContainer.setRetiredAt(oldRetiredAt);
+                userStockContainer.setRetirer(oldRetirer);
+                userStockContainer.setRetireComments(oldComments);
+                throw e;
+            }
         }
     }
 
     /**
      * Releases the reservations of one container after a cancelled transfer
-     * request is refused (#26852). Null-safe; other containers are not touched.
+     * request is refused (#26852). The container is released only when it was
+     * made for the refused request, so reservations of another request in
+     * progress are kept. Other containers are not touched.
+     *
+     * @return true when the container was released
      */
-    public void releaseForRefusedRequest(UserStockContainer userStockContainer, WebUser webUser) {
+    public boolean releaseForRefusedRequest(UserStockContainer userStockContainer, Long containerRequestId,
+            Long refusedRequestId, WebUser webUser) {
+        if (userStockContainer == null || containerRequestId == null
+                || !containerRequestId.equals(refusedRequestId)) {
+            return false;
+        }
         releaseUserStockContainer(userStockContainer, webUser, "Transfer request cancelled");
+        return true;
     }
 
     public UserStockContainer saveUserStockContainer(UserStockContainer userStockContainer, WebUser webUser) {

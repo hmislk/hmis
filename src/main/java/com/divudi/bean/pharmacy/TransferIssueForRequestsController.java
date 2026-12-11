@@ -120,6 +120,8 @@ public class TransferIssueForRequestsController implements Serializable {
     private List<BillItem> billItems;
     private BillItem selectedBillItem;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
     private List<Stock> substituteStocks;
     private Stock selectedSubstituteStock;
     private BillItem itemForSubstitution;
@@ -269,6 +271,7 @@ public class TransferIssueForRequestsController implements Serializable {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent(requestedBill);
         calculateBillTotalsForTransferIssue(getIssuedBill());
@@ -666,8 +669,11 @@ public class TransferIssueForRequestsController implements Serializable {
         if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), req)) {
             JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
             if (userStockController != null) {
-                userStockController.releaseForRefusedRequest(userStockContainer, getSessionController().getLoggedUser());
-                userStockContainer = null;
+                if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                        req != null ? req.getId() : null, getSessionController().getLoggedUser())) {
+                    userStockContainer = null;
+                    userStockContainerRequestId = null;
+                }
             }
             return true;
         }
