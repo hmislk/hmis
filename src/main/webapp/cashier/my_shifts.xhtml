@@ -16,7 +16,10 @@
                 <h:form>
                     <p:panel  class="m-1 p-1 container-flex">
                         <f:facet name="header">
-                            <p:outputLabel value="My Shifts" />
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-history" />
+                                <h:outputText value="My Shifts" />
+                            </div>
                         </f:facet>
 
                         <p:panelGrid layout="tabular" columns="2" class="w-100" >
@@ -54,14 +57,14 @@
                                     action="#{financialTransactionController.fillMyShifts}"
                                     ajax="false"
                                     styleClass="ui-button-success m-1"
-                                    icon="pi pi-list"
+                                    icon="fa fa-list"
                                     ></p:commandButton>
 
                                 <!-- Button to List Handover Completed Bills -->
                                 <p:commandButton 
                                     value="List Handover Completed Bills"
                                     action="#{financialTransactionController.fillMyCompletedShifts}"
-                                    icon="pi pi-check" 
+                                    icon="fa fa-check" 
                                     ajax="false"
                                     styleClass="ui-button-success m-1"
                                     ></p:commandButton>
@@ -70,7 +73,7 @@
                                 <p:commandButton 
                                     value="List Handover Uncompleted Bills"
                                     action="#{financialTransactionController.fillMyUncompletedShifts}"
-                                    icon="pi pi-times" 
+                                    icon="fa fa-times" 
                                     ajax="false"
                                     styleClass="ui-button-danger m-1"
                                     ></p:commandButton>
@@ -85,7 +88,9 @@
                         <p:dataTable 
                             value="#{financialTransactionController.bundle.reportTemplateRows}" 
                             var="ssb" 
-                            rowKey="#{ssb.id}">
+                            rowKey="#{ssb.id}"
+                            styleClass="p-datatable-sm"
+                            stickyHeader="true">
 
 
                             <p:column headerText="Shift Start">
@@ -141,20 +146,20 @@
                                     class="ui-button-warning m-1" 
                                     value="Start Handover" 
                                     disabled="#{ssb.bill.referenceBill.completed}"
-                                    icon="pi pi-play" 
+                                    icon="fa fa-play" 
                                     action="#{financialTransactionController.navigateToHandoverCreateBillForSelectedShift(ssb.bill)}">
                                 </p:commandButton>
                                 <p:commandButton 
                                     ajax="false"
                                     class="ui-button-success m-1" 
-                                    value="View Handovers" 
-                                    icon="pi pi-eye"  >
+                                    value="View Handovers"
+                                    icon="fa fa-eye"  >
                                 </p:commandButton>
-                                <p:commandButton 
+                                <p:commandButton
                                     ajax="false"
-                                    class="ui-button-info m-1" 
-                                    value="Shift End Summary" 
-                                    icon="fa fa-file-invoice-dollar" 
+                                    class="ui-button-info m-1"
+                                    value="Shift End Summary"
+                                    icon="fa fa-file-invoice-dollar"
                                     action="#{cashierShiftEndSummaryController.navigateToShiftEndSummary(ssb.bill)}">
                                 </p:commandButton>
                             </p:column>
