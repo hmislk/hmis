@@ -299,6 +299,14 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
+        return viewRequestByBillId(billId);
+    }
+
+    public String viewRequestByBillId(Long billId) {
+        if (billId == null) {
+            JsfUtil.addErrorMessage("No Bill Selected");
+            return null;
+        }
         bill = billService.reloadBill(billId);
         if (bill == null) {
             JsfUtil.addErrorMessage("Bill not found");
@@ -555,6 +563,129 @@ public class PharmacyBillSearch implements Serializable {
         return "/ward/ward_pharmacy_bht_issue_request_bill_search?faces-redirect=true";
     }
 
+    /**
+     * A Transfer Request may only be cancelled while it is still un-cancelled and no
+     * active Transfer Issue has been created against it yet.
+     *
+     * The bill actually being viewed here can be either the PRE-bill (the page
+     * pharmacy_transfer_request_list_approved.xhtml links to
+     * PHARMACY_TRANSFER_REQUEST_PRE bills) or the approved PHARMACY_TRANSFER_REQUEST
+     * bill itself. Transfer Issues set backwardReferenceBill on the *approved* bill
+     * created at Approve time, not on the pre-bill, so when viewing a pre-bill this
+     * follows its own forwardReferenceBill one hop first (issue #23112).
+     *
+     * Deliberately does NOT delegate to Bill.checkActiveForwardReference() (used by the
+     * sibling PharmacyTransferIssue guard a few hundred lines below): that generic
+     * helper treats any non-cancelled forward-referencing bill as active, but
+     * PharmacyBillSearch.pharmacyTransferIssueCancel() - a live, config-gated
+     * cancellation path (pharmacy_cancel_transfer_issue.xhtml /
+     * store_cancel_transfer_issue.xhtml) - creates its PHARMACY_ISSUE_CANCELLED
+     * cancellation-record bill with cb.setBackwardReferenceBill(getBill().getBackwardReferenceBill())
+     * (i.e. pointing at the *request*, same as the original Issue) and never marks that
+     * record itself cancelled. checkActiveForwardReference() would see that record as an
+     * eternally-active forward reference and permanently block the request from ever
+     * becoming cancellable again, even after its only real Issue was properly cancelled.
+     * Restricting to billTypeAtomic == PHARMACY_ISSUE avoids counting that record.
+     *
+     * Used both to render the "Cancel Request" button disabled and, here, to actually
+     * block the action server-side - the disabled attribute alone is not a real guard.
+     */
+    /**
+     * Resolves the counterpart bill of an approved pharmacy transfer request pair:
+     * for {@code PHARMACY_TRANSFER_REQUEST_PRE} returns its approved
+     * {@code PHARMACY_TRANSFER_REQUEST} copy; for {@code PHARMACY_TRANSFER_REQUEST}
+     * returns the original {@code PHARMACY_TRANSFER_REQUEST_PRE} copy (#26726).
+     */
+    static Bill findPairedTransferRequestBill(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        Bill candidate = null;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            candidate = bill.getForwardReferenceBill() != null
+                    ? bill.getForwardReferenceBill() : bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+                candidate = null;
+            }
+        } else if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+            candidate = bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+                candidate = null;
+            }
+        } else if (bill.getForwardReferenceBill() != null) {
+            Bill fwd = bill.getForwardReferenceBill();
+            if (!(fwd instanceof CancelledBill)) {
+                candidate = fwd;
+            }
+        }
+        if (candidate == null || candidate == bill) {
+            return null;
+        }
+        if (bill.getId() != null && bill.getId().equals(candidate.getId())) {
+            return null;
+        }
+        return candidate;
+    }
+
+    /**
+     * True when the transfer request or its paired pre/approved copy is cancelled or retired (#26726).
+     */
+    static boolean isTransferRequestCancelled(Bill bill) {
+        if (bill == null || bill.isCancelled() || bill.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(bill);
+        return paired != null && (paired.isCancelled() || paired.isRetired());
+    }
+
+    /**
+     * Cache-bypassed cancellation check shared by issue controllers (#26726). Reads fresh database
+     * state for both the passed request bill and its paired copy before opening or completing an issue.
+     */
+    static boolean isTransferRequestCancelledFresh(BillFacade facade, Bill bill) {
+        if (bill == null) {
+            return true;
+        }
+        if (facade == null || bill.getId() == null) {
+            return isTransferRequestCancelled(bill);
+        }
+        Bill fresh = facade.findWithoutCache(bill.getId());
+        if (fresh == null || fresh.isCancelled() || fresh.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(fresh);
+        if (paired == null) {
+            return false;
+        }
+        if (paired.getId() != null) {
+            Bill freshPaired = facade.findWithoutCache(paired.getId());
+            return freshPaired == null || freshPaired.isCancelled() || freshPaired.isRetired();
+        }
+        return paired.isCancelled() || paired.isRetired();
+    }
+
+    public boolean isTransferRequestCancellable() {
+        if (bill == null || isTransferRequestCancelled(bill)) {
+            return false;
+        }
+        Bill paired = findPairedTransferRequestBill(bill);
+        Bill approvedBill = (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE && paired != null)
+                ? paired
+                : (bill.getForwardReferenceBill() != null ? bill.getForwardReferenceBill() : bill);
+        for (Bill downstream : approvedBill.getForwardReferenceBills()) {
+            if (downstream != null
+                    && downstream.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_ISSUE
+                    && downstream.getCreater() != null
+                    && !downstream.isCancelled()
+                    && !downstream.isRetired()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public String cancelPharmacyTransferRequestBill() {
         // The Cancel Request button is hidden without this privilege, but a hidden
         // button is not a guard: check it again here (issue #26574).
@@ -562,7 +693,10 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("You don't have permission to cancel transfer request.");
             return "";
         }
-        if (comment == null || comment.isEmpty()) {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
+        if (comment == null || comment.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Please Provide a comment to cancel the bill");
             return "";
         }
@@ -570,12 +704,87 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Not Bill Found !");
             return "";
         }
+        // Re-read the request's CURRENT status immediately before cancelling. This is a
+        // @SessionScoped bean, so `bill` was loaded when the page was opened and
+        // isTransferRequestCancellable() would otherwise decide from that stale copy -
+        // a request cancelled since (another tab, a colleague, or simply leaving this
+        // page open) would still look cancellable and would get a second cancellation
+        // bill, orphaning the first. findWithoutCache, not find: find() can be served
+        // from the EclipseLink L2 cache and report the status as it was.
+        Bill freshBill = billFacade.findWithoutCache(bill.getId());
+        if (freshBill == null) {
+            JsfUtil.addErrorMessage("This transfer request is no longer available");
+            return "";
+        }
+        bill = freshBill;
+        Bill paired = findPairedTransferRequestBill(bill);
+        if (paired != null && paired.getId() != null) {
+            Bill freshPaired = billFacade.findWithoutCache(paired.getId());
+            if (freshPaired != null) {
+                paired = freshPaired;
+            }
+        }
+        if (bill.isCancelled() || (paired != null && paired.isCancelled())) {
+            JsfUtil.addErrorMessage("This transfer request has already been cancelled.");
+            return "";
+        }
+        if (!isTransferRequestCancellable()) {
+            JsfUtil.addErrorMessage("This transfer request cannot be cancelled - it has already been issued.");
+            return "";
+        }
         CancelledBill cb = pharmacyCreateCancelBill();
         cb.setBillTypeAtomic(BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
-        cb.setBillItems(getBill().getBillItems());
+        // pharmacyCreateCancelBill() builds the record with Bill.copy(), which does
+        // not carry deptId/insId, and nothing here generated one - so every
+        // cancellation bill for a transfer request used to be saved with a null bill
+        // number (issue #23809).
+        //
+        // Seed a suffix first if none is configured, same as pharmacyPoRequestCancel()
+        // does for PHARMACY_ORDER_CANCELLED: departmentBillNumberGeneratorYearly()
+        // falls back to an empty suffix, which yields a doubled delimiter and a number
+        // indistinguishable from other bill types on the same institution-wide counter.
+        String billSuffix = configOptionApplicationController.getLongTextValueByKey(
+                "Bill Number Suffix for " + BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED, "");
+        if (billSuffix == null || billSuffix.trim().isEmpty()) {
+            configOptionApplicationController.setLongTextValueByKey(
+                    "Bill Number Suffix for " + BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED, "C-TRQ");
+        }
+        String cancellationBillNumber = getBillNumberBean().departmentBillNumberGeneratorYearly(
+                getSessionController().getDepartment(), BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
+        cb.setDeptId(cancellationBillNumber);
+        cb.setInsId(cancellationBillNumber);
+        // Deliberately does NOT carry over the original bill's BillItems.
+        // Bill.billItems is @OneToMany(mappedBy = "bill", cascade = ALL,
+        // orphanRemoval = true): the owning side is BillItem.bill, which still
+        // points at the original bill, so assigning that same list here persisted
+        // nothing. Once the cancellation bill is persisted explicitly (below), the
+        // assignment stops being merely useless and becomes harmful - persist()
+        // would cascade onto BillItems that already exist in the database, and
+        // both bills would share one list under orphanRemoval.
+        //
+        // Persist explicitly: Bill.cancelledBill is a plain @ManyToOne with no
+        // cascade, so relying on edit(bill) to save a transient CancelledBill is
+        // provider-dependent - every other pharmacyCreateCancelBill() caller in
+        // this class calls create() first.
+        billFacade.create(cb);
         bill.setCancelled(true);
         bill.setCancelledBill(cb);
         billFacade.edit(bill);
+        // Mark the paired approved/pre bill cancelled too so the issuing department sees
+        // Cancelled and cannot issue against it (#26726).
+        if (paired != null && !paired.isCancelled()) {
+            paired.setCancelled(true);
+            paired.setCancelledBill(cb);
+            billFacade.edit(paired);
+        }
+        // Session-scoped: clear so this comment is not reused for the next cancellation.
+        comment = null;
+        JsfUtil.addSuccessMessage("Transfer Request Cancelled Successfully");
+        // Keep the message across the redirect below; without this it is discarded.
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext != null) {
+            facesContext.getExternalContext().getFlash().setKeepMessages(true);
+        }
         return "/pharmacy/pharmacy_transfer_request_list?faces-redirect=true";
     }
 

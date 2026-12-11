@@ -4727,6 +4727,10 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             return null;
         }
 
+        if (foundBill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            return pharmacyBillSearch.viewRequestByBillId(BillId);
+        }
+
         this.bill = foundBill;
         return navigateToViewBillByAtomicBillType();
     }

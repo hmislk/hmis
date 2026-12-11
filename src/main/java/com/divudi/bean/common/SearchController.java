@@ -9404,42 +9404,83 @@ public class SearchController implements Serializable {
     }
 
     public void addToStock() {
+        // The bean is session scoped. Show the list again unless this request adds stock, so a
+        // stale tab never shows the preview of another tab and its messages stay visible.
+        printPreview = false;
         if (getSelectedBills().isEmpty()) {
-            JsfUtil.addErrorMessage("Please select a bill from the list to proceed.");
+            JsfUtil.addErrorMessage("No bill is selected, so nothing was added to stock. The list may have changed (for example in another tab). Press Process and select a bill again.");
             return;
         }
-        bill = new Bill();
-        bill.setBillDate(new Date());
-        bill.setBillTime(new Date());
-        bill.setCreatedAt(new Date());
+        // Claim every selected pre-bill first. A pre-bill that is already cancelled, already
+        // has an add-to-stock bill or is paid is refused, so a repeated click or a second
+        // request cannot return the same stock again.
+        List<Bill> claimedBills = new ArrayList<>();
+        for (Bill selected : new ArrayList<>(getSelectedBills())) {
+            Bill claimed = claimPreBillForAddToStock(selected);
+            if (claimed != null) {
+                claimedBills.add(claimed);
+            }
+        }
+        // Clear the selection so the same bills cannot be submitted again.
+        selectedBills = null;
+        if (claimedBills.isEmpty()) {
+            createPreBillsNotPaid();
+            return;
+        }
 
-        bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
-        bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
+        try {
+            bill = new Bill();
+            bill.setBillDate(new Date());
+            bill.setBillTime(new Date());
+            bill.setCreatedAt(new Date());
 
-        bill.setBillClassType(BillClassType.Bill);
-        bill.setBillType(BillType.PharmacyAddtoStock);
-        bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
+            bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
+            bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
 
-        bill.setCreater(getSessionController().getLoggedUser());
-        bill.setDepartment(getSessionController().getDepartment());
-        bill.setInstitution(sessionController.getInstitution());
+            bill.setBillClassType(BillClassType.Bill);
+            bill.setBillType(BillType.PharmacyAddtoStock);
+            bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
 
-        getBillFacade().create(bill);
+            bill.setCreater(getSessionController().getLoggedUser());
+            bill.setDepartment(getSessionController().getDepartment());
+            bill.setInstitution(sessionController.getInstitution());
+
+            getBillFacade().create(bill);
+        } catch (RuntimeException e) {
+            // No stock was returned yet: give every claim back so the user can try again.
+            logger.error("Add to stock: could not create the batch bill", e);
+            for (Bill c : claimedBills) {
+                releasePreBillClaim(c);
+            }
+            JsfUtil.addErrorMessage("Add to stock failed before any stock was returned. Please try again.");
+            createPreBillsNotPaid();
+            return;
+        }
 
         List<BillItem> billItems = new ArrayList<>();
 
         double totalValue = 0.0;
+        int processedCount = 0;
 
-        for (Bill b : getSelectedBills()) {
-            b = getBillFacade().find(b.getId());
-            if (b.getReferenceBill() != null) {
-                JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " alrady Paid can't add to stock.");
+        for (Bill b : claimedBills) {
+            Bill prebill;
+            try {
+                prebill = getPharmacyBean().reAddToStock(b, getSessionController().getLoggedUser(),
+                        getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
+                prebill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
+                getBillFacade().edit(prebill);
+            } catch (RuntimeException e) {
+                logger.error("Add to stock failed for pre-bill id {}", b.getId(), e);
+                releasePreBillClaim(b);
+                JsfUtil.addErrorMessage("Add to stock failed for Bill " + b.getDeptId() + ". Please check the bill before you try again.");
                 continue;
             }
-            if (b.checkActiveCashPreBill()) {
-                continue;
-            }
 
+            b.setCancelled(true);
+            b.setCancelledBill(prebill);
+            getBillFacade().edit(b);
+
+            processedCount++;
             totalValue += b.getNetTotal();
 
             for (BillItem bi : b.getBillItems()) {
@@ -9462,17 +9503,13 @@ public class SearchController implements Serializable {
                 billItemFacade.edit(nbi);
                 billItems.add(nbi);
             }
-
-            Bill prebill = getPharmacyBean().reAddToStock(b, getSessionController().getLoggedUser(),
-                    getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
-            prebill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
-            getBillFacade().edit(prebill);
-
-            if (prebill != null) {
-                b.setCancelled(true);
-                b.setCancelledBill(prebill);
-                getBillFacade().edit(b);
-            }
+        }
+        if (processedCount == 0) {
+            // Every stock return failed: retire the empty batch bill and keep the list view.
+            bill.setRetired(true);
+            getBillFacade().edit(bill);
+            createPreBillsNotPaid();
+            return;
         }
         bill.setNetTotal(totalValue);
         bill.setBillItems(billItems);
@@ -9481,6 +9518,74 @@ public class SearchController implements Serializable {
         createPreBillsNotPaid();
         printPreview = true;
         duplicateBillView = false;
+    }
+
+    /**
+     * Claims one pre-bill for "Add To Stock". Returns the fresh pre-bill when this request
+     * won the claim, or null (with an error message) when the pre-bill is paid, already
+     * cancelled, or already has an add-to-stock or cancellation bill.
+     *
+     * The checks read fresh data and the final conditional UPDATE is atomic: only one of
+     * several overlapping requests can change cancelled from false to true, so the stock of
+     * one pre-bill is returned once only (repeat clicks put it back several times).
+     */
+    private Bill claimPreBillForAddToStock(Bill selected) {
+        if (selected == null || selected.getId() == null) {
+            return null;
+        }
+        Bill b = getBillFacade().findWithoutCache(selected.getId());
+        if (b == null) {
+            JsfUtil.addErrorMessage("A selected bill was not found.");
+            return null;
+        }
+        if (b.getReferenceBill() != null) {
+            JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " already Paid can't add to stock.");
+            return null;
+        }
+        if (b.checkActiveCashPreBill()) {
+            JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " already Paid can't add to stock.");
+            return null;
+        }
+        String alreadyDone = "This Bill " + b.getDeptId() + " is already cancelled or its stock was already added back. It was skipped.";
+        if (b.isCancelled() || b.getCancelledBill() != null || b.getForwardReferenceBill() != null) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        // Flags can be stale: also look for a bill that cancels this pre-bill.
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", b.getId());
+        m.put("ret", false);
+        long existing = getBillFacade().findLongByJpqlStrict(
+                "select count(x) from Bill x where x.backwardReferenceBill.id = :id and x.retired = :ret", m);
+        if (existing > 0) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", b.getId());
+        int claimed = getBillFacade().updateByJpql("update Bill b set b.cancelled = true "
+                + "where b.id = :id and b.cancelled = false "
+                + "and b.cancelledBill is null and b.forwardReferenceBill is null and b.referenceBill is null", p);
+        if (claimed != 1) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        return getBillFacade().findWithoutCache(b.getId());
+    }
+
+    /**
+     * Gives back the claim of claimPreBillForAddToStock when the add-to-stock work failed
+     * before it created a cancelling bill, so the user can try again.
+     */
+    private void releasePreBillClaim(Bill b) {
+        try {
+            Map<String, Object> p = new HashMap<>();
+            p.put("id", b.getId());
+            getBillFacade().updateByJpql("update Bill b set b.cancelled = false "
+                    + "where b.id = :id and b.cancelledBill is null and b.forwardReferenceBill is null", p);
+        } catch (RuntimeException e) {
+            logger.error("Could not release add-to-stock claim for pre-bill id {}", b.getId(), e);
+        }
     }
 
     public void cancelIssueToUnitBills() {
