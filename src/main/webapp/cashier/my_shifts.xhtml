@@ -150,6 +150,13 @@
                                     value="View Handovers" 
                                     icon="pi pi-eye"  >
                                 </p:commandButton>
+                                <p:commandButton 
+                                    ajax="false"
+                                    class="ui-button-info m-1" 
+                                    value="Shift End Summary" 
+                                    icon="fa fa-file-invoice-dollar" 
+                                    action="#{cashierShiftEndSummaryController.navigateToShiftEndSummary(ssb.bill)}">
+                                </p:commandButton>
                             </p:column>
 
 

@@ -1,0 +1,488 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+        <ui:composition template="./index.xhtml">
+            <ui:define name="subcontent">
+                <style>
+                    .sesum-a4 {
+                        width: 210mm;
+                        min-height: 297mm;
+                        margin: 0 auto;
+                        padding: 10mm 12mm;
+                        background: #fff;
+                        color: #000;
+                        font-family: Arial, sans-serif;
+                        font-size: 11px;
+                        box-shadow: 0 0 4px rgba(0, 0, 0, 0.25);
+                    }
+                    .sesum-a4 .sesum-title {
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                    .sesum-a4 table.sesum-grid {
+                        width: 100%;
+                        border-collapse: collapse;
+                        margin-bottom: 3mm;
+                        page-break-inside: avoid;
+                    }
+                    .sesum-a4 table.sesum-grid th,
+                    .sesum-a4 table.sesum-grid td {
+                        border: 1px solid #000;
+                        padding: 1.5px 5px;
+                        line-height: 1.3;
+                    }
+                    .sesum-a4 table.sesum-grid th {
+                        background: #eee;
+                    }
+                    .sesum-a4 table.sesum-info td {
+                        padding: 1px 4px;
+                    }
+                    .sesum-a4 .num {
+                        text-align: right;
+                        white-space: nowrap;
+                    }
+                    .sesum-a4 .grp td {
+                        font-weight: 700;
+                        background: #f6f6f6;
+                    }
+                    .sesum-a4 .net td {
+                        font-weight: 700;
+                    }
+                    .sesum-a4 .tot td {
+                        font-weight: 700;
+                        background: #eee;
+                    }
+                    .sesum-a4 .ind {
+                        padding-left: 14px !important;
+                    }
+                    .sesum-a4 .sesum-section {
+                        margin-top: 8mm;
+                    }
+                    .sesum-a4 .sesum-section-title {
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        margin-bottom: 2mm;
+                    }
+                    .sesum-a4 table.sesum-summary {
+                        width: 100%;
+                        border-collapse: collapse;
+                        font-size: 13px;
+                        page-break-inside: avoid;
+                    }
+                    .sesum-a4 table.sesum-summary th,
+                    .sesum-a4 table.sesum-summary td {
+                        border: 1px solid #000;
+                        padding: 4px 8px;
+                    }
+                    .sesum-a4 table.sesum-summary th {
+                        background: #eee;
+                    }
+                    .sesum-a4 table.sesum-summary .tot td {
+                        font-size: 14px;
+                    }
+                    .sesum-a4 .sesum-sign {
+                        width: 100%;
+                        margin-top: 16mm;
+                        page-break-inside: avoid;
+                    }
+                    /* Same sizes as print, used only while the page measures itself before printing. */
+                    .sesum-a4.sesum-measure {
+                        font-size: 10px;
+                        padding: 8mm 12mm 6mm 12mm;
+                        min-height: 0;
+                    }
+                    .sesum-a4.sesum-measure table.sesum-grid th,
+                    .sesum-a4.sesum-measure table.sesum-grid td {
+                            padding: 0.5px 4px;
+                            line-height: 1.2;
+                    }
+                    .sesum-a4.sesum-measure table.sesum-grid {
+                            margin-bottom: 1mm;
+                    }
+                    .sesum-a4.sesum-measure .sesum-section {
+                            margin-top: 5mm;
+                    }
+                    .sesum-a4.sesum-measure .sesum-section-title {
+                            font-size: 11.5px;
+                            margin-bottom: 1mm;
+                    }
+                    .sesum-a4.sesum-measure table.sesum-summary {
+                            font-size: 11.5px;
+                    }
+                    .sesum-a4.sesum-measure table.sesum-summary th,
+                    .sesum-a4.sesum-measure table.sesum-summary td {
+                            padding: 2.5px 8px;
+                    }
+                    .sesum-a4.sesum-measure table.sesum-summary .tot td {
+                            font-size: 12.5px;
+                    }
+                    .sesum-a4.sesum-measure .sesum-sign {
+                            margin-top: 12mm;
+                    }
+                    @media print {
+                        /* Margin 0 stops the browser printing its header and footer (page URL, date, title). */
+                        @page {
+                            size: A4 portrait;
+                            margin: 0;
+                        }
+                        html, body {
+                            margin: 0 !important;
+                            padding: 0 !important;
+                        }
+                        .sesum-a4 {
+                            width: 210mm;
+                            min-height: 0;
+                            padding: 8mm 12mm 6mm 12mm;
+                            box-shadow: none;
+                            font-size: 10px;
+                            zoom: var(--sesum-zoom, 1);
+                        }
+                        /* Tighter in print so the whole report, signatures included, fits on one A4 page. */
+                        .sesum-a4 table.sesum-grid th,
+                        .sesum-a4 table.sesum-grid td {
+                            padding: 0.5px 4px;
+                            line-height: 1.2;
+                        }
+                        .sesum-a4 table.sesum-grid {
+                            margin-bottom: 1mm;
+                        }
+                        .sesum-a4 .sesum-section {
+                            margin-top: 5mm;
+                        }
+                        .sesum-a4 .sesum-section-title {
+                            font-size: 11.5px;
+                            margin-bottom: 1mm;
+                        }
+                        .sesum-a4 table.sesum-summary {
+                            font-size: 11.5px;
+                        }
+                        .sesum-a4 table.sesum-summary th,
+                        .sesum-a4 table.sesum-summary td {
+                            padding: 2.5px 8px;
+                        }
+                        .sesum-a4 table.sesum-summary .tot td {
+                            font-size: 12.5px;
+                        }
+                        .sesum-a4 .sesum-sign {
+                            margin-top: 12mm;
+                        }
+                        .sesum-keep {
+                            page-break-inside: avoid;
+                            break-inside: avoid;
+                        }
+                    }
+                </style>
+
+                <script type="text/javascript">
+                    // Shrinks the report just enough to fit one A4 page when printed.
+                    function sesumFitA4() {
+                        var el = document.querySelector('.sesum-a4');
+                        if (!el) {
+                            return;
+                        }
+                        el.style.removeProperty('--sesum-zoom');
+                        el.classList.add('sesum-measure');
+                        var mm = 96 / 25.4;
+                        var pageHeight = 297 * mm - 4 * mm; // keep a small safety gap
+                        var height = el.scrollHeight;
+                        el.classList.remove('sesum-measure');
+                        var zoom = height > pageHeight ? Math.floor(pageHeight / height * 100) / 100 : 1;
+                        el.style.setProperty('--sesum-zoom', zoom);
+                    }
+                </script>
+
+                <h:form id="frmShiftEndCashSummary">
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-file-invoice-dollar" />
+                                    <h:outputText value="Shift End Summary" />
+                                    <p:commandButton id="btnSettings" value="Settings" icon="fa fa-cog"
+                                                     title="Show or hide groups and the Bills column"
+                                                     process="@this"
+                                                     action="#{cashierShiftEndSummaryController.prepareSettings()}"
+                                                     update=":frmShiftEndSettings"
+                                                     oncomplete="PF('dlgShiftEndSettings').show()"
+                                                     styleClass="ui-button-secondary ui-button-outlined"/>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton value="My Shifts" icon="fa fa-list"
+                                                     ajax="false"
+                                                     action="#{financialTransactionController.navigateToMyShifts}"
+                                                     styleClass="ui-button-info ui-button-outlined"/>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton id="btnRefresh" value="Refresh" icon="fa fa-sync"
+                                                     rendered="#{not cashierShiftEndSummaryController.shiftEnded}"
+                                                     action="#{cashierShiftEndSummaryController.processSummary()}"
+                                                     update="gpShiftEndCashSummary"
+                                                     styleClass="ui-button-secondary"/>
+                                    <p:commandButton id="btnPrint" value="Print" icon="fa fa-print"
+                                                     ajax="false" style="min-width:120px"
+                                                     onclick="sesumFitA4();"
+                                                     styleClass="ui-button-success">
+                                        <p:printer target="gpShiftEndCashSummary" />
+                                    </p:commandButton>
+                                </div>
+                            </div>
+                        </f:facet>
+
+                        <h:panelGroup id="gpShiftEndCashSummary" layout="block">
+                            <h:panelGroup layout="block" styleClass="sesum-a4"
+                                          rendered="#{cashierShiftEndSummaryController.shiftStartBill ne null}">
+
+                                <div style="text-align: center; margin-bottom: 3mm;">
+                                    <div style="font-size: 16px; font-weight: 700;">#{sessionController.loggedUser.institution.name}</div>
+                                    <div>#{sessionController.department.name}</div>
+                                    <div class="sesum-title" style="margin-top: 2mm;">Cashier Shift End Summary</div>
+                                    <h:panelGroup layout="block" rendered="#{not cashierShiftEndSummaryController.shiftEnded}"
+                                                  style="font-weight: 700; color: #c00;">
+                                        PROVISIONAL - SHIFT NOT ENDED
+                                    </h:panelGroup>
+                                    <h:panelGroup layout="block" rendered="#{cashierShiftEndSummaryController.shiftEnded}"
+                                                  style="font-weight: 700;">
+                                        FINAL
+                                    </h:panelGroup>
+                                </div>
+
+                                <table class="sesum-info" style="width: 100%; margin-bottom: 3mm;">
+                                    <tr>
+                                        <td style="width: 18%;">Cashier</td>
+                                        <td style="width: 32%;">
+                                            <h:outputText value="#{cashierShiftEndSummaryController.shiftStartBill.creater.webUserPerson.nameWithTitle}" />
+                                            <h:outputText value=" (#{cashierShiftEndSummaryController.shiftStartBill.creater.name})" />
+                                        </td>
+                                        <td style="width: 18%;">Printed at</td>
+                                        <td>
+                                            <h:outputText value="#{cashierShiftEndSummaryController.generatedAt}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                            </h:outputText>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td>Shift Start</td>
+                                        <td>
+                                            <h:outputText value="#{cashierShiftEndSummaryController.shiftStartBill.createdAt}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                            </h:outputText>
+                                        </td>
+                                        <td>Start Bill No</td>
+                                        <td><h:outputText value="#{cashierShiftEndSummaryController.shiftStartBill.deptId}" /></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Shift End</td>
+                                        <td>
+                                            <h:outputText value="Not ended" rendered="#{not cashierShiftEndSummaryController.shiftEnded}" />
+                                            <h:outputText value="#{cashierShiftEndSummaryController.shiftEndBill.createdAt}"
+                                                          rendered="#{cashierShiftEndSummaryController.shiftEnded}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                            </h:outputText>
+                                        </td>
+                                        <td>End Bill No</td>
+                                        <td><h:outputText value="#{cashierShiftEndSummaryController.shiftEndBill.deptId}"
+                                                          rendered="#{cashierShiftEndSummaryController.shiftEnded}" /></td>
+                                    </tr>
+                                </table>
+
+                                <!-- Income -->
+                                <div class="sesum-section" style="margin-top: 4mm;">
+                                <div class="sesum-section-title">Income</div>
+                                <table class="sesum-grid">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left;">Income</th>
+                                            <ui:fragment rendered="#{cashierShiftEndSummaryController.showBillCount}"><th class="num" style="width: 8%;">Bills</th></ui:fragment>
+                                            <th class="num" style="width: 15%;">Cash</th>
+                                            <th class="num" style="width: 15%;">Credit Card</th>
+                                            <th class="num" style="width: 15%;">Others</th>
+                                            <th class="num" style="width: 15%;">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <ui:repeat value="#{cashierShiftEndSummaryController.incomeGroups}" var="g">
+                                            <tr class="grp">
+                                                <td colspan="#{cashierShiftEndSummaryController.showBillCount ? 6 : 5}">#{g.name}</td>
+                                            </tr>
+                                            <ui:repeat value="#{g.lines}" var="l">
+                                                <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                                    <ui:param name="row" value="#{l}" />
+                                                    <ui:param name="rowClass" value="" />
+                                                    <ui:param name="labelClass" value="ind" />
+                                                </ui:include>
+                                            </ui:repeat>
+                                            <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                                <ui:param name="row" value="#{g.netLine}" />
+                                                <ui:param name="rowClass" value="net" />
+                                                <ui:param name="labelClass" value="ind" />
+                                            </ui:include>
+                                        </ui:repeat>
+                                        <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                            <ui:param name="row" value="#{cashierShiftEndSummaryController.totalIncome}" />
+                                            <ui:param name="rowClass" value="tot" />
+                                            <ui:param name="labelClass" value="" />
+                                        </ui:include>
+                                    </tbody>
+                                </table>
+
+                                </div>
+
+                                <!-- Doctor payments -->
+                                <div class="sesum-section">
+                                <div class="sesum-section-title">Doctor Payments (Money Out)</div>
+                                <table class="sesum-grid">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left;">Doctor Payments (Money Out)</th>
+                                            <ui:fragment rendered="#{cashierShiftEndSummaryController.showBillCount}"><th class="num" style="width: 8%;">Bills</th></ui:fragment>
+                                            <th class="num" style="width: 15%;">Cash</th>
+                                            <th class="num" style="width: 15%;">Credit Card</th>
+                                            <th class="num" style="width: 15%;">Others</th>
+                                            <th class="num" style="width: 15%;">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <ui:repeat value="#{cashierShiftEndSummaryController.doctorPaymentGroups}" var="g">
+                                            <tr class="grp">
+                                                <td colspan="#{cashierShiftEndSummaryController.showBillCount ? 6 : 5}">#{g.name}</td>
+                                            </tr>
+                                            <ui:repeat value="#{g.lines}" var="l">
+                                                <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                                    <ui:param name="row" value="#{l}" />
+                                                    <ui:param name="rowClass" value="" />
+                                                    <ui:param name="labelClass" value="ind" />
+                                                </ui:include>
+                                            </ui:repeat>
+                                            <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                                <ui:param name="row" value="#{g.netLine}" />
+                                                <ui:param name="rowClass" value="net" />
+                                                <ui:param name="labelClass" value="ind" />
+                                            </ui:include>
+                                        </ui:repeat>
+                                        <ui:include src="/cashier/shift_end_cash_summary_row.xhtml">
+                                            <ui:param name="row" value="#{cashierShiftEndSummaryController.totalDoctorPayments}" />
+                                            <ui:param name="rowClass" value="tot" />
+                                            <ui:param name="labelClass" value="" />
+                                        </ui:include>
+                                    </tbody>
+                                </table>
+
+                                </div>
+
+                                <!-- Summary by payment method -->
+                                <div class="sesum-keep">
+                                <div class="sesum-section">
+                                <div class="sesum-section-title">Summary</div>
+                                <table class="sesum-summary">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left;">Payment Method</th>
+                                            <th class="num">Income</th>
+                                            <th class="num">Doctor Payments</th>
+                                            <th class="num">Net</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>Cash</td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalIncome.cash}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalDoctorPayments.cash}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.netTotal.cash}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Credit Card</td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalIncome.card}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalDoctorPayments.card}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.netTotal.card}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Others</td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalIncome.others}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalDoctorPayments.others}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.netTotal.others}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                        </tr>
+                                        <tr class="tot">
+                                            <td>Total</td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalIncome.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.totalDoctorPayments.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                            <td class="num"><h:outputText value="#{cashierShiftEndSummaryController.netTotal.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+
+                                </div>
+
+                                <table class="sesum-sign">
+                                    <tr>
+                                        <td style="width: 50%; text-align: center;">..............................<br/>Cashier</td>
+                                        <td style="text-align: center;">..............................<br/>Checked by</td>
+                                    </tr>
+                                </table>
+                                </div>
+                            </h:panelGroup>
+
+                            <h:panelGroup layout="block" rendered="#{cashierShiftEndSummaryController.shiftStartBill eq null}">
+                                <p:outputLabel value="No shift selected." />
+                            </h:panelGroup>
+                        </h:panelGroup>
+                    </p:panel>
+                </h:form>
+
+                <!-- Settings: only users with the Admin privilege can change them -->
+                <p:dialog id="dlgShiftEndSettings" widgetVar="dlgShiftEndSettings"
+                          header="Shift End Summary Settings" modal="true"
+                          resizable="false" width="420">
+                    <h:form id="frmShiftEndSettings">
+                        <p:messages id="msgSettings" closable="true" />
+
+                        <h:panelGroup layout="block" rendered="#{not cashierShiftEndSummaryController.canChangeSettings}">
+                            <div class="d-flex align-items-center gap-2 p-2">
+                                <h:outputText styleClass="fa fa-lock text-danger" />
+                                <h:outputText value="You do not have the privilege to change these settings. Ask an administrator." />
+                            </div>
+                        </h:panelGroup>
+
+                        <h:panelGroup layout="block" rendered="#{cashierShiftEndSummaryController.canChangeSettings}">
+                            <h:panelGrid columns="2" cellpadding="6" style="width: 100%;">
+                                <p:outputLabel for="swOpd" value="Show OPD group" />
+                                <p:toggleSwitch id="swOpd" value="#{cashierShiftEndSummaryController.settingShowOpd}" />
+
+                                <p:outputLabel for="swChannelling" value="Show Channelling group" />
+                                <p:toggleSwitch id="swChannelling" value="#{cashierShiftEndSummaryController.settingShowChannelling}" />
+
+                                <p:outputLabel for="swPharmacy" value="Show Pharmacy group" />
+                                <p:toggleSwitch id="swPharmacy" value="#{cashierShiftEndSummaryController.settingShowPharmacy}" />
+
+                                <p:outputLabel for="swInward" value="Show Inward group" />
+                                <p:toggleSwitch id="swInward" value="#{cashierShiftEndSummaryController.settingShowInward}" />
+
+                                <p:outputLabel for="swBillCount" value="Show Bills column" />
+                                <p:toggleSwitch id="swBillCount" value="#{cashierShiftEndSummaryController.settingShowBillCount}" />
+                            </h:panelGrid>
+                            <div class="small text-muted mt-2">
+                                These settings apply to all cashiers. A hidden group is not added to the totals.
+                            </div>
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                <p:commandButton value="Cancel" icon="fa fa-times" type="button"
+                                                 onclick="PF('dlgShiftEndSettings').hide()"
+                                                 styleClass="ui-button-secondary" />
+                                <p:commandButton id="btnSaveSettings" value="Save" icon="fa fa-check"
+                                                 style="min-width:120px"
+                                                 action="#{cashierShiftEndSummaryController.saveSettings()}"
+                                                 update=":frmShiftEndSettings:msgSettings :frmShiftEndCashSummary:gpShiftEndCashSummary"
+                                                 oncomplete="if (args &amp;&amp; !args.validationFailed) PF('dlgShiftEndSettings').hide()"
+                                                 styleClass="ui-button-success" />
+                            </div>
+                        </h:panelGroup>
+                    </h:form>
+                </p:dialog>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>
