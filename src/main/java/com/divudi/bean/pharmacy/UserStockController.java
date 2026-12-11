@@ -111,6 +111,38 @@ public class UserStockController implements Serializable {
     }
 
 
+    /**
+     * Retires one reservation container and its reservations. Used when an
+     * operation is refused after it made reservations. Reservations of other
+     * containers (other users, other requests) are not touched. Nothing is
+     * deleted; rows are retired. Safe to call twice.
+     */
+    public void releaseUserStockContainer(UserStockContainer userStockContainer, WebUser webUser, String reason) {
+        if (userStockContainer == null || userStockContainer.isRetired()) {
+            return;
+        }
+        Date now = new Date();
+        for (UserStock us : userStockContainer.getUserStocks()) {
+            if (us.isRetired()) {
+                continue;
+            }
+            us.setRetired(true);
+            us.setRetiredAt(now);
+            us.setRetirer(webUser);
+            us.setRetireComments(reason);
+            if (us.getId() != null) {
+                getUserStockFacade().edit(us);
+            }
+        }
+        userStockContainer.setRetired(true);
+        userStockContainer.setRetiredAt(now);
+        userStockContainer.setRetirer(webUser);
+        userStockContainer.setRetireComments(reason);
+        if (userStockContainer.getId() != null) {
+            getUserStockContainerFacade().edit(userStockContainer);
+        }
+    }
+
     public UserStockContainer saveUserStockContainer(UserStockContainer userStockContainer, WebUser webUser) {
         if (userStockContainer.getId() == null) {
             retiredAllUserStockContainer(webUser);

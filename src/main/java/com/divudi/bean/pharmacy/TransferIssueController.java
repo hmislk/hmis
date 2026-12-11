@@ -133,8 +133,7 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+        if (refuseIfRequestCancelled()) {
             return "";
         }
         createRequestIssueBillItems(requestedBill);
@@ -143,6 +142,32 @@ public class TransferIssueController implements Serializable {
             return "";
         }
         return "/pharmacy/pharmacy_transfer_issue?faces-redirect=true";
+    }
+
+    /**
+     * Refuses a cancelled transfer request (#26785). On refusal, retires the
+     * stock reservations this issue page holds, so other users do not see
+     * "stock unavailable" until they expire (#26852). Reservations of other
+     * users and other pages are not touched.
+     *
+     * @return true when the request is cancelled and the operation is refused
+     */
+    boolean refuseIfRequestCancelled() {
+        if (!PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+        releaseOwnReservations();
+        return true;
+    }
+
+    void releaseOwnReservations() {
+        if (userStockContainer == null || userStockController == null) {
+            return;
+        }
+        userStockController.releaseUserStockContainer(userStockContainer,
+                getSessionController().getLoggedUser(), "Transfer request cancelled");
+        userStockContainer = null;
     }
 
     /**
@@ -201,8 +226,7 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+        if (refuseIfRequestCancelled()) {
             return "";
         }
         createRequestIssueBillItems(requestedBill);
@@ -755,8 +779,7 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Items are added to Transfer");
             return;
         }
-        if (PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+        if (refuseIfRequestCancelled()) {
             return;
         }
         for (BillItem bi : getBillItems()) {
@@ -933,8 +956,9 @@ public class TransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
+        // Saves only the issued bill. Hardening, tracked under #26852.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
+        getBillFacade().edit(getIssuedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());

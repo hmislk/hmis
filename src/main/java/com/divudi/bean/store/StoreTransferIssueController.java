@@ -127,12 +127,31 @@ public class StoreTransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (refuseIfRequestCancelled()) {
             return "";
         }
         createRequestIssueBillItems(requestedBill);
         return "/store/store_transfer_issue";
+    }
+
+    /**
+     * Refuses a cancelled store transfer request (#26850). On refusal, retires the
+     * stock reservations this issue page holds (#26852). Reservations of other
+     * users and other pages are not touched.
+     *
+     * @return true when the request is cancelled and the operation is refused
+     */
+    boolean refuseIfRequestCancelled() {
+        if (!isRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (userStockContainer != null && userStockController != null) {
+            userStockController.releaseUserStockContainer(userStockContainer,
+                    getSessionController().getLoggedUser(), "Transfer request cancelled");
+            userStockContainer = null;
+        }
+        return true;
     }
 
     static final String CANCELLED_REQUEST_MESSAGE = "This transfer request has been cancelled and cannot be issued.";
@@ -266,8 +285,7 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     public void settle() {
-        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
-            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (refuseIfRequestCancelled()) {
             return;
         }
         if (getIssuedBill().getToStaff() == null) {
@@ -372,8 +390,8 @@ public class StoreTransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
+        // Saves only the issued bill. Hardening, tracked under #26852.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
 
