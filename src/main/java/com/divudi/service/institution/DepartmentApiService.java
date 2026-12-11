@@ -605,7 +605,7 @@ public class DepartmentApiService implements Serializable {
         response.setId(department.getId());
         response.setName(department.getName());
         response.setCode(department.getCode());
-        response.setDepartmentCode(department.getDepartmentCode());
+        response.setDepartmentCode(department.resolveDepartmentCode());
         response.setDepartmentType(department.getDepartmentType());
         response.setDescription(department.getDescription());
         response.setPrintingName(department.getPrintingName());

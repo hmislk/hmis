@@ -17,6 +17,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -146,6 +147,46 @@ public class BillNumberCodeUpdateTest {
         DepartmentResponseDTO response = service.updateDepartment(102L, request, new WebUser());
         assertEquals("KEEP", facade.store.get(102L).getDepartmentCode());
         assertEquals("KEEP", response.getDepartmentCode());
+    }
+
+    private static Object readField(Object target, String name) throws Exception {
+        Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    @Test
+    public void institutionLegacyNullCodeIsNotStoredByResponse() throws Exception {
+        FakeInstitutionFacade facade = new FakeInstitutionFacade();
+        InstitutionApiService service = institutionService(facade);
+        Institution stored = facade.store.get(3L);
+        stored.setInstitutionCode(null);
+        InstitutionUpdateRequestDTO request = new InstitutionUpdateRequestDTO();
+        request.setAddress("New address");
+        InstitutionResponseDTO response = service.updateInstitution(3L, request, new WebUser());
+        assertEquals("OLD", response.getInstitutionCode());
+        assertNull(readField(stored, "institutionCode"));
+
+        InstitutionResponseDTO found = service.findInstitutionById(3L);
+        assertEquals("OLD", found.getInstitutionCode());
+        assertNull(readField(stored, "institutionCode"));
+    }
+
+    @Test
+    public void departmentLegacyNullCodeIsNotStoredByResponse() throws Exception {
+        FakeDepartmentFacade facade = new FakeDepartmentFacade();
+        DepartmentApiService service = departmentService(facade);
+        Department stored = facade.store.get(102L);
+        stored.setDepartmentCode(null);
+        DepartmentUpdateRequestDTO request = new DepartmentUpdateRequestDTO();
+        request.setAddress("New address");
+        DepartmentResponseDTO response = service.updateDepartment(102L, request, new WebUser());
+        assertEquals("OLD", response.getDepartmentCode());
+        assertNull(readField(stored, "departmentCode"));
+
+        DepartmentResponseDTO found = service.findDepartmentById(102L);
+        assertEquals("OLD", found.getDepartmentCode());
+        assertNull(readField(stored, "departmentCode"));
     }
 
     @Test

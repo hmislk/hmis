@@ -421,7 +421,7 @@ public class InstitutionApiService implements Serializable {
         response.setId(institution.getId());
         response.setName(institution.getName());
         response.setCode(institution.getCode());
-        response.setInstitutionCode(institution.getInstitutionCode());
+        response.setInstitutionCode(institution.resolveInstitutionCode());
         response.setInstitutionType(institution.getInstitutionType());
         response.setAddress(institution.getAddress());
         response.setPhone(institution.getPhone());
