@@ -1453,7 +1453,7 @@ public class PharmacySummaryReportController implements Serializable {
             }
             PdfPTable table = new PdfPTable(22);
             table.setWidthPercentage(100);
-            float[] columnWidths = {2f, 2f, 3f, 3f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
+            float[] columnWidths = {2f, 3f, 3f, 2f, 2f, 2f, 2f, 2f,2f,2f, 2f, 2f, 2f,2f, 2f, 2f, 2f, 2f, 2f, 2f,2f,2f};
             table.setWidths(columnWidths);
 
             String[] headers ={
