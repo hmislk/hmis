@@ -127,8 +127,30 @@ public class StoreTransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         return "/store/store_transfer_issue";
+    }
+
+    static final String CANCELLED_REQUEST_MESSAGE = "This transfer request has been cancelled and cannot be issued.";
+
+    /**
+     * True when the store transfer request is cancelled or retired. Reads fresh database state
+     * so a stale page cannot issue against a request cancelled after the page loaded (#26850).
+     * The store flow has a single request bill, so there is no paired copy to check.
+     */
+    static boolean isRequestCancelledFresh(BillFacade facade, Bill request) {
+        if (request == null) {
+            return true;
+        }
+        Bill fresh = request;
+        if (facade != null && request.getId() != null) {
+            fresh = facade.findWithoutCache(request.getId());
+        }
+        return fresh == null || fresh.isCancelled() || fresh.isRetired();
     }
 
     public void createRequestIssueBillItems(Bill requestedBill) {
@@ -244,6 +266,10 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     public void settle() {
+        if (isRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+            return;
+        }
         if (getIssuedBill().getToStaff() == null) {
             JsfUtil.addErrorMessage("Please Select Staff");
             return;
