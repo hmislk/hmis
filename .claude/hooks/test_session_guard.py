@@ -453,6 +453,21 @@ class HelperTests(unittest.TestCase):
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
 
+    def test_run_gh_decodes_utf8_output(self):
+        # On Windows the locale code page turned the em dash into mojibake and the REV_OK match failed.
+        line = "REV OK %s \u2014 Tharu" % HEAD[:16]
+        code = "import sys; sys.stdout.buffer.write(%r.encode('utf-8'))" % line
+        old_cmd = self.m.gh_command
+        self.m.gh_command = lambda: [sys.executable, "-c", code]
+        self.m._LOOKUP_CACHE.clear()
+        try:
+            out = self.m.run_gh(["x"], {}, None)
+        finally:
+            self.m.gh_command = old_cmd
+            self.m._LOOKUP_CACHE.clear()
+        self.assertEqual(out, line)
+        self.assertEqual(len(self.m.REV_OK.findall(out)), 1)
+
     def test_exec_word_is_not_a_file_name(self):
         e = self.m.EXEC_WORD
         for t in ("cat cmd.txt", "jq . node.json", "cat bash.log"):
