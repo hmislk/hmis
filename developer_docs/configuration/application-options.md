@@ -111,6 +111,12 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 | `OPD Bill Print - Show Doctor Name on Fee Lines`                | Boolean   | `true`  | Applies only to bills whose `billTypeAtomic.serviceType` is `OPD` (OPD, batch, package, cancel and refund bills). Inward, collecting centre, agency, channelling and any bill with no `billTypeAtomic` always show the name, even when the same print component is used. The only exception is the hide option `OPD Bill Print - Hide Doctor Name on Fee Lines Collected by Doctor`: on 5x5 Custom 4 it applies to every bill and wins over this key, so the "Collected by the Doctor" line shows the fee name on non-OPD bills too. When `true`, the fee breakdown line of a doctor fee and the "Collected by the Doctor" line show the doctor name. When `false`, both lines show the fee name instead ("Fee" or "Doctor fee" if the fee has no name): `<fee name> — Collected by the Doctor` and `<fee name>: collected by the doctor`. Amounts, totals and the Ref. Doctor line do not change. The OPD test is in each of `five_five_opd_bill_custom_4`, `five_five_paper_with_headings` (staff fee sub-row) and the shared `opd_fee_collected_by_doctor_note`. |
 | `OPD Bill Print - Hide Doctor Name on Fee Lines Collected by Doctor` | Boolean   | `false` | Applies to every bill printed with the 5x5 Custom 4 template (`five_five_opd_bill_custom_4`), whatever its service type (OPD, inward and others). When `true`, a fee line marked "Collected by Doctor" does not show the doctor name; it shows the fee name instead ("Doctor fee" if the fee has no name). The show-name option keeps its own scope (OPD bills only). Other fee lines keep the doctor name as the show-name option says. Other paper types do not read this key. |
 
+## Channelling Cancel and Refund
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Channel - Default Cash as Cancellation and Refund Payment Method` | Boolean | `false` | Manage Booking (by date). When `true`, the Cancel tab and the Refund tab open with Cash selected, also for a booking paid with Multiple Payment Methods. The cashier can select another method. When `false`, they open with the method the booking was paid with. Agent, online and credit bookings keep their own default. See issue #26833. |
+
 ## OPD Doctor Payment Voucher
 
 | Key | Type | Default | Description |

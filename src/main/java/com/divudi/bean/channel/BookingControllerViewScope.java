@@ -619,6 +619,20 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 + " this booking. Select another method.";
     }
 
+    public static final String CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND = "Channel - Default Cash as Cancellation and Refund Payment Method";
+
+    /**
+     * True when the Cancel and Refund tabs must open with Cash, not the paid
+     * method (#26833). Off by default: the paid method stays the default. An
+     * agent booking keeps the Agent default, so the agent balance is given back.
+     */
+    private boolean isDefaultCashForCancelAndRefund() {
+        if (sameAsBilledMethod() == PaymentMethod.Agent) {
+            return false;
+        }
+        return configOptionApplicationController.getBooleanValueByKey(CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND, false);
+    }
+
     private void clearSplitLines() {
         getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().clear();
     }
@@ -647,6 +661,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
+        if (isDefaultCashForCancelAndRefund()) {
+            // The hospital pays the money back in cash (#26833)
+            cancelPaymentMethod = allowedOrNull(PaymentMethod.Cash, true);
+            return;
+        }
         cancelPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), true);
         if (cancelPaymentMethod == PaymentMethod.MultiplePaymentMethods) {
             fillSplitLines(splitPaidPayments, getCancelAmount());
@@ -672,6 +691,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
         splitPaidPayments = fetchPaidPaymentsOfSelectedBooking();
+        if (isDefaultCashForCancelAndRefund()) {
+            // The hospital pays the money back in cash (#26833)
+            refundPaymentMethod = allowedOrNull(PaymentMethod.Cash, false);
+            return;
+        }
         // On Call and the methods the code cannot reverse are not defaults: the cashier chooses
         refundPaymentMethod = allowedOrNull(defaultMethodOfSelectedBooking(splitPaidPayments), false);
         if (refundPaymentMethod == PaymentMethod.MultiplePaymentMethods) {

@@ -168,6 +168,7 @@ public class ConfigOptionApplicationController implements Serializable {
             loadReportMethodConfigurationDefaults();
             loadAllCashierSummaryConfigurationDefaults();
             loadOpdBillingConfigurationDefaults();
+            loadChannelConfigurationDefaults();
             loadPettyCashBillingConfigurationDefaults();
             loadDatabaseVersionConfigurationDefaults();
             loadAiChatConfigurationDefaults();
@@ -186,6 +187,11 @@ public class ConfigOptionApplicationController implements Serializable {
         getBooleanValueByKey("All Departments Use Same Payment Methods for OPD Billing", true);
         // Seeded so an admin can find it; the OPD billing page reads it with the read-only getter (#25731).
         getBooleanValueByKey(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    private void loadChannelConfigurationDefaults() {
+        // Seeded so an admin can find it before the first channel cancel or refund (#26833).
+        getBooleanValueByKey(com.divudi.bean.channel.BookingControllerViewScope.CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND, false);
     }
 
     private void loadInwardConfigurationDefaults() {
