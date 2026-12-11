@@ -17,11 +17,14 @@ import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.util.JsfUtil;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -182,6 +185,12 @@ public class CashierShiftEndSummaryController implements Serializable {
         if (shiftStartBill == null) {
             return;
         }
+        if (!isOwnedByLoggedUser()) {
+            // Another user signed in on this session: drop the earlier cashier's shift.
+            shiftStartBill = null;
+            shiftEndBill = null;
+            return;
+        }
         if (shiftEndBill == null && shiftStartBill.getId() != null) {
             Bill reloaded = billFacade.find(shiftStartBill.getId());
             if (reloaded != null) {
@@ -191,8 +200,9 @@ public class CashierShiftEndSummaryController implements Serializable {
         }
 
         List<BillTypeAtomic> btas = allReportBillTypes();
-        Map<BillTypeAtomic, SummaryLine> values = fetchValuesByBillType(btas);
-        Map<BillTypeAtomic, Long> billCounts = fetchBillCountsByBillType(btas);
+        Map<BillTypeAtomic, SummaryLine> values = new EnumMap<>(BillTypeAtomic.class);
+        Map<BillTypeAtomic, Long> billCounts = new EnumMap<>(BillTypeAtomic.class);
+        fetchValuesAndCounts(btas, values, billCounts);
 
         showBillCount = configOptionApplicationController.getBooleanValueByKey(CFG_SHOW_BILL_COUNT, true);
         if (configOptionApplicationController.getBooleanValueByKey(CFG_SHOW_OPD, true)) {
@@ -256,56 +266,41 @@ public class CashierShiftEndSummaryController implements Serializable {
     }
 
     /**
-     * Paid value by bill type, split into Cash, Credit Card and Others.
+     * Paid value by bill type, split into Cash, Credit Card and Others, and the
+     * number of different bills by bill type. Both come from one query, so
+     * they always agree. A bill paid with two methods counts once.
      */
-    private Map<BillTypeAtomic, SummaryLine> fetchValuesByBillType(List<BillTypeAtomic> btas) {
+    private void fetchValuesAndCounts(List<BillTypeAtomic> btas,
+            Map<BillTypeAtomic, SummaryLine> values, Map<BillTypeAtomic, Long> billCounts) {
         Map<String, Object> m = new HashMap<>();
-        String jpql = "select b.billTypeAtomic, p.paymentMethod, sum(p.paidValue) "
+        String jpql = "select b.billTypeAtomic, p.paymentMethod, b.id, sum(p.paidValue) "
                 + shiftWhereClause(m, btas)
-                + " group by b.billTypeAtomic, p.paymentMethod";
-        Map<BillTypeAtomic, SummaryLine> result = new EnumMap<>(BillTypeAtomic.class);
+                + " group by b.billTypeAtomic, p.paymentMethod, b.id";
         List<Object[]> rows = paymentFacade.findObjectArrayByJpql(jpql, m, TemporalType.TIMESTAMP);
         if (rows == null) {
-            return result;
+            return;
         }
+        Map<BillTypeAtomic, Set<Long>> billIds = new EnumMap<>(BillTypeAtomic.class);
         for (Object[] r : rows) {
             if (r == null || r[0] == null) {
                 continue;
             }
             BillTypeAtomic bta = (BillTypeAtomic) r[0];
             PaymentMethod pm = (PaymentMethod) r[1];
-            double value = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
-            SummaryLine line = result.get(bta);
+            double value = r[3] == null ? 0.0 : ((Number) r[3]).doubleValue();
+            SummaryLine line = values.get(bta);
             if (line == null) {
                 line = new SummaryLine(bta.getLabel());
-                result.put(bta, line);
+                values.put(bta, line);
             }
             line.addValue(pm, value);
-        }
-        return result;
-    }
-
-    /**
-     * Number of bills by bill type. Counted apart from the values so a bill
-     * paid with two methods counts once.
-     */
-    private Map<BillTypeAtomic, Long> fetchBillCountsByBillType(List<BillTypeAtomic> btas) {
-        Map<String, Object> m = new HashMap<>();
-        String jpql = "select b.billTypeAtomic, count(distinct b.id) "
-                + shiftWhereClause(m, btas)
-                + " group by b.billTypeAtomic";
-        Map<BillTypeAtomic, Long> result = new EnumMap<>(BillTypeAtomic.class);
-        List<Object[]> rows = paymentFacade.findObjectArrayByJpql(jpql, m, TemporalType.TIMESTAMP);
-        if (rows == null) {
-            return result;
-        }
-        for (Object[] r : rows) {
-            if (r == null || r[0] == null || r[1] == null) {
-                continue;
+            if (r[2] != null) {
+                billIds.computeIfAbsent(bta, k -> new HashSet<>()).add(((Number) r[2]).longValue());
             }
-            result.put((BillTypeAtomic) r[0], ((Number) r[1]).longValue());
         }
-        return result;
+        for (Map.Entry<BillTypeAtomic, Set<Long>> e : billIds.entrySet()) {
+            billCounts.put(e.getKey(), (long) e.getValue().size());
+        }
     }
 
     private void addBillType(SummaryLine target, BillTypeAtomic bta,
@@ -401,21 +396,30 @@ public class CashierShiftEndSummaryController implements Serializable {
     }
 
     /**
-     * Pharmacy sales (retail, settled at cashier, wholesale, sale without
-     * stock) with their cancellations and refunds. Wholesale GRN and direct
-     * purchase bills are purchases, not sales, and are left out.
+     * Pharmacy sales, including sale-for-cashier bills settled at the cashier,
+     * with their cancellations and refunds. Based on the bill types of the
+     * Cashier Summary report (SearchController#generateMyCashierSummary), plus
+     * the cancellation and refund of "sale without stock" so every counted
+     * sale type also has its reversals. Purchases, GRNs, donations, orders and
+     * credit company payments are not income and are left out.
      */
     private List<BillTypeAtomic> pharmacyIncomeBillTypes() {
-        List<BillTypeAtomic> list = new ArrayList<>();
-        for (BillTypeAtomic bta : BillTypeAtomic.values()) {
-            if (bta.getServiceType() == ServiceType.PHARMACY
-                    && movesCash(bta)
-                    && !bta.name().startsWith("PHARMACY_WHOLESALE_GRN_BILL")
-                    && !bta.name().startsWith("PHARMACY_WHOLESALE_DIRECT_PURCHASE_BILL")) {
-                list.add(bta);
-            }
-        }
-        return list;
+        return new ArrayList<>(Arrays.asList(
+                // Collections
+                BillTypeAtomic.PHARMACY_RETAIL_SALE,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_PREBILL_SETTLED_AT_CASHIER,
+                BillTypeAtomic.PHARMACY_WHOLESALE,
+                BillTypeAtomic.PHARMACY_SALE_WITHOUT_STOCK,
+                // Cancellations
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_CANCELLED,
+                BillTypeAtomic.PHARMACY_WHOLESALE_CANCELLED,
+                BillTypeAtomic.PHARMACY_SALE_WITHOUT_STOCK_CANCELLED,
+                // Refunds
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_REFUND,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_AND_PAYMENTS,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS,
+                BillTypeAtomic.PHARMACY_WHOLESALE_REFUND,
+                BillTypeAtomic.PHARMACY_SALE_WITHOUT_STOCK_REFUND));
     }
 
     /**
@@ -537,6 +541,17 @@ public class CashierShiftEndSummaryController implements Serializable {
 
     public void setSettingShowBillCount(boolean settingShowBillCount) {
         this.settingShowBillCount = settingShowBillCount;
+    }
+
+    /**
+     * True when the selected shift belongs to the user signed in now. The page
+     * shows the report only then.
+     */
+    public boolean isOwnedByLoggedUser() {
+        WebUser user = sessionController.getLoggedUser();
+        return shiftStartBill != null && user != null
+                && shiftStartBill.getCreater() != null
+                && user.equals(shiftStartBill.getCreater());
     }
 
     public boolean isShowBillCount() {
