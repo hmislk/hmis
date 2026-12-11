@@ -1008,5 +1008,46 @@ class MergeGateTests(Base):
         self.assertEqual(rc, 2)
 
 
+class HardeningBodyTests(Base):
+    """A PR that says "hardening, tracked under" must start its body with the CodeRabbit ignore line."""
+
+    TITLE = "fix: hardening, tracked under #1"
+
+    def body_file(self, name, text):
+        path = os.path.join(TMP, name).replace("\\", "/")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_refused_without_the_line(self):
+        for sub in ("create", "edit 5"):
+            err = self.deny('gh pr %s --title "%s" --body "Some text"' % (sub, self.TITLE))
+            self.assertIn("coderabbitai ignore", err)
+        self.deny('gh pr create --title "x" --body "hardening, tracked under #1"')
+        self.deny('gh pr create -t "%s" -b "text @coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("no_line.md", "Some text\n")
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.deny('gh pr create --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_allowed_with_the_line(self):
+        self.allow('gh pr create --title "%s" --body "@coderabbitai ignore\nSome text"' % self.TITLE)
+        self.allow('gh pr edit 5 -t "%s" -b "@coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("with_line.md", "@coderabbitai ignore\n\nSome text\n")
+        self.allow('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.allow('gh pr edit 5 --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_normal_pr_allowed(self):
+        self.allow('gh pr create --title "fix: a normal change" --body "Closes #1"')
+        self.allow('gh pr create --title "fix: a normal change" --body-file %s' % self.body_file("plain.md", "Text"))
+        self.allow('gh pr edit 5 --title "fix: [WIP] a change?"')
+
+    def test_unreadable_body_on_hardening_title_refused(self):
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, os.path.join(TMP, "missing.md").replace("\\", "/")))
+        self.deny('gh pr create --title "%s" --body-file -' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body-file "$BODY_FILE"' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body "$(cat x.md)"' % self.TITLE)
+        self.deny('gh pr create --title "%s"' % self.TITLE)  # no body given: gh would prompt or fill
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
