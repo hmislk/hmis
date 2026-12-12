@@ -66,4 +66,15 @@ class DataAdministrationControllerDdlSplitTest {
         assertEquals("CREATE TABLE x (\nid bigint -- identifier\n);", st.get(0));
         assertEquals("INSERT INTO x(id) values (1)", st.get(1));
     }
+
+    @Test
+    void lineCommentsAreDroppedFromGeneratedAlterStatements() {
+        String sql = "CREATE TABLE x (\n id bigint not null, -- identifier\n code varchar(10), -- code, short\n"
+                + " name varchar(10) -- last\n);";
+        String out = controller.generateAlterStatements(sql);
+        assertTrue(out.contains("ALTER TABLE x ADD COLUMN id bigint not null;"), out);
+        assertTrue(out.contains("ALTER TABLE x ADD COLUMN code varchar(10);"), out);
+        assertTrue(out.contains("ALTER TABLE x ADD COLUMN name varchar(10);"), out);
+        assertTrue(!out.contains("--"), out);
+    }
 }

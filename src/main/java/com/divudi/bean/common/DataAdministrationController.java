@@ -2912,7 +2912,20 @@ public class DataAdministrationController implements Serializable {
         char quote = 0;
 
         boolean escaped = false;
-        for (char c : section.toCharArray()) {
+        char[] chars = section.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (quote == 0 && c == '-' && i + 1 < chars.length && chars[i + 1] == '-'
+                    && (i + 2 >= chars.length || Character.isWhitespace(chars[i + 2]))) {
+                // "-- comment": skip to the end of the line (a comma inside it is not a separator)
+                while (i + 1 < chars.length && chars[i + 1] != '\n') {
+                    i++;
+                }
+                continue;
+            }
+            if (c == '\n' || c == '\r' || c == '\t') {
+                c = ' ';
+            }
             if (quote != 0) {
                 if (escaped) {
                     escaped = false;
