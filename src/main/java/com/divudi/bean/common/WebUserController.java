@@ -369,9 +369,22 @@ public class WebUserController implements Serializable {
                 && hasPrivilege("Admin");
     }
 
+    /**
+     * Hardening, tracked under #26862. True for a normal web login with the
+     * Admin or AdminManagingUsers privilege.
+     */
+    public boolean canManageUsers() {
+        if (!getSessionController().isLogged()
+                || getSessionController().getLoggedUser() == null
+                || getSessionController().getLoggedUser().getId() == null) {
+            return false;
+        }
+        return hasPrivilege("Admin") || hasPrivilege("AdminManagingUsers");
+    }
+
     public void removeUser() {
-        if (!getSessionController().isLogged() || getSessionController().getLoggedUser() == null) {
-            JsfUtil.addErrorMessage("You are not allowed to do this. Log in first.");
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
             return;
         }
         if (selected == null) {
@@ -1476,6 +1489,10 @@ public class WebUserController implements Serializable {
     }
 
     public String changeCurrentUserPassword() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return "";
+        }
         if (getCurrent() == null) {
             JsfUtil.addErrorMessage("Select a User");
             return "";
