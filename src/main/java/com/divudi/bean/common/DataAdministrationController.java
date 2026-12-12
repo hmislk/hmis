@@ -2643,7 +2643,8 @@ public class DataAdministrationController implements Serializable {
             if (part.isEmpty()) {
                 continue;
             }
-            String createStatement = "CREATE TABLE " + part;
+            // Keep the CREATE TABLE only: standalone ALTER/INSERT lines can follow it in the wiki file
+            String createStatement = splitPartIntoStatements("CREATE TABLE " + part).get(0);
             String tableName = extractTableName(createStatement);
             if (selectedWikiTableName.equals(tableName)) {
                 createdSql = createStatement;
@@ -2910,9 +2911,14 @@ public class DataAdministrationController implements Serializable {
         int parens = 0;
         char quote = 0;
 
+        boolean escaped = false;
         for (char c : section.toCharArray()) {
             if (quote != 0) {
-                if (c == quote) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == quote) {
                     quote = 0;
                 }
             } else if (c == '\'' || c == '"' || c == '`') {
@@ -3024,10 +3030,11 @@ public class DataAdministrationController implements Serializable {
     /**
      * MySQL vendor codes that mean the change is already in the database:
      * 1050 table exists, 1060 duplicate column, 1061 duplicate key name,
-     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key.
+     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key,
+     * 1062 duplicate entry (a sequence row inserted before).
      */
     private static final java.util.Set<Integer> ALREADY_EXISTS_ERROR_CODES
-            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826));
+            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826, 1062));
 
     static boolean isAlreadyExistsError(Throwable throwable) {
         Throwable t = throwable;
@@ -3040,6 +3047,25 @@ public class DataAdministrationController implements Serializable {
             t = t.getCause();
         }
         return false;
+    }
+
+    static boolean isAddPrimaryKeyStatement(String sql) {
+        return sql != null && sql.trim().toUpperCase().matches("(?s)ALTER\\s+TABLE\\s+\\S+\\s+ADD\\s+PRIMARY\\s+KEY\\b.*");
+    }
+
+    /**
+     * True when the table already has a primary key. When the check itself
+     * fails, answers false so the ADD runs and is judged as before.
+     */
+    protected boolean tableHasPrimaryKey(String databaseName, String tableName) {
+        try {
+            if ("Main Database".equals(databaseName)) {
+                return databaseMigrationFacade.tableHasPrimaryKey(tableName);
+            }
+            return auditDatabaseFacade.tableHasPrimaryKey(tableName);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     protected void notifyError(String message) {
@@ -3064,6 +3090,7 @@ public class DataAdministrationController implements Serializable {
         StringBuilder executionResults = new StringBuilder();
         executionResults.append("=== ").append(databaseName).append(" ===<br/>");
 
+        int skippedForeignKeys = 0;
         String[] rawParts = getEffectiveDdl().split("(?i)CREATE TABLE");
 
         for (String part : rawParts) {
@@ -3072,7 +3099,10 @@ public class DataAdministrationController implements Serializable {
                 continue;
             }
 
-            String createStatement = "CREATE TABLE " + part;
+            // The wiki DDL has the CREATE TABLE lines first and then standalone
+            // ALTER and INSERT lines, so one part can hold more than one statement.
+            List<String> partStatements = splitPartIntoStatements("CREATE TABLE " + part);
+            String createStatement = partStatements.get(0);
 
             try {
                 // First execute the CREATE TABLE outside JTA (DDL causes implicit MySQL commit
@@ -3089,6 +3119,31 @@ public class DataAdministrationController implements Serializable {
                     }
                 }
 
+                // Run every following statement of the part (ALTER, INSERT) on its own
+                for (int i = 1; i < partStatements.size(); i++) {
+                    String extra = partStatements.get(i);
+                    if (isForeignKeyStatement(extra)) {
+                        // Foreign key constraint lines are skipped, as before.
+                        skippedForeignKeys++;
+                        continue;
+                    }
+                    if (!isAllowedAppendedStatement(extra)) {
+                        realFailures++;
+                        executionResults.append("<br/>Rejected statement: ").append(extra);
+                        continue;
+                    }
+                    try {
+                        executeDdlForDatabase(databaseName, extra);
+                        executionResults.append("<br/>Successfully executed: ").append(extra);
+                    } catch (Exception e) {
+                        if (!isAlreadyExistsError(e)) {
+                            realFailures++;
+                        }
+                        executionResults.append("<br/>Failed to execute: ").append(extra);
+                        executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
+                    }
+                }
+
                 // Proceed with ALTER logic
                 String tableName = extractTableName(createStatement);
                 if (tableName == null || tableName.isEmpty()) {
@@ -3099,10 +3154,20 @@ public class DataAdministrationController implements Serializable {
                 String alterSql = generateAlterStatements(createStatement);
 
                 String[] sqlStatements = alterSql.split(";");
+                Boolean tableHasPk = null;
                 for (String sql : sqlStatements) {
                     sql = sql.trim();
                     if (sql.isEmpty()) {
                         continue;
+                    }
+                    if (isAddPrimaryKeyStatement(sql)) {
+                        if (tableHasPk == null) {
+                            tableHasPk = tableHasPrimaryKey(databaseName, tableName);
+                        }
+                        if (tableHasPk) {
+                            executionResults.append("<br/>Skipped (primary key already exists): ").append(sql);
+                            continue;
+                        }
                     }
 
                     try {
@@ -3127,6 +3192,10 @@ public class DataAdministrationController implements Serializable {
             }
         }
 
+        if (skippedForeignKeys > 0) {
+            executionResults.append("<br/>").append(skippedForeignKeys).append(" foreign key statements skipped");
+        }
+
         String databaseResult = executionResults.toString();
 
         // Store results based on database type
@@ -3143,6 +3212,64 @@ public class DataAdministrationController implements Serializable {
             executionFeedback += "<br/><br/>" + databaseResult;
         }
         return realFailures;
+    }
+
+    private static final java.util.regex.Pattern STATEMENT_START
+            = java.util.regex.Pattern.compile("(?i)^(ALTER|INSERT|CREATE|SET|UPDATE|DELETE|DROP|TRUNCATE)\\s.*");
+
+    /**
+     * Split text that starts with one CREATE TABLE into its statements: the
+     * CREATE TABLE (it may span lines) and each following line that starts a
+     * new statement. A trailing semicolon is removed from the added statements.
+     */
+    static List<String> splitPartIntoStatements(String part) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String line : part.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (current.length() > 0 && STATEMENT_START.matcher(trimmed).matches()) {
+                statements.add(current.toString().trim());
+                current.setLength(0);
+            }
+            if (current.length() > 0) {
+                current.append(' ');
+            }
+            current.append(trimmed);
+        }
+        if (current.length() > 0) {
+            statements.add(current.toString().trim());
+        }
+        for (int i = 1; i < statements.size(); i++) {
+            String st = statements.get(i);
+            while (st.endsWith(";")) {
+                st = st.substring(0, st.length() - 1).trim();
+            }
+            statements.set(i, st);
+        }
+        return statements;
+    }
+
+    private static final java.util.regex.Pattern HARMFUL_WORD
+            = java.util.regex.Pattern.compile("(?i)\\b(drop|truncate|delete|update)\\b");
+
+    private static final java.util.regex.Pattern FOREIGN_KEY_STATEMENT
+            = java.util.regex.Pattern.compile("(?is)^\\s*ALTER\\s+TABLE\\s+.*\\bFOREIGN\\s+KEY\\b.*");
+
+    static boolean isForeignKeyStatement(String sql) {
+        return FOREIGN_KEY_STATEMENT.matcher(sql).matches();
+    }
+
+    private boolean isAllowedAppendedStatement(String sql) {
+        String lower = sql.trim().toLowerCase();
+        boolean allowedStart = lower.startsWith("alter table")
+                || lower.startsWith("insert into")
+                || lower.startsWith("create index")
+                || lower.startsWith("create unique index")
+                || lower.startsWith("set foreign_key_checks");
+        return allowedStart && !HARMFUL_WORD.matcher(sql).find();
     }
 
     // Add this method to validate SQL statements
@@ -3367,7 +3494,7 @@ public class DataAdministrationController implements Serializable {
             String trimmedPart = part.trim();
             if (trimmedPart.toUpperCase().startsWith(upperEntityName + " ")
                     || trimmedPart.toUpperCase().startsWith(upperEntityName + "(")) {
-                return "CREATE TABLE " + trimmedPart;
+                return splitPartIntoStatements("CREATE TABLE " + trimmedPart).get(0);
             }
         }
         return null;

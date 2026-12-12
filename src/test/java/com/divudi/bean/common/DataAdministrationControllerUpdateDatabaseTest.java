@@ -116,4 +116,148 @@ class DataAdministrationControllerUpdateDatabaseTest {
         assertFalse(DataAdministrationController.isAlreadyExistsError(new SQLException("x", "42S22", 1054)));
         assertFalse(DataAdministrationController.isAlreadyExistsError(new IllegalStateException("x")));
     }
+
+    @Test
+    void appendedStatementsRunOneByOneAndOnlyRealErrorsCount() throws Exception {
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
+                + "ALTER TABLE person ADD COLUMN age int\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_P FOREIGN KEY (id) REFERENCES other (id)\n"
+                + "INSERT INTO person(id) values (1)\n"
+                + "ALTER TABLE person ADD COLUMN bad int\n";
+        TestController c = new TestController() {
+            @Override
+            protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+                executed.add(sql);
+                if (sql.contains("FK_P")) {
+                    throw new SQLException("dup fk", "HY000", 1826);
+                }
+                if (sql.startsWith("INSERT")) {
+                    throw new SQLException("dup entry", "23000", 1062);
+                }
+                if (sql.contains("bad")) {
+                    throw new SQLException("genuine", "42000", 1064);
+                }
+            }
+        };
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.contains("CREATE TABLE person (id bigint not null, primary key (id))"), c.executed.toString());
+        assertTrue(c.executed.contains("ALTER TABLE person ADD COLUMN age int"), c.executed.toString());
+        assertTrue(c.executed.contains("INSERT INTO person(id) values (1)"), c.executed.toString());
+        assertTrue(c.executed.contains("ALTER TABLE person ADD COLUMN bad int"), c.executed.toString());
+        assertTrue(c.executed.stream().noneMatch(s -> s.contains("\n")), "no multi-statement text");
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
+
+    @Test
+    void appendedStatementsWithOnlyAlreadyExistsErrorsMarkSchemaCurrent() throws Exception {
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_P FOREIGN KEY (id) REFERENCES other (id)\n"
+                + "INSERT INTO person(id) values (1)\n";
+        TestController c = new TestController() {
+            @Override
+            protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+                executed.add(sql);
+                if (sql.startsWith("INSERT")) {
+                    throw new SQLException("dup entry", "23000", 1062);
+                }
+                if (sql.contains("FK_P")) {
+                    throw new SQLException("dup fk", "HY000", 1826);
+                }
+            }
+        };
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
+
+    @Test
+    void foreignKeyLinesAreSkippedNotExecutedNotCounted() throws Exception {
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
+                + "ALTER TABLE person ADD COLUMN age int\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_P FOREIGN KEY (id) REFERENCES other (id)\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_Q FOREIGN KEY (age) REFERENCES other (id)\n"
+                + "INSERT INTO person(id) values (1)\n";
+        TestController c = controller();
+        set(c, "allCreateStetements", ddl);
+        c.failureCode = 1452; // would count as a real failure if a foreign key ran
+        c.failAlterOnly = true;
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.executed.stream().noneMatch(s -> s.contains("FOREIGN KEY")), c.executed.toString());
+        assertTrue(c.executed.contains("INSERT INTO person(id) values (1)"));
+        assertTrue(c.executed.contains("ALTER TABLE person ADD COLUMN age int"));
+    }
+
+    @Test
+    void foreignKeySkipSummaryIsShownAndDoesNotBlockMarkingCurrent() throws Exception {
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_P FOREIGN KEY (id) REFERENCES other (id)\n"
+                + "ALTER TABLE person ADD CONSTRAINT FK_Q FOREIGN KEY (id) REFERENCES other (id)\n";
+        TestController c = controller();
+        set(c, "allCreateStetements", ddl);
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+        assertTrue(c.getExecutionFeedback().contains("2 foreign key statements skipped"), c.getExecutionFeedback());
+    }
+
+    @Test
+    void existingPrimaryKeyIsNotAddedAgain() throws Exception {
+        String ddl = "CREATE TABLE bill (id bigint not null, primary key (id))";
+        TestController c = new TestController() {
+            @Override
+            protected boolean tableHasPrimaryKey(String databaseName, String tableName) {
+                return true;
+            }
+
+            @Override
+            protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+                executed.add(sql);
+                if (sql.toUpperCase().contains("ADD PRIMARY KEY")) {
+                    throw new SQLException("Too many keys specified; max 64 keys allowed", "42000", 1069);
+                }
+            }
+        };
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.executed.stream().noneMatch(s -> s.toUpperCase().contains("ADD PRIMARY KEY")), c.executed.toString());
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
+
+    @Test
+    void missingPrimaryKeyIsStillAddedAndFailureStillCounts() throws Exception {
+        String ddl = "CREATE TABLE bill (id bigint not null, primary key (id))";
+        TestController c = new TestController() {
+            @Override
+            protected boolean tableHasPrimaryKey(String databaseName, String tableName) {
+                return false;
+            }
+
+            @Override
+            protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+                executed.add(sql);
+                if (sql.toUpperCase().contains("ADD PRIMARY KEY")) {
+                    throw new SQLException("Too many keys specified; max 64 keys allowed", "42000", 1069);
+                }
+            }
+        };
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.executed.stream().anyMatch(s -> s.toUpperCase().contains("ADD PRIMARY KEY")), c.executed.toString());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.savedVersions.isEmpty());
+    }
 }

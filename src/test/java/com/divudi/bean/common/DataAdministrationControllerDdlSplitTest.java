@@ -29,4 +29,32 @@ class DataAdministrationControllerDdlSplitTest {
         assertTrue(out.contains("ADD COLUMN name varchar(10) default 'a,b';"), out);
         assertTrue(out.contains("ALTER TABLE x ADD PRIMARY KEY (id);"), out);
     }
+
+    @Test
+    void escapedQuoteDoesNotCloseTheLiteral() {
+        String sql = "CREATE TABLE x (id bigint not null, note varchar(10) default 'it\\'s, ok', code int, PRIMARY KEY (id));";
+        String out = controller.generateAlterStatements(sql);
+        assertTrue(out.contains("ADD COLUMN note varchar(10) default 'it\\'s, ok';"), out);
+        assertTrue(out.contains("ADD COLUMN code int;"), out);
+        assertTrue(out.contains("ALTER TABLE x ADD PRIMARY KEY (id);"), out);
+    }
+
+    @Test
+    void doubledQuoteStaysInsideTheLiteral() {
+        String sql = "CREATE TABLE x (id bigint not null, note varchar(10) default 'it''s, ok', code int, PRIMARY KEY (id));";
+        String out = controller.generateAlterStatements(sql);
+        assertTrue(out.contains("ADD COLUMN note varchar(10) default 'it''s, ok';"), out);
+        assertTrue(out.contains("ADD COLUMN code int;"), out);
+    }
+
+    @Test
+    void partWithAppendedStatementsSplitsIntoSeparateStatements() {
+        java.util.List<String> st = DataAdministrationController.splitPartIntoStatements(
+                "CREATE TABLE a (id bigint)\nALTER TABLE a ADD COLUMN b int\nALTER TABLE a ADD CONSTRAINT fk FOREIGN KEY (b) REFERENCES c (id);\nINSERT INTO a(id) values (1)\n");
+        assertEquals(4, st.size(), st.toString());
+        assertEquals("CREATE TABLE a (id bigint)", st.get(0));
+        assertEquals("ALTER TABLE a ADD COLUMN b int", st.get(1));
+        assertEquals("ALTER TABLE a ADD CONSTRAINT fk FOREIGN KEY (b) REFERENCES c (id)", st.get(2));
+        assertEquals("INSERT INTO a(id) values (1)", st.get(3));
+    }
 }
