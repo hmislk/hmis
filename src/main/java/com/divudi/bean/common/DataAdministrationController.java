@@ -2407,6 +2407,7 @@ public class DataAdministrationController implements Serializable {
      */
     private boolean requireAdmin() {
         boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
                 && sessionController.getLoggedUser() != null
                 && sessionController.getLoggedUser().getId() != null;
         if (loggedIn && webUserController.hasPrivilege("Admin")) {
@@ -2420,7 +2421,7 @@ public class DataAdministrationController implements Serializable {
         if (databaseMigrationService.isMigrationPending()) {
             return true;
         }
-        return webUserController.hasPrivilege("Admin");
+        return sessionController.isLogged() && webUserController.hasPrivilege("Admin");
     }
 
     public boolean isMigrationPageAccessDenied() {
