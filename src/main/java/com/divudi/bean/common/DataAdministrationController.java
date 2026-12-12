@@ -2051,6 +2051,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void retireAllMembershipData() {
+        if (!requireAdmin()) {
+            return;
+        }
         progress = 0;
         progressMessage = "Starting retirement process...";
         String jpql = "Select f from Family f where f.retired=:ret";
@@ -5405,6 +5408,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void dischargeOldDuplicateEncounters() {
+        if (!requireAdmin()) {
+            return;
+        }
         try {
             String t = patientEncounterFacade.getTableName();
             String pr = patientRoomFacade.getTableName();
@@ -5435,6 +5441,9 @@ public class DataAdministrationController implements Serializable {
     private int staleEncounterDays = 60;
 
     public void dischargeStaleEncounters() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (staleEncounterDays <= 0) {
             JsfUtil.addErrorMessage("Please enter a value greater than 0 days.");
             return;

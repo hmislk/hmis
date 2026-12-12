@@ -1443,7 +1443,25 @@ public class SearchController implements Serializable {
         bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdmin()) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void retireAlllistedBills() {
+        if (!requireAdmin()) {
+            return;
+        }
         for (Bill b : bills) {
             b.setRetired(true);
             b.setRetiredAt(new Date());

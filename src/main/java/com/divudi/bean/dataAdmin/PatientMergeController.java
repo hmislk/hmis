@@ -7,6 +7,7 @@ import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientMergeRecord;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientMergeRecordFacade;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.service.patient.PatientMergeException;
 import com.divudi.service.patient.PatientMergeService;
@@ -89,7 +90,25 @@ public class PatientMergeController implements Serializable {
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Manual Merge">
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdmin()) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void executeMerge() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (primaryPatient == null || secondaryPatient == null) {
             JsfUtil.addErrorMessage("Please select both a primary and a secondary patient.");
             return;
@@ -230,6 +249,9 @@ public class PatientMergeController implements Serializable {
     }
 
     public void mergeDeterministicPair(PatientPair pair) {
+        if (!requireAdmin()) {
+            return;
+        }
         if (pair.getSelectedPrimary() == null) {
             JsfUtil.addErrorMessage("Please select the primary patient.");
             return;
@@ -415,6 +437,9 @@ public class PatientMergeController implements Serializable {
     }
 
     public void mergeProbabilisticPair(ScoredPatientPair pair) {
+        if (!requireAdmin()) {
+            return;
+        }
         if (pair.getSelectedPrimary() == null) {
             JsfUtil.addErrorMessage("Please select the primary patient.");
             return;
@@ -462,6 +487,9 @@ public class PatientMergeController implements Serializable {
     }
 
     public void executeUnmerge() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (selectedMergeRecord == null) {
             JsfUtil.addErrorMessage("No merge record selected.");
             return;

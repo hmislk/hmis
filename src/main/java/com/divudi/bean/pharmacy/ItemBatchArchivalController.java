@@ -6,6 +6,7 @@ package com.divudi.bean.pharmacy;
 
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.data.dto.ArchiveResult;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.service.archival.ItemBatchArchivalService;
 import com.divudi.service.archival.ItemBatchArchivalTracker;
@@ -88,7 +89,25 @@ public class ItemBatchArchivalController implements Serializable {
         }
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdmin()) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void run() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (!validateInputs()) {
             return;
         }
