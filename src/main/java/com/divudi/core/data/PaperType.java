@@ -18,7 +18,8 @@ public enum PaperType {
     FiveFIvePaperCustom2("5 inch to 5 inch Paper with out heading Coustom 2"),
     FiveFiveCustom3("5 inch to 5 inch Paper with out heading Custom 3"),
     FiveEightInchPaper("5x8 inch Paper"),
-    FiveFiveCustom4("5 inch to 5 inch Paper with out heading Custom 4");
+    FiveFiveCustom4("5 inch to 5 inch Paper with out heading Custom 4"),
+    FiveFiveCustom5("5 inch to 5 inch Paper with out heading Custom 5");
 
     private String label;
 
