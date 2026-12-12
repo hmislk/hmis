@@ -99,10 +99,10 @@ public class StockHistoryArchivalController implements Serializable {
 
     /**
      * Hardening, tracked under #26862. Refuses unless the session has a normally
-     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     * logged-in user holding the Admin privilege or the privilege its page uses (ArchiveOldStockHistory). Data-fix actions call it first.
      */
     boolean requireAdmin() {
-        if (webUserController != null && webUserController.isLoggedAdmin()) {
+        if (webUserController != null && webUserController.isLoggedAdminOr("ArchiveOldStockHistory")) {
             return true;
         }
         JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");

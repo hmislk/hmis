@@ -502,7 +502,7 @@ public class ConfigOptionController implements Serializable {
 
     /**
      * Hardening, tracked under #26862. Refuses unless the session has a normally
-     * logged-in user holding the Admin privilege. Every method that writes
+     * logged-in user holding the Admin or AdminInstitutions privilege (the config pages menu gate). Every method that writes
      * config through this controller calls it first.
      */
     boolean requireAdmin() {
@@ -510,7 +510,8 @@ public class ConfigOptionController implements Serializable {
                 && sessionController.isLogged()
                 && sessionController.getLoggedUser() != null
                 && sessionController.getLoggedUser().getId() != null;
-        if (loggedIn && webUserController != null && webUserController.hasPrivilege("Admin")) {
+        if (loggedIn && webUserController != null
+                && (webUserController.hasPrivilege("Admin") || webUserController.hasPrivilege("AdminInstitutions"))) {
             return true;
         }
         JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
