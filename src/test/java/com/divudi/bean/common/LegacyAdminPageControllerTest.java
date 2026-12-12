@@ -87,6 +87,7 @@ class LegacyAdminPageControllerTest {
                 return isAdmin && "Admin".equals(privilege);
             }
         };
+        c.webUserController.sessionController = c.sessionController;
         return c;
     }
 
@@ -103,6 +104,7 @@ class LegacyAdminPageControllerTest {
         assertFalse(real(true, true, true, false).isAdminSession());
         // logged out
         assertFalse(real(false, false, false, false).isAdminSession());
+        // AdminManagingUsers alone is accepted through canManageUsers (see CanManageUsersGuardTest)
     }
 
     @Test

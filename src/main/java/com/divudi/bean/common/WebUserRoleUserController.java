@@ -270,6 +270,10 @@ public class WebUserRoleUserController implements Serializable {
     }
 
     public void save(WebUserRoleUser ru) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (ru == null) {
             return;
         }

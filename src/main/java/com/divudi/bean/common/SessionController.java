@@ -686,7 +686,26 @@ public class SessionController implements Serializable, HttpSessionListener {
         }
     }
 
+    /**
+     * Hardening, tracked under #26862. Fresh count of all web user rows, retired or not.
+     * A query failure propagates, so the caller refuses.
+     */
+    long countAllWebUsers() {
+        return getFacede().findLongByJpqlStrict("select count(w.id) from WebUser w", new HashMap<>());
+    }
+
     public String createFirstLogin() {
+        // The first-install page is only hidden by the cached flag; check the table itself.
+        long existingUsers;
+        try {
+            existingUsers = countAllWebUsers();
+        } catch (Exception e) {
+            existingUsers = -1;
+        }
+        if (existingUsers != 0) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return null;
+        }
         Institution ins = new Institution();
         ins.setName(institutionName);
         ins.setInstitutionCode(institutionName);
