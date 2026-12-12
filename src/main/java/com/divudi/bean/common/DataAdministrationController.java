@@ -3104,37 +3104,6 @@ public class DataAdministrationController implements Serializable {
                 && !sql.contains("update");
     }
 
-    public void runSqlToCreateFields() {
-        if (!requireAdmin()) {
-            return;
-        }
-        // Clear previous execution feedback
-        executionFeedback = "";
-        mainDatabaseExecutionFeedback = "";
-        auditDatabaseExecutionFeedback = "";
-
-        // Require SQL content — do not mark schema current if nothing to apply
-        boolean hasSql = suggestedSql != null && !suggestedSql.trim().isEmpty();
-        if (!hasSql) {
-            executionFeedback = "SQL field is empty. Enter SQL statements before clicking RUN SQL.";
-            mainDatabaseExecutionFeedback = executionFeedback;
-            auditDatabaseExecutionFeedback = executionFeedback;
-            return;
-        }
-
-        // Run on both databases if enabled
-        boolean executionPerformed = false;
-        if (runOnMainDatabase) {
-            runSqlOnDatabase(itemFacade, suggestedSql, "Main Database");
-            executionPerformed = true;
-        }
-        if (runOnAuditDatabase) {
-            runSqlOnDatabase(auditDatabaseFacade, suggestedSql, "Audit Database");
-            executionPerformed = true;
-        }
-        markSchemaAsCurrentSilently(executionPerformed);
-    }
-
     /**
      * Detect missing fields for each entity and automatically apply ALTER TABLE
      * ADD COLUMN statements sourced from the pasted DDL content in
@@ -3330,48 +3299,6 @@ public class DataAdministrationController implements Serializable {
             databaseMigrationFacade.executeDdlNative(sql);
         } else {
             auditDatabaseFacade.executeDdlNative(sql);
-        }
-    }
-
-    private void runSqlOnDatabase(AbstractFacade<?> facade, String sql, String databaseName) {
-        // Adjust the split pattern based on your actual SQL string format
-        // Assuming statements end with semicolons
-        String[] sqlStatements = sql.split(";");
-        StringBuilder executionResults = new StringBuilder();
-        executionResults.append("=== ").append(databaseName).append(" ===<br/>");
-
-        for (String sqlStatement : sqlStatements) {
-            sqlStatement = sqlStatement.trim();
-            if (sqlStatement.isEmpty()) {
-                continue; // Skip empty statements
-            }
-            try {
-                // Execute the SQL statement
-                facade.executeNativeSql(sqlStatement);
-
-                // Append success message
-                executionResults.append("<br/>Successfully executed: ").append(sqlStatement);
-            } catch (Exception e) {
-                // Append error message with exception details
-                executionResults.append("<br/>Failed to execute: ").append(sqlStatement);
-                executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
-            }
-        }
-
-        String databaseResult = executionResults.toString();
-
-        // Store results based on database type
-        if (databaseName.equals("Main Database")) {
-            mainDatabaseExecutionFeedback = databaseResult;
-        } else {
-            auditDatabaseExecutionFeedback = databaseResult;
-        }
-
-        // Update the combined execution feedback
-        if (executionFeedback.isEmpty()) {
-            executionFeedback = databaseResult;
-        } else {
-            executionFeedback += "<br/><br/>" + databaseResult;
         }
     }
 
