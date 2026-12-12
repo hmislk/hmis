@@ -27,21 +27,6 @@
                         <p:outputLabel value="Errors" ></p:outputLabel>
                         <p:inputTextarea value="#{dataAdministrationController.errors}" 
                                          class="w-100"/>
-
-                        <p:outputLabel value="SQL to Run" ></p:outputLabel>
-                        <p:inputTextarea value="#{dataAdministrationController.suggestedSql}" 
-                                         class="w-100"/>
-
-                        <p:spacer ></p:spacer>
-                        <p:commandButton 
-                            value="RUN SQL" 
-                            ajax="false" 
-                            action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
-
-                        <p:outputLabel value="Execution Feedback" ></p:outputLabel>
-                        <p:inputTextarea value="#{dataAdministrationController.executionFeedback}" 
-                                         readonly="true"
-                                         class="w-100"/>
                     </p:panelGrid>
                 </h:form>
             </ui:define>

@@ -43,6 +43,8 @@ public class WebUserRoleController implements Serializable {
     WebUserRoleUserController webUserRoleUserController;
     @Inject
     UserPrivilageController userPrivilageController;
+    @Inject
+    WebUserController webUserController;
     
     @EJB
     private WebUserRoleFacade ejbFacade;
@@ -112,7 +114,11 @@ public class WebUserRoleController implements Serializable {
         current = new WebUserRole();
     }
 
-    public void saveCurrent(){
+    public void saveCurrent() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if(current == null){
             JsfUtil.addErrorMessage("Error in User Role.");
             return;
@@ -161,6 +167,10 @@ public class WebUserRoleController implements Serializable {
     }
     
     public void deleteCurrent() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current != null) {
             current.setRetired(true);
             current.setRetiredAt(new Date());
@@ -189,7 +199,11 @@ public class WebUserRoleController implements Serializable {
         }
     }
     
-    public void removeRole(WebUserRole r){
+    public void removeRole(WebUserRole r) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if(r == null){
             JsfUtil.addErrorMessage("Select the Role");
             return;
