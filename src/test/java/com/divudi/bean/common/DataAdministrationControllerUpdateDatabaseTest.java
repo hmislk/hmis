@@ -1,0 +1,114 @@
+package com.divudi.bean.common;
+
+import java.lang.reflect.Field;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Update Database must count only real failures (not "already exists") and
+ * must not mark the schema current while one is left (issue #26861).
+ * The JDBC call and the JSF and config side effects are replaced by recording
+ * overrides; the counting and decision code is the real code.
+ */
+class DataAdministrationControllerUpdateDatabaseTest {
+
+    private static final String DDL
+            = "CREATE TABLE person (id bigint not null, name varchar(255), primary key (id));";
+
+    private static class TestController extends DataAdministrationController {
+
+        final List<String> executed = new ArrayList<>();
+        final List<String> errors = new ArrayList<>();
+        final List<String> successes = new ArrayList<>();
+        final List<String> savedVersions = new ArrayList<>();
+        int failureCode = 0; // 0 = no failure
+        boolean failAlterOnly = true;
+
+        @Override
+        public String fetchWikiDdlVersion() {
+            return "2.99.0";
+        }
+
+        @Override
+        protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+            executed.add(sql);
+            boolean isAlter = sql.toLowerCase().startsWith("alter table");
+            if (failureCode != 0 && (isAlter || !failAlterOnly)) {
+                throw new SQLException("simulated", "42000", failureCode);
+            }
+        }
+
+        @Override
+        protected void notifyError(String message) {
+            errors.add(message);
+        }
+
+        @Override
+        protected void notifySuccess(String message) {
+            successes.add(message);
+        }
+
+        @Override
+        protected void saveVersionAndMarkMigrationComplete(String version) {
+            savedVersions.add(version);
+        }
+    }
+
+    private static TestController controller() throws Exception {
+        TestController c = new TestController();
+        set(c, "allCreateStetements", DDL);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        return c;
+    }
+
+    private static void set(Object o, String name, Object value) throws Exception {
+        Field f = DataAdministrationController.class.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(o, value);
+    }
+
+    @Test
+    void realAlterFailureKeepsSchemaPendingAndShowsCount() throws Exception {
+        TestController c = controller();
+        c.failureCode = 1054; // unknown column: a real failure
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.stream().anyMatch(s -> s.toLowerCase().startsWith("alter table")),
+                "the test DDL must produce at least one ALTER");
+        assertTrue(c.savedVersions.isEmpty(), "version must not be saved");
+        assertTrue(c.successes.isEmpty(), "no success message");
+        assertEquals(1, c.errors.size());
+        long alters = c.executed.stream().filter(s -> s.toLowerCase().startsWith("alter table")).count();
+        assertTrue(c.errors.get(0).startsWith(alters + " statements failed."), c.errors.get(0));
+        assertTrue(c.errors.get(0).contains("not marked as up to date"));
+    }
+
+    @Test
+    void onlyAlreadyExistsFailuresStillMarkSchemaCurrent() throws Exception {
+        for (int code : new int[]{1060, 1050, 1061, 1068, 1022, 1826}) {
+            TestController c = controller();
+            c.failureCode = code;
+            c.failAlterOnly = false; // CREATE TABLE fails too (table exists)
+            c.createTablesAndFieldsForAllCreateStatements();
+
+            assertTrue(c.errors.isEmpty(), "code " + code + " must not count: " + c.errors);
+            assertEquals(1, c.savedVersions.size(), "code " + code);
+            assertEquals("2.99.0", c.savedVersions.get(0));
+            assertFalse(c.successes.isEmpty());
+        }
+    }
+
+    @Test
+    void alreadyExistsIsFoundInCauseChain() {
+        assertTrue(DataAdministrationController.isAlreadyExistsError(
+                new RuntimeException(new SQLException("x", "42S21", 1060))));
+        assertFalse(DataAdministrationController.isAlreadyExistsError(new SQLException("x", "42S22", 1054)));
+        assertFalse(DataAdministrationController.isAlreadyExistsError(new IllegalStateException("x")));
+    }
+}

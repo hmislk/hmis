@@ -2679,10 +2679,9 @@ public class DataAdministrationController implements Serializable {
         try {
             String version = fetchWikiDdlVersion();
             if (version != null) {
-                configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
-                databaseMigrationService.markMigrationComplete();
+                saveVersionAndMarkMigrationComplete(version);
                 wikiDdlVersion = version;
-                JsfUtil.addSuccessMessage("Migration applied and schema marked up to date (version " + version + ").");
+                notifySuccess("Migration applied and schema marked up to date (version " + version + ").");
             }
         } catch (Exception e) {
             // Schema operations succeeded; version tracking is secondary — swallow silently
@@ -2961,18 +2960,64 @@ public class DataAdministrationController implements Serializable {
 
         // Run on both databases if enabled
         boolean executionPerformed = false;
+        int realFailures = 0;
         if (runOnMainDatabase) {
-            createTablesOnDatabase(itemFacade, "Main Database");
+            realFailures += createTablesOnDatabase(itemFacade, "Main Database");
             executionPerformed = true;
         }
         if (runOnAuditDatabase) {
-            createTablesOnDatabase(auditDatabaseFacade, "Audit Database");
+            realFailures += createTablesOnDatabase(auditDatabaseFacade, "Audit Database");
             executionPerformed = true;
+        }
+        if (realFailures > 0) {
+            // Do not save the DDL version and do not clear the pending state:
+            // the schema is still missing something.
+            notifyError(realFailures + " statements failed. The database is not marked as up to date. See Execution Feedback.");
+            return;
         }
         markSchemaAsCurrentSilently(executionPerformed);
     }
 
-    private void createTablesOnDatabase(AbstractFacade<?> facade, String databaseName) {
+    /**
+     * MySQL vendor codes that mean the change is already in the database:
+     * 1050 table exists, 1060 duplicate column, 1061 duplicate key name,
+     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key.
+     */
+    private static final java.util.Set<Integer> ALREADY_EXISTS_ERROR_CODES
+            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826));
+
+    static boolean isAlreadyExistsError(Throwable throwable) {
+        Throwable t = throwable;
+        int depth = 0;
+        while (t != null && depth++ < 10) {
+            if (t instanceof java.sql.SQLException
+                    && ALREADY_EXISTS_ERROR_CODES.contains(((java.sql.SQLException) t).getErrorCode())) {
+                return true;
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    protected void notifyError(String message) {
+        JsfUtil.addErrorMessage(message);
+    }
+
+    protected void notifySuccess(String message) {
+        JsfUtil.addSuccessMessage(message);
+    }
+
+    protected void saveVersionAndMarkMigrationComplete(String version) {
+        configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
+        databaseMigrationService.markMigrationComplete();
+    }
+
+    /**
+     * @return the number of statements that failed for a reason other than
+     * "already exists".
+     */
+    int createTablesOnDatabase(AbstractFacade<?> facade, String databaseName) {
+        int realFailures = 0;
         StringBuilder executionResults = new StringBuilder();
         executionResults.append("=== ").append(databaseName).append(" ===<br/>");
 
@@ -2993,7 +3038,12 @@ public class DataAdministrationController implements Serializable {
                     executeDdlForDatabase(databaseName, createStatement);
                     executionResults.append("<br/>Successfully executed: ").append(createStatement);
                 } catch (Exception e) {
-                    executionResults.append("<br/>CREATE TABLE failed (likely already exists): ").append(getExceptionMessage(e));
+                    if (isAlreadyExistsError(e)) {
+                        executionResults.append("<br/>CREATE TABLE failed (already exists): ").append(getExceptionMessage(e));
+                    } else {
+                        realFailures++;
+                        executionResults.append("<br/>CREATE TABLE failed: ").append(getExceptionMessage(e));
+                    }
                 }
 
                 // Proceed with ALTER logic
@@ -3020,12 +3070,16 @@ public class DataAdministrationController implements Serializable {
                             executionResults.append("<br/>Rejected potentially harmful SQL: ").append(sql);
                         }
                     } catch (Exception e) {
+                        if (!isAlreadyExistsError(e)) {
+                            realFailures++;
+                        }
                         executionResults.append("<br/>Failed to execute: ").append(sql);
                         executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
                     }
                 }
             } catch (Exception e) {
                 e.printStackTrace();
+                realFailures++;
                 executionResults.append("<br/>Error processing create statement: ").append(getExceptionMessage(e));
             }
         }
@@ -3045,6 +3099,7 @@ public class DataAdministrationController implements Serializable {
         } else {
             executionFeedback += "<br/><br/>" + databaseResult;
         }
+        return realFailures;
     }
 
     // Add this method to validate SQL statements
@@ -3277,7 +3332,7 @@ public class DataAdministrationController implements Serializable {
      * desync that occurs when DDL runs through an EntityManager inside a JTA
      * transaction.
      */
-    private void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+    protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
         if ("Main Database".equals(databaseName)) {
             databaseMigrationFacade.executeDdlNative(sql);
         } else {
