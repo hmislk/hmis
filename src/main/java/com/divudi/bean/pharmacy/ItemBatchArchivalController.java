@@ -76,6 +76,15 @@ public class ItemBatchArchivalController implements Serializable {
     }
 
     public void preview() {
+        try {
+            doPreview();
+        } finally {
+            // @SessionScoped: the Dry Run box is honoured for this request only; reset to the safe default.
+            dryRun = true;
+        }
+    }
+
+    private void doPreview() {
         if (!validateInputs()) {
             return;
         }
@@ -105,6 +114,15 @@ public class ItemBatchArchivalController implements Serializable {
     }
 
     public void run() {
+        try {
+            doRun();
+        } finally {
+            // @SessionScoped: the Dry Run box is honoured for this request only; reset to the safe default.
+            dryRun = true;
+        }
+    }
+
+    private void doRun() {
         if (!requireAdmin()) {
             return;
         }
