@@ -86,6 +86,8 @@ public class UserPrivilageController implements Serializable {
     private String searchText;
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
 
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Constructors">
@@ -1029,6 +1031,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void savePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (currentWebUser == null) {
             JsfUtil.addErrorMessage("Please select a user");
             return;
@@ -1164,6 +1170,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void saveWebUserPrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         List<PrivilegeHolder> selectedPrivileges = extractPrivileges(selectedNodes);
 
         // Retire all current web user privileges initially

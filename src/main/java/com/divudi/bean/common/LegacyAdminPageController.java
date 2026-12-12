@@ -1,6 +1,7 @@
 package com.divudi.bean.common;
 
 import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.WebUserDepartment;
 import com.divudi.core.light.common.WebUserLight;
@@ -34,6 +35,8 @@ public class LegacyAdminPageController implements Serializable {
     UserPrivilageController userPrivilageController;
     @Inject
     UserDepartmentController userDepartmentController;
+    @Inject
+    InstitutionController institutionController;
 
     protected boolean isAdminSession() {
         return sessionController != null
@@ -170,5 +173,156 @@ public class LegacyAdminPageController implements Serializable {
             return new ArrayList<>();
         }
         return userDepartmentController.getItems();
+    }
+
+    // ---- guarded value accessors: the getter gives null/empty and the setter does nothing unless admin session ----
+    public WebUser getCurrentWebUser() {
+        return isAdminSession() ? userPrivilageController.getCurrentWebUser() : null;
+    }
+
+    public void setCurrentWebUser(WebUser u) {
+        if (isAdminSession()) {
+            userPrivilageController.setCurrentWebUser(u);
+        }
+    }
+
+    public Department getDepartment() {
+        return isAdminSession() ? userPrivilageController.getDepartment() : null;
+    }
+
+    public void setDepartment(Department d) {
+        if (isAdminSession()) {
+            userPrivilageController.setDepartment(d);
+        }
+    }
+
+    public TreeNode[] getSelectedNodes() {
+        return isAdminSession() ? userPrivilageController.getSelectedNodes() : null;
+    }
+
+    public void setSelectedNodes(TreeNode[] nodes) {
+        if (isAdminSession()) {
+            userPrivilageController.setSelectedNodes(nodes);
+        }
+    }
+
+    public WebUser getSelectedUser() {
+        return isAdminSession() ? userDepartmentController.getSelectedUser() : null;
+    }
+
+    public void setSelectedUser(WebUser u) {
+        if (isAdminSession()) {
+            userDepartmentController.setSelectedUser(u);
+        }
+    }
+
+    public Institution getCurrentInstitution() {
+        return isAdminSession() ? userDepartmentController.getCurrentInstitution() : null;
+    }
+
+    public void setCurrentInstitution(Institution i) {
+        if (isAdminSession()) {
+            userDepartmentController.setCurrentInstitution(i);
+        }
+    }
+
+    public Department getCurrentDepartment() {
+        return isAdminSession() ? userDepartmentController.getCurrentDepartment() : null;
+    }
+
+    public void setCurrentDepartment(Department d) {
+        if (isAdminSession()) {
+            userDepartmentController.setCurrentDepartment(d);
+        }
+    }
+
+    /**
+     * UserDepartmentController has no active getter for the department list of
+     * the chosen institution, so this page binding always gives an empty list.
+     */
+    public List<Department> getCurrentInsDepartments() {
+        return new ArrayList<>();
+    }
+
+    public WebUserDepartment getCurrent() {
+        return isAdminSession() ? userDepartmentController.getCurrent() : null;
+    }
+
+    public void setCurrent(WebUserDepartment d) {
+        if (isAdminSession()) {
+            userDepartmentController.setCurrent(d);
+        }
+    }
+
+    public List<Institution> getInstitutions() {
+        if (!isAdminSession()) {
+            return new ArrayList<>();
+        }
+        return institutionController.getItems();
+    }
+
+    public WebUser getSelected() {
+        return isAdminSession() ? webUserController.getSelected() : null;
+    }
+
+    public void setSelected(WebUser u) {
+        if (isAdminSession()) {
+            webUserController.setSelected(u);
+        }
+    }
+
+    public WebUserLight getSelectedLight() {
+        return isAdminSession() ? webUserController.getSelectedLight() : null;
+    }
+
+    public void setSelectedLight(WebUserLight u) {
+        if (isAdminSession()) {
+            webUserController.setSelectedLight(u);
+        }
+    }
+
+    public String getSelectText() {
+        return isAdminSession() ? webUserController.getSelectText() : null;
+    }
+
+    public void setSelectText(String t) {
+        if (isAdminSession()) {
+            webUserController.setSelectText(t);
+        }
+    }
+
+    public String getNewPassword() {
+        return isAdminSession() ? webUserController.getNewPassword() : null;
+    }
+
+    public void setNewPassword(String p) {
+        if (isAdminSession()) {
+            webUserController.setNewPassword(p);
+        }
+    }
+
+    public String getNewPasswordConfirm() {
+        return isAdminSession() ? webUserController.getNewPasswordConfirm() : null;
+    }
+
+    public void setNewPasswordConfirm(String p) {
+        if (isAdminSession()) {
+            webUserController.setNewPasswordConfirm(p);
+        }
+    }
+
+    public String getCurrentUserName() {
+        if (!isAdminSession() || webUserController.getCurrent() == null) {
+            return null;
+        }
+        return webUserController.getCurrent().getName();
+    }
+
+    public String getCurrentUserPersonName() {
+        if (!isAdminSession() || webUserController.getCurrent() == null
+                || webUserController.getCurrent().getWebUserPerson() == null) {
+            return null;
+        }
+        return webUserController.getCurrent().getWebUserPerson().getName();
     }
 }
