@@ -371,7 +371,7 @@ public class WebUserController implements Serializable {
 
     /**
      * Hardening, tracked under #26862. True for a normal web login with the
-     * Admin or AdminManagingUsers privilege (or the first-login setup state).
+     * Admin or AdminManagingUsers privilege.
      */
     public boolean canManageUsers() {
         if (!getSessionController().isLogged()
@@ -379,8 +379,7 @@ public class WebUserController implements Serializable {
                 || getSessionController().getLoggedUser().getId() == null) {
             return false;
         }
-        return hasPrivilege("Admin") || hasPrivilege("AdminManagingUsers")
-                || Boolean.TRUE.equals(getSessionController().getFirstLogin());
+        return hasPrivilege("Admin") || hasPrivilege("AdminManagingUsers");
     }
 
     public void removeUser() {

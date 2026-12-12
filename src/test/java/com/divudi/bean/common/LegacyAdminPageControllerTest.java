@@ -104,4 +104,37 @@ class LegacyAdminPageControllerTest {
         // logged out
         assertFalse(real(false, false, false, false).isAdminSession());
     }
+
+    @Test
+    void guardedAccessorsGiveNullAndIgnoreSettersWhenRefused() {
+        LegacyAdminPageController c = notAdmin();
+        // The delegates are null: any pass-through would throw.
+        assertNull(c.getCurrentWebUser());
+        assertNull(c.getDepartment());
+        assertNull(c.getSelectedNodes());
+        assertNull(c.getSelectedUser());
+        assertNull(c.getCurrentInstitution());
+        assertNull(c.getCurrentDepartment());
+        assertNull(c.getCurrent());
+        assertNull(c.getSelected());
+        assertNull(c.getSelectedLight());
+        assertNull(c.getSelectText());
+        assertNull(c.getNewPassword());
+        assertNull(c.getNewPasswordConfirm());
+        assertNull(c.getCurrentUserName());
+        assertNull(c.getCurrentUserPersonName());
+        assertTrue(c.getInstitutions().isEmpty());
+        c.setCurrentWebUser(null);
+        c.setDepartment(null);
+        c.setSelectedNodes(null);
+        c.setSelectedUser(null);
+        c.setCurrentInstitution(null);
+        c.setCurrentDepartment(null);
+        c.setCurrent(null);
+        c.setSelected(null);
+        c.setSelectedLight(null);
+        c.setSelectText("x");
+        c.setNewPassword("x");
+        c.setNewPasswordConfirm("x");
+    }
 }
