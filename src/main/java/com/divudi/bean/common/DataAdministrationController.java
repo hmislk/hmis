@@ -2859,40 +2859,49 @@ public class DataAdministrationController implements Serializable {
         return tableName;
     }
 
-    private List<String> extractColumnDefinitions(String sql) {
-        List<String> columns = new ArrayList<>();
+    private List<String> splitTopLevelDefinitions(String sql) {
+        List<String> parts = new ArrayList<>();
         int start = sql.indexOf("(");
         int end = sql.lastIndexOf(")");
-        String columnsSection = sql.substring(start + 1, end);
+        String section = sql.substring(start + 1, end);
 
         StringBuilder current = new StringBuilder();
         int parens = 0;
+        char quote = 0;
 
-        for (char c : columnsSection.toCharArray()) {
-            if (c == '(') {
+        for (char c : section.toCharArray()) {
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '(') {
                 parens++;
             } else if (c == ')') {
                 parens--;
             }
 
-            if (c == ',' && parens == 0) {
-                String def = current.toString().trim();
-                if (!isConstraintDefinition(def)) {
-                    columns.add(def);
-                }
+            if (c == ',' && parens == 0 && quote == 0) {
+                parts.add(current.toString().trim());
                 current.setLength(0);
             } else {
                 current.append(c);
             }
         }
+        if (current.toString().trim().length() > 0) {
+            parts.add(current.toString().trim());
+        }
+        return parts;
+    }
 
-        if (current.length() > 0) {
-            String def = current.toString().trim();
+    private List<String> extractColumnDefinitions(String sql) {
+        List<String> columns = new ArrayList<>();
+        for (String def : splitTopLevelDefinitions(sql)) {
             if (!isConstraintDefinition(def)) {
                 columns.add(def);
             }
         }
-
         return columns;
     }
 
@@ -2907,18 +2916,8 @@ public class DataAdministrationController implements Serializable {
 
     private List<String> extractConstraintDefinitions(String sql) {
         List<String> constraints = new ArrayList<>();
-        int start = sql.indexOf("(");
-        int end = sql.lastIndexOf(")");
-        String columnsSection = sql.substring(start + 1, end);
-
-        String[] definitions = columnsSection.split(",");
-        for (String def : definitions) {
-            def = def.trim();
-            if (def.toUpperCase().startsWith("PRIMARY KEY")
-                    || def.toUpperCase().startsWith("FOREIGN KEY")
-                    || def.toUpperCase().startsWith("CONSTRAINT")
-                    || def.toUpperCase().startsWith("UNIQUE")
-                    || def.toUpperCase().startsWith("CHECK")) {
+        for (String def : splitTopLevelDefinitions(sql)) {
+            if (isConstraintDefinition(def)) {
                 constraints.add(def);
             }
         }
