@@ -2541,7 +2541,7 @@ public class DataAdministrationController implements Serializable {
                 return;
             }
             wikiFetchedDdl = ddl;
-            int createCount = ddl.split("(?i)CREATE TABLE", -1).length - 1;
+            int createCount = splitCreateTableParts(ddl).size();
             wikiFetchedDdlInfo = "Loaded from wiki: " + ddl.length() + " characters, "
                     + createCount + " CREATE TABLE statements. Click 'Update Database' to apply.";
             executionFeedback = wikiFetchedDdlInfo;
@@ -2584,6 +2584,11 @@ public class DataAdministrationController implements Serializable {
      * The DDL to operate on: manually pasted content (Tab 1 textarea) wins;
      * otherwise falls back to the script fetched server-side from the wiki.
      */
+    /** For unit tests: set the wiki-fetched DDL without a download. */
+    void setWikiFetchedDdlForTest(String ddl) {
+        this.wikiFetchedDdl = ddl;
+    }
+
     private String getEffectiveDdl() {
         if (allCreateStetements != null && !allCreateStetements.trim().isEmpty()) {
             return allCreateStetements;
@@ -2607,13 +2612,8 @@ public class DataAdministrationController implements Serializable {
         if (wikiFetchedDdl == null || wikiFetchedDdl.trim().isEmpty()) {
             return tableNames;
         }
-        String[] rawParts = wikiFetchedDdl.split("(?i)CREATE TABLE");
-        for (String part : rawParts) {
-            part = part.trim();
-            if (part.isEmpty()) {
-                continue;
-            }
-            String tableName = extractTableName("CREATE TABLE " + part);
+        for (String createText : splitCreateTableParts(wikiFetchedDdl)) {
+            String tableName = extractTableName(createText);
             if (tableName != null && !tableName.isEmpty()) {
                 tableNames.add(tableName);
             }
@@ -2640,14 +2640,9 @@ public class DataAdministrationController implements Serializable {
             JsfUtil.addErrorMessage("Select a table first.");
             return;
         }
-        String[] rawParts = wikiFetchedDdl.split("(?i)CREATE TABLE");
-        for (String part : rawParts) {
-            part = part.trim();
-            if (part.isEmpty()) {
-                continue;
-            }
+        for (String createText : splitCreateTableParts(wikiFetchedDdl)) {
             // Keep the CREATE TABLE only: standalone ALTER/INSERT lines can follow it in the wiki file
-            String createStatement = splitPartIntoStatements("CREATE TABLE " + part).get(0);
+            String createStatement = splitPartIntoStatements(createText).get(0);
             String tableName = extractTableName(createStatement);
             if (selectedWikiTableName.equals(tableName)) {
                 createdSql = createStatement;
@@ -2861,6 +2856,9 @@ public class DataAdministrationController implements Serializable {
 
         // Extract the table name
         String tableName = extractTableName(createTableSql);
+        if (tableName == null) {
+            return "-- Could not read a table name and column list from the CREATE TABLE statement.\n";
+        }
 
         // Extract column definitions
         List<String> columnDefinitions = extractColumnDefinitions(createTableSql);
@@ -2888,20 +2886,92 @@ public class DataAdministrationController implements Serializable {
         return result.toString();
     }
 
-    private String extractTableName(String sql) {
-        sql = sql.trim();
-        String upperSql = sql.toUpperCase();
-        int createIndex = upperSql.indexOf("CREATE TABLE");
-        int startIndex = createIndex + "CREATE TABLE".length();
-        // Skip any whitespace after 'CREATE TABLE'
-        while (Character.isWhitespace(sql.charAt(startIndex))) {
-            startIndex++;
+    /**
+     * @return the table name of a CREATE TABLE statement, or {@code null} when
+     * the text has no CREATE TABLE, no table name or no "(".
+     */
+    static String extractTableName(String sql) {
+        if (sql == null) {
+            return null;
         }
+        sql = sql.trim();
+        int createIndex = sql.toUpperCase().indexOf("CREATE TABLE");
+        if (createIndex < 0) {
+            return null;
+        }
+        int startIndex = createIndex + "CREATE TABLE".length();
         int endIndex = sql.indexOf("(", startIndex);
+        if (endIndex < 0) {
+            return null;
+        }
         String tableName = sql.substring(startIndex, endIndex).trim();
+        tableName = tableName.replaceFirst("(?i)^IF\\s+NOT\\s+EXISTS\\s+", "");
         // Remove backticks or quotes if present
-        tableName = tableName.replaceAll("[`\"']", "");
-        return tableName;
+        tableName = tableName.replaceAll("[`\"']", "").trim();
+        return tableName.isEmpty() ? null : tableName;
+    }
+
+    /**
+     * Remove SQL comments that are outside quotes: "-- " and "#" to the end of
+     * the line, and block comments including MySQL "/*! ... *&#47;" blocks. Line breaks are
+     * kept. Text inside ', " or ` is not changed. A backslash escapes the next
+     * character inside ' and " only (MySQL does not do this inside backticks).
+     */
+    static String stripSqlComments(String sql) {
+        if (sql == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(sql.length());
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == '\\' && quote != '`' && i + 1 < n) {
+                    out.append(sql.charAt(++i));
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+                out.append(c);
+            } else if (c == '#'
+                    || (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-'
+                    && (i + 2 >= n || Character.isWhitespace(sql.charAt(i + 2))))) {
+                while (i + 1 < n && sql.charAt(i + 1) != '\n' && sql.charAt(i + 1) != '\r') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int close = sql.indexOf("*/", i + 2);
+                i = close < 0 ? n : close + 1;
+                out.append(' ');
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Split DDL text on CREATE TABLE after comments are removed. Every result
+     * starts with "CREATE TABLE" and is not empty. Text before the first
+     * CREATE TABLE is dropped. This one method is used by Update Database, the
+     * table picker and the single-table load, so all three see the same parts.
+     */
+    static List<String> splitCreateTableParts(String ddl) {
+        List<String> result = new ArrayList<>();
+        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE");
+        for (int i = 1; i < rawParts.length; i++) {
+            String part = rawParts[i].trim();
+            if (part.isEmpty()) {
+                continue;
+            }
+            result.add("CREATE TABLE " + part);
+        }
+        return result;
     }
 
     private List<String> splitTopLevelDefinitions(String sql) {
@@ -2932,7 +3002,7 @@ public class DataAdministrationController implements Serializable {
             if (quote != 0) {
                 if (escaped) {
                     escaped = false;
-                } else if (c == '\\') {
+                } else if (c == '\\' && quote != '`') {
                     escaped = true;
                 } else if (c == quote) {
                     quote = 0;
@@ -3119,20 +3189,18 @@ public class DataAdministrationController implements Serializable {
         executionResults.append("=== ").append(databaseName).append(" ===<br/>");
 
         int skippedForeignKeys = 0;
-        String[] rawParts = getEffectiveDdl().split("(?i)CREATE TABLE");
-
-        for (String part : rawParts) {
-            part = part.trim();
-            if (part.isEmpty()
-                    || part.replaceAll("(?m)^\\s*--.*$", "").trim().isEmpty()) {
-                // nothing but whitespace or -- line comments (e.g. a preamble before the first CREATE TABLE)
-                continue;
-            }
-
+        // Comments and any text before the first CREATE TABLE are dropped by the shared splitter.
+        for (String createText : splitCreateTableParts(getEffectiveDdl())) {
             // The wiki DDL has the CREATE TABLE lines first and then standalone
             // ALTER and INSERT lines, so one part can hold more than one statement.
-            List<String> partStatements = splitPartIntoStatements("CREATE TABLE " + part);
+            List<String> partStatements = splitPartIntoStatements(createText);
             String createStatement = partStatements.get(0);
+            if (extractTableName(createStatement) == null) {
+                realFailures++;
+                executionResults.append("<br/>Skipped malformed CREATE TABLE statement (no table name or column list): ")
+                        .append(createStatement);
+                continue;
+            }
 
             try {
                 // First execute the CREATE TABLE outside JTA (DDL causes implicit MySQL commit
@@ -3255,20 +3323,28 @@ public class DataAdministrationController implements Serializable {
     static List<String> splitPartIntoStatements(String part) {
         List<String> statements = new ArrayList<>();
         StringBuilder current = new StringBuilder();
-        for (String line : part.split("\\r?\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) {
-                continue;
+        char quote = 0; // quote still open at the start of a line
+        for (String line : part.split("\\r?\\n", -1)) {
+            if (quote != 0) {
+                // inside a quoted literal: keep the line exactly as it is
+                current.append('\n').append(line);
+            } else {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if (current.length() > 0 && STATEMENT_START.matcher(trimmed).matches()) {
+                    statements.add(current.toString().trim());
+                    current.setLength(0);
+                }
+                if (current.length() > 0) {
+                    // Keep the line break: a "-- comment" must end at its own line.
+                    current.append('\n');
+                }
+                current.append(trimmed);
+                line = trimmed;
             }
-            if (current.length() > 0 && STATEMENT_START.matcher(trimmed).matches()) {
-                statements.add(current.toString().trim());
-                current.setLength(0);
-            }
-            if (current.length() > 0) {
-                // Keep the line break: a "-- comment" must end at its own line.
-                current.append('\n');
-            }
-            current.append(trimmed);
+            quote = quoteOpenAtEnd(line, quote);
         }
         if (current.length() > 0) {
             statements.add(current.toString().trim());
@@ -3281,6 +3357,23 @@ public class DataAdministrationController implements Serializable {
             statements.set(i, st);
         }
         return statements;
+    }
+
+    /** The quote character still open at the end of the line, or 0. */
+    private static char quoteOpenAtEnd(String line, char quote) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && quote != '`' && i + 1 < line.length()) {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            }
+        }
+        return quote;
     }
 
     private static final java.util.regex.Pattern HARMFUL_WORD
@@ -3489,12 +3582,11 @@ public class DataAdministrationController implements Serializable {
             return null;
         }
         String upperEntityName = entityName.toUpperCase();
-        String[] rawParts = ddl.split("(?i)CREATE TABLE");
-        for (String part : rawParts) {
-            String trimmedPart = part.trim();
+        for (String createText : splitCreateTableParts(ddl)) {
+            String trimmedPart = createText.substring("CREATE TABLE".length()).trim();
             if (trimmedPart.toUpperCase().startsWith(upperEntityName + " ")
                     || trimmedPart.toUpperCase().startsWith(upperEntityName + "(")) {
-                return splitPartIntoStatements("CREATE TABLE " + trimmedPart).get(0);
+                return splitPartIntoStatements(createText).get(0);
             }
         }
         return null;
