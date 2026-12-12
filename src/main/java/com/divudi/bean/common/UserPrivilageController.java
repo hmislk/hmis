@@ -1047,6 +1047,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void saveUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserRole == null) {
             JsfUtil.addErrorMessage("Please select a User Role");
             return;
@@ -1122,6 +1126,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void saveWebUserPrivileges(WebUser u, List<PrivilegeHolder> selected, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         currentWebUser = u;
         department = dept;
         List<PrivilegeHolder> selectedPrivileges = selected;
@@ -1262,6 +1270,10 @@ public class UserPrivilageController implements Serializable {
 //        return privileges;
 //    }
     public void saveWebUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         List<PrivilegeHolder> selectedPrivileges = extractPrivileges(selectedNodes);
 
         for (WebUserRolePrivilege wup : getCurrentWebUserRolePrivileges()) {

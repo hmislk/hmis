@@ -149,18 +149,13 @@
                             ajax="false"
                             action="#{dataAdministrationController.generateAlterStatementFromCreateTableStatement}" ></p:commandButton>
 
-                        <p:outputLabel value="SQL to Run" ></p:outputLabel>
+                        <p:outputLabel value="Generated ALTER Statements (read only)" ></p:outputLabel>
                         <p:inputTextarea
                             rows="6"
+                            readonly="true"
                             autoResize="false"
                             value="#{dataAdministrationController.suggestedSql}"
                             class="w-100"/>
-
-                        <p:spacer ></p:spacer>
-                        <p:commandButton
-                            value="RUN SQL"
-                            ajax="false"
-                            action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
                         <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
                         <p:inputTextarea
@@ -176,60 +171,6 @@
                         </h:outputText>
 
                         <p:outputLabel value="Audit Database Execution Results" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
-                    </p:panelGrid>
-
-                </p:tab>
-
-                <p:tab title="Run Custom SQL Commands" >
-
-                    <p:panelGrid columns="2" class="mt-1 w-100" style="border: 10px green;">
-                        <f:facet name="header">
-                            <i class="fa fa-search"/>
-                            <h:outputLabel value="Run SQL Commands" class="mx-2"/>
-                        </f:facet>
-
-                        <p:outputLabel value="Database Selection" />
-                        <h:panelGroup layout="block" class="d-flex">
-                            <p:selectBooleanCheckbox
-                                value="#{dataAdministrationController.runOnMainDatabase}"
-                                class="mr-2"/>
-                            <h:outputText value="Main Database (hmisPU)" class="mr-3"/>
-                            <p:selectBooleanCheckbox
-                                value="#{dataAdministrationController.runOnAuditDatabase}"
-                                class="mr-2"/>
-                            <h:outputText value="Audit Database (hmisAuditPU)"/>
-                        </h:panelGroup>
-
-                        <p:outputLabel value="SQL to Run" ></p:outputLabel>
-                        <p:inputTextarea
-                            rows="6"
-                            autoResize="false"
-                            value="#{dataAdministrationController.suggestedSql}"
-                            class="w-100"/>
-
-                        <p:spacer ></p:spacer>
-                        <p:commandButton
-                            value="RUN SQL"
-                            ajax="false"
-                            action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
-
-                        <p:outputLabel value="Combined Execution Feedback" ></p:outputLabel>
-                        <p:inputTextarea
-                            rows="6"
-                            autoResize="false"
-                            value="#{dataAdministrationController.executionFeedback}"
-                            readonly="true"
-                            class="w-100"/>
-
-                        <p:outputLabel value="Main Database Results" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.mainDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
-
-                        <p:outputLabel value="Audit Database Results" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
                         <h:outputText escape="false" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}">
                             <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
                         </h:outputText>
