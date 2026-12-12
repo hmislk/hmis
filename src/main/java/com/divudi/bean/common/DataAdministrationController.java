@@ -2267,7 +2267,7 @@ public class DataAdministrationController implements Serializable {
 
     // Hardening, tracked under #26862.
     private boolean requireAdmin() {
-        if (sessionController.getLoggedUser() == null || !webUserController.hasPrivilege("Admin")) {
+        if (sessionController.getLoggedUser() == null || !sessionController.isLogged() || !webUserController.hasPrivilege("Admin")) {
             JsfUtil.addErrorMessage("Only an administrator can do this.");
             return false;
         }
@@ -2306,6 +2306,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFields1() {
+        if (!requireAdmin()) {
+            return;
+        }
         suggestedSql = "";
         errors = "";
         StringBuilder allErrors = new StringBuilder();
