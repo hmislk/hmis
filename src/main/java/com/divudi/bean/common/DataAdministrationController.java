@@ -2401,6 +2401,21 @@ public class DataAdministrationController implements Serializable {
         JsfUtil.addSuccessMessage("Added Dept Bill Number");
     }
 
+    /**
+     * Server-side guard for every migration/DDL/SQL action on this page: refuses unless
+     * the session has a logged-in user holding the Admin privilege. Hiding buttons is not enough.
+     */
+    private boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public boolean canAccessMigrationPage() {
         if (databaseMigrationService.isMigrationPending()) {
             return true;
@@ -2417,6 +2432,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markMigrationComplete() {
+        if (!requireAdmin()) {
+            return;
+        }
         String version = fetchWikiDdlVersion();
         if (version != null) {
             configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
@@ -2430,6 +2448,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markMigrationNotNecessary() {
+        if (!requireAdmin()) {
+            return;
+        }
         String version = fetchWikiDdlVersion();
         if (version != null) {
             configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
@@ -2443,6 +2464,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFieldsForced() {
+        if (!requireAdmin()) {
+            return;
+        }
         suggestedSql = "";
         mainDatabaseSuggestedSql = "";
         auditDatabaseSuggestedSql = "";
@@ -2475,6 +2499,9 @@ public class DataAdministrationController implements Serializable {
      * it directly involves no large browser POST at all.
      */
     public void loadDdlFromWiki() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
@@ -2535,6 +2562,9 @@ public class DataAdministrationController implements Serializable {
      * remain available only in the full admin tool.
      */
     public void loadDdlFromWikiAndUpdateBothDatabases() {
+        if (!requireAdmin()) {
+            return;
+        }
         allCreateStetements = "";
         runOnMainDatabase = true;
         runOnAuditDatabase = true;
@@ -2597,6 +2627,9 @@ public class DataAdministrationController implements Serializable {
      * clicking "Generate Alter Statements".
      */
     public void loadCreateStatementForSelectedTable() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (wikiFetchedDdl == null || wikiFetchedDdl.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Load the latest DDL from wiki first.");
             return;
@@ -2623,6 +2656,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear all previous results
         suggestedSql = "";
         mainDatabaseSuggestedSql = "";
@@ -2660,6 +2696,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markSchemaAsCurrent() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (wikiDdlVersion == null) {
             wikiDdlVersion = fetchWikiDdlVersion();
         }
@@ -2807,6 +2846,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void generateAlterStatementFromCreateTableStatement() {
+        if (!requireAdmin()) {
+            return;
+        }
         alterSql = generateAlterStatements(createdSql);
         suggestedSql = alterSql;
     }
@@ -2944,6 +2986,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void createTablesAndFieldsForAllCreateStatements() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear previous execution feedback
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
@@ -3061,6 +3106,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void runSqlToCreateFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear previous execution feedback
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
@@ -3101,6 +3149,9 @@ public class DataAdministrationController implements Serializable {
      * is available the method reports which entities still need attention.</p>
      */
     public void fixMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
@@ -3133,6 +3184,9 @@ public class DataAdministrationController implements Serializable {
      * authenticated admin tooling to fix it.
      */
     public void fixMissingAutoIncrement() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
