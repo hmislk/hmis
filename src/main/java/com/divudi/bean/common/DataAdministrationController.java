@@ -2051,6 +2051,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void retireAllMembershipData() {
+        if (!requireAdmin()) {
+            return;
+        }
         progress = 0;
         progressMessage = "Starting retirement process...";
         String jpql = "Select f from Family f where f.retired=:ret";
@@ -2401,11 +2404,27 @@ public class DataAdministrationController implements Serializable {
         JsfUtil.addSuccessMessage("Added Dept Bill Number");
     }
 
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege.
+     */
+    private boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public boolean canAccessMigrationPage() {
         if (databaseMigrationService.isMigrationPending()) {
             return true;
         }
-        return webUserController.hasPrivilege("Admin");
+        return sessionController.isLogged() && webUserController.hasPrivilege("Admin");
     }
 
     public boolean isMigrationPageAccessDenied() {
@@ -2417,6 +2436,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markMigrationComplete() {
+        if (!requireAdmin()) {
+            return;
+        }
         String version = fetchWikiDdlVersion();
         if (version != null) {
             configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
@@ -2430,6 +2452,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markMigrationNotNecessary() {
+        if (!requireAdmin()) {
+            return;
+        }
         String version = fetchWikiDdlVersion();
         if (version != null) {
             configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
@@ -2443,6 +2468,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFieldsForced() {
+        if (!requireAdmin()) {
+            return;
+        }
         suggestedSql = "";
         mainDatabaseSuggestedSql = "";
         auditDatabaseSuggestedSql = "";
@@ -2475,6 +2503,9 @@ public class DataAdministrationController implements Serializable {
      * it directly involves no large browser POST at all.
      */
     public void loadDdlFromWiki() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
@@ -2528,13 +2559,14 @@ public class DataAdministrationController implements Serializable {
     }
 
     /**
-     * Single-click path for the reduced, unauthenticated "Add Missing Fields"
-     * page (mf.xhtml during pending migration): downloads the latest DDL from
-     * the wiki and applies it to both the main and audit databases, with no
-     * manual database-selection checkboxes or paste-a-snippet option — those
-     * remain available only in the full admin tool.
+     * Single-click path: downloads the latest DDL from the wiki and applies it
+     * to both the main and audit databases, with no manual database-selection
+     * checkboxes or paste-a-snippet option. Requires an Admin user.
      */
     public void loadDdlFromWikiAndUpdateBothDatabases() {
+        if (!requireAdmin()) {
+            return;
+        }
         allCreateStetements = "";
         runOnMainDatabase = true;
         runOnAuditDatabase = true;
@@ -2597,6 +2629,9 @@ public class DataAdministrationController implements Serializable {
      * clicking "Generate Alter Statements".
      */
     public void loadCreateStatementForSelectedTable() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (wikiFetchedDdl == null || wikiFetchedDdl.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Load the latest DDL from wiki first.");
             return;
@@ -2623,6 +2658,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear all previous results
         suggestedSql = "";
         mainDatabaseSuggestedSql = "";
@@ -2660,6 +2698,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markSchemaAsCurrent() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (wikiDdlVersion == null) {
             wikiDdlVersion = fetchWikiDdlVersion();
         }
@@ -2807,6 +2848,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void generateAlterStatementFromCreateTableStatement() {
+        if (!requireAdmin()) {
+            return;
+        }
         alterSql = generateAlterStatements(createdSql);
         suggestedSql = alterSql;
     }
@@ -2944,6 +2988,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void createTablesAndFieldsForAllCreateStatements() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear previous execution feedback
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
@@ -3060,34 +3107,6 @@ public class DataAdministrationController implements Serializable {
                 && !sql.contains("update");
     }
 
-    public void runSqlToCreateFields() {
-        // Clear previous execution feedback
-        executionFeedback = "";
-        mainDatabaseExecutionFeedback = "";
-        auditDatabaseExecutionFeedback = "";
-
-        // Require SQL content — do not mark schema current if nothing to apply
-        boolean hasSql = suggestedSql != null && !suggestedSql.trim().isEmpty();
-        if (!hasSql) {
-            executionFeedback = "SQL field is empty. Enter SQL statements before clicking RUN SQL.";
-            mainDatabaseExecutionFeedback = executionFeedback;
-            auditDatabaseExecutionFeedback = executionFeedback;
-            return;
-        }
-
-        // Run on both databases if enabled
-        boolean executionPerformed = false;
-        if (runOnMainDatabase) {
-            runSqlOnDatabase(itemFacade, suggestedSql, "Main Database");
-            executionPerformed = true;
-        }
-        if (runOnAuditDatabase) {
-            runSqlOnDatabase(auditDatabaseFacade, suggestedSql, "Audit Database");
-            executionPerformed = true;
-        }
-        markSchemaAsCurrentSilently(executionPerformed);
-    }
-
     /**
      * Detect missing fields for each entity and automatically apply ALTER TABLE
      * ADD COLUMN statements sourced from the pasted DDL content in
@@ -3101,6 +3120,9 @@ public class DataAdministrationController implements Serializable {
      * is available the method reports which entities still need attention.</p>
      */
     public void fixMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
@@ -3124,15 +3146,13 @@ public class DataAdministrationController implements Serializable {
 
     /**
      * Fix any table whose BIGINT ID primary key is missing AUTO_INCREMENT.
-     * Available on the no-login mf.xhtml bootstrap page because this exact
-     * condition can block login itself: SessionController.recordLogin()
-     * inserts a Logins audit row on every login, and ConfigOptionApplicationController's
-     * @PostConstruct creates missing ConfigOption rows on nearly every page —
-     * both fail with MySQL error 1364 on a database missing AUTO_INCREMENT,
-     * which otherwise makes it impossible to log in and reach the normal
-     * authenticated admin tooling to fix it.
+     * Requires an Admin user. A database restored from a dump can lose
+     * AUTO_INCREMENT on ID keys, which makes inserts fail with MySQL error 1364.
      */
     public void fixMissingAutoIncrement() {
+        if (!requireAdmin()) {
+            return;
+        }
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
         auditDatabaseExecutionFeedback = "";
@@ -3282,48 +3302,6 @@ public class DataAdministrationController implements Serializable {
             databaseMigrationFacade.executeDdlNative(sql);
         } else {
             auditDatabaseFacade.executeDdlNative(sql);
-        }
-    }
-
-    private void runSqlOnDatabase(AbstractFacade<?> facade, String sql, String databaseName) {
-        // Adjust the split pattern based on your actual SQL string format
-        // Assuming statements end with semicolons
-        String[] sqlStatements = sql.split(";");
-        StringBuilder executionResults = new StringBuilder();
-        executionResults.append("=== ").append(databaseName).append(" ===<br/>");
-
-        for (String sqlStatement : sqlStatements) {
-            sqlStatement = sqlStatement.trim();
-            if (sqlStatement.isEmpty()) {
-                continue; // Skip empty statements
-            }
-            try {
-                // Execute the SQL statement
-                facade.executeNativeSql(sqlStatement);
-
-                // Append success message
-                executionResults.append("<br/>Successfully executed: ").append(sqlStatement);
-            } catch (Exception e) {
-                // Append error message with exception details
-                executionResults.append("<br/>Failed to execute: ").append(sqlStatement);
-                executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
-            }
-        }
-
-        String databaseResult = executionResults.toString();
-
-        // Store results based on database type
-        if (databaseName.equals("Main Database")) {
-            mainDatabaseExecutionFeedback = databaseResult;
-        } else {
-            auditDatabaseExecutionFeedback = databaseResult;
-        }
-
-        // Update the combined execution feedback
-        if (executionFeedback.isEmpty()) {
-            executionFeedback = databaseResult;
-        } else {
-            executionFeedback += "<br/><br/>" + databaseResult;
         }
     }
 
@@ -5430,6 +5408,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void dischargeOldDuplicateEncounters() {
+        if (!requireAdmin()) {
+            return;
+        }
         try {
             String t = patientEncounterFacade.getTableName();
             String pr = patientRoomFacade.getTableName();
@@ -5460,6 +5441,9 @@ public class DataAdministrationController implements Serializable {
     private int staleEncounterDays = 60;
 
     public void dischargeStaleEncounters() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (staleEncounterDays <= 0) {
             JsfUtil.addErrorMessage("Please enter a value greater than 0 days.");
             return;

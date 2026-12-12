@@ -140,6 +140,14 @@ MSYS_NO_PATHCONV=1 git show origin/$0:src/main/resources/META-INF/persistence.xm
 - Swap in local JNDI (unstaged), build, then deploy with `asadmin --port 9048 deploy --force=true --contextroot rh --name rh-3.0.0 target/rh-3.0.0.war`. This replaces the developer's deployed build, so redeploy theirs when done.
 - If the menu is empty after login, sync the `Privileges` enum (see [Playwright E2E §138](../../../developer_docs/testing/playwright-e2e/privileges-config.md)), and ask whether the sync ships in the PR.
 
+## Step 3b — Update Database Button
+
+Every hotfix PR to a `*-production` or `*-staging` branch must carry the single Update Database button if the branch lacks it. Old branches only have the wiki page and "Add Columns", which does not work.
+- Check: `git grep -q loadDdlFromWikiAndUpdateBothDatabases origin/$0 -- src/main/java/com/divudi/bean/common/DataAdministrationController.java || echo LACKS`
+- Carry from `origin/development`: `DataAdministrationController.java` (`loadDdlFromWiki`, `loadDdlFromWikiAndUpdateBothDatabases` and what they use), `DatabaseMigrationVersionCheckService.java` if missing, `resources/ezcomp/midding_data_fields.xhtml`, `mf.xhtml`, `dataAdmin/missing_database_fields.xhtml`. Diff each against `development`.
+- Put it in the same PR. Never open a separate PR for it.
+- Reviewers give REV CHG on a hotfix PR to a branch without the button until it is in.
+
 ## Step 4 — Pre-Commit Checklist
 
 - [ ] `persistence.xml` uses `${JDBC_DATASOURCE}` / `${JDBC_AUDIT_DATASOURCE}` — not hardcoded JNDI names (e.g., `jdbc/coop`)

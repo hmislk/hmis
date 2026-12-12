@@ -47,10 +47,10 @@ public class DatabaseMigrationController implements Serializable {
     private ConfigOptionApplicationController configController;
 
     @Inject
-    private SessionController sessionController;
+    SessionController sessionController;
 
     @Inject
-    private WebUserController webUserController;
+    WebUserController webUserController;
 
 
     // UI properties
@@ -130,9 +130,30 @@ public class DatabaseMigrationController implements Serializable {
     }
 
     /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the SuperAdmin privilege, the same privilege the
+     * migration page asks for. Every method that runs SQL or changes migration
+     * state calls it first.
+     */
+    boolean requireSuperAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController != null && webUserController.hasPrivilege("SuperAdmin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
+    /**
      * Re-execute a migration regardless of current status
      */
     public void reExecuteMigration(String version) {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;
@@ -197,6 +218,9 @@ public class DatabaseMigrationController implements Serializable {
      * Execute a single migration by version
      */
     public void executeSingleMigration(String version) {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;
@@ -277,6 +301,9 @@ public class DatabaseMigrationController implements Serializable {
      * Execute all failed migrations
      */
     public void executeAllFailedMigrations() {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;
@@ -360,6 +387,9 @@ public class DatabaseMigrationController implements Serializable {
      * Re-execute all available migrations regardless of status
      */
     public void reExecuteAllMigrations() {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;
@@ -429,6 +459,9 @@ public class DatabaseMigrationController implements Serializable {
      * Execute all pending migrations
      */
     public void executeAllPendingMigrations() {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;
@@ -776,6 +809,9 @@ public class DatabaseMigrationController implements Serializable {
      * Rollback a specific migration
      */
     public void rollbackMigration(String version) {
+        if (!requireSuperAdmin()) {
+            return;
+        }
         if (!migrationLock.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Migration is already in progress");
             return;

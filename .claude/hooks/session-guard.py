@@ -84,6 +84,10 @@ MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr mer
             "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
             "No shell syntax, no wrapper, no --admin, no --auto. Use a literal sha, not a variable. "
             "For prose, use --body-file or a quoted heredoc (<<'EOF'). Write one literal gh pr merge command.")
+MSG_HARDENING = ("session-guard hook: a PR that says \"hardening, tracked under\" must start its body with "
+                 "`@coderabbitai ignore` (developer_docs/rules/security.md), so CodeRabbit posts nothing in public. "
+                 "The body could not be read or does not start with that line. Put the line first, in a literal "
+                 "--body or in a --body-file that exists.")
 MSG_ALONE_GQL = ("session-guard hook: this GraphQL call reads a file that could change before gh reads it, "
                  "so it must be the only command on the line. Run it on its own.")
 MSG_ALONE_REST = ("session-guard hook: this API call reads a body file that could change before gh reads it, "
@@ -201,7 +205,7 @@ def current_branch(cwd, gitdir=None):
     if left <= 0.5:
         raise Deny(MSG_PUSH)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=cwd)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=cwd)
     except subprocess.TimeoutExpired:
         raise Deny(MSG_PUSH)
     except Exception:
@@ -272,7 +276,7 @@ def _wiki_git(args, where, gitdir):
         return None
     cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=where)
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=where)
     except Exception:
         return None
 
@@ -397,7 +401,7 @@ def run_gh(args, env, cwd):
     full = dict(os.environ)
     full.update(env)
     try:
-        out = subprocess.run(cmd + args, capture_output=True, text=True, timeout=min(8.0, left), env=full, cwd=cwd)
+        out = subprocess.run(cmd + args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(8.0, left), env=full, cwd=cwd)
     except Exception:
         return None
     val = out.stdout.strip() if out.returncode == 0 else None
@@ -997,6 +1001,59 @@ def strict_simple(command):
 
 
 
+HARDENING_PHRASE = "hardening, tracked under"
+CODERABBIT_LINE = "@coderabbitai ignore"
+PR_TEXT_FLAGS = {"--title": "title", "-t": "title", "--body": "body", "-b": "body",
+                 "--body-file": "file", "-F": "file"}
+
+
+def read_utf8(path, cwd):
+    try:
+        with open(os.path.join(cwd, path), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except Exception:
+        return None
+
+
+def pr_text_args(args):
+    """(kind, value) pairs for the title and body flags of a `gh pr create` / `gh pr edit` command."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        kind, val = None, None
+        if a in PR_TEXT_FLAGS and k + 1 < len(args):
+            kind, val = PR_TEXT_FLAGS[a], args[k + 1]
+            k += 1
+        elif a.startswith("--") and "=" in a and a.split("=", 1)[0] in PR_TEXT_FLAGS:
+            kind, val = PR_TEXT_FLAGS[a.split("=", 1)[0]], a.split("=", 1)[1]
+        elif re.match(r"-[tbF].", a) and not a.startswith("--"):
+            kind, val = PR_TEXT_FLAGS[a[:2]], a[2:]
+        if kind:
+            out.append((kind, val))
+        k += 1
+    return out
+
+
+def check_hardening_body(args, cwd):
+    """A PR that says "hardening, tracked under" must start its body with `@coderabbitai ignore`.
+    A body that cannot be read (dynamic value, missing file, stdin) is refused when the title says it."""
+    titles, bodies = [], []   # bodies: text, or None when it cannot be read
+    for kind, val in pr_text_args(args):
+        if kind == "title":
+            titles.append(val)
+        elif kind == "body":
+            bodies.append(val)
+        else:
+            bodies.append(None if val == "-" or dyn(val) else read_utf8(val, cwd))
+    hard = any(HARDENING_PHRASE in t.lower() for t in titles) or \
+        any(b is not None and HARDENING_PHRASE in b.lower() for b in bodies)
+    if not hard:
+        return
+    # A literal body that starts with the line is fine whatever follows: the start cannot change.
+    if not bodies or not all(b is not None and b.lstrip().lower().startswith(CODERABBIT_LINE) for b in bodies):
+        raise Deny(MSG_HARDENING)
+
+
 def check_gh(args, env, cwd, raw):
     repo, i = None, 0
     while i < len(args) and args[i].startswith("-"):
@@ -1141,6 +1198,29 @@ def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
             check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1])
     elif prog in REMOTE:
         check_remote(raw)
+
+
+def check_hardening_cmd(command, cwd, ps=False):
+    """Run check_hardening_body on every `gh pr create` / `gh pr edit` in the raw command. check_gh sees text
+    that blank_prose has already emptied, so the title and body are read here from the unblanked command."""
+    try:
+        segs = tokenize(command, ps)
+    except ValueError:
+        if HARDENING_PHRASE in command.lower() and re.search(r"(?<![\w-])pr\s+(?:-\S+\s+)*(?:create|edit)\b", command):
+            raise Deny(MSG_HARDENING)
+        return
+    for seg in segs:
+        if ps:
+            seg = strip_ps_prefix(seg)
+        for j, t in enumerate(seg):
+            if is_gh(t) and transparent(seg[:j], ps):
+                args = [x.strip("'\"") for x in seg[j + 1:]]
+                k = 0
+                while k < len(args) and args[k].startswith("-"):
+                    k += 2 if args[k] in GH_GLOBAL_VAL else 1
+                if k + 1 < len(args) and args[k] == "pr" and args[k + 1] in ("create", "edit"):
+                    check_hardening_body(args[k + 2:], cwd)
+                break
 
 
 def raw_fallback(cmd):
@@ -1503,6 +1583,8 @@ def _main():
         if not any(re.search(r"\b(?:git|gh|ssh|scp|sftp|rsync|eval|iex|Invoke-Expression)\b", v) for v in vs) \
                 and not gh_present:
             return 0
+        if gh_present:
+            check_hardening_cmd(command, cwd, ps=(tool == "PowerShell"))
         analyse(an, cwd, ps=(tool == "PowerShell"))
     except Deny as d:
         sys.stderr.write(str(d) + "\n")

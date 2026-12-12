@@ -60,7 +60,7 @@
 - **🚨 Never `git add -A` or `git add .`;** stage explicit paths only. A scripted commit prints `git status --porcelain` and the file list, and refuses paths outside the set. [+](developer_docs/rules/git.md)
 - **🚨 Hotfix branches sync `.gitignore` from `origin/development` first.** [+](.claude/skills/hotfix-deploy/SKILL.md)
 - **🚨 A port is proven by diffing each changed method against `development` and one in-app click on the changed action showing its expected result,** not by a green compile. [+](.claude/skills/hotfix-deploy/SKILL.md)
-- **🚨 Any task that WRITES to git runs in a dedicated worker session,** not the communication session. [+](developer_docs/process/worker-dispatch-template.md)
+- **🚨 The hub/communication session only coordinates:** code edits, builds, tests, commits, pushes and e2e run in a subagent or worker session, even for a small fix. [+](developer_docs/process/worker-dispatch-template.md)
 - **🚨 If junk or data was pushed to the public repo,** follow the `public-repo-leak-runbook` skill at once.
 - Commit messages include `Closes #N`. [+](developer_docs/git/commit-conventions.md)
 - **🚨 Branch from `origin/development`** and target PRs at `development`, never `master` (hotfixes: `/hotfix-deploy`). [+](developer_docs/rules/git.md)
@@ -70,6 +70,7 @@
 - **🚨 Before pushing to an existing PR's branch, run `gh pr view <N> --json state`;** if MERGED, use a new branch. [+](developer_docs/rules/git.md)
 - **🚨 Dev-hub team sessions may open a PR unasked; merge into `development` only under the merge gate** (non-author `REV OK <sha> — <member>`, CI green, CodeRabbit on the head sha or `CR skipped`, threads resolved; a REV OK, delta REVs too, comes only after the reviewer reads every open CR thread, `--match-head-commit`, never `--admin`). Agree pass/fail "done" criteria before the code; one failed criterion fails the e2e. [+](developer_docs/git/merge-rules.md)
 - **🚨 Never merge into `master` or any `*-production` / `*-staging` branch;** merging deploys, the user decides. Opening hotfix PRs is fine.
+- **🚨 A hotfix PR to a branch without the single Update Database button carries the button in the same PR.** [+](.claude/skills/hotfix-deploy/SKILL.md#step-3b--update-database-button)
 - **🚨 Mirror every merged hotfix into `development`** unless cherry-picked from it. [+](.claude/skills/hotfix-deploy/SKILL.md)
 - **🚨 Dependabot PRs: green CI isn't enough;** triage with the dependabot-triage skill. [+](.claude/skills/dependabot-triage/SKILL.md)
 - **🚨 After applying a CodeRabbit/Codex fix,** verify the getter names exist on the entity. [+](developer_docs/git/pr-review-workflow.md)

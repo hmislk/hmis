@@ -1403,7 +1403,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
 
         if (currentRoomInstitutionFilter != null) {
-            j += "  and c.currentPatientRoom.roomFacilityCharge.company=:curIns ";
+            j += "  and c.currentPatientRoom.roomFacilityCharge.department.institution=:curIns ";
             m.put("curIns", currentRoomInstitutionFilter);
         }
 
@@ -1495,7 +1495,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         institutionForSearch = null;
         loggedDepartment = null;
-        searchAdmissions(sessionController.getInstitution(), sessionController.getDepartment());
+        searchAdmissions(null, sessionController.getDepartment());
     }
 
     public void searchAdmissionsWithoutRoom() {

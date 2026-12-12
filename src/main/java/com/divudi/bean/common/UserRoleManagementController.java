@@ -70,6 +70,8 @@ public class UserRoleManagementController implements Serializable {
 
     @Inject
     private SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     // </editor-fold>
 
     // <editor-fold desc="Per-user page state">
@@ -140,6 +142,10 @@ public class UserRoleManagementController implements Serializable {
 
     // <editor-fold desc="Per-user actions">
     public void saveUserRole() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (processing) {
             JsfUtil.addErrorMessage("Already processing a request. Please wait.");
             return;
@@ -197,6 +203,10 @@ public class UserRoleManagementController implements Serializable {
     }
 
     public void executeResetToDefaultRole() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (processing) {
             JsfUtil.addErrorMessage("Already processing a request. Please wait.");
             return;
@@ -229,6 +239,10 @@ public class UserRoleManagementController implements Serializable {
     }
 
     public void executeResetToSelectedRole() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (processing) {
             JsfUtil.addErrorMessage("Already processing a request. Please wait.");
             return;
@@ -268,6 +282,10 @@ public class UserRoleManagementController implements Serializable {
     }
 
     private void executeRoleOperation(RoleOperation operation) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (processing) {
             JsfUtil.addErrorMessage("Already processing a request. Please wait.");
             return;
@@ -334,6 +352,10 @@ public class UserRoleManagementController implements Serializable {
     }
 
     public void executeBulk(String op) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (processing) {
             JsfUtil.addErrorMessage("Already processing a request. Please wait.");
             return;

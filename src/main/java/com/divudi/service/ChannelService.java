@@ -83,6 +83,8 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.google.common.collect.HashBiMap;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -711,7 +713,8 @@ public class ChannelService {
         if (pm == PaymentMethod.MultiplePaymentMethods || (pm == null && !splits.isEmpty())) {
             dto.setPaymentSplits(splits);
         }
-        if (pm == PaymentMethod.Card) {
+        if (pm == PaymentMethod.Card || !dto.getPaymentSplits().isEmpty()) {
+            // a Multiple Payment Methods bill also keeps its card details for its card part row
             dto.setCardRefNo(String.join(", ", cardRefs));
             dto.setCardBank(String.join(", ", cardBanks));
         }
@@ -795,30 +798,118 @@ public class ChannelService {
         return pm.getLabel();
     }
 
+    /**
+     * Splits a Multiple Payment Methods row into one row per paid method.
+     * Hospital fee, doctor fee and total fee are pro-rated by the paid amount
+     * of each method, rounded to cents; the last part takes the remainder so
+     * the parts add up exactly to the bill fees. Parts with a zero amount are
+     * skipped; negative parts (cancellations, refunds) are kept. A bill with
+     * no non-zero part is returned whole, under "Other", so it stays visible
+     * and the section totals still match the report totals. When a payment
+     * method filter is active, only the parts that match it are returned.
+     */
+    private List<ChannelReportController.ChannelIncomeDetailDto> splitChannelCollectionRowByPaymentMethod(ChannelReportController.ChannelIncomeDetailDto dto, List<PaymentMethod> filter) {
+        List<ChannelReportController.ChannelIncomeDetailDto> parts = new ArrayList<>();
+
+        Map<PaymentMethod, BigDecimal> paidByMethod = new LinkedHashMap<>();
+        if (dto.getPaymentSplits() != null) {
+            for (Map.Entry<PaymentMethod, Double> e : dto.getPaymentSplits().entrySet()) {
+                if (e.getKey() == null || e.getValue() == null) {
+                    continue;
+                }
+                BigDecimal paid = BigDecimal.valueOf(e.getValue());
+                if (paid.signum() != 0) {
+                    paidByMethod.put(e.getKey(), paid);
+                }
+            }
+        }
+
+        if (paidByMethod.isEmpty()) {
+            parts.add(dto.copyForPaymentPart(PaymentMethod.None, dto.getCollectionValue(), dto.getHosFee(), dto.getDoctorFee(), dto.getTotalAppoinmentFee()));
+            return parts;
+        }
+
+        boolean countAll = filter == null || filter.isEmpty() || filter.contains(PaymentMethod.MultiplePaymentMethods);
+
+        List<PaymentMethod> methods = new ArrayList<>(paidByMethod.keySet());
+        methods.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x), channelCollectionMethodRank(y)));
+
+        BigDecimal paidTotal = BigDecimal.ZERO;
+        for (BigDecimal v : paidByMethod.values()) {
+            paidTotal = paidTotal.add(v);
+        }
+
+        BigDecimal hosFee = BigDecimal.valueOf(dto.getHosFee());
+        BigDecimal docFee = BigDecimal.valueOf(dto.getDoctorFee());
+        BigDecimal totalFee = BigDecimal.valueOf(dto.getTotalAppoinmentFee());
+        BigDecimal hosLeft = hosFee;
+        BigDecimal docLeft = docFee;
+        BigDecimal totalLeft = totalFee;
+        for (int i = 0; i < methods.size(); i++) {
+            PaymentMethod m = methods.get(i);
+            BigDecimal paid = paidByMethod.get(m);
+            BigDecimal hosPart;
+            BigDecimal docPart;
+            BigDecimal totalPart;
+            if (i == methods.size() - 1) {
+                hosPart = hosLeft;
+                docPart = docLeft;
+                totalPart = totalLeft;
+            } else {
+                hosPart = proRateToCents(hosFee, paid, paidTotal);
+                docPart = proRateToCents(docFee, paid, paidTotal);
+                totalPart = proRateToCents(totalFee, paid, paidTotal);
+                hosLeft = hosLeft.subtract(hosPart);
+                docLeft = docLeft.subtract(docPart);
+                totalLeft = totalLeft.subtract(totalPart);
+            }
+            if (countAll || filter.contains(m)) {
+                parts.add(dto.copyForPaymentPart(m, paid.doubleValue(),
+                        hosPart.setScale(2, RoundingMode.HALF_UP).doubleValue(),
+                        docPart.setScale(2, RoundingMode.HALF_UP).doubleValue(),
+                        totalPart.setScale(2, RoundingMode.HALF_UP).doubleValue()));
+            }
+        }
+        return parts;
+    }
+
+    /**
+     * fee * paid / paidTotal, rounded once to cents. Zero when paidTotal is
+     * zero (the last part then takes the whole fee as the remainder).
+     */
+    private BigDecimal proRateToCents(BigDecimal fee, BigDecimal paid, BigDecimal paidTotal) {
+        if (paidTotal.signum() == 0) {
+            return BigDecimal.ZERO;
+        }
+        return fee.multiply(paid).divide(paidTotal, 2, RoundingMode.HALF_UP);
+    }
+
     private void buildChannelCollectionSections(ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, List<ChannelReportController.ChannelIncomeDetailDto> dtoList, List<PaymentMethod> filter) {
         Map<PaymentMethod, ChannelReportController.PaymentMethodSectionDto> sectionMap = new HashMap<>();
         Map<PaymentMethod, Double> collected = new HashMap<>();
 
         for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
             PaymentMethod key = channelCollectionSectionMethod(dto);
-            ChannelReportController.PaymentMethodSectionDto section = sectionMap.get(key);
-            if (section == null) {
-                section = new ChannelReportController.PaymentMethodSectionDto();
-                section.setPaymentMethod(key);
-                section.setLabel(channelCollectionMethodLabel(key));
-                sectionMap.put(key, section);
-            }
-            section.getRows().add(dto);
-            section.setBillCount(section.getBillCount() + 1);
-            section.setHosFeeTotal(section.getHosFeeTotal() + dto.getHosFee());
-            section.setDoctorFeeTotal(section.getDoctorFeeTotal() + dto.getDoctorFee());
-            section.setTotalAmount(section.getTotalAmount() + dto.getTotalAppoinmentFee());
-            section.setCollectionTotal(section.getCollectionTotal() + dto.getCollectionValue());
-
-            if (key == PaymentMethod.MultiplePaymentMethods) {
-                for (Map.Entry<PaymentMethod, Double> e : dto.getPaymentSplits().entrySet()) {
-                    section.getSplitTotals().merge(e.getKey(), e.getValue(), Double::sum);
+            // A Multiple Payment Methods bill has no section of its own: each paid part
+            // goes to the section of its payment method (#26843)
+            List<ChannelReportController.ChannelIncomeDetailDto> sectionRows = key == PaymentMethod.MultiplePaymentMethods
+                    ? splitChannelCollectionRowByPaymentMethod(dto, filter)
+                    : Collections.singletonList(dto);
+            for (ChannelReportController.ChannelIncomeDetailDto row : sectionRows) {
+                PaymentMethod sectionKey = row.getPaymentMethod() == null ? PaymentMethod.None : row.getPaymentMethod();
+                ChannelReportController.PaymentMethodSectionDto section = sectionMap.get(sectionKey);
+                if (section == null) {
+                    section = new ChannelReportController.PaymentMethodSectionDto();
+                    section.setPaymentMethod(sectionKey);
+                    section.setLabel(channelCollectionMethodLabel(sectionKey));
+                    sectionMap.put(sectionKey, section);
                 }
+                section.getRows().add(row);
+                section.setBillCount(section.getBillCount() + 1);
+                section.setHosFeeTotal(section.getHosFeeTotal() + row.getHosFee());
+                section.setDoctorFeeTotal(section.getDoctorFeeTotal() + row.getDoctorFee());
+                section.setTotalAmount(section.getTotalAmount() + row.getTotalAppoinmentFee());
+                section.setCollectionTotal(section.getCollectionTotal() + row.getCollectionValue());
             }
 
             for (Map.Entry<PaymentMethod, Double> e : channelCollectedByMethod(dto, filter).entrySet()) {
@@ -828,13 +919,6 @@ public class ChannelService {
 
         List<ChannelReportController.PaymentMethodSectionDto> sections = new ArrayList<>(sectionMap.values());
         sections.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x.getPaymentMethod()), channelCollectionMethodRank(y.getPaymentMethod())));
-        for (ChannelReportController.PaymentMethodSectionDto section : sections) {
-            if (section.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
-                List<PaymentMethod> splitMethods = new ArrayList<>(section.getSplitTotals().keySet());
-                splitMethods.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x), channelCollectionMethodRank(y)));
-                section.setSplitMethods(splitMethods);
-            }
-        }
         wrapperDto.setSections(sections);
 
         List<PaymentMethod> collectedMethods = new ArrayList<>(collected.keySet());
