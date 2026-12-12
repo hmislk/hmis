@@ -2265,6 +2265,15 @@ public class DataAdministrationController implements Serializable {
         JsfUtil.addSuccessMessage("Added Dept Bill Number");
     }
 
+    // Hardening, tracked under #26862.
+    private boolean requireAdmin() {
+        if (sessionController.getLoggedUser() == null || !webUserController.hasPrivilege("Admin")) {
+            JsfUtil.addErrorMessage("Only an administrator can do this.");
+            return false;
+        }
+        return true;
+    }
+
     public boolean canAccessMigrationPage() {
         if (databaseMigrationService.isMigrationPending()) {
             return true;
@@ -2281,11 +2290,17 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markMigrationComplete() {
+        if (!requireAdmin()) {
+            return;
+        }
         databaseMigrationService.markMigrationComplete();
         JsfUtil.addSuccessMessage("Migration marked as complete. The migration page is now restricted to administrators.");
     }
 
     public void markMigrationNotNecessary() {
+        if (!requireAdmin()) {
+            return;
+        }
         databaseMigrationService.markMigrationNotNecessary();
         JsfUtil.addSuccessMessage("Migration marked as not necessary. The migration page is now restricted to administrators.");
     }
@@ -2351,6 +2366,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear all previous results
         suggestedSql = "";
         mainDatabaseSuggestedSql = "";
@@ -2379,6 +2397,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void markSchemaAsCurrent() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (wikiDdlVersion == null) {
             wikiDdlVersion = fetchWikiDdlVersion();
         }
@@ -2518,6 +2539,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void generateAlterStatementFromCreateTableStatement() {
+        if (!requireAdmin()) {
+            return;
+        }
         alterSql = generateAlterStatements(createdSql);
         suggestedSql = alterSql;
     }
@@ -2655,6 +2679,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void createTablesAndFieldsForAllCreateStatements() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear previous execution feedback
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";
@@ -2761,6 +2788,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void runSqlToCreateFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Clear previous execution feedback
         executionFeedback = "";
         mainDatabaseExecutionFeedback = "";

@@ -14,8 +14,17 @@
     </h:head>
     <h:body>
 
-        <!-- Migration pending: open to everyone -->
-        <h:panelGroup rendered="#{applicationController.databaseMigrationPending}">
+        <!-- Migration pending: administrators only -->
+        <h:panelGroup rendered="#{applicationController.databaseMigrationPending and sessionController.loggedUser == null}">
+            <div class="container mt-5">
+                <div class="alert alert-warning text-center" role="alert">
+                    <p>Database update pending. An administrator must log in to apply it.</p>
+                    <a href="#{request.contextPath}/index.xhtml">Go to login page</a>
+                </div>
+            </div>
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{applicationController.databaseMigrationPending and sessionController.loggedUser != null and webUserController.hasPrivilege('Admin')}">
 
             <div class="container mt-3">
                 <div class="alert alert-warning" role="alert">
@@ -41,14 +50,22 @@
 
         </h:panelGroup>
 
+        <h:panelGroup rendered="#{applicationController.databaseMigrationPending and sessionController.loggedUser != null and not webUserController.hasPrivilege('Admin')}">
+            <div class="container mt-5">
+                <div class="alert alert-danger text-center" role="alert">
+                    <p>This page is restricted to administrators.</p>
+                </div>
+            </div>
+        </h:panelGroup>
+
         <!-- Not migration pending: admin only -->
         <h:panelGroup rendered="#{not applicationController.databaseMigrationPending}">
 
-            <h:panelGroup rendered="#{webUserController.hasPrivilege('Admin')}">
+            <h:panelGroup rendered="#{sessionController.loggedUser != null and webUserController.hasPrivilege('Admin')}">
                 <ez:midding_data_fields/>
             </h:panelGroup>
 
-            <h:panelGroup rendered="#{not webUserController.hasPrivilege('Admin')}">
+            <h:panelGroup rendered="#{sessionController.loggedUser == null or not webUserController.hasPrivilege('Admin')}">
                 <div class="container mt-5">
                     <div class="alert alert-danger text-center" role="alert">
                         <h:outputText value="Access Denied" styleClass="alert-heading h4"/>
