@@ -3,6 +3,7 @@ package com.divudi.bean.common;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -100,5 +101,23 @@ class DataAdministrationControllerDdlCommentTest {
         DataAdministrationController c = new DataAdministrationController();
         String out = c.generateAlterStatements("-- just a comment");
         assertTrue(out.startsWith("--"), out);
+    }
+
+    @Test
+    void unterminatedBlockCommentIsDetectedAndDoesNotThrow() {
+        String ddl = TABLE + "\n/* open\n" + TABLE;
+        assertTrue(DataAdministrationController.hasUnterminatedBlockComment(ddl));
+        assertEquals(1, DataAdministrationController.splitCreateTableParts(ddl).size());
+        assertFalse(DataAdministrationController.hasUnterminatedBlockComment("/* a */ " + TABLE));
+        assertFalse(DataAdministrationController.hasUnterminatedBlockComment("select '/* x'"));
+    }
+
+    @Test
+    void emptySectionAfterCreateTableIsKept() {
+        List<String> parts = DataAdministrationController.splitCreateTableParts("CREATE TABLE /* pending */");
+        assertEquals(1, parts.size());
+        assertNull(DataAdministrationController.extractTableName(parts.get(0)));
+        assertEquals(2, DataAdministrationController.splitCreateTableParts("CREATE TABLE -- x\n" + TABLE).size());
+        assertTrue(DataAdministrationController.splitCreateTableParts("/* CREATE TABLE */ -- c").isEmpty());
     }
 }

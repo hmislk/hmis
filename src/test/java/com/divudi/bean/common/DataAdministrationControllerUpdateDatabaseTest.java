@@ -366,4 +366,47 @@ class DataAdministrationControllerUpdateDatabaseTest {
         assertEquals(1, c.errors.size());
         assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
     }
+
+    @Test
+    void unterminatedBlockCommentCountsOneFailureAndKeepsVersion() throws Exception {
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id));\n"
+                + "/* open comment\nCREATE TABLE other (id bigint not null, primary key (id));";
+        TestController c = new TestController();
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.stream().anyMatch(s -> s.startsWith("CREATE TABLE person")));
+        assertTrue(c.executed.stream().noneMatch(s -> s.contains("other")), "text after the comment is not run");
+        assertTrue(c.savedVersions.isEmpty(), "version must not be saved");
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
+
+    @Test
+    void createTableFollowedByOnlyACommentCountsOneFailure() throws Exception {
+        TestController c = new TestController();
+        set(c, "allCreateStetements", "CREATE TABLE /* pending */");
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.isEmpty());
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
+
+    @Test
+    void closedCommentsStillMarkSchemaCurrent() throws Exception {
+        TestController c = new TestController();
+        set(c, "allCreateStetements", "/* head */ -- note\n" + DDL + "\n/* tail */");
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
 }

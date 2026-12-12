@@ -2918,6 +2918,20 @@ public class DataAdministrationController implements Serializable {
      * character inside ' and " only (MySQL does not do this inside backticks).
      */
     static String stripSqlComments(String sql) {
+        return stripSqlComments(sql, null);
+    }
+
+    /**
+     * @return true when the text has a block comment that is opened and never
+     * closed; everything after it is dropped by {@link #stripSqlComments}.
+     */
+    static boolean hasUnterminatedBlockComment(String sql) {
+        boolean[] flag = new boolean[1];
+        stripSqlComments(sql, flag);
+        return flag[0];
+    }
+
+    private static String stripSqlComments(String sql, boolean[] unterminated) {
         if (sql == null) {
             return "";
         }
@@ -2946,6 +2960,9 @@ public class DataAdministrationController implements Serializable {
                 }
             } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
                 int close = sql.indexOf("*/", i + 2);
+                if (close < 0 && unterminated != null) {
+                    unterminated[0] = true;
+                }
                 i = close < 0 ? n : close + 1;
                 out.append(' ');
             } else {
@@ -2970,13 +2987,11 @@ public class DataAdministrationController implements Serializable {
 
     static List<String> splitCreateTableParts(String ddl) {
         List<String> result = new ArrayList<>();
-        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE");
+        // limit -1 keeps a trailing empty section; an empty section after a
+        // CREATE TABLE keyword is kept so Update Database reports it as malformed.
+        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE", -1);
         for (int i = 1; i < rawParts.length; i++) {
-            String part = rawParts[i].trim();
-            if (part.isEmpty()) {
-                continue;
-            }
-            result.add("CREATE TABLE " + part);
+            result.add(("CREATE TABLE " + rawParts[i].trim()).trim());
         }
         return result;
     }
@@ -3201,6 +3216,10 @@ public class DataAdministrationController implements Serializable {
         if (!textBeforeFirstCreateTable(getEffectiveDdl()).isEmpty()) {
             realFailures++;
             executionResults.append("<br/>Statements before the first CREATE TABLE were not run.");
+        }
+        if (hasUnterminatedBlockComment(getEffectiveDdl())) {
+            realFailures++;
+            executionResults.append("<br/>An unterminated /* comment was found; the text after it was not run.");
         }
         for (String createText : splitCreateTableParts(getEffectiveDdl())) {
             // The wiki DDL has the CREATE TABLE lines first and then standalone
