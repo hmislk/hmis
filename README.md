@@ -30,7 +30,7 @@ Version: 3.0.0.20240813.1
 
 ## Project History
 
-Started in 2004 by Dr. M H B Ariyaratne as an EMR for general practice. Evolved through community feedback and became open source in 2012 under MIT license. Now serves diverse healthcare institutions from small clinics to major hospitals.
+Started in 2004 by Dr. M H B Ariyaratne as an EMR for general practice. Evolved through community feedback and became open source in 2012 under the MIT license. It was relicensed under GPL-3.0 in 2026. Now serves diverse healthcare institutions from small clinics to major hospitals.
 
 ## Community & Support
 
@@ -54,6 +54,10 @@ Over 40 institutions have supported this project since 2004, including:
 **Technical Lead**: Mr Geeth Madhushan (2024 - present)
 
 ## License
-GNU General Public License v3.0 - see LICENSE for details
+GNU General Public License v3.0. See LICENSE for details.
+
+Copyright (C) 2004-2026 Dr M H B Ariyaratne and contributors. See NOTICE.
+
+CareCode (Pvt) Ltd, Sri Lanka, provides commercial support.
 
 ![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/hmislk/hmis?utm_source=oss&utm_medium=github&utm_campaign=hmislk%2Fhmis&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)
