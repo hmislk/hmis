@@ -53,16 +53,16 @@
                                                        class="w-100" />
 
                                         <p:outputLabel for="dry" value="Dry Run (count only, do not move rows)" />
-                                        <p:selectBooleanCheckbox id="dry" value="#{stockHistoryArchivalController.dryRun}" />
+                                        <p:selectBooleanCheckbox id="dry" value="#{stockHistoryArchivalController.dryRun}" title="Tick to count rows only; untick to move rows to the archive" />
                                     </p:panelGrid>
 
                                     <f:facet name="footer">
-                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search"
+                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
                                                          class="ui-button-info m-1"
                                                          action="#{stockHistoryArchivalController.preview}"
                                                          update="archiveForm"
                                                          disabled="#{stockHistoryArchivalController.tracker.running}" />
-                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play"
+                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
                                                          class="ui-button-success m-1"
                                                          action="#{stockHistoryArchivalController.run}"
                                                          update="archiveForm"

@@ -71,6 +71,9 @@
 
                         <p:commandButton
                             value="Update Database"
+                            icon="fa fa-database"
+                            styleClass="ui-button-success"
+                            title="Run the DDL statements on the selected databases"
                             process="@this dbSel1 ddlArea"
                             partialSubmit="true"
                             update="resultsTab1 resultsTab2 resultsTab3 :growl"
