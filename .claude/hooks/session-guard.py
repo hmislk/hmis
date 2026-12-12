@@ -478,6 +478,15 @@ MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or re
                 "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
 
 
+TRUSTED_ASSOC = ("OWNER", "MEMBER", "COLLABORATOR")
+
+
+def trusted(item):
+    """True when the comment or review author is an owner, member or collaborator.
+    The repo is public, so anyone can comment; a missing authorAssociation is untrusted."""
+    return isinstance(item, dict) and item.get("authorAssociation") in TRUSTED_ASSOC
+
+
 def rev_events(data):
     """(time, kind, sha) for each REV OK / REV CHG line in the PR comments and reviews."""
     out = []
@@ -492,7 +501,8 @@ def rev_events(data):
             body, when = it.get("body") or "", it.get(tkey) or ""
             if not isinstance(body, str) or not isinstance(when, str):
                 raise Deny(MSG_REV_READ)
-            oks = [m.group(1).lower() for m in REV_OK.finditer(body)]
+            # REV OK counts only from a trusted author; REV CHG counts from anyone (fail-safe).
+            oks = [m.group(1).lower() for m in REV_OK.finditer(body)] if trusted(it) else []
             chg = bool(REV_CHG.search(body))
             # A REV line without a time cannot be ordered, so it cannot be trusted.
             if (oks or chg) and not when:
@@ -548,7 +558,7 @@ def check_cr(data, repo, env, cwd):
     for key in ("comments", "reviews"):
         for it in data.get(key) or []:
             body = it.get("body") if isinstance(it, dict) else None
-            if isinstance(body, str) and CR_SKIPPED.search(body):
+            if trusted(it) and isinstance(body, str) and CR_SKIPPED.search(body):
                 return
     head = data["headRefOid"].lower()
     raw = run_gh(["api", "repos/%s/commits/%s/status" % (repo or "{owner}/{repo}", head)], env, cwd)

@@ -51,10 +51,14 @@ OLD = "fedcba9876543210fedcba9876543210fedcba98"
 
 
 def pr_json(comments=(), reviews=(), head=HEAD):
-    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs."""
+    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs,
+    or (time, body, authorAssociation) triples; the default association is MEMBER."""
+    def assoc(x):
+        return x[2] if len(x) > 2 else "MEMBER"
     return json.dumps({"headRefOid": head,
-                       "comments": [{"createdAt": t, "body": b} for t, b in comments],
-                       "reviews": [{"submittedAt": t, "body": b, "state": "COMMENTED"} for t, b in reviews]})
+                       "comments": [{"createdAt": x[0], "body": x[1], "authorAssociation": assoc(x)} for x in comments],
+                       "reviews": [{"submittedAt": x[0], "body": x[1], "state": "COMMENTED",
+                                    "authorAssociation": assoc(x)} for x in reviews]})
 
 
 # Default: a signed REV OK on the head, so merges into development pass the gate.
@@ -984,6 +988,29 @@ class MergeGateTests(Base):
         rc, err = self.gate(pr_json(comments=[ok, chg, later_ok]))
         self.assertEqual(rc, 0, err)
 
+    def test_rev_ok_only_from_trusted_authors(self):
+        line = "REV OK %s — Reviewer" % HEAD[:10]
+        for assoc in ("NONE", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", 5, None):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+            rc, err = self.gate(pr_json(reviews=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 0, err)
+        # A missing authorAssociation is untrusted.
+        raw = json.loads(pr_json(comments=[("2026-12-08T10:00:00Z", line)]))
+        del raw["comments"][0]["authorAssociation"]
+        rc, err = self.gate(json.dumps(raw))
+        self.assertEqual(rc, 2)
+
+    def test_rev_chg_from_untrusted_author_still_blocks(self):
+        ok = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        chg = ("2026-12-08T11:00:00Z", "REV CHG %s — Someone: no" % HEAD[:10], "NONE")
+        rc, err = self.gate(pr_json(comments=[ok, chg]))
+        self.assertEqual(rc, 2)
+        self.assertIn("REV CHG", err)
+
     def test_fail_closed_when_pr_cannot_be_read(self):
         for bad in ("garbage", json.dumps({"comments": []}),
                     json.dumps({"headRefOid": "xyz", "comments": []}),
@@ -992,7 +1019,8 @@ class MergeGateTests(Base):
             rc, err = self.gate(bad)
             self.assertEqual(rc, 2, bad)
         # A missing or null comments/reviews list is unreadable, not empty.
-        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10]}]
+        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10],
+                    "authorAssociation": "MEMBER"}]
         for bad in (json.dumps({"headRefOid": HEAD, "comments": ok_line}),
                     json.dumps({"headRefOid": HEAD, "comments": ok_line, "reviews": None})):
             rc, err = self.gate(bad)
@@ -1000,7 +1028,8 @@ class MergeGateTests(Base):
         # A REV line without a time cannot be ordered.
         for body in ("REV OK %s — Reviewer" % HEAD[:10], "REV CHG — Reviewer"):
             no_time = json.dumps({"headRefOid": HEAD, "comments": ok_line,
-                                  "reviews": [{"submittedAt": None, "body": body}]})
+                                  "reviews": [{"submittedAt": None, "body": body,
+                                                     "authorAssociation": "MEMBER"}]})
             rc, err = self.gate(no_time)
             self.assertEqual(rc, 2, body)
         # A record without a REV line may have no time.
@@ -1052,6 +1081,18 @@ class MergeGateTests(Base):
         self.assertEqual(rc, 0, err)
         rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "not CR skipped: x")]))
         self.assertEqual(rc, 2)
+
+    def test_cr_skipped_from_untrusted_author_refused(self):
+        rev = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: docs only", "NONE")]))
+        self.assertEqual(rc, 2)
+        self.assertIn("CodeRabbit has not completed", err)
+        for assoc in ("CONTRIBUTOR", "FIRST_TIMER", None, 5):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 0, err)
 
     def test_cr_lookup_error_refused(self):
         rc, err = self.cr("error")
