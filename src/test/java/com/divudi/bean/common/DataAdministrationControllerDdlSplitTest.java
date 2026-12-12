@@ -57,4 +57,13 @@ class DataAdministrationControllerDdlSplitTest {
         assertEquals("ALTER TABLE a ADD CONSTRAINT fk FOREIGN KEY (b) REFERENCES c (id)", st.get(2));
         assertEquals("INSERT INTO a(id) values (1)", st.get(3));
     }
+
+    @Test
+    void lineCommentInsideCreateTableStaysOnItsOwnLine() {
+        java.util.List<String> st = DataAdministrationController.splitPartIntoStatements(
+                "CREATE TABLE x (\n id bigint -- identifier\n);\nINSERT INTO x(id) values (1);\n");
+        assertEquals(2, st.size(), st.toString());
+        assertEquals("CREATE TABLE x (\nid bigint -- identifier\n);", st.get(0));
+        assertEquals("INSERT INTO x(id) values (1)", st.get(1));
+    }
 }

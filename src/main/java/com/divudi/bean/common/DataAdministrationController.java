@@ -3030,23 +3030,35 @@ public class DataAdministrationController implements Serializable {
     /**
      * MySQL vendor codes that mean the change is already in the database:
      * 1050 table exists, 1060 duplicate column, 1061 duplicate key name,
-     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key,
-     * 1062 duplicate entry (a sequence row inserted before).
+     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key.
+     * 1062 duplicate entry counts as "already exists" only for an appended
+     * INSERT (a sequence row inserted before); an ALTER that fails on
+     * duplicate data is a real failure.
      */
     private static final java.util.Set<Integer> ALREADY_EXISTS_ERROR_CODES
-            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826, 1062));
+            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826));
 
     static boolean isAlreadyExistsError(Throwable throwable) {
+        return isAlreadyExistsError(throwable, false);
+    }
+
+    static boolean isAlreadyExistsError(Throwable throwable, boolean insertStatement) {
         Throwable t = throwable;
         int depth = 0;
         while (t != null && depth++ < 10) {
-            if (t instanceof java.sql.SQLException
-                    && ALREADY_EXISTS_ERROR_CODES.contains(((java.sql.SQLException) t).getErrorCode())) {
-                return true;
+            if (t instanceof java.sql.SQLException) {
+                int code = ((java.sql.SQLException) t).getErrorCode();
+                if (ALREADY_EXISTS_ERROR_CODES.contains(code) || (insertStatement && code == 1062)) {
+                    return true;
+                }
             }
             t = t.getCause();
         }
         return false;
+    }
+
+    static boolean isInsertStatement(String sql) {
+        return sql != null && sql.trim().toUpperCase().startsWith("INSERT");
     }
 
     static boolean isAddPrimaryKeyStatement(String sql) {
@@ -3136,7 +3148,7 @@ public class DataAdministrationController implements Serializable {
                         executeDdlForDatabase(databaseName, extra);
                         executionResults.append("<br/>Successfully executed: ").append(extra);
                     } catch (Exception e) {
-                        if (!isAlreadyExistsError(e)) {
+                        if (!isAlreadyExistsError(e, isInsertStatement(extra))) {
                             realFailures++;
                         }
                         executionResults.append("<br/>Failed to execute: ").append(extra);
@@ -3219,7 +3231,7 @@ public class DataAdministrationController implements Serializable {
 
     /**
      * Split text that starts with one CREATE TABLE into its statements: the
-     * CREATE TABLE (it may span lines) and each following line that starts a
+     * CREATE TABLE (it may span lines; line breaks are kept) and each following line that starts a
      * new statement. A trailing semicolon is removed from the added statements.
      */
     static List<String> splitPartIntoStatements(String part) {
@@ -3235,7 +3247,8 @@ public class DataAdministrationController implements Serializable {
                 current.setLength(0);
             }
             if (current.length() > 0) {
-                current.append(' ');
+                // Keep the line break: a "-- comment" must end at its own line.
+                current.append('\n');
             }
             current.append(trimmed);
         }

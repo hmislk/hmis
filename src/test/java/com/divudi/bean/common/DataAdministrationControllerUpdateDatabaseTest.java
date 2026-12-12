@@ -118,6 +118,31 @@ class DataAdministrationControllerUpdateDatabaseTest {
     }
 
     @Test
+    void duplicateEntryCountsOnlyForInsertNotForAlter() throws Exception {
+        assertFalse(DataAdministrationController.isAlreadyExistsError(new SQLException("dup", "23000", 1062)));
+        assertTrue(DataAdministrationController.isAlreadyExistsError(new SQLException("dup", "23000", 1062), true));
+
+        String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
+                + "ALTER TABLE person ADD UNIQUE KEY UQ_P (id)\n";
+        TestController c = new TestController() {
+            @Override
+            protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+                executed.add(sql);
+                if (sql.contains("UQ_P")) {
+                    throw new SQLException("dup entry", "23000", 1062);
+                }
+            }
+        };
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
+
+    @Test
     void appendedStatementsRunOneByOneAndOnlyRealErrorsCount() throws Exception {
         String ddl = "CREATE TABLE person (id bigint not null, primary key (id))\n"
                 + "ALTER TABLE person ADD COLUMN age int\n"
