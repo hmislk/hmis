@@ -17,7 +17,7 @@ Report a vulnerability in private. Do not open a public issue.
 
 ## What happens next
 
-- We reply within 5 working days.
+- We aim to reply within 5 working days.
 - We confirm the problem, fix it, and tell you when the fix is deployed.
 - Please do not share the details in public until the fix is deployed.
 
