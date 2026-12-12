@@ -300,4 +300,70 @@ class DataAdministrationControllerUpdateDatabaseTest {
         assertTrue(c.errors.isEmpty(), c.errors.toString());
         assertEquals(1, c.savedVersions.size());
     }
+
+    private static TestController withDdl(String ddl) throws Exception {
+        TestController c = new TestController();
+        set(c, "allCreateStetements", ddl);
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        return c;
+    }
+
+    @Test
+    void sqlBeforeTheFirstCreateTableIsNotRunAndCountsAsOneFailure() throws Exception {
+        TestController c = withDdl("ALTER TABLE person ADD COLUMN age int;");
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.isEmpty(), c.executed.toString());
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+        assertTrue(c.getExecutionFeedback().contains("Statements before the first CREATE TABLE were not run."));
+    }
+
+    @Test
+    void sqlBeforeAValidCreateTableCountsAsOneFailureAndCreateStillRuns() throws Exception {
+        TestController c = withDdl("ALTER TABLE person ADD COLUMN age int;\n"
+                + "CREATE TABLE person (id bigint not null, primary key (id));");
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.stream().noneMatch(s -> s.contains("ADD COLUMN age")), c.executed.toString());
+        assertTrue(c.executed.stream().anyMatch(s -> s.startsWith("CREATE TABLE person")), c.executed.toString());
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
+
+    @Test
+    void commentOnlyHeaderBeforeCreateTableIsNotAFailure() throws Exception {
+        TestController c = withDdl("-- header\n/* more */\nCREATE TABLE person (id bigint not null, primary key (id));");
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
+
+    @Test
+    void mysqlConditionalCommentHeaderIsNotAFailure() throws Exception {
+        TestController c = withDdl("/*!40101 SET NAMES utf8 */;\n# note\nCREATE TABLE person (id bigint not null, primary key (id));");
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
+
+    @Test
+    void malformedCreateStillRunsItsAppendedStatementsAndCountsOnce() throws Exception {
+        TestController c = withDdl("CREATE TABLE broken;\n"
+                + "ALTER TABLE person ADD COLUMN age int\n"
+                + "INSERT INTO person(id) values (1)\n");
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.contains("ALTER TABLE person ADD COLUMN age int"), c.executed.toString());
+        assertTrue(c.executed.contains("INSERT INTO person(id) values (1)"), c.executed.toString());
+        assertTrue(c.executed.stream().noneMatch(s -> s.startsWith("CREATE TABLE broken")), c.executed.toString());
+        assertTrue(c.savedVersions.isEmpty());
+        assertEquals(1, c.errors.size());
+        assertTrue(c.errors.get(0).startsWith("1 statements failed."), c.errors.get(0));
+    }
 }

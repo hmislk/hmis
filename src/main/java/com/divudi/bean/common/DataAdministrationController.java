@@ -2958,9 +2958,16 @@ public class DataAdministrationController implements Serializable {
     /**
      * Split DDL text on CREATE TABLE after comments are removed. Every result
      * starts with "CREATE TABLE" and is not empty. Text before the first
-     * CREATE TABLE is dropped. This one method is used by Update Database, the
+     * CREATE TABLE is dropped here; Update Database reports it through
+     * {@link #textBeforeFirstCreateTable}. This one method is used by Update Database, the
      * table picker and the single-table load, so all three see the same parts.
      */
+    static String textBeforeFirstCreateTable(String ddl) {
+        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE", -1);
+        // a bare ";" left behind by a stripped /*!40101 ... */; header is not a statement
+        return rawParts[0].replace(";", " ").trim();
+    }
+
     static List<String> splitCreateTableParts(String ddl) {
         List<String> result = new ArrayList<>();
         String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE");
@@ -3189,31 +3196,40 @@ public class DataAdministrationController implements Serializable {
         executionResults.append("=== ").append(databaseName).append(" ===<br/>");
 
         int skippedForeignKeys = 0;
-        // Comments and any text before the first CREATE TABLE are dropped by the shared splitter.
+        // Comments are dropped by the shared splitter. Other text before the first
+        // CREATE TABLE is not run; it counts as one real failure.
+        if (!textBeforeFirstCreateTable(getEffectiveDdl()).isEmpty()) {
+            realFailures++;
+            executionResults.append("<br/>Statements before the first CREATE TABLE were not run.");
+        }
         for (String createText : splitCreateTableParts(getEffectiveDdl())) {
             // The wiki DDL has the CREATE TABLE lines first and then standalone
             // ALTER and INSERT lines, so one part can hold more than one statement.
             List<String> partStatements = splitPartIntoStatements(createText);
             String createStatement = partStatements.get(0);
-            if (extractTableName(createStatement) == null) {
+            boolean malformedCreate = extractTableName(createStatement) == null;
+            if (malformedCreate) {
+                // Counted once; the CREATE and the generated ALTER work are skipped,
+                // the statements appended to this part still go through the checks below.
                 realFailures++;
                 executionResults.append("<br/>Skipped malformed CREATE TABLE statement (no table name or column list): ")
                         .append(createStatement);
-                continue;
             }
 
             try {
                 // First execute the CREATE TABLE outside JTA (DDL causes implicit MySQL commit
                 // which desyncs the JTA transaction manager if run via EntityManager)
-                try {
-                    executeDdlForDatabase(databaseName, createStatement);
-                    executionResults.append("<br/>Successfully executed: ").append(createStatement);
-                } catch (Exception e) {
-                    if (isAlreadyExistsError(e)) {
-                        executionResults.append("<br/>CREATE TABLE failed (already exists): ").append(getExceptionMessage(e));
-                    } else {
-                        realFailures++;
-                        executionResults.append("<br/>CREATE TABLE failed: ").append(getExceptionMessage(e));
+                if (!malformedCreate) {
+                    try {
+                        executeDdlForDatabase(databaseName, createStatement);
+                        executionResults.append("<br/>Successfully executed: ").append(createStatement);
+                    } catch (Exception e) {
+                        if (isAlreadyExistsError(e)) {
+                            executionResults.append("<br/>CREATE TABLE failed (already exists): ").append(getExceptionMessage(e));
+                        } else {
+                            realFailures++;
+                            executionResults.append("<br/>CREATE TABLE failed: ").append(getExceptionMessage(e));
+                        }
                     }
                 }
 
@@ -3244,8 +3260,7 @@ public class DataAdministrationController implements Serializable {
 
                 // Proceed with ALTER logic
                 String tableName = extractTableName(createStatement);
-                if (tableName == null || tableName.isEmpty()) {
-                    executionResults.append("<br/>Skipped malformed CREATE TABLE statement.");
+                if (malformedCreate || tableName == null || tableName.isEmpty()) {
                     continue;
                 }
 
