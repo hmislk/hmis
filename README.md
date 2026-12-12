@@ -30,12 +30,12 @@ Version: 3.0.0.20240813.1
 
 ## Project History
 
-Started in 2004 by Dr. M H B Ariyaratne as an EMR for general practice. Evolved through community feedback and became open source in 2012 under the MIT license. It was relicensed under GPL-3.0 in 2026. Now serves diverse healthcare institutions from small clinics to major hospitals.
+Started in 2004 by Dr. M H B Ariyaratne as an EMR for general practice. Evolved through community feedback and became open source in 2012 under the MIT license. It was relicensed under GPL-3.0-or-later in 2026. Now serves diverse healthcare institutions from small clinics to major hospitals.
 
 ## Community & Support
 
 - **GitHub**: [hmislk/hmis](https://github.com/hmislk/hmis)
-- **License**: GPL-3.0 (see LICENSE)
+- **License**: GPL-3.0-or-later (see LICENSE)
 - **Commercial Support**: Available for installations, training, and maintenance
 
 ## Contributing Healthcare Institutions
@@ -54,7 +54,7 @@ Over 40 institutions have supported this project since 2004, including:
 **Technical Lead**: Mr Geeth Madhushan (2024 - present)
 
 ## License
-GNU General Public License v3.0. See LICENSE for details.
+Licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See LICENSE.
 
 Copyright (C) 2004-2026 Dr M H B Ariyaratne and contributors. See NOTICE.
 

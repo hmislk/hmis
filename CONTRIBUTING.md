@@ -114,7 +114,7 @@ Signed-off-by: Your Name <your.email@example.com>"
 ```
 
 ### Submitting Pull Requests
-By sending a pull request, you agree to license your contribution under GPL-3.0.
+By sending a pull request, you agree to license your contribution under GPL-3.0-or-later.
 
 ```bash
 # Push your feature branch to your fork
