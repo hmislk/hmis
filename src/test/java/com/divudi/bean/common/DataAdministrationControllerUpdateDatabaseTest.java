@@ -30,6 +30,11 @@ class DataAdministrationControllerUpdateDatabaseTest {
         boolean failAlterOnly = true;
 
         @Override
+        protected boolean requireAdmin() {
+            return true;
+        }
+
+        @Override
         public String fetchWikiDdlVersion() {
             return "2.99.0";
         }

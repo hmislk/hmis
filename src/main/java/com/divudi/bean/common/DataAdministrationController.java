@@ -2405,7 +2405,7 @@ public class DataAdministrationController implements Serializable {
      * Hardening, tracked under #26862. Refuses unless the session has a normally
      * logged-in user holding the Admin privilege.
      */
-    private boolean requireAdmin() {
+    protected boolean requireAdmin() {
         boolean loggedIn = sessionController != null
                 && sessionController.isLogged()
                 && sessionController.getLoggedUser() != null
