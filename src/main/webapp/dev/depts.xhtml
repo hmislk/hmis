@@ -22,7 +22,7 @@
                 <h:panelGrid  columns="2" >                          
                     <h:outputLabel value="User"/>
                     <p:autoComplete id="user" forceSelection="true"   
-                                    completeMethod="#{webUserController.completeUser}" var="us" 
+                                    completeMethod="#{legacyAdminPageController.completeUser}" var="us" 
                                     itemLabel="#{us.webUserPerson.name}" itemValue="#{us}" 
                                     value="#{userDepartmentController.selectedUser}" >
                         <f:ajax event="itemSelect" execute="user" render="ins" />
@@ -42,13 +42,13 @@
                             <f:selectItem itemLabel="Please select a Department"/>
                             <f:selectItems value="#{userDepartmentController.currentInsDepartments}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
                         </p:selectOneMenu>
-                        <p:commandButton id="btnAddDepartments" ajax="false" value="Add" action="#{userDepartmentController.addDepartmentForUser()}"/>
+                        <p:commandButton id="btnAddDepartments" ajax="false" value="Add" action="#{legacyAdminPageController.addDepartmentForUser()}"/>
                         <p:defaultCommand target="btnAddDepartments"/>
                     </h:panelGrid>
 
                     <h:panelGrid columns="2" id="ins">
                         <p:panel header="Departments allowed for this user">
-                            <p:dataTable  value="#{userDepartmentController.items}" var="i">
+                            <p:dataTable  value="#{legacyAdminPageController.items}" var="i">
                                 <p:column headerText="Institution">
                                     <h:outputLabel value="#{i.department.institution.name}"/>                              
                                 </p:column>
@@ -56,7 +56,7 @@
                                     <h:outputLabel value="#{i.department.name}"/>                              
                                 </p:column>
                                 <p:column >
-                                    <p:commandButton ajax="false" value="Remove" action="#{userDepartmentController.delete()}" >
+                                    <p:commandButton ajax="false" value="Remove" action="#{legacyAdminPageController.delete()}" >
                                         <f:setPropertyActionListener value="#{i}" target="#{userDepartmentController.current}"/>
                                     </p:commandButton>
                                 </p:column>
