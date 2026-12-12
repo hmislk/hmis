@@ -77,4 +77,11 @@ class DataAdministrationControllerDdlSplitTest {
         assertTrue(out.contains("ALTER TABLE x ADD COLUMN name varchar(10);"), out);
         assertTrue(!out.contains("--"), out);
     }
+
+    @Test
+    void whitespaceInsideQuotedDefaultIsKept() {
+        String sql = "CREATE TABLE x (id bigint not null, note varchar(10) default 'a\tb\nc', code int);";
+        String out = controller.generateAlterStatements(sql);
+        assertTrue(out.contains("default 'a\tb\nc';"), out);
+    }
 }

@@ -2923,7 +2923,7 @@ public class DataAdministrationController implements Serializable {
                 }
                 continue;
             }
-            if (c == '\n' || c == '\r' || c == '\t') {
+            if (quote == 0 && (c == '\n' || c == '\r' || c == '\t')) {
                 c = ' ';
             }
             if (quote != 0) {
@@ -3120,7 +3120,9 @@ public class DataAdministrationController implements Serializable {
 
         for (String part : rawParts) {
             part = part.trim();
-            if (part.isEmpty()) {
+            if (part.isEmpty()
+                    || part.replaceAll("(?m)^\\s*--.*$", "").trim().isEmpty()) {
+                // nothing but whitespace or -- line comments (e.g. a preamble before the first CREATE TABLE)
                 continue;
             }
 

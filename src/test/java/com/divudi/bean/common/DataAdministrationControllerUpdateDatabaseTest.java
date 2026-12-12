@@ -285,4 +285,19 @@ class DataAdministrationControllerUpdateDatabaseTest {
         assertEquals(1, c.errors.size());
         assertTrue(c.savedVersions.isEmpty());
     }
+
+    @Test
+    void commentOnlyPreambleIsSkippedAndNotCountedAsFailure() throws Exception {
+        TestController c = new TestController();
+        c.failureCode = 1050; // the table already exists
+        c.failAlterOnly = false;
+        set(c, "allCreateStetements", "-- schema\nCREATE TABLE person (id bigint not null, primary key (id));");
+        set(c, "runOnMainDatabase", true);
+        set(c, "runOnAuditDatabase", false);
+        c.createTablesAndFieldsForAllCreateStatements();
+
+        assertTrue(c.executed.stream().noneMatch(s -> s.contains("-- schema")), c.executed.toString());
+        assertTrue(c.errors.isEmpty(), c.errors.toString());
+        assertEquals(1, c.savedVersions.size());
+    }
 }
