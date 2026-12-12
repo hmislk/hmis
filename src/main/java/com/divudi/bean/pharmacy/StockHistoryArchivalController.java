@@ -49,7 +49,7 @@ public class StockHistoryArchivalController implements Serializable {
     private int retentionDays;
     private int batchSize;
     private int maxBatches;
-    private boolean dryRun;
+    private boolean dryRun = true;
     private Long candidateCount;
 
     public String navigateToArchiveStockHistory() {
