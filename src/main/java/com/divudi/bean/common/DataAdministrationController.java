@@ -2402,8 +2402,8 @@ public class DataAdministrationController implements Serializable {
     }
 
     /**
-     * Server-side guard for every migration/DDL/SQL action on this page: refuses unless
-     * the session has a logged-in user holding the Admin privilege. Hiding buttons is not enough.
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege.
      */
     private boolean requireAdmin() {
         boolean loggedIn = sessionController != null
@@ -2556,11 +2556,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     /**
-     * Single-click path for the reduced, unauthenticated "Add Missing Fields"
-     * page (mf.xhtml during pending migration): downloads the latest DDL from
-     * the wiki and applies it to both the main and audit databases, with no
-     * manual database-selection checkboxes or paste-a-snippet option — those
-     * remain available only in the full admin tool.
+     * Single-click path: downloads the latest DDL from the wiki and applies it
+     * to both the main and audit databases, with no manual database-selection
+     * checkboxes or paste-a-snippet option. Requires an Admin user.
      */
     public void loadDdlFromWikiAndUpdateBothDatabases() {
         if (!requireAdmin()) {
@@ -3176,13 +3174,8 @@ public class DataAdministrationController implements Serializable {
 
     /**
      * Fix any table whose BIGINT ID primary key is missing AUTO_INCREMENT.
-     * Available on the no-login mf.xhtml bootstrap page because this exact
-     * condition can block login itself: SessionController.recordLogin()
-     * inserts a Logins audit row on every login, and ConfigOptionApplicationController's
-     * @PostConstruct creates missing ConfigOption rows on nearly every page —
-     * both fail with MySQL error 1364 on a database missing AUTO_INCREMENT,
-     * which otherwise makes it impossible to log in and reach the normal
-     * authenticated admin tooling to fix it.
+     * Requires an Admin user. A database restored from a dump can lose
+     * AUTO_INCREMENT on ID keys, which makes inserts fail with MySQL error 1364.
      */
     public void fixMissingAutoIncrement() {
         if (!requireAdmin()) {

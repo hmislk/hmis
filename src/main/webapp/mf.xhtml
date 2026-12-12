@@ -14,9 +14,7 @@
     </h:head>
     <h:body>
 
-        <!-- Status only. This page is reachable before login, so it offers no tools and runs
-             nothing. The migration tools are in the logged-in Admin Functions path
-             (dataAdmin/missing_database_fields.xhtml). -->
+        <!-- Status only. The migration tools are in dataAdmin/missing_database_fields.xhtml. -->
         <h:panelGroup rendered="#{dataAdministrationController.canAccessMigrationPage()}" layout="block">
 
             <div class="container mt-3">
@@ -31,8 +29,6 @@
                 <p:button value="Log in" outcome="/index" icon="fa fa-sign-in"
                           styleClass="ui-button-info ui-button-outlined mb-3"/>
             </div>
-
-            <ez:midding_data_fields fullAccess="false"/>
 
         </h:panelGroup>
 

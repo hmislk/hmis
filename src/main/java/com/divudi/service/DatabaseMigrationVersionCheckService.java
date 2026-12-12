@@ -135,7 +135,7 @@ public class DatabaseMigrationVersionCheckService {
                 LOGGER.warning("DatabaseMigrationVersionCheckService: stored DDL version [" + storedVersion
                         + "] is not confirmed current against the wiki's version [" + wikiVersion + "] — either "
                         + "genuine schema drift or a never-verified schema; migration banner stays pending until "
-                        + "an admin runs the DDL sync on mf.xhtml.");
+                        + "an admin runs the DDL sync in the Admin Functions page.");
                 return;
             }
             migrationService.markMigrationComplete();
