@@ -38,13 +38,12 @@ public class LegacyAdminPageController implements Serializable {
     @Inject
     InstitutionController institutionController;
 
+    /**
+     * Same rule as the user-management actions: a normal login with the Admin or
+     * AdminManagingUsers privilege (WebUserController.canManageUsers).
+     */
     protected boolean isAdminSession() {
-        return sessionController != null
-                && sessionController.getLoggedUser() != null
-                && sessionController.getLoggedUser().getId() != null
-                && sessionController.isLogged()
-                && webUserController != null
-                && webUserController.hasPrivilege("Admin");
+        return webUserController != null && webUserController.canManageUsers();
     }
 
     private boolean allowed() {

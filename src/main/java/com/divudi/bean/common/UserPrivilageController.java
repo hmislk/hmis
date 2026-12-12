@@ -1451,6 +1451,10 @@ public class UserPrivilageController implements Serializable {
     }
     
     public void clearUserAllDepartmentPrivileges(WebUser wu, Department dept){
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         for(WebUserPrivilege wup : loadUserPrivileges(wu,dept)){
             wup.setRetired(true);
             getFacade().edit(wup);
@@ -1459,6 +1463,10 @@ public class UserPrivilageController implements Serializable {
     
 
     public WebUserPrivilege addUserPrivilege(Privileges prv, WebUser wu, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return null;
+        }
         if (prv == null) {
             return null;
         }
@@ -1492,6 +1500,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void togglePrivilege(String privilegeName) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (privilegeName == null || privilegeName.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Invalid privilege name");
             return;

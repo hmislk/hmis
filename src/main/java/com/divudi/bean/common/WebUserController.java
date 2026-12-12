@@ -1049,6 +1049,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addWebUserCodesFromUserNames() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select wu from WebUser wu "
                 + " where wu.retired=false "
@@ -1083,6 +1087,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addStaffCodesFromUserCodes() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select wu from WebUser wu "
                 + " where wu.retired=false "
@@ -1122,6 +1130,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addStaffStaffCodesFromCodes() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select s from Staff s "
                 + " where s.retired=false "
@@ -1352,6 +1364,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addWebUserDashboard() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("User ?");
             return;
@@ -1368,6 +1384,10 @@ public class WebUserController implements Serializable {
     }
 
     public void removeWebUserDashboard() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserDashboard == null) {
             JsfUtil.addErrorMessage("Dashboard ?");
             return;
