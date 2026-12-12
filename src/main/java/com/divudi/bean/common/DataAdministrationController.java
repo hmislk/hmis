@@ -1915,6 +1915,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void retireAllMembershipData() {
+        if (!requireAdmin()) {
+            return;
+        }
         progress = 0;
         progressMessage = "Starting retirement process...";
         String jpql = "Select f from Family f where f.retired=:ret";

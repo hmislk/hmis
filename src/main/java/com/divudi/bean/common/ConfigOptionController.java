@@ -49,7 +49,10 @@ public class ConfigOptionController implements Serializable {
     private ConfigOptionFacade optionFacade;
 
     @Inject
-    private SessionController sessionController;
+    SessionController sessionController;
+
+    @Inject
+    WebUserController webUserController;
 
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
@@ -212,7 +215,27 @@ public class ConfigOptionController implements Serializable {
         return "/admin/institutions/admin_mange_user_options?faces-redirect=true";
     }
 
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Every method that writes
+     * config through this controller calls it first.
+     */
+    boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController != null && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void deleteOption(ConfigOption delo) {
+        if (!requireAdmin()) {
+            return;
+        }
         if (delo == null) {
             JsfUtil.addErrorMessage("Nothing Selected");
             return;
@@ -239,6 +262,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void bulkDeleteSelectedOptions() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (selectedOptions == null || selectedOptions.isEmpty()) {
             JsfUtil.addErrorMessage("No options selected for deletion");
             return;
@@ -307,6 +333,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public String importOptionsFromCsv() {
+        if (!requireAdmin()) {
+            return null;
+        }
         if (uploadedFile == null || uploadedFile.getSize() == 0) {
             JsfUtil.addErrorMessage("Please select a CSV file to import");
             return null;
@@ -324,6 +353,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void handleFileUpload(FileUploadEvent event) {
+        if (!requireAdmin()) {
+            return;
+        }
         try {
             UploadedFile file = event.getFile();
             if (file != null) {
@@ -335,6 +367,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void importOptionsFromFile(InputStream inputStream) {
+        if (!requireAdmin()) {
+            return;
+        }
         try {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             int nRead;
@@ -448,11 +483,17 @@ public class ConfigOptionController implements Serializable {
     }
 
     public String importAndReplaceOptionsFromCsv() {
+        if (!requireAdmin()) {
+            return null;
+        }
         importReplaceMode = true;
         return importOptionsFromCsv();
     }
 
     public String importMissingOnlyOptionsFromCsv() {
+        if (!requireAdmin()) {
+            return null;
+        }
         importReplaceMode = false;
         return importOptionsFromCsv();
     }
@@ -484,6 +525,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void saveDepartmentOption() {
+        if (!requireAdmin()) {
+            return;
+        }
         if (getKey() == null || getKey().isEmpty()) {
             JsfUtil.addErrorMessage("No ConfigOption");
             return;
@@ -511,6 +555,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void saveOption(ConfigOption option) {
+        if (!requireAdmin()) {
+            return;
+        }
         if (option == null) {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
@@ -939,6 +986,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void setPreventPasswordReuse(boolean value) {
+        if (!requireAdmin()) {
+            return;
+        }
         configOptionApplicationController.setPreventPasswordReuse(value);
     }
 
@@ -1033,6 +1083,9 @@ public class ConfigOptionController implements Serializable {
     }
 
     public void retireDuplicateGroup(ConfigOptionDuplicateGroup g) {
+        if (!requireAdmin()) {
+            return;
+        }
         if (g == null || g.getOptions() == null || g.getOptions().size() < 2) {
             return;
         }
