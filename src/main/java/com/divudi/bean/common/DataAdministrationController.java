@@ -2267,7 +2267,8 @@ public class DataAdministrationController implements Serializable {
 
     // Hardening, tracked under #26862.
     private boolean requireAdmin() {
-        if (sessionController.getLoggedUser() == null || !sessionController.isLogged() || !webUserController.hasPrivilege("Admin")) {
+        // Hardening, tracked under #26862.
+        if (sessionController.getLoggedUser() == null || sessionController.getLoggedUser().getId() == null || !sessionController.isLogged() || !webUserController.hasPrivilege("Admin")) {
             JsfUtil.addErrorMessage("Only an administrator can do this.");
             return false;
         }

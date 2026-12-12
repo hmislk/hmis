@@ -314,7 +314,21 @@ public class WebUserController implements Serializable {
         }
     }
 
+    /**
+     * Hardening, tracked under #26862. True only for a normal web login whose user has the Admin privilege.
+     */
+    public boolean isLoggedAdmin() {
+        return getSessionController().isLogged()
+                && getSessionController().getLoggedUser() != null
+                && getSessionController().getLoggedUser().getId() != null
+                && hasPrivilege("Admin");
+    }
+
     public void removeUser() {
+        if (!getSessionController().isLogged() || getSessionController().getLoggedUser() == null) {
+            JsfUtil.addErrorMessage("You are not allowed to do this. Log in first.");
+            return;
+        }
         if (selected == null) {
             JsfUtil.addErrorMessage("Select a user to remove");
             return;
