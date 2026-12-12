@@ -378,6 +378,19 @@ public class WebUserController implements Serializable {
     }
 
     /**
+     * Hardening, tracked under #26862. True for a normal web login whose user
+     * has the Admin privilege or the given privilege (the one the page uses).
+     */
+    public boolean isLoggedAdminOr(String privilege) {
+        if (!getSessionController().isLogged()
+                || getSessionController().getLoggedUser() == null
+                || getSessionController().getLoggedUser().getId() == null) {
+            return false;
+        }
+        return hasPrivilege("Admin") || (privilege != null && hasPrivilege(privilege));
+    }
+
+    /**
      * Hardening, tracked under #26862. True for a normal web login with the
      * Admin or AdminManagingUsers privilege.
      */
