@@ -11,24 +11,21 @@
         <h:form rendered="#{webUserController.loggedAdmin}">
             <p:panelGrid columns="5" layout="tabular" >
                 <p:outputLabel value="Search Users" ></p:outputLabel>
-                <p:inputText autocomplete="off" id="txtSearch" value="#{webUserController.selectText}" >
-                    <f:ajax execute="txtSearch" render="lstSelect" event="keyup" listener="#{webUserController.createTable()}" />
+                <p:inputText autocomplete="off" id="txtSearch" value="#{legacyAdminPageController.selectText}" >
                 </p:inputText>
-                <p:commandButton ajax="false" value="List Users" icon="fa fa-list" styleClass="ui-button-secondary" action="#{webUserController.createTable()}"/>
             </p:panelGrid>
 
             <h:panelGrid columns="2" styleClass="alignTop" >
                 <h:panelGrid id="actions" columns="1"  >
-                    <p:commandButton  styleClass="linkButton" value="Decrypt Usernames" action="#{sessionController.decryptAllUsers()}" ajax="false" />
 
-                    <p:commandButton disabled="#{webUserController.selected == null}" styleClass="linkButton" value="Manage Password" action="password" ajax="false" />
-                    <p:commandButton disabled="#{webUserController.selected == null}"  styleClass="linkButton"  value="Manage Privileges" action="pri" ajax="false" />
-                    <p:commandButton disabled="#{webUserController.selected == null}"  styleClass="linkButton"  value="Manage Loggable Departments" action="depts" ajax="false" />
+                    <p:commandButton disabled="#{legacyAdminPageController.selected == null}" styleClass="linkButton" value="Manage Password" action="password" ajax="false" />
+                    <p:commandButton disabled="#{legacyAdminPageController.selected == null}"  styleClass="linkButton"  value="Manage Privileges" action="pri" ajax="false" />
+                    <p:commandButton disabled="#{legacyAdminPageController.selected == null}"  styleClass="linkButton"  value="Manage Loggable Departments" action="depts" ajax="false" />
                 </h:panelGrid>
 
                 <p:dataTable id="lstSelect" value="#{legacyAdminPageController.selectedItems}" var="u"
                              rowKey="#{u.id}"
-                             selection="#{webUserController.selected}"
+                             selection="#{legacyAdminPageController.selected}"
                              rows="100" selectionMode="single"
                              paginator="#{commonFunctionsProxy.renderPaginator(legacyAdminPageController.selectedItems, 10)}"
                              paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"

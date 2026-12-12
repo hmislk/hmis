@@ -43,6 +43,8 @@ public class UserDepartmentController implements Serializable {
     private static final long serialVersionUID = 1L;
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     @EJB
     private WebUserDepartmentFacade ejbFacade;
     @EJB
@@ -129,6 +131,10 @@ public class UserDepartmentController implements Serializable {
     }
 
     public void delete() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
 
         if (current != null) {
             current.setRetired(true);
@@ -146,6 +152,10 @@ public class UserDepartmentController implements Serializable {
     }
 
     public void addDepartmentForUser() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (selectedUser == null) {
             JsfUtil.addSuccessMessage("Select A User");
             return;
