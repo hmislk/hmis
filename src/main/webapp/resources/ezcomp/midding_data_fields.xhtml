@@ -80,19 +80,13 @@
 <h:panelGroup id="resultsTab1" layout="block">
 <p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Execution Feedback" />
-                        <h:outputText escape="false">
-                            <textarea readonly="readonly" rows="6" class="form-control w-100" style="resize: none;">#{dataAdministrationController.executionFeedback}</textarea>
-                        </h:outputText>
+                        <p:inputTextarea rows="6" autoResize="false" value="#{dataAdministrationController.executionFeedbackText}" readonly="true" class="w-100" />
 
                         <p:outputLabel value="Main Database Results" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="6" class="form-control w-100" style="resize: none;">#{dataAdministrationController.mainDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
+                        <p:inputTextarea rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}" rows="6" autoResize="false" value="#{dataAdministrationController.mainDatabaseExecutionFeedbackText}" readonly="true" class="w-100" />
 
                         <p:outputLabel value="Audit Database Results" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="6" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
+                        <p:inputTextarea rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}" rows="6" autoResize="false" value="#{dataAdministrationController.auditDatabaseExecutionFeedbackText}" readonly="true" class="w-100" />
                     </p:panelGrid>
 </h:panelGroup>
 
@@ -253,19 +247,15 @@
                         <p:inputTextarea
                             rows="6"
                             autoResize="false"
-                            value="#{dataAdministrationController.executionFeedback}"
+                            value="#{dataAdministrationController.executionFeedbackText}"
                             readonly="true"
                             class="w-100"/>
 
                         <p:outputLabel value="Main Database Execution Results" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.mainDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
+                        <p:inputTextarea rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}" rows="4" autoResize="false" value="#{dataAdministrationController.mainDatabaseExecutionFeedbackText}" readonly="true" class="w-100" />
 
                         <p:outputLabel value="Audit Database Execution Results" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
-                        <h:outputText escape="false" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}">
-                            <textarea readonly="readonly" rows="4" class="form-control w-100" style="resize: none;">#{dataAdministrationController.auditDatabaseExecutionFeedback}</textarea>
-                        </h:outputText>
+                        <p:inputTextarea rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}" rows="4" autoResize="false" value="#{dataAdministrationController.auditDatabaseExecutionFeedbackText}" readonly="true" class="w-100" />
                     </p:panelGrid>
 </h:panelGroup>
 
@@ -308,7 +298,7 @@
 <p:panelGrid columns="2" class="w-100" style="border: 10px green;">
                         <p:outputLabel value="Main Database Results" rendered="#{dataAdministrationController.runOnMainDatabase and not empty dataAdministrationController.mainDatabaseExecutionFeedback}"/>
                         <p:inputTextarea
-                            value="#{dataAdministrationController.mainDatabaseExecutionFeedback}"
+                            value="#{dataAdministrationController.mainDatabaseExecutionFeedbackText}"
                             readonly="true"
                             rows="4"
                             autoResize="false"
@@ -317,7 +307,7 @@
 
                         <p:outputLabel value="Audit Database Results" rendered="#{dataAdministrationController.runOnAuditDatabase and not empty dataAdministrationController.auditDatabaseExecutionFeedback}"/>
                         <p:inputTextarea
-                            value="#{dataAdministrationController.auditDatabaseExecutionFeedback}"
+                            value="#{dataAdministrationController.auditDatabaseExecutionFeedbackText}"
                             readonly="true"
                             rows="4"
                             autoResize="false"

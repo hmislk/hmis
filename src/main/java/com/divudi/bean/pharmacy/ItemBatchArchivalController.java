@@ -48,7 +48,7 @@ public class ItemBatchArchivalController implements Serializable {
     private Date cutoffDate;
     private int batchSize;
     private int maxBatches;
-    private boolean dryRun;
+    private boolean dryRun = true;
     private Long candidateCount;
 
     public String navigateToArchiveItemBatch() {
