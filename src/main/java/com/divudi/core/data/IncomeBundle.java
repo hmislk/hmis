@@ -174,7 +174,10 @@ public class IncomeBundle implements Serializable {
             sumOfNoneValues += r.getNoneValue();
             sumOfOpdCreditValues += r.getOpdCreditValue();
             sumOfInpatientCreditValues += r.getInpatientCreditValue();
-            sumOfCcValues += r.getBill().getTotalCenterFee();
+            // Grouped and daily summary rows have no bill
+            if (r.getBill() != null) {
+                sumOfCcValues += r.getBill().getTotalCenterFee();
+            }
 
             sumOfGrossTotal += r.getGrossTotal();
             sumOfDiscount += r.getDiscount();

@@ -25,6 +25,16 @@ final class UpdateEndpointHelper {
         return null;
     }
 
+    /**
+     * Returns an error text when an optional bill-number code is present but blank, else null (#26747).
+     */
+    static String validateOptionalCode(String value, String fieldName) {
+        if (value != null && value.trim().isEmpty()) {
+            return fieldName + " cannot be empty";
+        }
+        return null;
+    }
+
     static Response handleUpdateException(
             Exception e,
             BiFunction<String, Integer, Response> errorBuilder,

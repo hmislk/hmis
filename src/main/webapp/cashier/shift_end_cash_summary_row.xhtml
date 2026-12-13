@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<!-- One row of the Shift End Summary. Params: row (SummaryLine), rowClass, labelClass. -->
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core">
+    <tr class="#{rowClass}">
+        <td class="#{labelClass}">#{row.label}</td>
+        <ui:fragment rendered="#{cashierShiftEndSummaryController.showBillCount}"><td class="num"><h:outputText value="#{row.billCount}" rendered="#{row.billCount ne 0}" /></td></ui:fragment>
+        <td class="num"><h:outputText value="#{row.cash}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+        <td class="num"><h:outputText value="#{row.card}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+        <td class="num"><h:outputText value="#{row.others}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+        <td class="num"><h:outputText value="#{row.total}"><f:convertNumber pattern="#,##0.00" /></h:outputText></td>
+    </tr>
+</ui:composition>

@@ -93,6 +93,8 @@ public class UserPrivilageController implements Serializable {
     private final PrivilegeListGuard listGuard = new PrivilegeListGuard();
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
 
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Constructors">
@@ -1568,6 +1570,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void savePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (currentWebUser == null) {
             JsfUtil.addErrorMessage("Please select a user");
             return;
@@ -1580,6 +1586,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void saveUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserRole == null) {
             JsfUtil.addErrorMessage("Please select a User Role");
             return;
@@ -1662,6 +1672,10 @@ public class UserPrivilageController implements Serializable {
      * changed (missing user or department, or the write failed)
      */
     public boolean saveWebUserPrivileges(WebUser u, List<PrivilegeHolder> selected, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return false;
+        }
         currentWebUser = u;
         department = dept;
         if (u == null || dept == null) {
@@ -1699,6 +1713,10 @@ public class UserPrivilageController implements Serializable {
      * new row, so existing rows keep their ids.
      */
     public void saveWebUserPrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (currentWebUser == null) {
             JsfUtil.addErrorMessage("Please select a user");
             return;
@@ -1842,6 +1860,10 @@ public class UserPrivilageController implements Serializable {
      * save (#26090): only ticked or unticked privileges change.
      */
     public void saveWebUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserRole == null) {
             JsfUtil.addErrorMessage("Please select a User Role");
             return;
@@ -2045,6 +2067,10 @@ public class UserPrivilageController implements Serializable {
     }
     
     public void clearUserAllDepartmentPrivileges(WebUser wu, Department dept){
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         for(WebUserPrivilege wup : loadUserPrivileges(wu,dept)){
             wup.setRetired(true);
             getFacade().edit(wup);
@@ -2053,6 +2079,10 @@ public class UserPrivilageController implements Serializable {
     
 
     public WebUserPrivilege addUserPrivilege(Privileges prv, WebUser wu, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return null;
+        }
         if (prv == null) {
             return null;
         }
@@ -2086,6 +2116,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void togglePrivilege(String privilegeName) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (privilegeName == null || privilegeName.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Invalid privilege name");
             return;

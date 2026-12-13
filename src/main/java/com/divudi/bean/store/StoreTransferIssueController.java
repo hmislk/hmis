@@ -7,6 +7,7 @@ package com.divudi.bean.store;
 import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.TransferIssueRequestLock;
 import com.divudi.bean.pharmacy.PharmacyController;
 import com.divudi.bean.pharmacy.UserStockController;
 import com.divudi.core.data.BillClassType;
@@ -23,6 +24,7 @@ import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.entity.pharmacy.UserStock;
 import com.divudi.core.entity.pharmacy.UserStockContainer;
 import com.divudi.core.entity.pharmacy.Vmp;
+import com.divudi.core.entity.pharmacy.Ampp;
 import com.divudi.core.entity.pharmacy.Vmpp;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -32,7 +34,9 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
@@ -76,6 +80,8 @@ public class StoreTransferIssueController implements Serializable {
 
     private List<BillItem> billItems;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
 
     private double totalItemQuantity;
 
@@ -93,12 +99,10 @@ public class StoreTransferIssueController implements Serializable {
 
     public void remove(BillItem billItem) {
         if (billItem.getTransUserStock() != null) {
-            if (billItem.getTransUserStock().isRetired()) {
-                JsfUtil.addErrorMessage("This Item Already removed");
-                return;
+            // Hardening, tracked under #26854.
+            if (!billItem.getTransUserStock().isRetired()) {
+                userStockController.removeUserStock(billItem.getTransUserStock(), getSessionController().getLoggedUser());
             }
-
-            userStockController.removeUserStock(billItem.getTransUserStock(), getSessionController().getLoggedUser());
         }
 
         getBillItems().remove(billItem.getSearialNo());
@@ -117,6 +121,7 @@ public class StoreTransferIssueController implements Serializable {
         toDate = null;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
     }
 
     public StoreTransferIssueController() {
@@ -127,14 +132,152 @@ public class StoreTransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (refuseIfRequestCancelled()) {
+            return "";
+        }
+        if (refuseIfFullyIssued()) {
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         return "/store/store_transfer_issue";
+    }
+
+    /**
+     * Refuses a cancelled store transfer request (#26850). On refusal, retires the
+     * stock reservations this issue page holds (#26852). Reservations of other
+     * users and other pages are not touched.
+     *
+     * @return true when the request is cancelled and the operation is refused
+     */
+    boolean refuseIfRequestCancelled() {
+        if (!isRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(CANCELLED_REQUEST_MESSAGE);
+        if (userStockController != null) {
+            Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+            if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                    refusedId, getSessionController().getLoggedUser())) {
+                userStockContainer = null;
+                userStockContainerRequestId = null;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Hardening, tracked under #26854.
+     *
+     * @return true when the guard refuses the operation
+     */
+    boolean refuseIfFullyIssued() {
+        if (!isFullyIssuedFresh(requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(FULLY_ISSUED_MESSAGE);
+        releaseRefusedReservations();
+        return true;
+    }
+
+    private void releaseRefusedReservations() {
+        if (userStockController != null) {
+            Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+            if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                    refusedId, getSessionController().getLoggedUser())) {
+                userStockContainer = null;
+                userStockContainerRequestId = null;
+            }
+        }
+    }
+
+    static final String FULLY_ISSUED_MESSAGE = "All items of this transfer request have already been issued.";
+    static final String OVER_ISSUE_MESSAGE = "The issue quantity is more than the remaining quantity of the transfer request for ";
+
+    /**
+     * Remaining quantity of one request line: requested quantity less issued
+     * quantity net of cancelled issues. Read fresh from the database.
+     */
+    double remainingQtyOf(BillItem requestItem) {
+        return StoreRequestRemaining.remainingQtyOf(storeCalculation, requestItem);
+    }
+
+    /**
+     * Hardening, tracked under #26854.
+     */
+    boolean isFullyIssuedFresh(Bill request) {
+        if (request == null || request.getId() == null) {
+            return false;
+        }
+        List<BillItem> lines = billController.billItemsOfBill(request);
+        if (lines == null || lines.isEmpty()) {
+            return false;
+        }
+        for (BillItem line : lines) {
+            if (remainingQtyOf(line) > REMAINING_TOLERANCE) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Hardening, tracked under #26854.
+     */
+    String firstOverIssuedItem() {
+        Map<BillItem, Double> issuing = new LinkedHashMap<>();
+        for (BillItem i : getBillItems()) {
+            BillItem ref = i.getReferanceBillItem();
+            double qty = issueQtyOf(i);
+            if (ref == null || qty <= 0) {
+                continue;
+            }
+            issuing.merge(ref, qty, Double::sum);
+        }
+        for (Map.Entry<BillItem, Double> e : issuing.entrySet()) {
+            if (e.getValue() > remainingQtyOf(e.getKey()) + REMAINING_TOLERANCE) {
+                return e.getKey().getItem() != null ? e.getKey().getItem().getName() : "an item";
+            }
+        }
+        return null;
+    }
+
+    private static final double REMAINING_TOLERANCE = StoreRequestRemaining.TOLERANCE;
+
+    /**
+     * Hardening, tracked under #26854. Quantity used for the remaining-quantity check.
+     */
+    static double issueQtyOf(BillItem row) {
+        double qty = Math.abs(row.getPharmaceuticalBillItem().getQty());
+        if ((row.getItem() instanceof Ampp || row.getItem() instanceof Vmpp)
+                && row.getItem().getDblValue() > 0) {
+            qty = qty / row.getItem().getDblValue();
+        }
+        return qty;
+    }
+
+    static final String CANCELLED_REQUEST_MESSAGE = "This transfer request has been cancelled and cannot be issued.";
+
+    /**
+     * True when the store transfer request is cancelled or retired. Reads fresh database state
+     * so a stale page cannot issue against a request cancelled after the page loaded (#26850).
+     * The store flow has a single request bill, so there is no paired copy to check.
+     */
+    static boolean isRequestCancelledFresh(BillFacade facade, Bill request) {
+        if (request == null) {
+            return true;
+        }
+        Bill fresh = request;
+        if (facade != null && request.getId() != null) {
+            fresh = facade.findWithoutCache(request.getId());
+        }
+        return fresh == null || fresh.isCancelled() || fresh.isRetired();
     }
 
     public void createRequestIssueBillItems(Bill requestedBill) {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent();
     }
@@ -158,6 +301,7 @@ public class StoreTransferIssueController implements Serializable {
 
         //User Stock Container Save if New Bill
         UserStockContainer usc = getStoreBean().saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
         List<BillItem> bis = billController.billItemsOfBill(getRequestedBill());
         getIssuedBill().setDepartment(requestedBill.getFromDepartment());
         getIssuedBill().setFromDepartment(getSessionController().getDepartment());
@@ -244,6 +388,38 @@ public class StoreTransferIssueController implements Serializable {
     }
 
     public void settle() {
+        // Hardening, tracked under #26854.
+        Long lockedRequestId = requestedBill != null ? requestedBill.getId() : null;
+        try (TransferIssueRequestLock.Hold hold = TransferIssueRequestLock.getInstance()
+                .tryAcquire(lockedRequestId)) {
+            if (hold == null) {
+                JsfUtil.addErrorMessage("Another user is issuing this request. Try again.");
+                return;
+            }
+            settleLocked();
+        }
+    }
+
+    static final String ALREADY_SAVED_MESSAGE = "This issue is already saved.";
+
+    private void settleLocked() {
+        // Hardening, tracked under #26854.
+        if (issuedBill != null && issuedBill.getId() != null) {
+            JsfUtil.addErrorMessage(ALREADY_SAVED_MESSAGE);
+            return;
+        }
+        if (refuseIfRequestCancelled()) {
+            return;
+        }
+        if (refuseIfFullyIssued()) {
+            return;
+        }
+        String overIssued = firstOverIssuedItem();
+        if (overIssued != null) {
+            JsfUtil.addErrorMessage(OVER_ISSUE_MESSAGE + overIssued + ".");
+            releaseRefusedReservations();
+            return;
+        }
         if (getIssuedBill().getToStaff() == null) {
             JsfUtil.addErrorMessage("Please Select Staff");
             return;
@@ -346,10 +522,13 @@ public class StoreTransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
+        // Hardening, tracked under #26852: the request bill is not saved here.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
+
+        // Hardening, tracked under #26854.
+        markRequestFullyIssuedSafely();
 
         getStoreBean().retiredAllUserStockContainer(getSessionController().getLoggedUser());
 
@@ -358,6 +537,40 @@ public class StoreTransferIssueController implements Serializable {
 
         printPreview = true;
 
+    }
+
+    /**
+     * Hardening, tracked under #26854. Failure of this update is logged and shown.
+     */
+    void markRequestFullyIssuedSafely() {
+        try {
+            markRequestFullyIssuedIfDone();
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(StoreTransferIssueController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Request completion update failed", e);
+            JsfUtil.addErrorMessage("The issue is saved, but the request status was not updated.");
+        }
+    }
+
+    /**
+     * Hardening, tracked under #26854.
+     */
+    void markRequestFullyIssuedIfDone() {
+        Bill req = getRequestedBill();
+        if (req == null || req.getId() == null || req.isFullyIssued()) {
+            return;
+        }
+        Bill fresh = getBillFacade().findWithoutCache(req.getId());
+        if (fresh == null || fresh.isFullyIssued() || !isFullyIssuedFresh(fresh)) {
+            return;
+        }
+        fresh.setFullyIssued(true);
+        fresh.setFullyIssuedAt(new Date());
+        fresh.setFullyIssuedBy(getSessionController().getLoggedUser());
+        getBillFacade().edit(fresh);
+        req.setFullyIssued(true);
+        req.setFullyIssuedAt(fresh.getFullyIssuedAt());
+        req.setFullyIssuedBy(fresh.getFullyIssuedBy());
     }
 
     private double calTotal() {

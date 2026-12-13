@@ -784,6 +784,29 @@ public class ChannelReportController implements Serializable {
             return v != null ? v : 0.0;
         }
 
+        /**
+         * A copy of this row for one payment method part of a Multiple
+         * Payment Methods bill, with the fees of that part. The copy is shown
+         * in the section of that payment method.
+         */
+        public ChannelIncomeDetailDto copyForPaymentPart(PaymentMethod partMethod, double partCollection, double partHosFee, double partDoctorFee, double partTotalFee) {
+            ChannelIncomeDetailDto c = new ChannelIncomeDetailDto(bsId, billId, billDeptId, billTypeAtomic, appoinmentDate, billedDate, billedBy, patientName, patientPhone,
+                    partMethod, partDoctorFee, partHosFee, partTotalFee, remark, isCancelled, isRefunded, cancelBillId, doctorName, agentName, agentRefNo);
+            c.setBillType(billType);
+            c.setCreditCompanyName(creditCompanyName);
+            c.setPaymentReference(paymentReference);
+            c.cardFee = cardFee;
+            c.setCancelledBillDeptId(cancelledBillDeptId);
+            c.setRefundBillDeptId(refundBillDeptId);
+            c.setStatus(status);
+            c.setCollectionValue(partCollection);
+            if (partMethod == PaymentMethod.Card) {
+                c.setCardRefNo(cardRefNo);
+                c.setCardBank(cardBank);
+            }
+            return c;
+        }
+
         public double getCollectionValue() {
             return collectionValue;
         }

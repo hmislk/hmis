@@ -587,6 +587,9 @@
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFIvePaperCustom3',true)}">
                                         <ez:fivefivePapaerCustom3 bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>
                                     </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5 bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>
+                                    </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFivePrintedPaper',true)}">
                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>
                                     </h:panelGroup>

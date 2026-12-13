@@ -24,6 +24,16 @@ if mode == "empty":
     sys.exit(0)
 with open(os.environ["GH_LOG"], "a") as log:
     log.write(" ".join(sys.argv[2:]) + "\\n")
+if sys.argv[2] == "api":
+    cr = os.environ.get("CRSTATUS", "ok")
+    if cr == "error":
+        sys.stderr.write("boom\\n")
+        sys.exit(1)
+    if cr == "ok":
+        print('{"statuses": [{"context": "CodeRabbit", "state": "success", "description": "Review completed"}]}')
+    else:
+        print(cr)
+    sys.exit(0)
 if any("headRefOid" in a for a in sys.argv[2:]):
     import json
     if os.environ.get("PRJSON") == "garbage":
@@ -41,10 +51,14 @@ OLD = "fedcba9876543210fedcba9876543210fedcba98"
 
 
 def pr_json(comments=(), reviews=(), head=HEAD):
-    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs."""
+    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs,
+    or (time, body, authorAssociation) triples; the default association is MEMBER."""
+    def assoc(x):
+        return x[2] if len(x) > 2 else "MEMBER"
     return json.dumps({"headRefOid": head,
-                       "comments": [{"createdAt": t, "body": b} for t, b in comments],
-                       "reviews": [{"submittedAt": t, "body": b, "state": "COMMENTED"} for t, b in reviews]})
+                       "comments": [{"createdAt": x[0], "body": x[1], "authorAssociation": assoc(x)} for x in comments],
+                       "reviews": [{"submittedAt": x[0], "body": x[1], "state": "COMMENTED",
+                                    "authorAssociation": assoc(x)} for x in reviews]})
 
 
 # Default: a signed REV OK on the head, so merges into development pass the gate.
@@ -54,9 +68,11 @@ PR_OK = pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HE
 MERGE_WORD = "mer" + "ge"
 
 
-def merge_cmd(pr="5", method="--squash", extra=()):
-    """Build the command line from parts (the tests never hold it as one literal)."""
-    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra))
+def merge_cmd(pr="5", method="--squash", extra=(), match=True):
+    """Build the command line from parts (the tests never hold it as one literal).
+    The head sha flag is added by default, as the development merge gate requires it."""
+    flag = ["--match-head-commit", HEAD] if match and not any("match-head-commit" in e for e in extra) else []
+    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra) + flag)
 
 
 def api_merge_cmd(pr="12"):
@@ -148,7 +164,7 @@ class MergeTests(Base):
 
     def test_development_allowed(self):
         for b in ("development", "feature-x"):
-            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", "abc"]), base=b)
+            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", HEAD[:7]]), base=b)
 
     def test_arg_forms_and_repo_flag(self):
         for c in (merge_cmd(extra=["-R", "o/r"]), merge_cmd("my-branch", "--merge")):
@@ -452,6 +468,21 @@ class HelperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("session_guard", HOOK)
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
+
+    def test_run_gh_decodes_utf8_output(self):
+        # On Windows the locale code page turned the em dash into mojibake and the REV_OK match failed.
+        line = "REV OK %s \u2014 Tharu" % HEAD[:16]
+        code = "import sys; sys.stdout.buffer.write(%r.encode('utf-8'))" % line
+        old_cmd = self.m.gh_command
+        self.m.gh_command = lambda: [sys.executable, "-c", code]
+        self.m._LOOKUP_CACHE.clear()
+        try:
+            out = self.m.run_gh(["x"], {}, None)
+        finally:
+            self.m.gh_command = old_cmd
+            self.m._LOOKUP_CACHE.clear()
+        self.assertEqual(out, line)
+        self.assertEqual(len(self.m.REV_OK.findall(out)), 1)
 
     def test_exec_word_is_not_a_file_name(self):
         e = self.m.EXEC_WORD
@@ -815,7 +846,7 @@ class FalsePositiveTests(Base):
     """Safe commands that mention the merge word only as data, or quote punctuation, are allowed."""
 
     def full(self, method):
-        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", SHA40,
+        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", HEAD,
                                            "--subject", SUBJECT, "--body-file", "/home/x/body.txt"])
 
     def test_quoted_subject_squash_and_merge(self):
@@ -957,6 +988,29 @@ class MergeGateTests(Base):
         rc, err = self.gate(pr_json(comments=[ok, chg, later_ok]))
         self.assertEqual(rc, 0, err)
 
+    def test_rev_ok_only_from_trusted_authors(self):
+        line = "REV OK %s — Reviewer" % HEAD[:10]
+        for assoc in ("NONE", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", 5, None):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+            rc, err = self.gate(pr_json(reviews=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 0, err)
+        # A missing authorAssociation is untrusted.
+        raw = json.loads(pr_json(comments=[("2026-12-08T10:00:00Z", line)]))
+        del raw["comments"][0]["authorAssociation"]
+        rc, err = self.gate(json.dumps(raw))
+        self.assertEqual(rc, 2)
+
+    def test_rev_chg_from_untrusted_author_still_blocks(self):
+        ok = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        chg = ("2026-12-08T11:00:00Z", "REV CHG %s — Someone: no" % HEAD[:10], "NONE")
+        rc, err = self.gate(pr_json(comments=[ok, chg]))
+        self.assertEqual(rc, 2)
+        self.assertIn("REV CHG", err)
+
     def test_fail_closed_when_pr_cannot_be_read(self):
         for bad in ("garbage", json.dumps({"comments": []}),
                     json.dumps({"headRefOid": "xyz", "comments": []}),
@@ -965,7 +1019,8 @@ class MergeGateTests(Base):
             rc, err = self.gate(bad)
             self.assertEqual(rc, 2, bad)
         # A missing or null comments/reviews list is unreadable, not empty.
-        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10]}]
+        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10],
+                    "authorAssociation": "MEMBER"}]
         for bad in (json.dumps({"headRefOid": HEAD, "comments": ok_line}),
                     json.dumps({"headRefOid": HEAD, "comments": ok_line, "reviews": None})):
             rc, err = self.gate(bad)
@@ -973,7 +1028,8 @@ class MergeGateTests(Base):
         # A REV line without a time cannot be ordered.
         for body in ("REV OK %s — Reviewer" % HEAD[:10], "REV CHG — Reviewer"):
             no_time = json.dumps({"headRefOid": HEAD, "comments": ok_line,
-                                  "reviews": [{"submittedAt": None, "body": body}]})
+                                  "reviews": [{"submittedAt": None, "body": body,
+                                                     "authorAssociation": "MEMBER"}]})
             rc, err = self.gate(no_time)
             self.assertEqual(rc, 2, body)
         # A record without a REV line may have no time.
@@ -985,12 +1041,111 @@ class MergeGateTests(Base):
         rc, err = self.gate(PR_OK, gh=GH_EMPTY)
         self.assertEqual(rc, 2)
 
+    def cr(self, status, prjson=PR_OK):
+        return run(merge_cmd("40"), extra_env={"PRJSON": prjson, "CRSTATUS": status})
+
+    def test_match_head_commit_required(self):
+        m = "--match-head-commit"
+        for cmd in (merge_cmd("40", match=False), merge_cmd("40", extra=[m, OLD]),
+                    merge_cmd("40", extra=[m, HEAD[:6]]), merge_cmd("40", extra=["%s=zzzzzzzz" % m])):
+            rc, err = run(cmd, extra_env={"PRJSON": PR_OK})
+            self.assertEqual(rc, 2, cmd)
+            self.assertIn("--match-head-commit", err)
+        for cmd in (merge_cmd("40"), merge_cmd("40", extra=[m, HEAD[:7]]), merge_cmd("40", extra=["%s=%s" % (m, HEAD)])):
+            rc, err = run(cmd, extra_env={"PRJSON": PR_OK})
+            self.assertEqual(rc, 0, err)
+
+    def test_cr_completed_allowed(self):
+        rc, err = self.cr("ok")
+        self.assertEqual(rc, 0, err)
+        # Context match is case-insensitive.
+        rc, err = self.cr(json.dumps({"statuses": [{"context": "other", "state": "failure", "description": "x"},
+                                                   {"context": "coderabbitai", "state": "success",
+                                                    "description": "Review completed"}]}))
+        self.assertEqual(rc, 0, err)
+
+    def test_cr_not_completed_refused(self):
+        for st in (json.dumps({"statuses": [{"context": "CodeRabbit", "state": "success",
+                                             "description": "Review rate limited"}]}),
+                   json.dumps({"statuses": [{"context": "CodeRabbit", "state": "pending",
+                                             "description": "Review completed"}]}),
+                   json.dumps({"statuses": [{"context": "ci", "state": "success", "description": "ok"}]}),
+                   json.dumps({"statuses": []}), "{}", "garbage"):
+            rc, err = self.cr(st)
+            self.assertEqual(rc, 2, st)
+            self.assertIn("CodeRabbit has not completed", err)
+
+    def test_cr_skipped_comment_allowed(self):
+        rev = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: docs only")]))
+        self.assertEqual(rc, 0, err)
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "not CR skipped: x")]))
+        self.assertEqual(rc, 2)
+
+    def test_cr_skipped_from_untrusted_author_refused(self):
+        rev = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: docs only", "NONE")]))
+        self.assertEqual(rc, 2)
+        self.assertIn("CodeRabbit has not completed", err)
+        for assoc in ("CONTRIBUTOR", "FIRST_TIMER", None, 5):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 0, err)
+
+    def test_cr_lookup_error_refused(self):
+        rc, err = self.cr("error")
+        self.assertEqual(rc, 2)
+        self.assertIn("CodeRabbit has not completed", err)
+
     def test_other_bases_unchanged(self):
         # A feature-branch base needs no REV line; deploy bases stay refused.
         rc, err = self.gate(pr_json(), base="some-feature")
         self.assertEqual(rc, 0, err)
         rc, err = self.gate(PR_OK, base="rh-production")
         self.assertEqual(rc, 2)
+
+
+class HardeningBodyTests(Base):
+    """A PR that says "hardening, tracked under" must start its body with the CodeRabbit ignore line."""
+
+    TITLE = "fix: hardening, tracked under #1"
+
+    def body_file(self, name, text):
+        path = os.path.join(TMP, name).replace("\\", "/")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_refused_without_the_line(self):
+        for sub in ("create", "edit 5"):
+            err = self.deny('gh pr %s --title "%s" --body "Some text"' % (sub, self.TITLE))
+            self.assertIn("coderabbitai ignore", err)
+        self.deny('gh pr create --title "x" --body "hardening, tracked under #1"')
+        self.deny('gh pr create -t "%s" -b "text @coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("no_line.md", "Some text\n")
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.deny('gh pr create --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_allowed_with_the_line(self):
+        self.allow('gh pr create --title "%s" --body "@coderabbitai ignore\nSome text"' % self.TITLE)
+        self.allow('gh pr edit 5 -t "%s" -b "@coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("with_line.md", "@coderabbitai ignore\n\nSome text\n")
+        self.allow('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.allow('gh pr edit 5 --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_normal_pr_allowed(self):
+        self.allow('gh pr create --title "fix: a normal change" --body "Closes #1"')
+        self.allow('gh pr create --title "fix: a normal change" --body-file %s' % self.body_file("plain.md", "Text"))
+        self.allow('gh pr edit 5 --title "fix: [WIP] a change?"')
+
+    def test_unreadable_body_on_hardening_title_refused(self):
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, os.path.join(TMP, "missing.md").replace("\\", "/")))
+        self.deny('gh pr create --title "%s" --body-file -' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body-file "$BODY_FILE"' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body "$(cat x.md)"' % self.TITLE)
+        self.deny('gh pr create --title "%s"' % self.TITLE)  # no body given: gh would prompt or fill
 
 
 if __name__ == "__main__":

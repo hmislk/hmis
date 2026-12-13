@@ -14,29 +14,21 @@
     </h:head>
     <h:body>
 
-        <!-- Available whenever canAccessMigrationPage() allows it: unauthenticated while a
-             migration is pending (as before), or to logged-in Admin-privilege users afterward,
-             so schema drift can always be fixed without requiring an admin to hand-run SQL.
-             Reduced toolset only (fullAccess="false") — this page is reachable pre-login, so it
-             must never expose the full admin toolset (Check Missing Fields, Run Custom SQL).
-             Those remain available only through the authenticated Admin Functions path
-             (dataAdmin/missing_database_fields.xhtml). -->
+        <!-- Status only. The migration tools are in dataAdmin/missing_database_fields.xhtml. -->
         <h:panelGroup rendered="#{dataAdministrationController.canAccessMigrationPage()}" layout="block">
 
             <div class="container mt-3">
                 <h:panelGroup layout="block" styleClass="alert alert-warning" rendered="#{applicationController.databaseMigrationPending}">
-                    <strong>Database Migration Pending</strong> —
-                    Please check for missing fields and run the migration below, then mark it as complete.
+                    <strong>Database Migration Pending</strong> -
+                    Please log in as an administrator to complete the migration.
                 </h:panelGroup>
                 <h:panelGroup layout="block" styleClass="alert alert-info" rendered="#{not applicationController.databaseMigrationPending}">
-                    No database migration is pending. Tools remain available below for administrators.
+                    No database migration is pending.
                 </h:panelGroup>
 
-                <p:button value="Back to Home" outcome="/index" icon="fa fa-home"
+                <p:button value="Log in" outcome="/index" icon="fa fa-sign-in"
                           styleClass="ui-button-info ui-button-outlined mb-3"/>
             </div>
-
-            <ez:midding_data_fields fullAccess="false"/>
 
         </h:panelGroup>
 
