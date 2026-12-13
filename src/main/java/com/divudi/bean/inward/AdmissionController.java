@@ -2059,6 +2059,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             PaymentMethod appointmentPaymentMethod = getAppointmentBill().getPaymentMethod() != null
                     ? getAppointmentBill().getPaymentMethod()
                     : getCurrent().getPaymentMethod();
+            getInwardPaymentController().makeNull();
             getInwardPaymentController().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
@@ -2144,6 +2145,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             PaymentMethod appointmentPaymentMethod = getAppointmentBill().getPaymentMethod() != null
                     ? getAppointmentBill().getPaymentMethod()
                     : getCurrent().getPaymentMethod();
+            getInwardPaymentController().makeNull();
             getInwardPaymentController().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
