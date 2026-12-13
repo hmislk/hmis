@@ -52,6 +52,13 @@
                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.printPreviewForSettle}">
                     <div cladd="row" >
                         <div class="col-12" >
+                            <p:commandButton 
+                                value="Close Print"
+                                ajax="false"
+                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                class="ui-button-info ui-button-outlined m-2"
+                                icon="fa fa-close">
+                            </p:commandButton>
                             <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
                             <p:selectOneMenu
                                 class="m-2"
@@ -75,14 +82,6 @@
                                 icon="fa fa-print"
                                 disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                 <p:printer target="printAfterChannelBillSettling" ></p:printer>
-                            </p:commandButton>
-
-                            <p:commandButton 
-                                value="Close Print"
-                                ajax="false"
-                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                class="ui-button-info ui-button-outlined m-2"
-                                icon="fa fa-close">
                             </p:commandButton>
                         </div>
                     </div>
@@ -130,6 +129,13 @@
                                                 <h:outputText value="Print Online Bill" />
                                             </div>
                                             <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
                                                 <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
@@ -151,13 +157,6 @@
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupOnlineChannelBillPrint" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-info ui-button-outlined"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
                                             </div>
                                         </div>
@@ -208,6 +207,13 @@
                                                 <h:outputText value="Reprint(Duplicate)" />
                                             </div>
                                             <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton 
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
                                                 <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
@@ -229,13 +235,6 @@
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsDuplicate" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton 
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-info ui-button-outlined"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -287,6 +286,13 @@
                                                 <h:outputText value="Reprint(Original)" />
                                             </div>
                                             <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
                                                 <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
@@ -308,13 +314,6 @@
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-info ui-button-outlined"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -1273,6 +1272,13 @@
                                                                 <h:outputText value="Reprint(Original)" />
                                                             </div>
                                                             <div class="d-flex align-items-center gap-2">
+                                                                <p:commandButton 
+                                                                    value="Close Print"
+                                                                    ajax="false"
+                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                                    class="ui-button-info ui-button-outlined"
+                                                                    icon="fa fa-close">
+                                                                </p:commandButton>
                                                                 <p:outputLabel value="Paper Type"></p:outputLabel>
                                                                 <p:selectOneMenu
                                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
@@ -1294,14 +1300,6 @@
                                                                     action="#"
                                                                     >
                                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                                </p:commandButton>
-
-                                                                <p:commandButton 
-                                                                    value="Close Print"
-                                                                    ajax="false"
-                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                                    class="ui-button-info ui-button-outlined"
-                                                                    icon="fa fa-close">
                                                                 </p:commandButton>
 
                                                             </div>
