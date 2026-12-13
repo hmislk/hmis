@@ -205,10 +205,12 @@ public class StockHistoryArchivalController implements Serializable {
             return false;
         }
         ArchiveResult last = tracker.getLastResult();
-        boolean finished = last != null && last.getEndedAt() != null
+        // Only a live result ends the requested live run; a dry run or preview in the gap does not.
+        boolean finished = last != null && !last.isDryRun() && last.getEndedAt() != null
                 && !last.getEndedAt().before(liveRunRequestedAt);
         boolean expired = System.currentTimeMillis() - liveRunRequestedAt.getTime() > STATUS_POLL_GRACE_MILLIS;
         if (finished || expired) {
+            // Clear the request here so later polls stop; the getter is the only place that sees the run end.
             liveRunRequestedAt = null;
             return false;
         }
