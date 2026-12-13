@@ -14,49 +14,33 @@
     </h:head>
     <h:body>
 
-        <!-- Migration pending: open to everyone -->
-        <h:panelGroup rendered="#{applicationController.databaseMigrationPending}">
+        <!-- Status only. The migration tools are in dataAdmin/missing_database_fields.xhtml. -->
+        <h:panelGroup rendered="#{dataAdministrationController.canAccessMigrationPage()}" layout="block">
 
             <div class="container mt-3">
-                <div class="alert alert-warning" role="alert">
-                    <strong>Database Migration Pending</strong> —
-                    Please check for missing fields and run the migration below, then mark it as complete.
-                </div>
-            </div>
+                <h:panelGroup layout="block" styleClass="alert alert-warning" rendered="#{applicationController.databaseMigrationPending}">
+                    <strong>Database Migration Pending</strong> -
+                    Please log in as an administrator to complete the migration.
+                </h:panelGroup>
+                <h:panelGroup layout="block" styleClass="alert alert-info" rendered="#{not applicationController.databaseMigrationPending}">
+                    No database migration is pending.
+                </h:panelGroup>
 
-            <ez:midding_data_fields/>
-
-            <div class="container mt-3 mb-5">
-                <h:form id="migrationControlForm">
-                    <p:commandButton value="Mark Migration as Complete"
-                                     action="#{dataAdministrationController.markMigrationComplete()}"
-                                     ajax="false"
-                                     styleClass="ui-button-success me-2"/>
-                    <p:commandButton value="Mark as Not Necessary"
-                                     action="#{dataAdministrationController.markMigrationNotNecessary()}"
-                                     ajax="false"
-                                     styleClass="ui-button-secondary"/>
-                </h:form>
+                <p:button value="Log in" outcome="/index" icon="fa fa-sign-in"
+                          styleClass="ui-button-info ui-button-outlined mb-3"/>
             </div>
 
         </h:panelGroup>
 
-        <!-- Not migration pending: admin only -->
-        <h:panelGroup rendered="#{not applicationController.databaseMigrationPending}">
-
-            <h:panelGroup rendered="#{webUserController.hasPrivilege('Admin')}">
-                <ez:midding_data_fields/>
-            </h:panelGroup>
-
-            <h:panelGroup rendered="#{not webUserController.hasPrivilege('Admin')}">
-                <div class="container mt-5">
-                    <div class="alert alert-danger text-center" role="alert">
-                        <h:outputText value="Access Denied" styleClass="alert-heading h4"/>
-                        <p>This page is restricted to administrators. No database migration is currently pending.</p>
-                    </div>
+        <!-- Access denied: migration not pending and the current user is not an Admin. -->
+        <h:panelGroup rendered="#{dataAdministrationController.isMigrationPageAccessDenied()}" layout="block">
+            <div class="container mt-3 mb-5">
+                <div class="alert alert-danger" role="alert">
+                    No database migration is pending. This page is restricted to administrators.
                 </div>
-            </h:panelGroup>
-
+                <p:button value="Back to Home" outcome="/index" icon="fa fa-home"
+                          styleClass="ui-button-info ui-button-outlined"/>
+            </div>
         </h:panelGroup>
 
         <p:growl id="growl" showDetail="true" life="3000"/>
