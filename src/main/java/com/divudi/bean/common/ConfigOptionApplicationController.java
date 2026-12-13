@@ -175,6 +175,7 @@ public class ConfigOptionApplicationController implements Serializable {
             loadSapIntegrationConfigurationDefaults();
             loadInwardConfigurationDefaults();
             loadSaleForCashierTokenDisplayConfigurationDefaults();
+            loadChannelFiveFiveCustom5BillConfigurationDefaults();
             enumController.resetPaymentMethods();
         } finally {
             isLoadingApplicationOptions = false;
@@ -224,6 +225,37 @@ public class ConfigOptionApplicationController implements Serializable {
         // Default true = print (issue #23834; Coop wants these details,
         // Ruhunu does not - toggle off per-hospital as needed).
         getBooleanValueByKey("Pharmacy Bill Sent to Ward - Show Rate and Value", true);
+    }
+
+    /**
+     * Keys that select the channel 5x5 Custom 5 bill, one for each place that
+     * has a matching Custom 3 key. All are off by default. They are created at
+     * start so that they show in Application Options before a page uses them.
+     */
+    private void loadChannelFiveFiveCustom5BillConfigurationDefaults() {
+        String[] keys = {
+            "Channel Booking By Dates Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Refund Bill is FiveFiveCustom5",
+            "Channel Booking Bill is FiveFiveCustom5",
+            "Channel Booking Settling Bill is FiveFiveCustom5",
+            "Channel Booking Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking Cancel Bill is FiveFiveCustom5",
+            "Channel Booking Refund Bill is FiveFiveCustom5",
+            "Channel Booking By Month Bill is FiveFiveCustom5",
+            "Channel Booking By Month Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Month Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Month Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Month Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Month Refund Bill is FiveFiveCustom5"
+        };
+        for (String key : keys) {
+            getBooleanValueByKey(key, false);
+        }
     }
 
     private void loadPettyCashBillingConfigurationDefaults() {
