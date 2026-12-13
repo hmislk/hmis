@@ -2,20 +2,15 @@ package com.divudi.service;
 
 import com.divudi.core.data.OptionScope;
 import com.divudi.core.facade.ConfigOptionFacade;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
+import javax.annotation.Resource;
 import javax.annotation.security.PermitAll;
 import javax.ejb.EJB;
+import javax.ejb.SessionContext;
 import javax.ejb.Singleton;
 import javax.ejb.Startup;
 import javax.ejb.TransactionAttribute;
@@ -26,10 +21,26 @@ import javax.ejb.TransactionAttributeType;
  *
  * On every deployment/restart, migrationPending starts as true, making the
  * page accessible to anyone. If the stored DATABASE_DDL_VERSION config option
- * matches the current wiki DDL version, migration is automatically marked as
- * not necessary and the banner is suppressed. Otherwise, the banner remains
- * until an admin visits mf.xhtml and marks the migration as complete or not
- * necessary.
+ * is set to "CONFIRMED", migration is automatically marked as not necessary
+ * and the banner is suppressed. Otherwise, a background check (see
+ * {@link DatabaseMigrationVersionCheckService}) compares the stored version
+ * against the wiki's current DDL version shortly after startup and clears
+ * the banner only when the stored version is a real, parseable version
+ * string that is already at or after the wiki's (see
+ * {@link DatabaseMigrationVersionCheckService#isStoredVersionOlderThanWiki}
+ * — issue #23679: this used to require exact string equality, so a stored
+ * version that was already current but not byte-identical to the wiki's
+ * left the banner pending forever with no real evidence of drift). An
+ * unset/unparseable stored version — e.g. a hospital that has never had its
+ * schema checked against the wiki at all — still correctly leaves the
+ * banner up, same as a confirmed-older version, until an admin visits
+ * mf.xhtml and runs the DDL sync (or otherwise marks the migration complete
+ * or not necessary).
+ *
+ * The wiki DDL version check runs asynchronously (never inline in
+ * {@code @PostConstruct}) to avoid blocking the deploy thread with an
+ * outbound HTTP request at startup — see commit c32868a9f5, which removed
+ * an earlier synchronous version of this check for exactly that reason.
  *
  * @author Dr M H B Ariyaratne
  */
@@ -39,11 +50,16 @@ import javax.ejb.TransactionAttributeType;
 public class DatabaseMigrationService {
 
     private static final Logger LOGGER = Logger.getLogger(DatabaseMigrationService.class.getName());
-    private static final String WIKI_DDL_URL = "https://github.com/hmislk/hmis/wiki/Database-Schema-DDL-Generation-Guide";
     private static final String CONFIG_KEY_DDL_VERSION = "DATABASE_DDL_VERSION";
 
     @EJB
     private ConfigOptionFacade configOptionFacade;
+
+    @EJB
+    private DatabaseMigrationVersionCheckService databaseMigrationVersionCheckService;
+
+    @Resource
+    private SessionContext sessionContext;
 
     private volatile boolean migrationPending = true;
 
@@ -52,21 +68,34 @@ public class DatabaseMigrationService {
     public void init() {
         try {
             String storedVersion = readStoredDdlVersion();
-            if (storedVersion != null && !storedVersion.isEmpty() && !"UNCHECKED".equals(storedVersion)) {
-                String wikiVersion = fetchWikiDdlVersion();
-                if (wikiVersion != null && wikiVersion.equals(storedVersion)) {
-                    migrationPending = false;
-                    LOGGER.info("DatabaseMigrationService: Wiki DDL version matches stored version (" + storedVersion + "). No migration pending.");
-                    return;
-                }
+            if ("CONFIRMED".equals(storedVersion)) {
+                migrationPending = false;
+                LOGGER.info("DatabaseMigrationService: stored version is CONFIRMED — no migration pending.");
+                return;
             }
         } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "DatabaseMigrationService: Could not auto-check DDL version at startup.", e);
+            LOGGER.log(Level.WARNING, "DatabaseMigrationService: Could not read stored DDL version at startup.", e);
         }
         LOGGER.info("DatabaseMigrationService: Migration page is open to all users until marked as complete or not necessary.");
+        try {
+            // Fire-and-forget: runs on a background thread via @Asynchronous.
+            // Pass the container-managed no-interface business proxy (via
+            // SessionContext.getBusinessObject), never raw "this" — the
+            // callback's calls back into this bean must go through the
+            // proxy so singleton concurrency locking applies. Also, the
+            // outbound call itself must go through the injected
+            // databaseMigrationVersionCheckService proxy, not a
+            // self-invocation, or @Asynchronous would be silently ignored
+            // and this would block startup exactly like the code removed
+            // in c32868a9f5.
+            DatabaseMigrationService self = sessionContext.getBusinessObject(DatabaseMigrationService.class);
+            databaseMigrationVersionCheckService.checkAndUpdateMigrationStatus(self);
+        } catch (Exception e) {
+            LOGGER.log(Level.FINE, "DatabaseMigrationService: Could not schedule background DDL version check.", e);
+        }
     }
 
-    private String readStoredDdlVersion() {
+    public String readStoredDdlVersion() {
         try {
             Map<String, Object> params = new HashMap<>();
             params.put("key", CONFIG_KEY_DDL_VERSION);
@@ -78,37 +107,6 @@ public class DatabaseMigrationService {
             LOGGER.log(Level.WARNING, "DatabaseMigrationService: Could not read stored DDL version.", e);
             return null;
         }
-    }
-
-    private String fetchWikiDdlVersion() {
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL(WIKI_DDL_URL);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(10000);
-            conn.setRequestProperty("User-Agent", "HMIS-Schema-Checker/1.0");
-            if (conn.getResponseCode() == 200) {
-                Pattern pattern = Pattern.compile("Last Update\\s*-\\s*(\\d{4}\\.\\d{2}\\.\\d{2}\\s+\\d{2}:\\d{2})");
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        Matcher m = pattern.matcher(line);
-                        if (m.find()) {
-                            return m.group(1).trim();
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "DatabaseMigrationService: Could not fetch wiki DDL version.", e);
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
-        return null;
     }
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
