@@ -463,6 +463,7 @@ public class InwardSearch implements Serializable {
         inwardPaymentController.makeNull();
         inwardPaymentController.getCurrent().setPatientEncounter(pe);
         inwardPaymentController.setPatient(pe.getPatient());
+        inwardPaymentController.bhtListener();
         if (sessionController.getPaymentManagementAfterShiftStart()) {
             financialTransactionController.findNonClosedShiftStartFundBillIsAvailable();
             if (financialTransactionController.getNonClosedShiftStartFundBill() != null) {
