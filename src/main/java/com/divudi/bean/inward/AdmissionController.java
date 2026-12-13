@@ -2065,6 +2065,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
             getInwardPaymentController().getCurrent().setTotal(appointmentFee);
             getInwardPaymentController().pay();
+            if (getInwardPaymentController().getCurrent().getId() == null) {
+                JsfUtil.addErrorMessage("The inward deposit was not saved. Please check the appointment bill and the admission.");
+            }
             getInwardPaymentController().makeNull();
         }
 
@@ -2151,6 +2154,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
             getInwardPaymentController().getCurrent().setTotal(appointmentFee);
             getInwardPaymentController().pay();
+            if (getInwardPaymentController().getCurrent().getId() == null) {
+                JsfUtil.addErrorMessage("The inward deposit was not saved. Please check the appointment bill and the admission.");
+            }
             getInwardPaymentController().makeNull();
         }
 

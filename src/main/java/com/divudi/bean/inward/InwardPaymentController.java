@@ -672,6 +672,11 @@ public class InwardPaymentController implements Serializable, ControllerWithMult
     }
     
     public synchronized void pay() {
+        if (getCurrent() != null && getCurrent().getId() != null) {
+            // Already saved: refuse before the latch is set, so it is never left set (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Double-submit guard (double-click, or a retried request before the
         // page re-renders): each facade call below runs in its own short
         // EJB transaction since this is a plain @SessionScoped bean, not an
