@@ -12,7 +12,7 @@
         <ui:composition template="/dataAdmin/admin_data_administration.xhtml">
             <ui:define name="subcontent">
                 <h:form id="archiveForm" rendered="#{webUserController.hasPrivilege('ArchiveOldStockHistory')}">
-                    <p:poll interval="3" update="@form" globalStatus="false"
+                    <p:poll interval="3" update="@form" process="@this" globalStatus="false"
                             active="#{stockHistoryArchivalController.tracker.running}" />
 
                     <p:panel>
