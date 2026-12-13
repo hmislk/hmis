@@ -108,7 +108,7 @@
                                     </p:autoComplete>
                                 </h:panelGrid>
 
-                                <p:commandButton id="btnList" class="m-1 ui-button-danger"
+                                <p:commandButton id="btnList" class="m-1 ui-button-success" title="Create the Itemized Sales Summary"
                                                  icon="fas fa-list"
                                                  ajax="false" value="View List"
                                                  action="#{searchController.createItemizedSalesSummaryDto()}" />
@@ -124,9 +124,10 @@
                                     disabled="false"
                                     value="Print Table"
                                     styleClass="ui-button-warning m-1"
+                                    title="Print the table"
                                     icon="pi pi-print"
                                     outcome="/opd/analytics/summary_reports/itemized_sale_summary_print_1.xhtml"/>
-                                <p:commandButton id="btnExcel" class="m-1 ui-button-success"
+                                <p:commandButton id="btnExcel" class="m-1 ui-button-info" title="Export the table to Excel"
                                                  icon="fas fa-file-excel"
                                                  ajax="false" value="Export to Excel">
                                     <p:dataExporter type="xlsx" target="tbl" fileName="itemized_sale_summary" />
@@ -146,6 +147,8 @@
                         </h:panelGroup>
 
                                 <p:dataTable id="tbl"
+                                             styleClass="p-datatable-sm"
+                                             stickyHeader="true"
                                              value="#{searchController.opdSaleSummaryDtos}"
                                              var="row"
                                              paginator="true"
