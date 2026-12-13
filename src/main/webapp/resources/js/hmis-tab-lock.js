@@ -50,6 +50,14 @@
     var REPLY_KEY = 'hmisTabLockReply:' + appPath;
     // A tab tells the others that it closed or left the page.
     var GONE_KEY = 'hmisTabLockGone:' + appPath;
+    // The system name in the cover texts. The template writes the config
+    // option "One Active Browser Tab Lock - System Name" (default HMIS) into
+    // a meta tag.
+    var systemName = (function () {
+        var meta = document.querySelector('meta[name="hmis-tab-lock-system-name"]');
+        var value = meta && meta.getAttribute('content');
+        return value && value.trim() ? value.trim() : 'HMIS';
+    })();
     var instanceId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
     var locked = false;
@@ -168,6 +176,12 @@
         document.head.appendChild(style);
     }
 
+    function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, function (c) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+        });
+    }
+
     // The same risk list on both covers.
     function risksHtml() {
         var risks = [
@@ -196,8 +210,8 @@
                 + '<div class="hmis-tl-accent"></div>'
                 + '<div class="hmis-tl-content">'
                 + '<div class="hmis-tl-badge-icon"><i class="fa fa-window-restore"></i></div>'
-                + '<h2 id="hmisTabLockTitle" class="hmis-tl-heading">HMIS is open in another tab</h2>'
-                + '<p class="hmis-tl-lead">You opened HMIS in a different tab or window of this browser. '
+                + '<h2 id="hmisTabLockTitle" class="hmis-tl-heading">' + escapeHtml(systemName) + ' is open in another tab</h2>'
+                + '<p class="hmis-tl-lead">You opened ' + escapeHtml(systemName) + ' in a different tab or window of this browser. '
                 + 'All tabs use the same login, so work in one tab only.</p>'
                 + risksHtml()
                 + '<div class="hmis-tl-note"><i class="fa fa-triangle-exclamation"></i>'
@@ -261,13 +275,13 @@
         }
         var one = count === 1;
         warning.querySelector('.hmis-tl-heading').textContent = one
-                ? 'Close the other HMIS tab'
-                : 'Close the other HMIS tabs';
+                ? 'Close the other ' + systemName + ' tab'
+                : 'Close the other ' + systemName + ' tabs';
         warning.querySelector('.hmis-tl-count').textContent = one
                 ? '1 other tab is open'
                 : count + ' other tabs are open';
         warning.querySelector('.hmis-tl-lead').textContent =
-                'HMIS is also open in ' + (one ? 'another tab' : 'other tabs') + ' of this browser. '
+                systemName + ' is also open in ' + (one ? 'another tab' : 'other tabs') + ' of this browser. '
                 + 'All tabs use the same login. You cannot work until you close the other '
                 + (one ? 'tab.' : 'tabs.');
         if (isNew) {
