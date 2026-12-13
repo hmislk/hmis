@@ -417,21 +417,33 @@
     });
 
     // Stop PrimeFaces AJAX requests (buttons, p:poll, remote commands) in a
-    // blocked tab.
+    // blocked tab. PrimeFaces sends each request through Request.send, also a
+    // request that waited in the queue, so the check runs when the request
+    // goes out. A blocked request is cancelled the PrimeFaces way: an onstart
+    // callback that returns false. PrimeFaces then rejects the request's
+    // promise and moves the queue on.
     function wrapPrimeFacesAjax() {
         var request = window.PrimeFaces && PrimeFaces.ajax && PrimeFaces.ajax.Request;
-        if (!request || typeof request.handle !== 'function' || request.handle.hmisTabLock) {
+        if (!request || typeof request.send !== 'function' || request.send.hmisTabLock) {
             return;
         }
-        var original = request.handle;
-        var wrapped = function () {
-            if (isBlocked()) {
-                return Promise.resolve();
+        var original = request.send;
+        var cancel = function () {
+            return false;
+        };
+        var wrapped = function (cfg) {
+            if (cfg && isBlocked()) {
+                // PrimeFaces runs cfg.onstart, then cfg.ext.onstart; the last
+                // result counts, so set both.
+                cfg.onstart = cancel;
+                if (cfg.ext) {
+                    cfg.ext = Object.assign({}, cfg.ext, {onstart: cancel});
+                }
             }
             return original.apply(this, arguments);
         };
         wrapped.hmisTabLock = true;
-        request.handle = wrapped;
+        request.send = wrapped;
     }
     wrapPrimeFacesAjax();
 
