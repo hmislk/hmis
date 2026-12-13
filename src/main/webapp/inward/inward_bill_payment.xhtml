@@ -75,7 +75,30 @@
                 </p:panel>
             </h:form>
         </h:panelGroup>
-        <h:panelGroup rendered="#{inwardPaymentController.current.patientEncounter ne null}"> 
+        <h:panelGroup rendered="#{inwardPaymentController.current.patientEncounter ne null and inwardPaymentController.current.id ne null}">
+            <h:form id="frmSavedNotice">
+                <p:panel header="Inward Payment Bill">
+                    <div class="mb-2">This bill is already saved.</div>
+                    <div class="d-flex gap-2">
+                        <p:commandButton
+                            id="btnOpenReceipt"
+                            class="ui-button-success"
+                            icon="fas fa-receipt"
+                            value="Open Receipt"
+                            ajax="false"
+                            action="/inward/inward_bill_payment_print?faces-redirect=true" />
+                        <p:commandButton
+                            id="btnNew"
+                            class="ui-button-info ui-button-outlined"
+                            icon="fas fa-plus"
+                            value="New"
+                            ajax="false"
+                            action="#{inwardPaymentController.startNewPayment()}" />
+                    </div>
+                </p:panel>
+            </h:form>
+        </h:panelGroup>
+        <h:panelGroup rendered="#{inwardPaymentController.current.patientEncounter ne null and inwardPaymentController.current.id eq null}"> 
             <h:form  >
 
                 <p:panel header="Inward Payment Bill">
@@ -138,7 +161,7 @@
                                     title="Save this payment and open the receipt"
                                     value="Pay"
                                     ajax="false"
-                                    onclick="if (!confirm('Are you sure?')) return false; if (this.getAttribute('data-submitted')) return false; this.setAttribute('data-submitted', 'true'); this.classList.add('ui-state-disabled');"
+                                    onclick="if (this.getAttribute('data-submitted')) return false; if (!confirm('Are you sure?')) return false; this.setAttribute('data-submitted', 'true'); this.classList.add('ui-state-disabled');"
                                     action="#{inwardPaymentController.payAndShowReceipt()}" >
                                 </p:commandButton>
                             </div>

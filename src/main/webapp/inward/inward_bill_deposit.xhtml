@@ -66,7 +66,30 @@
                 </p:panel>
             </h:form>
         </h:panelGroup>
-        <h:panelGroup rendered="#{inwardDepositController.current.patientEncounter ne null}">
+        <h:panelGroup rendered="#{inwardDepositController.current.patientEncounter ne null and inwardDepositController.current.id ne null}">
+            <h:form id="frmSavedNotice">
+                <p:panel header="Inward Deposit Bill">
+                    <div class="mb-2">This bill is already saved.</div>
+                    <div class="d-flex gap-2">
+                        <p:commandButton
+                            id="btnOpenReceipt"
+                            class="ui-button-success"
+                            icon="fas fa-receipt"
+                            value="Open Receipt"
+                            ajax="false"
+                            action="/inward/inward_bill_deposit_print?faces-redirect=true" />
+                        <p:commandButton
+                            id="btnNew"
+                            class="ui-button-info ui-button-outlined"
+                            icon="fas fa-plus"
+                            value="New"
+                            ajax="false"
+                            action="#{inwardDepositController.startNewDeposit()}" />
+                    </div>
+                </p:panel>
+            </h:form>
+        </h:panelGroup>
+        <h:panelGroup rendered="#{inwardDepositController.current.patientEncounter ne null and inwardDepositController.current.id eq null}">
             <h:form  >
 
                 <p:panel header="Inward Deposit Bill">
@@ -386,7 +409,7 @@
                                         value="Pay"
                                         style="width:250px;"
                                         ajax="false"
-                                        onclick="if (!confirm('Are you sure you want to make this deposit payment?')) return false; if (this.getAttribute('data-submitted')) return false; this.setAttribute('data-submitted', 'true'); this.classList.add('ui-state-disabled');"
+                                        onclick="if (this.getAttribute('data-submitted')) return false; if (!confirm('Are you sure you want to make this deposit payment?')) return false; this.setAttribute('data-submitted', 'true'); this.classList.add('ui-state-disabled');"
                                         action="#{inwardDepositController.payAndShowReceipt()}" >
                                     </p:commandButton>
 
