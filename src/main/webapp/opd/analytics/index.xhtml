@@ -49,6 +49,7 @@
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdSaleReport')}"><p:commandButton class="w-100" ajax="false" value="OPD Sale Report" action="#{searchController.navigateToOpdSaleReport()}" /><fav:favoriteStar reportKey="opdAnalytics_opdSaleReport" label="OPD Sale Report" category="Lists" /></h:panelGroup>
 
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemizedSalesSummary')}"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-rocket" value="Itemized Sales Summary" action="#{searchController.navigateToOptimizedItemizedSaleSummary}" title="High-performance DTO-based report - Uses database aggregation for faster loading"/><fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummary" label="Itemized Sales Summary" category="Item Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemizedSalesSummaryUserWise')}"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-users" value="Itemized Sales Summary (User-wise)" action="#{searchController.navigateToItemizedSalesSummaryUserWise}" title="Itemized sales grouped by the user who created the bill"/><fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummaryUserWise" label="Itemized Sales Summary (User-wise)" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemWiseSaleReport')}"><p:commandButton class="w-100" ajax="false" value="Item-vice Sale Report" action="#{searchController.navigateToItemizedSaleReportOpd()}" /><fav:favoriteStar reportKey="opdAnalytics_itemWiseSaleReport" label="Item-vice Sale Report" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_incomeBreakdownByCategory')}"><p:commandButton class="w-100" ajax="false" value="Income Breakdown by Category" action="#{searchController.navigateToIncomeBreakdownByCategoryOpd()}"/><fav:favoriteStar reportKey="opdAnalytics_incomeBreakdownByCategory" label="Income Breakdown by Category" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_combinedItemizedServiceSummary')}"><p:commandButton class="w-100 ui-button-info" ajax="false" icon="fa fa-fw fa-table" value="Itemized Service Summary (OPD + Inward)" action="#{searchController.navigateToCombinedItemizedServiceSummary()}" title="Combined OPD and Inward itemized service summary report"/><fav:favoriteStar reportKey="opdAnalytics_combinedItemizedServiceSummary" label="Itemized Service Summary (OPD + Inward)" category="Item Reports" /></h:panelGroup>
@@ -189,6 +190,17 @@
                                                 action="#{searchController.navigateToOptimizedItemizedSaleSummary}"
                                                 title="High-performance DTO-based report - Uses database aggregation for faster loading"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummary" label="Itemized Sales Summary" category="Item Reports" />
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-1 w-100">
+                                            <p:commandButton
+                                                class="w-100 ui-button-success"
+                                                ajax="false"
+                                                icon="fa fa-users"
+                                                value="Itemized Sales Summary (User-wise)"
+                                                action="#{searchController.navigateToItemizedSalesSummaryUserWise}"
+                                                title="Itemized sales with Cash, Card, Credit and Other payments, grouped by the user who created the bill"/>
+                                            <fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummaryUserWise" label="Itemized Sales Summary (User-wise)" category="Item Reports" />
                                             </div>
 
                                             <!-- DEPRECATED: Entity-based version - will be removed after QA approval -->

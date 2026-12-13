@@ -18191,6 +18191,36 @@ public class SearchController implements Serializable {
         bundle = generateItemizedSalesSummary();
     }
 
+    private WebUser itemizedSalesUser;
+    private List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos;
+
+    public WebUser getItemizedSalesUser() {
+        return itemizedSalesUser;
+    }
+
+    public void setItemizedSalesUser(WebUser itemizedSalesUser) {
+        this.itemizedSalesUser = itemizedSalesUser;
+    }
+
+    public List<OpdSaleSummaryDTO> getOpdSaleSummaryUserWiseDtos() {
+        return opdSaleSummaryUserWiseDtos;
+    }
+
+    public void setOpdSaleSummaryUserWiseDtos(List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos) {
+        this.opdSaleSummaryUserWiseDtos = opdSaleSummaryUserWiseDtos;
+    }
+
+    public String navigateToItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = null;
+        opdSaleSummaryDtos = null;
+        return "/opd/analytics/itemized_sale_summary_user_wise.xhtml?faces-redirect=true";
+    }
+
+    public void createItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = billService.fetchOpdSaleSummaryUserWise(fromDate, toDate, institution, site,
+                department, category, item, itemizedSalesUser);
+    }
+
     public void createItemizedSalesSummaryDto() {
         opdSaleSummaryDtos = generateItemizedSalesSummaryDto();
     }
