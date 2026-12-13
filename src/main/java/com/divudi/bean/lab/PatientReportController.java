@@ -7,6 +7,7 @@ import com.divudi.bean.common.PdfController;
 import com.divudi.bean.common.SecurityController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TransferController;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.bean.hr.StaffController;
 import com.divudi.core.data.BooleanMessage;
 import com.divudi.core.data.CalculationType;
@@ -141,6 +142,8 @@ public class PatientReportController implements Serializable {
     private PatientReportBean prBean;
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     @Inject
     StaffController staffController;
     @Inject
@@ -2325,9 +2328,43 @@ public class PatientReportController implements Serializable {
         return true;
     }
 
+    /**
+     * True when the report's test is marked "bypass sample workflow" (for
+     * example a glucometer test). Only these reports may open on
+     * lab/patient_report_without_sample_sending_process.xhtml.
+     */
+    public boolean isBypassSampleWorkflowReport(PatientReport pr) {
+        if (pr == null || pr.getPatientInvestigation() == null
+                || pr.getPatientInvestigation().getInvestigation() == null) {
+            return false;
+        }
+        return pr.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
+    }
+
+    public boolean isCurrentReportBypassSampleWorkflow() {
+        return isBypassSampleWorkflowReport(currentPatientReport);
+    }
+
+    /**
+     * Server-side approval privilege check. A bypass-sample-workflow test keeps
+     * its current approval rule; every other test needs LabAutherizing, the
+     * same privilege the normal report page checks on its Approve button.
+     */
+    public boolean hasApprovalPrivilegeFor(PatientReport pr) {
+        if (isBypassSampleWorkflowReport(pr)) {
+            return true;
+        }
+        return webUserController.hasPrivilege("LabAutherizing");
+    }
+
     public void approvePatientReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+
+        if (!hasApprovalPrivilegeFor(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
 
@@ -2504,6 +2541,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {
@@ -2748,6 +2789,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabDeAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse the approval of this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {
