@@ -1111,15 +1111,125 @@ public class ChannelReportController implements Serializable {
         }
     }
 
+    /**
+     * One channel doctor payment (voucher) or its cancellation made by the cashier in a shift.
+     * Amount is the cash that went out: a payment is positive, a cancellation is negative (#26849).
+     */
+    public static class DoctorVoucherPaymentDto {
+
+        private Long billId;
+        private String billDeptId;
+        private BillTypeAtomic billTypeAtomic;
+        private Date paidAt;
+        private String doctorName;
+        private PaymentMethod paymentMethod;
+        private double amount;
+        private boolean cancelled;
+        private Date sessionDate;
+        private String sessionName;
+
+        public DoctorVoucherPaymentDto(Long billId, String billDeptId, BillTypeAtomic billTypeAtomic, Date paidAt, String doctorName,
+                PaymentMethod paymentMethod, double netTotal, boolean cancelled,
+                Date sessionDate, String sessionName, Date paidBillSessionDate, String paidBillSessionName) {
+            this.billId = billId;
+            this.billDeptId = billDeptId;
+            this.billTypeAtomic = billTypeAtomic;
+            this.paidAt = paidAt;
+            this.doctorName = doctorName;
+            this.paymentMethod = paymentMethod;
+            // Payment bills store a negative net total and cancellations a positive one; the sign is set by the type
+            double value = Math.abs(netTotal);
+            this.amount = isCancellation() ? 0 - value : value;
+            this.cancelled = cancelled;
+            // A cancellation bill has no session of its own; use the session of the payment it cancels
+            this.sessionDate = sessionDate != null ? sessionDate : paidBillSessionDate;
+            this.sessionName = sessionName != null ? sessionName : paidBillSessionName;
+        }
+
+        public final boolean isCancellation() {
+            return billTypeAtomic == BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN;
+        }
+
+        public String getType() {
+            return isCancellation() ? "Cancellation" : "Payment";
+        }
+
+        public Long getBillId() {
+            return billId;
+        }
+
+        public String getBillDeptId() {
+            return billDeptId;
+        }
+
+        public BillTypeAtomic getBillTypeAtomic() {
+            return billTypeAtomic;
+        }
+
+        public Date getPaidAt() {
+            return paidAt;
+        }
+
+        public String getDoctorName() {
+            return doctorName;
+        }
+
+        public PaymentMethod getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public double getAmount() {
+            return amount;
+        }
+
+        public boolean isCancelled() {
+            return cancelled;
+        }
+
+        public Date getSessionDate() {
+            return sessionDate;
+        }
+
+        public String getSessionName() {
+            return sessionName;
+        }
+    }
+
     public static class WrapperDtoForChannelFutureIncome {
 
         private List<PaymentMethodSectionDto> sections = new ArrayList<>();
         private List<PaymentMethodCollectionDto> collections = new ArrayList<>();
         private double grandCollectionTotal;
         private List<PaymentMethod> summaryMethods = new ArrayList<>();
+        private List<DoctorVoucherPaymentDto> doctorVoucherPayments = new ArrayList<>();
+        private double doctorVoucherPaymentTotal;
 
         public boolean isEmpty() {
-            return incomeDtos == null || incomeDtos.isEmpty();
+            return !hasBookings() && !hasDoctorVoucherPayments();
+        }
+
+        public boolean hasBookings() {
+            return incomeDtos != null && !incomeDtos.isEmpty();
+        }
+
+        public boolean hasDoctorVoucherPayments() {
+            return doctorVoucherPayments != null && !doctorVoucherPayments.isEmpty();
+        }
+
+        public List<DoctorVoucherPaymentDto> getDoctorVoucherPayments() {
+            return doctorVoucherPayments;
+        }
+
+        public void setDoctorVoucherPayments(List<DoctorVoucherPaymentDto> doctorVoucherPayments) {
+            this.doctorVoucherPayments = doctorVoucherPayments;
+        }
+
+        public double getDoctorVoucherPaymentTotal() {
+            return doctorVoucherPaymentTotal;
+        }
+
+        public void setDoctorVoucherPaymentTotal(double doctorVoucherPaymentTotal) {
+            this.doctorVoucherPaymentTotal = doctorVoucherPaymentTotal;
         }
 
         public List<PaymentMethodSectionDto> getSections() {
