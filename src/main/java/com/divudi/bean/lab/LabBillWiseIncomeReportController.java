@@ -112,13 +112,15 @@ public class LabBillWiseIncomeReportController implements Serializable {
             jpql += " and b.creater=:wu ";
             params.put("wu", webUser);
         }
-        // Same rule as Bill.getIpOpOrCc(), so the filter matches the shown visit type
+        // Same rule as Bill.getIpOpOrCc(), so the filter matches the shown visit type.
+        // Test the left-joined aliases: "b.patientEncounter is null" makes
+        // EclipseLink add an inner join, which drops every OP and CC bill.
         if ("OP".equals(visitType)) {
-            jpql += " and b.patientEncounter is null and b.collectingCentre is null ";
+            jpql += " and pe is null and cc is null ";
         } else if ("IP".equals(visitType)) {
-            jpql += " and b.patientEncounter is not null ";
+            jpql += " and pe is not null ";
         } else if ("CC".equals(visitType)) {
-            jpql += " and b.patientEncounter is null and b.collectingCentre is not null ";
+            jpql += " and pe is null and cc is not null ";
         }
         jpql += " order by b.deptId, b.id, bi.id";
 
