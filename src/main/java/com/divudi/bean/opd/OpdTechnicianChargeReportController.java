@@ -1,5 +1,6 @@
 package com.divudi.bean.opd;
 
+import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.FeeType;
 import com.divudi.core.data.dto.OpdTechnicianChargeGroupDTO;
@@ -8,6 +9,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.DepartmentFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import java.io.ByteArrayOutputStream;
@@ -24,6 +26,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.inject.Inject;
 import javax.faces.context.FacesContext;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
@@ -54,6 +57,10 @@ public class OpdTechnicianChargeReportController implements Serializable {
 
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private DepartmentFacade departmentFacade;
+    @Inject
+    private SessionController sessionController;
 
     private Date fromDate;
     private Date toDate;
@@ -73,7 +80,8 @@ public class OpdTechnicianChargeReportController implements Serializable {
         toDate = CommonFunctions.getEndOfDay(today);
         institution = null;
         site = null;
-        department = null;
+        // Default department is the user's own department; it can be changed, and empty means all.
+        department = sessionController.getDepartment();
         technician = null;
         filterSummary = "";
         groups = new ArrayList<>();
@@ -132,25 +140,86 @@ public class OpdTechnicianChargeReportController implements Serializable {
     }
 
     /**
-     * OPD sale bills (and package bills) with their cancellations and refunds. Pre-bills
-     * waiting for the cashier and payment-collection bills are not sales and are left out.
+     * OPD sale bills with their cancellations and refunds. A pre-bill sent to the cashier
+     * (OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER) is not a sale: when the cashier settles it, a
+     * settlement bill (OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER) is saved with its own copy of the
+     * bill items and bill fees. The settlement bill is counted and the pre-bill is not, so each
+     * sale counts once. A cancellation or refund of a settled sale points to the settlement bill.
      */
     private List<BillTypeAtomic> opdBillTypes() {
         List<BillTypeAtomic> bts = new ArrayList<>();
         bts.add(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
+        bts.add(BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);
         bts.add(BillTypeAtomic.OPD_BILL_CANCELLATION);
         bts.add(BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
         bts.add(BillTypeAtomic.OPD_BILL_REFUND);
         bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_WITH_PAYMENT);
+        bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);
         bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION);
         bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
         bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_REFUND);
         return bts;
     }
 
+    /** Cancellations made while cancelling a batch bill: the sale is the bill in referenceBill. */
+    private List<BillTypeAtomic> batchCancellationTypes() {
+        List<BillTypeAtomic> bts = new ArrayList<>();
+        bts.add(BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+        bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+        return bts;
+    }
+
+    /** Single-bill cancellations and refunds: the sale is the bill in billedBill (or referenceBill). */
+    private List<BillTypeAtomic> otherReversalTypes() {
+        List<BillTypeAtomic> bts = new ArrayList<>();
+        bts.add(BillTypeAtomic.OPD_BILL_CANCELLATION);
+        bts.add(BillTypeAtomic.OPD_BILL_REFUND);
+        bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION);
+        bts.add(BillTypeAtomic.PACKAGE_OPD_BILL_REFUND);
+        return bts;
+    }
+
+    /** "(b.billTypeAtomic = :p0 OR ...)": EclipseLink does not parse IN :list inside a CASE WHEN. */
+    private String typeTest(List<BillTypeAtomic> types, String prefix, Map<String, Object> params) {
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < types.size(); i++) {
+            String p = prefix + i;
+            params.put(p, types.get(i));
+            sb.append(i > 0 ? " OR " : "").append("b.billTypeAtomic = :").append(p);
+        }
+        return sb.append(")").toString();
+    }
+
+    /** Ids of the departments of the chosen institution and site (retired ones too, for old bills). */
+    private List<Long> scopeDepartmentIds() {
+        Map<String, Object> m = new HashMap<>();
+        String jpql = "SELECT d FROM Department d WHERE 1 = 1 ";
+        if (institution != null) {
+            m.put("ins", institution);
+            jpql += "AND d.institution = :ins ";
+        }
+        if (site != null) {
+            m.put("site", site);
+            jpql += "AND d.site = :site ";
+        }
+        List<Department> deps = departmentFacade.findByJpql(jpql, m);
+        List<Long> ids = new ArrayList<>();
+        if (deps != null) {
+            for (Department d : deps) {
+                ids.add(d.getId());
+            }
+        }
+        if (ids.isEmpty()) {
+            ids.add(-1L);
+        }
+        return ids;
+    }
+
     private List<OpdTechnicianChargeRowDTO> fetchRows() {
         Map<String, Object> params = new HashMap<>();
         params.put("bts", opdBillTypes());
+        String batchRev = typeTest(batchCancellationTypes(), "batchRev", params);
+        String otherRev = typeTest(otherReversalTypes(), "otherRev", params);
         params.put("staffFeeType", FeeType.Staff);
         params.put("tech", TECHNICIAN_SPECIALITY);
 
@@ -167,13 +236,19 @@ public class OpdTechnicianChargeReportController implements Serializable {
                 + "COALESCE(b.deptId, b.insId, ''), "
                 + "CASE WHEN TYPE(b) = CancelledBill THEN 'Cancelled' "
                 + "WHEN TYPE(b) = RefundBill THEN 'Returned' ELSE 'Fee' END, "
-                + "COALESCE(dep.name, ''), "
+                + "CASE WHEN " + batchRev + " THEN COALESCE(rbd.name, bd.name, '') "
+                + "WHEN " + otherRev + " THEN COALESCE(obd.name, rbd.name, bd.name, '') "
+                + "ELSE COALESCE(bd.name, '') END, "
                 + "COALESCE(it.name, ''), "
                 + "bf.feeValue) "
                 + "FROM BillFee bf "
                 + "JOIN bf.bill b "
                 + "JOIN bf.fee fe "
-                + "LEFT JOIN b.department dep "
+                + "LEFT JOIN b.department bd "
+                + "LEFT JOIN b.referenceBill rb "
+                + "LEFT JOIN rb.department rbd "
+                + "LEFT JOIN b.billedBill ob "
+                + "LEFT JOIN ob.department obd "
                 + "LEFT JOIN bf.billItem bi "
                 + "LEFT JOIN bi.item it "
                 + "LEFT JOIN bf.staff st "
@@ -192,17 +267,18 @@ public class OpdTechnicianChargeReportController implements Serializable {
                 + "WHERE tf.retired = false AND tf.feeType = :staffFeeType AND tf.item = it "
                 + "AND UPPER(TRIM(tsp.name)) = :tech))) ";
 
-        if (institution != null) {
-            params.put("ins", institution);
-            jpql += "AND dep.institution = :ins ";
-        }
-        if (site != null) {
-            params.put("site", site);
-            jpql += "AND dep.site = :site ";
-        }
+        // Department of the sale: the billing department (Bill.department) of the sale bill. A
+        // cancellation or refund line uses the department of the sale it reverses, so the pair
+        // always falls in the same department.
+        String ownerDeptId = "(CASE WHEN " + batchRev + " THEN COALESCE(rbd.id, bd.id) "
+                + "WHEN " + otherRev + " THEN COALESCE(obd.id, rbd.id, bd.id) "
+                + "ELSE bd.id END)";
         if (department != null) {
-            params.put("dep", department);
-            jpql += "AND b.department = :dep ";
+            params.put("depId", department.getId());
+            jpql += "AND " + ownerDeptId + " = :depId ";
+        } else if (institution != null || site != null) {
+            params.put("scopeDepIds", scopeDepartmentIds());
+            jpql += "AND " + ownerDeptId + " IN :scopeDepIds ";
         }
         if (technician != null) {
             params.put("technician", technician);

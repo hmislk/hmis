@@ -78,6 +78,7 @@
                                              value="#{opdTechnicianChargeReportController.site}">
                                 <f:selectItem itemLabel="All Sites" itemValue="#{null}" />
                                 <f:selectItems value="#{institutionController.sites}" var="site" itemLabel="#{site.name}" itemValue="#{site}" />
+                                <p:ajax process="@this" update="cmbDept" listener="#{opdTechnicianChargeReportController.clearDepartment()}" />
                             </p:selectOneMenu>
 
                             <p:spacer width="30" />
@@ -91,7 +92,7 @@
                             <p:selectOneMenu id="cmbDept" styleClass="w-100 form-control" filter="true"
                                              value="#{opdTechnicianChargeReportController.department}">
                                 <f:selectItem itemLabel="All Departments" itemValue="#{null}" />
-                                <f:selectItems value="#{departmentController.getInsDepartments(opdTechnicianChargeReportController.institution)}"
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(opdTechnicianChargeReportController.institution, opdTechnicianChargeReportController.site)}"
                                                var="d" itemLabel="#{d.name}" itemValue="#{d}" />
                             </p:selectOneMenu>
 
