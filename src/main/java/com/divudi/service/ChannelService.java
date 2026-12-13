@@ -1072,9 +1072,10 @@ public class ChannelService {
             params.put("shiftEndBillId", shiftEndBillId);
         }
 
-        jpql += " order by b.id";
+        jpql += " order by b.createdAt, b.id";
 
-        List<ChannelReportController.DoctorVoucherPaymentDto> rows = (List<ChannelReportController.DoctorVoucherPaymentDto>) billFacade.findLightsByJpql(jpql, params);
+        // Strict: a failed query must not look like a shift with no doctor payments
+        List<ChannelReportController.DoctorVoucherPaymentDto> rows = (List<ChannelReportController.DoctorVoucherPaymentDto>) billFacade.findLightsByJpqlStrict(jpql, params);
         if (rows == null) {
             rows = new ArrayList<>();
         }

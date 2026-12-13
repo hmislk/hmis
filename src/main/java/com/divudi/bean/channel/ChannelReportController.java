@@ -479,7 +479,14 @@ public class ChannelReportController implements Serializable {
 
     public void generateChannelBookingBillsForShitEndFromChannelReportController(Long shiftStartBillId){
         categorywiseDetailsWrapperDTO = null;
-        bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        try {
+            bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        } catch (RuntimeException e) {
+            logger.error("generateChannelBookingBillsForShitEndFromChannelReportController: could not load the shift report", e);
+            bookingsByShiftDto = null;
+            JsfUtil.addErrorMessage("Could not load the report. Please try again.");
+            return;
+        }
         if (bookingsByShiftDto == null) {
             return;
         }
@@ -498,7 +505,13 @@ public class ChannelReportController implements Serializable {
         if (bookingsByShiftDto.getShiftStartBillId() == null) {
             return;
         }
-        WrapperDtoForChannelFutureIncome updated = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
+        WrapperDtoForChannelFutureIncome updated;
+        try {
+            updated = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
+        } catch (RuntimeException e) {
+            logger.error("updateChannelBookingBillsForShitEndFromChannelReportController: could not update the shift report", e);
+            updated = null;
+        }
         if (updated == null) {
             JsfUtil.addErrorMessage("Could not update the report. Please try again.");
             return;
