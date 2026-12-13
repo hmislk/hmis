@@ -155,6 +155,8 @@ public class StockHistoryArchivalController implements Serializable {
             }
         } catch (Exception ex) {
             LOGGER.log(Level.SEVERE, "StockHistory archive run failed", ex);
+            // The async call was not submitted; let the user retry at once.
+            liveRunRequestedAt = null;
             JsfUtil.addErrorMessage("Archive run failed. Please check server logs for details.");
         }
     }
@@ -205,10 +207,9 @@ public class StockHistoryArchivalController implements Serializable {
         if (liveRunRequestedAt == null) {
             return false;
         }
-        ArchiveResult last = tracker.getLastResult();
-        // Only a live result ends the requested live run; a dry run or preview in the gap does not.
-        boolean finished = last != null && !last.isDryRun() && last.getEndedAt() != null
-                && !last.getEndedAt().before(liveRunRequestedAt);
+        // Only a live result ends the requested live run; a dry run or preview, from any session, does not.
+        Date liveEndedAt = tracker.getLastLiveEndedAt();
+        boolean finished = liveEndedAt != null && !liveEndedAt.before(liveRunRequestedAt);
         boolean expired = System.currentTimeMillis() - liveRunRequestedAt.getTime() > STATUS_POLL_GRACE_MILLIS;
         if (finished || expired) {
             // Clear the request here so later polls stop; the getter is the only place that sees the run end.
