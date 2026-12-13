@@ -540,37 +540,19 @@ public class InwardBhtChargeAggregationService implements Serializable {
     // -------------------------------------------------------------------------
 
     /**
-     * Returns Map&lt;encounterId, double[]{discount, serviceCharge}&gt; — combined
-     * total across all bill types, used by the Invoice Journal report. Excludes
-     * both discharge-snapshot bill types so post-discharge totals aren't doubled
-     * (bug #6).
+     * Returns Map&lt;encounterId, double[]{discount, serviceCharge}&gt;, used by the
+     * Invoice Journal report: the sum of the professional and other buckets of
+     * {@link #fetchDiscountAndMarginSplitByProfessional}. Services on InwardBill
+     * come from the bill lines (BillItem.discount and marginValue), staff fees
+     * from the fee rows of InwardProfessional bills, and medicine and store
+     * issues from netTotal - total.
      */
     public Map<Long, double[]> fetchDiscountAndMarginByEncounter(List<PatientEncounter> encounters) {
         Map<Long, double[]> result = new HashMap<>();
-
-        String jpql = "select bf.bill.patientEncounter.id, sum(bf.feeDiscount), sum(bf.feeMargin)"
-                + " from BillFee bf"
-                + " where bf.retired = false"
-                + " and bf.bill.retired = false"
-                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic not in :excludedTypes)"
-                + " and bf.bill.patientEncounter in :encs"
-                + " group by bf.bill.patientEncounter.id";
-
-        Map<String, Object> params = new HashMap<>();
-        params.put("encs", encounters);
-        params.put("excludedTypes", Arrays.asList(
-                BillTypeAtomic.INWARD_FINAL_BILL, BillTypeAtomic.INWARD_ORIGINAL_FINAL_BILL));
-
-        List<Object[]> rows = patientEncounterFacade.findObjectArrayByJpql(jpql, params, TemporalType.TIMESTAMP);
-        if (rows != null) {
-            for (Object[] r : rows) {
-                Long encId = (Long) r[0];
-                double disc = r[1] == null ? 0.0 : ((Number) r[1]).doubleValue();
-                double marg = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
-                result.put(encId, new double[]{disc, marg});
-            }
+        for (Map.Entry<Long, double[]> e : fetchDiscountAndMarginSplitByProfessional(encounters).entrySet()) {
+            double[] v = e.getValue();
+            result.put(e.getKey(), new double[]{v[0] + v[2], v[1] + v[3]});
         }
-        addIssueMargins(result, encounters, 2, 1);
         return result;
     }
 
@@ -621,7 +603,8 @@ public class InwardBhtChargeAggregationService implements Serializable {
                 + " where bf.retired = false"
                 + " and bf.bill.retired = false"
                 + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic not in :excludedTypes)"
-                + " and (bf.bill.billType != :btp or f.id is null or f.feeType != :ftp or s.id is null"
+                + " and bf.bill.billType = :btp"
+                + " and (f.id is null or f.feeType != :ftp or s.id is null"
                 + (merged ? ")" : " or type(s) != :staffClass)")
                 + " and bf.bill.patientEncounter in :encs"
                 + " group by bf.bill.patientEncounter.id";
@@ -651,6 +634,31 @@ public class InwardBhtChargeAggregationService implements Serializable {
         List<Object[]> otherRows = patientEncounterFacade.findObjectArrayByJpql(otherJpql, params, TemporalType.TIMESTAMP);
         if (otherRows != null) {
             for (Object[] r : otherRows) {
+                Long encId = (Long) r[0];
+                double disc = r[1] == null ? 0.0 : ((Number) r[1]).doubleValue();
+                double marg = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
+                double[] bucket = result.computeIfAbsent(encId, k -> new double[4]);
+                bucket[2] += disc;
+                bucket[3] += marg;
+            }
+        }
+
+        // Services on InwardBill: the margin and discount saved on the bill lines,
+        // as the interim bill reads them. The BillFee rows of these bills are not
+        // read, so a bill whose fee rows differ from its lines still counts once.
+        String serviceJpql = "select enc.id, sum(bi.discount), sum(bi.marginValue)"
+                + " from BillItem bi join bi.bill b join b.patientEncounter enc join bi.item i"
+                + " where bi.retired = false"
+                + " and b.retired = false"
+                + " and b.billType = :btp"
+                + " and enc in :encs"
+                + " group by enc.id";
+        Map<String, Object> serviceParams = new HashMap<>();
+        serviceParams.put("btp", BillType.InwardBill);
+        serviceParams.put("encs", encounters);
+        List<Object[]> serviceRows = patientEncounterFacade.findObjectArrayByJpql(serviceJpql, serviceParams, TemporalType.TIMESTAMP);
+        if (serviceRows != null) {
+            for (Object[] r : serviceRows) {
                 Long encId = (Long) r[0];
                 double disc = r[1] == null ? 0.0 : ((Number) r[1]).doubleValue();
                 double marg = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
