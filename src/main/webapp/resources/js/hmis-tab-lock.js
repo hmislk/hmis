@@ -7,15 +7,18 @@
  *
  * Each page load claims "active" in localStorage. All other tabs of the same
  * application get a storage event and lock: a cover with a "Use here" button
- * hides the page, and the tab sends no clicks, keys, form submits or
- * PrimeFaces AJAX requests (p:poll included). "Use here" claims active again,
- * so the other tabs lock.
+ * hides the page. "Use here" claims active again, so the other tabs lock.
  *
  * Each tab that a claim locks writes a reply. The active tab counts the
- * replies and shows a large red warning bar at the top of the page. The user
- * cannot close the bar. When a locked tab closes or leaves the page, it writes
- * a "gone" message; when no other tab is open, the bar goes away. A closed tab
- * or a reloaded page sends no reply, so it causes no warning.
+ * replies. While one or more other tabs are open, the active tab is blocked
+ * too, like the monthly password change page: a cover hides the page and
+ * tells the user to close the other tabs. When a locked tab closes or leaves
+ * the page, it writes a "gone" message; when no other tab is open, the cover
+ * goes away and the user can work again. "Check again" claims again, so a tab
+ * that closed without a "gone" message (for example a crash) stops blocking.
+ *
+ * A blocked tab (locked, or active with other tabs open) sends no clicks,
+ * keys, form submits or PrimeFaces AJAX requests (p:poll included).
  *
  * The id is per page load, not per tab, so a reload or the browser's
  * "Duplicate tab" gives a new id. A page restored from the back-forward cache
@@ -50,7 +53,9 @@
     var instanceId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
     var locked = false;
+    // Cover of a locked tab.
     var cover = null;
+    // Cover of the active tab while other tabs are open.
     var warning = null;
     // Ids of the other open tabs that replied to this tab's claim.
     var otherTabs = {};
@@ -79,56 +84,128 @@
         write(KEY, instanceId);
     }
 
+    function countOtherTabs() {
+        return Object.keys(otherTabs).length;
+    }
+
+    // True when the user must not work in this tab.
+    function isBlocked() {
+        return locked || countOtherTabs() > 0;
+    }
+
     function addStyles() {
         if (document.getElementById('hmisTabLockStyles') || !document.head) {
             return;
         }
+        // The covers use px sizes and reset common tags, so the page's root
+        // font size and Bootstrap/PrimeFaces rules do not change them.
+        var o = '.hmis-tl-overlay';
         var style = document.createElement('style');
         style.id = 'hmisTabLockStyles';
         style.textContent =
-                '#hmisTabLockWarning{position:sticky;top:0;z-index:2147482000;display:flex;align-items:center;'
-                + 'gap:18px;padding:16px 24px;color:#fff;font-family:inherit;'
-                + 'background:linear-gradient(135deg,#991b1b 0%,#dc2626 55%,#ef4444 100%);'
-                + 'box-shadow:0 6px 20px rgba(153,27,27,0.45);border-bottom:3px solid #7f1d1d;}'
-                + '#hmisTabLockWarning .hmis-tl-icon{flex:0 0 auto;width:56px;height:56px;border-radius:50%;'
-                + 'display:flex;align-items:center;justify-content:center;font-size:28px;'
-                + 'background:rgba(255,255,255,0.18);box-shadow:0 0 0 0 rgba(255,255,255,0.6);'
+                o + '{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;'
+                + 'justify-content:center;padding:24px 16px;overflow-y:auto;background:rgba(15,23,42,0.65);'
+                + '-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:hmisTlFade .2s ease-out;'
+                + 'font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-size:16px;line-height:1.5;}'
+                + o + ' *,' + o + ' *::before,' + o + ' *::after{box-sizing:border-box;}'
+                + o + ' h2,' + o + ' p,' + o + ' ul,' + o + ' li{margin:0;padding:0;font-family:inherit;}'
+                + o + ' .hmis-tl-card{width:100%;max-width:640px;margin:auto;background:#fff;border-radius:20px;'
+                + 'overflow:hidden;color:#0f172a;text-align:center;'
+                + 'box-shadow:0 24px 64px rgba(15,23,42,0.35),0 0 0 1px rgba(15,23,42,0.06);'
+                + 'animation:hmisTlPop .25s cubic-bezier(.2,.9,.3,1.2);}'
+                + o + ' .hmis-tl-accent{height:7px;background:linear-gradient(90deg,#2563eb,#7c3aed,#db2777);}'
+                + o + ' .hmis-tl-content{padding:40px 48px 32px 48px;}'
+                + o + ' .hmis-tl-badge-icon{width:96px;height:96px;margin:0 auto 22px auto;border-radius:50%;'
+                + 'display:flex;align-items:center;justify-content:center;font-size:42px;color:#4f46e5;'
+                + 'background:linear-gradient(135deg,#e0e7ff,#ede9fe);box-shadow:0 0 0 8px rgba(99,102,241,0.08);}'
+                + o + ' .hmis-tl-heading{margin:0 0 12px 0;font-size:30px;font-weight:700;line-height:1.3;'
+                + 'letter-spacing:-0.2px;color:#0f172a;}'
+                + o + ' .hmis-tl-lead{margin:0 0 22px 0;font-size:18px;line-height:1.6;color:#475569;}'
+                + o + ' .hmis-tl-note{display:flex;align-items:flex-start;gap:12px;margin:0 0 26px 0;'
+                + 'padding:14px 18px;border-radius:12px;text-align:left;background:#fffbeb;border:1px solid #fde68a;'
+                + 'color:#92400e;font-size:15px;line-height:1.5;}'
+                + o + ' .hmis-tl-note i{flex:0 0 auto;margin-top:2px;font-size:18px;color:#d97706;}'
+                // Risk list: what can go wrong with two tabs.
+                + o + ' .hmis-tl-risks{margin:0 0 18px 0;padding:16px 20px;border-radius:12px;text-align:left;'
+                + 'background:#fef2f2;border:1px solid #fecaca;}'
+                + o + ' .hmis-tl-risks-title{display:flex;align-items:center;gap:10px;margin:0 0 10px 0;'
+                + 'font-size:16px;font-weight:700;color:#991b1b;}'
+                + o + ' .hmis-tl-risks ul{list-style:none;}'
+                + o + ' .hmis-tl-risks li{display:flex;align-items:flex-start;gap:10px;margin:0 0 8px 0;'
+                + 'font-size:15px;line-height:1.5;color:#7f1d1d;}'
+                + o + ' .hmis-tl-risks li:last-child{margin-bottom:0;}'
+                + o + ' .hmis-tl-risks li i{flex:0 0 auto;margin-top:4px;font-size:14px;color:#dc2626;}'
+                + o + ' .hmis-tl-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;'
+                + 'margin:0;padding:17px 24px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-family:inherit;'
+                + 'font-size:19px;font-weight:600;line-height:1.2;text-shadow:none;'
+                + 'background:linear-gradient(135deg,#2563eb,#4f46e5);'
+                + 'box-shadow:0 6px 16px rgba(79,70,229,0.32);transition:transform .15s,box-shadow .15s,filter .15s;}'
+                + o + ' .hmis-tl-btn:hover{filter:brightness(1.08);transform:translateY(-1px);'
+                + 'box-shadow:0 10px 22px rgba(79,70,229,0.42);}'
+                + o + ' .hmis-tl-btn:active{transform:none;filter:brightness(0.97);}'
+                + o + ' .hmis-tl-btn:focus-visible{outline:3px solid #a5b4fc;outline-offset:3px;}'
+                + o + ' .hmis-tl-foot{display:block;margin:14px 0 0 0;font-size:14px;color:#64748b;}'
+                // Active tab with other tabs open: red theme.
+                + o + '.hmis-tl-danger .hmis-tl-accent{background:linear-gradient(90deg,#991b1b,#dc2626,#f97316);}'
+                + o + '.hmis-tl-danger .hmis-tl-badge-icon{color:#dc2626;'
+                + 'background:linear-gradient(135deg,#fee2e2,#ffedd5);box-shadow:0 0 0 0 rgba(220,38,38,0.35);'
                 + 'animation:hmisTlPulse 1.8s ease-out infinite;}'
-                + '#hmisTabLockWarning .hmis-tl-text{flex:1 1 auto;min-width:0;}'
-                + '#hmisTabLockWarning .hmis-tl-title{margin:0 0 4px 0;font-size:1.3rem;font-weight:700;'
-                + 'letter-spacing:0.2px;line-height:1.3;}'
-                + '#hmisTabLockWarning .hmis-tl-body{margin:0;font-size:1rem;line-height:1.45;opacity:0.95;}'
-                + '#hmisTabLockWarning .hmis-tl-badge{flex:0 0 auto;padding:6px 14px;border-radius:999px;'
-                + 'background:#fff;color:#991b1b;font-weight:700;font-size:0.9rem;white-space:nowrap;'
-                + 'box-shadow:0 2px 6px rgba(0,0,0,0.2);}'
-                + '@keyframes hmisTlPulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,0.6);}'
-                + '70%{box-shadow:0 0 0 14px rgba(255,255,255,0);}100%{box-shadow:0 0 0 0 rgba(255,255,255,0);}}'
-                + '@media (max-width:640px){#hmisTabLockWarning{flex-wrap:wrap;padding:12px 16px;}'
-                + '#hmisTabLockWarning .hmis-tl-badge{display:none;}}'
-                + '@media (prefers-reduced-motion:reduce){#hmisTabLockWarning .hmis-tl-icon{animation:none;}}';
+                + o + '.hmis-tl-danger .hmis-tl-count{display:inline-block;margin:0 0 14px 0;padding:4px 12px;'
+                + 'border-radius:999px;background:#fee2e2;color:#991b1b;font-size:15px;font-weight:700;}'
+                + o + '.hmis-tl-danger .hmis-tl-btn{color:#1e293b;background:#f1f5f9;border:1px solid #cbd5e1;'
+                + 'box-shadow:none;font-size:18px;}'
+                + o + '.hmis-tl-danger .hmis-tl-btn:hover{background:#e2e8f0;box-shadow:none;filter:none;}'
+                + '@media (max-width:640px){' + o + ' .hmis-tl-content{padding:28px 20px 22px 20px;}'
+                + o + ' .hmis-tl-heading{font-size:23px;}' + o + ' .hmis-tl-lead{font-size:16px;}'
+                + o + ' .hmis-tl-badge-icon{width:72px;height:72px;font-size:30px;}}'
+                + '@keyframes hmisTlPulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,0.35);}'
+                + '70%{box-shadow:0 0 0 14px rgba(220,38,38,0);}100%{box-shadow:0 0 0 0 rgba(220,38,38,0);}}'
+                + '@keyframes hmisTlFade{from{opacity:0;}to{opacity:1;}}'
+                + '@keyframes hmisTlPop{from{opacity:0;transform:translateY(12px) scale(.96);}'
+                + 'to{opacity:1;transform:none;}}'
+                + '@media (prefers-reduced-motion:reduce){' + o + ',' + o + ' .hmis-tl-card,'
+                + o + ' .hmis-tl-badge-icon{animation:none;}}';
         document.head.appendChild(style);
+    }
+
+    // The same risk list on both covers.
+    function risksHtml() {
+        var risks = [
+            'Data from one tab can save into the patient, bill or BHT that the other tab opened.',
+            'A bill, payment, report or stock change can get wrong values.',
+            'Work that you did not save in a tab is lost when you close that tab.'
+        ];
+        var html = '<div class="hmis-tl-risks">'
+                + '<p class="hmis-tl-risks-title"><i class="fa fa-circle-exclamation"></i>'
+                + 'Do not work in two tabs at the same time</p><ul>';
+        risks.forEach(function (risk) {
+            html += '<li><i class="fa fa-xmark"></i><span>' + risk + '</span></li>';
+        });
+        return html + '</ul></div>';
     }
 
     function buildCover() {
         var el = document.createElement('div');
         el.id = 'hmisTabLockCover';
+        el.className = 'hmis-tl-overlay';
         el.setAttribute('role', 'alertdialog');
         el.setAttribute('aria-modal', 'true');
         el.setAttribute('aria-labelledby', 'hmisTabLockTitle');
-        el.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;'
-                + 'align-items:center;justify-content:center;background:rgba(33,37,41,0.75);';
         el.innerHTML =
-                '<div style="background:#fff;max-width:460px;margin:16px;padding:24px;border-radius:8px;'
-                + 'box-shadow:0 8px 24px rgba(0,0,0,0.3);font-family:inherit;color:#212529;">'
-                + '<h5 id="hmisTabLockTitle" style="margin:0 0 12px 0;">'
-                + '<i class="fa fa-clone" style="margin-right:8px;"></i>HMIS is open in another tab</h5>'
-                + '<p style="margin:0 0 8px 0;">You opened HMIS in a different tab or window of this browser. '
+                '<div class="hmis-tl-card">'
+                + '<div class="hmis-tl-accent"></div>'
+                + '<div class="hmis-tl-content">'
+                + '<div class="hmis-tl-badge-icon"><i class="fa fa-window-restore"></i></div>'
+                + '<h2 id="hmisTabLockTitle" class="hmis-tl-heading">HMIS is open in another tab</h2>'
+                + '<p class="hmis-tl-lead">You opened HMIS in a different tab or window of this browser. '
                 + 'All tabs use the same login, so work in one tab only.</p>'
-                + '<p style="margin:0 0 16px 0;">To work in this tab, click <b>Use here</b>. The other tab then stops. '
-                + 'The data on this page can be old. Check the patient and the bill before you save.</p>'
-                + '<div style="text-align:right;">'
-                + '<button type="button" id="hmisTabLockUseHere" class="btn btn-primary">'
-                + '<i class="fa fa-check" style="margin-right:6px;"></i>Use here</button>'
+                + risksHtml()
+                + '<div class="hmis-tl-note"><i class="fa fa-triangle-exclamation"></i>'
+                + '<span>The data on this page can be old. Check the patient and the bill before you save.</span></div>'
+                + '<button type="button" id="hmisTabLockUseHere" class="hmis-tl-btn">'
+                + '<i class="fa fa-arrow-right-to-bracket"></i>Use here</button>'
+                + '<p class="hmis-tl-foot">When you click Use here, the other tab stops. '
+                + 'You can work only when one tab is open.</p>'
                 + '</div></div>';
         el.querySelector('#hmisTabLockUseHere').addEventListener('click', function () {
             unlock();
@@ -137,26 +214,36 @@
         return el;
     }
 
-    // The warning bar has no close button: it goes away only when no other
-    // tab is open.
+    // The active tab's cover has no close button: it goes away only when no
+    // other tab is open.
     function buildWarning() {
         var el = document.createElement('div');
         el.id = 'hmisTabLockWarning';
-        el.setAttribute('role', 'alert');
+        el.className = 'hmis-tl-overlay hmis-tl-danger';
+        el.setAttribute('role', 'alertdialog');
+        el.setAttribute('aria-modal', 'true');
+        el.setAttribute('aria-labelledby', 'hmisTabLockWarningTitle');
         el.setAttribute('aria-live', 'assertive');
         el.innerHTML =
-                '<div class="hmis-tl-icon"><i class="fa fa-triangle-exclamation"></i></div>'
-                + '<div class="hmis-tl-text">'
-                + '<p class="hmis-tl-title">Warning: HMIS is open in another tab</p>'
-                + '<p class="hmis-tl-body"></p>'
-                + '</div>'
-                + '<div class="hmis-tl-badge"><i class="fa fa-circle-check" style="margin-right:6px;"></i>'
-                + 'This tab is active</div>';
+                '<div class="hmis-tl-card">'
+                + '<div class="hmis-tl-accent"></div>'
+                + '<div class="hmis-tl-content">'
+                + '<div class="hmis-tl-badge-icon"><i class="fa fa-triangle-exclamation"></i></div>'
+                + '<h2 id="hmisTabLockWarningTitle" class="hmis-tl-heading"></h2>'
+                + '<span class="hmis-tl-count"></span>'
+                + '<p class="hmis-tl-lead"></p>'
+                + risksHtml()
+                + '<div class="hmis-tl-note"><i class="fa fa-circle-info"></i>'
+                + '<span>When the other tabs close, this page opens again. Your work on this page stays.</span></div>'
+                + '<button type="button" id="hmisTabLockCheckAgain" class="hmis-tl-btn">'
+                + '<i class="fa fa-rotate-right"></i>Check again</button>'
+                + '<p class="hmis-tl-foot">This tab is the active tab.</p>'
+                + '</div></div>';
+        el.querySelector('#hmisTabLockCheckAgain').addEventListener('click', function () {
+            // Ask again: only the tabs that are open now reply.
+            claim();
+        });
         return el;
-    }
-
-    function countOtherTabs() {
-        return Object.keys(otherTabs).length;
     }
 
     function updateWarning() {
@@ -168,16 +255,26 @@
             return;
         }
         addStyles();
+        var isNew = !warning || !warning.parentNode;
         if (!warning) {
             warning = buildWarning();
         }
-        warning.querySelector('.hmis-tl-body').textContent = (count === 1
-                ? 'HMIS is also open in 1 other tab of this browser. That tab is stopped. '
-                : 'HMIS is also open in ' + count + ' other tabs of this browser. Those tabs are stopped. ')
-                + 'Work in this tab only. Close the other '
-                + (count === 1 ? 'tab' : 'tabs') + ', and this warning goes away.';
-        if (!warning.parentNode) {
-            document.body.insertBefore(warning, document.body.firstChild);
+        var one = count === 1;
+        warning.querySelector('.hmis-tl-heading').textContent = one
+                ? 'Close the other HMIS tab'
+                : 'Close the other HMIS tabs';
+        warning.querySelector('.hmis-tl-count').textContent = one
+                ? '1 other tab is open'
+                : count + ' other tabs are open';
+        warning.querySelector('.hmis-tl-lead').textContent =
+                'HMIS is also open in ' + (one ? 'another tab' : 'other tabs') + ' of this browser. '
+                + 'All tabs use the same login. You cannot work until you close the other '
+                + (one ? 'tab.' : 'tabs.');
+        if (isNew) {
+            document.body.appendChild(warning);
+            if (document.activeElement && document.activeElement.blur) {
+                document.activeElement.blur();
+            }
         }
     }
 
@@ -188,6 +285,7 @@
         locked = true;
         otherTabs = {};
         updateWarning();
+        addStyles();
         if (!cover) {
             cover = buildCover();
         }
@@ -211,23 +309,24 @@
     }
 
     function isCoverEvent(event) {
-        return cover && event.target && cover.contains(event.target);
+        var target = event.target;
+        return target && ((cover && cover.contains(target)) || (warning && warning.contains(target)));
     }
 
     function blockWhenLocked(event) {
-        if (locked && !isCoverEvent(event)) {
+        if (isBlocked() && !isCoverEvent(event)) {
             event.preventDefault();
             event.stopImmediatePropagation();
         }
     }
 
-    // Stop input in a locked tab before page handlers see it.
+    // Stop input in a blocked tab before page handlers see it.
     ['keydown', 'keypress', 'click', 'mousedown', 'submit'].forEach(function (type) {
         window.addEventListener(type, blockWhenLocked, true);
     });
 
     // Stop PrimeFaces AJAX requests (buttons, p:poll, remote commands) in a
-    // locked tab.
+    // blocked tab.
     function wrapPrimeFacesAjax() {
         var request = window.PrimeFaces && PrimeFaces.ajax && PrimeFaces.ajax.Request;
         if (!request || typeof request.handle !== 'function' || request.handle.hmisTabLock) {
@@ -235,7 +334,7 @@
         }
         var original = request.handle;
         var wrapped = function () {
-            if (locked) {
+            if (isBlocked()) {
                 return Promise.resolve();
             }
             return original.apply(this, arguments);
@@ -304,6 +403,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         wrapPrimeFacesAjax();
         if (locked && cover && !cover.parentNode) {
+            addStyles();
             document.body.appendChild(cover);
         }
         updateWarning();
