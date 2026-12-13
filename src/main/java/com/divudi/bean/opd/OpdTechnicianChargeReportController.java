@@ -108,6 +108,7 @@ public class OpdTechnicianChargeReportController implements Serializable {
         }
         try {
             List<OpdTechnicianChargeRowDTO> rows = fetchRows();
+            double total = 0;
             Map<Long, OpdTechnicianChargeGroupDTO> byStaff = new LinkedHashMap<>();
             OpdTechnicianChargeGroupDTO unassigned = null;
             for (OpdTechnicianChargeRowDTO row : rows) {
@@ -125,12 +126,15 @@ public class OpdTechnicianChargeReportController implements Serializable {
                     }
                 }
                 g.add(row);
-                grandTotal += row.getFeeValue();
+                total += row.getFeeValue();
             }
-            groups = new ArrayList<>(byStaff.values());
+            List<OpdTechnicianChargeGroupDTO> newGroups = new ArrayList<>(byStaff.values());
             if (unassigned != null) {
-                groups.add(unassigned);
+                newGroups.add(unassigned);
             }
+            // Publish groups and total together, only after the whole run worked.
+            groups = newGroups;
+            grandTotal = total;
             filterSummary = buildFilterSummary();
             processed = true;
         } catch (Exception e) {
@@ -289,7 +293,7 @@ public class OpdTechnicianChargeReportController implements Serializable {
         jpql += "AND b.createdAt BETWEEN :fromDate AND :toDate "
                 + "ORDER BY per.name, st.id, b.createdAt, b.id";
 
-        List<OpdTechnicianChargeRowDTO> result = (List<OpdTechnicianChargeRowDTO>) billFacade.findLightsByJpqlWithoutCache(jpql, params, TemporalType.TIMESTAMP);
+        List<OpdTechnicianChargeRowDTO> result = (List<OpdTechnicianChargeRowDTO>) billFacade.findLightsByJpqlStrict(jpql, params, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
         return result != null ? result : new ArrayList<>();
     }
 
