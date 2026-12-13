@@ -3298,11 +3298,11 @@ public class BillService {
         }
 
         // Bills with Multiple Payment Methods: split each item net over the payment rows.
-        String mpmJpql = "select b.id, bb.id, bi.item.id, sum(bi.netValue)"
-                + " from BillItem bi join bi.bill b left join b.backwardReferenceBill bb"
+        String mpmJpql = "select b.id, bb.id, bi.item.id, sum(bi.netValue), fb.id"
+                + " from BillItem bi join bi.bill b left join b.backwardReferenceBill bb left join b.forwardReferenceBill fb"
                 + filters
                 + " and b.paymentMethod = :mpm"
-                + " group by b.id, bb.id, bi.item.id";
+                + " group by b.id, bb.id, bi.item.id, fb.id";
         List<Object[]> mpmRows = billItemFacade.findObjectArrayByJpql(mpmJpql, singleParams, TemporalType.TIMESTAMP);
         if (mpmRows != null && !mpmRows.isEmpty()) {
             Set<Long> paymentBillIds = new HashSet<>();
@@ -3310,6 +3310,9 @@ public class BillService {
                 paymentBillIds.add((Long) r[0]);
                 if (r[1] != null) {
                     paymentBillIds.add((Long) r[1]);
+                }
+                if (r[4] != null) {
+                    paymentBillIds.add((Long) r[4]);
                 }
             }
             // billId -> payment method -> sum of payments
@@ -3336,10 +3339,15 @@ public class BillService {
                     continue;
                 }
                 double itemNet = r[3] == null ? 0.0 : ((Number) r[3]).doubleValue();
-                // Payments are on the bill itself, or on its batch bill.
+                // Payments are on the bill itself, or on its batch bill (backward reference),
+                // or, for a bill cancelled with its whole batch, on the cancellation batch
+                // bill (forward reference; billedBill points to the same bill).
                 Map<PaymentMethod, Double> pays = paymentsByBill.get((Long) r[0]);
                 if ((pays == null || pays.isEmpty()) && r[1] != null) {
                     pays = paymentsByBill.get((Long) r[1]);
+                }
+                if ((pays == null || pays.isEmpty()) && r[4] != null) {
+                    pays = paymentsByBill.get((Long) r[4]);
                 }
                 double payTotal = 0.0;
                 if (pays != null) {
