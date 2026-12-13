@@ -167,7 +167,7 @@ class ConfigMigrationDataFixGuardTest {
             d.webUserController = privileges(Set.of());
             d.retireAllMembershipData();
             assertEquals(1, ctx.messages.size());
-            assertEquals(REFUSAL, ctx.messages.get(0));
+            assertEquals("Only an administrator can do this.", ctx.messages.get(0));
         } finally {
             ctx.uninstall();
         }
