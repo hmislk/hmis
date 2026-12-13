@@ -103,6 +103,9 @@
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFIvePaperCustom3',true)}">
                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                     </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
+                                    </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFivePrintedPaper',true)}">
                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                     </h:panelGroup>
@@ -174,6 +177,9 @@
                                                      <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
+                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
@@ -247,6 +253,9 @@
                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
+                                                    </h:panelGroup>
+                                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
@@ -322,6 +331,9 @@
                                                      <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
+                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
@@ -1306,6 +1318,9 @@
                                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                                     </h:panelGroup>
+                                                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                                    </h:panelGroup>
                                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                                     </h:panelGroup>
@@ -1392,6 +1407,9 @@
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFIvePaperCustom3',true)}">
                                                 <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFiveCustom5',false)}">
+                                                <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFivePrintedPaper',true)}">
                                                 <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
@@ -1519,7 +1537,12 @@
                                     </p:commandButton>
                                 </div>
                                 <h:panelGroup id="gpSettleRefundBillPreview">
-                                    <ez:five_five_paper_without_headings_channel_RefundBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}"/>
+                                    <h:panelGroup rendered="#{!configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Refund Bill is FiveFiveCustom5',false)}">
+                                        <ez:five_five_paper_without_headings_channel_RefundBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}"/>
+                                    </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Refund Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" ref="true"/>
+                                    </h:panelGroup>
                                 </h:panelGroup>
                             </h:panelGroup>
 

@@ -419,7 +419,7 @@ def check_base(base):
 def check_pr_merge(rest, env, cwd, repo=None):
     with_val = {"-R", "--repo", "-b", "--body", "-t", "--subject", "-F", "--body-file", "-A",
                 "--author-email", "--match-head-commit"}
-    pr, i = None, 0
+    pr, i, match = None, 0, None
     if any(a in ("--admin", "--auto") or a.startswith(("--admin=", "--auto=")) for a in rest):
         raise Deny(MSG_FORM)
     while i < len(rest):
@@ -432,6 +432,12 @@ def check_pr_merge(rest, env, cwd, repo=None):
             i += 1
         elif a.startswith("-R") and len(a) > 2:
             repo = a[2:]
+            i += 1
+        elif a == "--match-head-commit" and i + 1 < len(rest):
+            match = rest[i + 1]
+            i += 2
+        elif a.startswith("--match-head-commit="):
+            match = a.split("=", 1)[1]
             i += 1
         elif a in with_val:
             i += 2
@@ -456,7 +462,9 @@ def check_pr_merge(rest, env, cwd, repo=None):
     base = data["baseRefName"]
     check_base(base)
     if re.sub(r"^refs/heads/", "", base.strip()).lower() == "development":
+        check_match(data, match)
         check_rev(data)
+        check_cr(data, repo, env, cwd)
 
 
 # A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
@@ -468,6 +476,15 @@ REV_OK = re.compile(r"^[ \t>*_`]*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–
 REV_CHG = re.compile(r"^[ \t>*_`]*REV CHG\b", re.M)
 MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
                 "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
+
+
+TRUSTED_ASSOC = ("OWNER", "MEMBER", "COLLABORATOR")
+
+
+def trusted(item):
+    """True when the comment or review author is an owner, member or collaborator.
+    The repo is public, so anyone can comment; a missing authorAssociation is untrusted."""
+    return isinstance(item, dict) and item.get("authorAssociation") in TRUSTED_ASSOC
 
 
 def rev_events(data):
@@ -484,7 +501,8 @@ def rev_events(data):
             body, when = it.get("body") or "", it.get(tkey) or ""
             if not isinstance(body, str) or not isinstance(when, str):
                 raise Deny(MSG_REV_READ)
-            oks = [m.group(1).lower() for m in REV_OK.finditer(body)]
+            # REV OK counts only from a trusted author; REV CHG counts from anyone (fail-safe).
+            oks = [m.group(1).lower() for m in REV_OK.finditer(body)] if trusted(it) else []
             chg = bool(REV_CHG.search(body))
             # A REV line without a time cannot be ordered, so it cannot be trusted.
             if (oks or chg) and not when:
@@ -515,6 +533,46 @@ def check_rev(data):
         raise Deny("session-guard hook: merge gate: a `REV CHG` line is newer than the last "
                    "`REV OK %s` on the head, so the development merge is refused. "
                    "Get a new REV OK on the head after the changes." % short)
+
+
+CR_SKIPPED = re.compile(r"^[ \t>*_`]*CR skipped:", re.M)
+MSG_CR = ("session-guard hook: merge gate: CodeRabbit has not completed a review of the head commit "
+          "(or record 'CR skipped: <reason>'), so the development merge is refused.")
+
+
+MSG_MATCH = ("session-guard hook: merge gate: pass --match-head-commit with the PR head sha, "
+             "so the development merge is refused.")
+
+
+def check_match(data, match):
+    """--match-head-commit must be the head sha: the full sha, or 7+ hex characters it starts with."""
+    head = data.get("headRefOid")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        raise Deny(MSG_REV_READ)
+    if not match or not re.fullmatch(r"[0-9a-fA-F]{7,40}", match) or not head.lower().startswith(match.lower()):
+        raise Deny(MSG_MATCH)
+
+
+def check_cr(data, repo, env, cwd):
+    """Merge gate for development: CodeRabbit status 'Review completed' on the head, or a 'CR skipped:' line."""
+    for key in ("comments", "reviews"):
+        for it in data.get(key) or []:
+            body = it.get("body") if isinstance(it, dict) else None
+            if trusted(it) and isinstance(body, str) and CR_SKIPPED.search(body):
+                return
+    head = data["headRefOid"].lower()
+    raw = run_gh(["api", "repos/%s/commits/%s/status" % (repo or "{owner}/{repo}", head)], env, cwd)
+    try:
+        st = json.loads(raw) if raw else None
+    except ValueError:
+        st = None
+    items = st.get("statuses") if isinstance(st, dict) else None
+    if not isinstance(items, list):
+        raise Deny(MSG_CR)
+    cr = [x for x in items if isinstance(x, dict) and isinstance(x.get("context"), str)
+          and "coderabbit" in x["context"].lower()]
+    if not cr or not all(x.get("state") == "success" and x.get("description") == "Review completed" for x in cr):
+        raise Deny(MSG_CR)
 
 
 def api_field(rest, name):
