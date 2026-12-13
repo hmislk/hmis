@@ -12,8 +12,9 @@
         <ui:composition template="/dataAdmin/admin_data_administration.xhtml">
             <ui:define name="subcontent">
                 <h:form id="archiveForm" rendered="#{webUserController.hasPrivilege('ArchiveOldStockHistory')}">
-                    <p:poll interval="3" update="@form" globalStatus="false"
-                            active="#{stockHistoryArchivalController.tracker.running}" />
+                    <p:poll interval="3" update="statusPanel previewBtn runBtn" process="@this" globalStatus="false"
+                            autoStart="#{stockHistoryArchivalController.statusPollActive}"
+                            stop="#{not stockHistoryArchivalController.statusPollActive}" />
 
                     <p:panel>
                         <f:facet name="header">
@@ -33,7 +34,7 @@
                                                            inputStyleClass="w-100" style="flex:1" />
                                             <p:commandButton value="Apply" icon="fa fa-sync" class="ui-button-secondary mx-1"
                                                              action="#{stockHistoryArchivalController.recalculateCutoff}"
-                                                             update="cutoff messages" process="@form"
+                                                             update="cutoff messages" process="@this retDays"
                                                              title="Recalculate cutoff date from retention days" />
                                         </h:panelGroup>
 
@@ -53,26 +54,27 @@
                                                        class="w-100" />
 
                                         <p:outputLabel for="dry" value="Dry Run (count only, do not move rows)" />
-                                        <p:selectBooleanCheckbox id="dry" value="#{stockHistoryArchivalController.dryRun}" />
+                                        <p:selectBooleanCheckbox id="dry" value="#{stockHistoryArchivalController.dryRun}" title="Tick to count rows only; untick to move rows to the archive" />
                                     </p:panelGrid>
 
                                     <f:facet name="footer">
-                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search"
+                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
                                                          class="ui-button-info m-1"
                                                          action="#{stockHistoryArchivalController.preview}"
                                                          update="archiveForm"
                                                          disabled="#{stockHistoryArchivalController.tracker.running}" />
-                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play"
+                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
                                                          class="ui-button-success m-1"
                                                          action="#{stockHistoryArchivalController.run}"
                                                          update="archiveForm"
-                                                         disabled="#{stockHistoryArchivalController.tracker.running}"
-                                                         onclick="if(#{stockHistoryArchivalController.tracker.running}) return false; return confirm('Run archive now? Non-dry-run moves rows out of STOCKHISTORY.');" />
+                                                         disabled="#{stockHistoryArchivalController.statusPollActive}"
+                                                         onclick="if(#{stockHistoryArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves rows out of STOCKHISTORY.');" />
                                     </f:facet>
                                 </p:panel>
                             </div>
 
                             <div class="col-md-5">
+                                <h:panelGroup id="statusPanel" layout="block">
                                 <p:panel header="Archival in Progress"
                                          rendered="#{stockHistoryArchivalController.tracker.running}">
                                     <p:progressBar value="#{stockHistoryArchivalController.tracker.progressPercent}"
@@ -127,6 +129,7 @@
                                          rendered="#{stockHistoryArchivalController.candidateCount ne null and stockHistoryArchivalController.lastResult eq null}">
                                     <h:outputText value="#{stockHistoryArchivalController.candidateCount} row(s) eligible for archival" />
                                 </p:panel>
+                                </h:panelGroup>
                             </div>
                         </div>
                     </p:panel>
