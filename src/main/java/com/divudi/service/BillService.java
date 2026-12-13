@@ -3438,14 +3438,15 @@ public class BillService {
         Map<String, Object> mainParams = new HashMap<>(params);
         mainParams.put("cancel", BillClassType.CancelledBill);
         mainParams.put("refund", BillClassType.RefundBill);
-        String mainJpql = "select cr.id, bi.item.category.id, coalesce(bi.item.category.name, 'No Category'),"
-                + " bi.item.id, coalesce(bi.item.name, 'No Item'),"
+        String mainJpql = "select cr.id, cg.id, coalesce(cg.name, 'No Category'),"
+                + " it.id, coalesce(it.name, 'No Item'),"
                 + " sum(case when b.billClassType in (:cancel, :refund) then -1 else 1 end),"
                 + " sum(bi.hospitalFee), sum(bi.staffFee), sum(bi.grossValue), sum(bi.discount), sum(bi.netValue)"
                 + " from BillItem bi join bi.bill b left join b.creater cr"
+                + " left join bi.item it left join it.category cg"
                 + filters
-                + " group by cr.id, bi.item.category.id, bi.item.category.name, bi.item.id, bi.item.name"
-                + " order by bi.item.category.name, bi.item.name";
+                + " group by cr.id, cg.id, cg.name, it.id, it.name"
+                + " order by cg.name, it.name";
         List<Object[]> mainRows = billItemFacade.findObjectArrayByJpql(mainJpql, mainParams, TemporalType.TIMESTAMP);
         if (mainRows == null || mainRows.isEmpty()) {
             return new ArrayList<>();
@@ -3659,10 +3660,10 @@ public class BillService {
 
         // Step 1: Main aggregation query per item (no staff join to avoid fan-out / EclipseLink WITH clause incompatibility)
         String jpql = "select new com.divudi.core.data.dto.OpdSaleSummaryDTO("
-                + " bi.item.category.id," // Category ID for navigation
-                + " coalesce(bi.item.category.name, 'No Category')," // Category name for display
-                + " bi.item.id," // Item ID for navigation
-                + " coalesce(bi.item.name, 'No Item')," // Item name for display
+                + " cg.id," // Category ID for navigation
+                + " coalesce(cg.name, 'No Category')," // Category name for display (explicit left joins keep items without a category)
+                + " it.id," // Item ID for navigation
+                + " coalesce(it.name, 'No Item')," // Item name for display
                 + " sum(case when b.billClassType in (:cancel, :refund) then -1 else 1 end)," // Count (no stored sign)
                 // Fee/value columns are ALREADY stored negative on cancellation/refund bill
                 // items, so they are summed as-is. Negating them here would double-negate and
@@ -3673,7 +3674,7 @@ public class BillService {
                 + " sum(bi.discount),"
                 + " sum(bi.netValue)"
                 + ") "
-                + " from BillItem bi join bi.bill b "
+                + " from BillItem bi join bi.bill b left join bi.item it left join it.category cg "
                 + " where b.retired=:ret "
                 + " and b.billTypeAtomic in :bts "
                 + " and b.createdAt between :fd and :td ";
@@ -3708,8 +3709,8 @@ public class BillService {
         }
 
         // Group by IDs and names for proper aggregation with navigation support
-        jpql += " group by bi.item.category.id, bi.item.category.name, bi.item.id, bi.item.name"
-                + " order by bi.item.category.name, bi.item.name";
+        jpql += " group by cg.id, cg.name, it.id, it.name"
+                + " order by cg.name, it.name";
 
         List<OpdSaleSummaryDTO> dtos = (List<OpdSaleSummaryDTO>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
 
