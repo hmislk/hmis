@@ -231,7 +231,12 @@ public class InwardRefundController implements Serializable {
     @EJB
     private CashTransactionBean cashTransactionBean;
 
-    public void pay() {
+    public synchronized void pay() {
+        if (getCurrent() != null && getCurrent().getId() != null) {
+            // Already saved: refuse a repeated save of the same bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         if (errorCheck()) {
             return;
         }

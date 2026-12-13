@@ -2659,6 +2659,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                 ? originalBill.getPaymentMethod()
                 : getCurrent().getPaymentMethod();
         PaymentMethodData conversionPaymentMethodData = buildPaymentMethodDataFromOriginalPayment(originalBill, appointmentPaymentMethod, amount);
+        // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+        getInwardDepositController().makeNull();
         if (conversionPaymentMethodData != null) {
             getInwardDepositController().setPaymentMethodData(conversionPaymentMethodData);
         }
@@ -2667,7 +2669,14 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         getInwardDepositController().getCurrent().setPatientEncounter(current);
         getInwardDepositController().getCurrent().setTotal(amount);
         getInwardDepositController().pay();
-        lastConversionDepositBillId = getInwardDepositController().getCurrent().getId();
+        Long savedDepositBillId = getInwardDepositController().getCurrent().getId();
+        if (savedDepositBillId == null) {
+            getInwardDepositController().makeNull();
+            pendingAppointmentConversion = null;
+            JsfUtil.addErrorMessage("The inward deposit was not saved. The appointment deposit was not converted. Please check the appointment bill and the admission before trying again.");
+            return;
+        }
+        lastConversionDepositBillId = savedDepositBillId;
         getInwardDepositController().makeNull();
 
         pendingAppointmentConversion = null;

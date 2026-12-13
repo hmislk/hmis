@@ -604,7 +604,12 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
         return false;
     }
 
-    public void pay() {
+    public synchronized void pay() {
+        if (getCurrent() != null && getCurrent().getId() != null) {
+            // Already saved: refuse a repeated save of the same bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         if (errorCheck()) {
             return;
         }
@@ -789,7 +794,12 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
      * {@link #getCurrent()}, since the refund bill being created is a
      * distinct entity from the (already saved) payment bill it refunds.
      */
-    public void refundPostFinalPayment() {
+    public synchronized void refundPostFinalPayment() {
+        if (refundCurrent != null && refundCurrent.getId() != null) {
+            // Already saved: refuse a repeated save of the same refund bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         if (errorCheckForRefund()) {
             return;
         }
