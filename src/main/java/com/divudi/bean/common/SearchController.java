@@ -10744,6 +10744,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToOptimizedItemizedSaleSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/opd/analytics/itemized_sale_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -10760,6 +10762,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToCombinedItemizedServiceSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/inward/inward_itemized_service_summary_dto.xhtml?faces-redirect=true";
     }
 
