@@ -59,6 +59,27 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
      * Must NOT be called inside an active JTA transaction; the
      * NOT_SUPPORTED attribute suspends any surrounding transaction.
      */
+    /**
+     * True when the table already has a primary key (one query on INFORMATION_SCHEMA).
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public boolean tableHasPrimaryKey(String tableName) throws Exception {
+        Connection conn = getRawJdbcConnection();
+        try {
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS "
+                    + "WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = UPPER(?) "
+                    + "AND CONSTRAINT_TYPE = 'PRIMARY KEY'")) {
+                ps.setString(1, tableName);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() && rs.getLong(1) > 0;
+                }
+            }
+        } finally {
+            conn.close();
+        }
+    }
+
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void executeDdlNative(String sql) throws Exception {
         if (sql == null || sql.trim().isEmpty()) {
@@ -95,7 +116,19 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
             return skipMessages;
         }
         Connection conn = getRawJdbcConnection();
+        String savedSqlMode = null;
         try {
+            try (Statement modeStmt = conn.createStatement();
+                    java.sql.ResultSet rs = modeStmt.executeQuery("SELECT @@SESSION.sql_mode")) {
+                if (rs.next()) {
+                    savedSqlMode = rs.getString(1);
+                }
+            } catch (Exception e) {
+                throw new SQLException("Could not read the session sql_mode; no migration statement was run", e);
+            }
+            if (savedSqlMode == null) {
+                throw new SQLException("Could not read the session sql_mode; no migration statement was run");
+            }
             conn.setAutoCommit(true);
             try (Statement stmt = conn.createStatement()) {
                 for (String sql : sqlStatements) {
@@ -115,6 +148,16 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
                 }
             }
         } finally {
+            // A script may change the session sql_mode and fail before it restores it.
+            // Put the saved mode back so the pooled connection is not left loosened.
+            if (savedSqlMode != null) {
+                try (java.sql.PreparedStatement ps = conn.prepareStatement("SET SESSION sql_mode = ?")) {
+                    ps.setString(1, savedSqlMode);
+                    ps.execute();
+                } catch (Exception e) {
+                    LOGGER.log(java.util.logging.Level.WARNING, "Could not restore session sql_mode", e);
+                }
+            }
             // Restore autoCommit=false before returning connection to Payara's JTA pool.
             try { conn.setAutoCommit(false); } catch (Exception ignored) { }
             conn.close();
@@ -183,15 +226,23 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
     }
 
     /**
-     * Scan every table in the current schema for a BIGINT column named ID that
-     * lacks AUTO_INCREMENT and apply it.  Runs outside JTA so DDL implicit
-     * COMMITs cannot desync the transaction manager.
+     * Scan every table in the current schema for a BIGINT ID primary key that
+     * lacks AUTO_INCREMENT and apply it, preserving each column's exact type.
+     * Runs outside JTA so DDL implicit COMMITs cannot desync the transaction
+     * manager. Relaxes sql_mode for the duration of the rebuild so a table
+     * whose OTHER columns carry legacy invalid defaults (e.g. TIMESTAMP
+     * DEFAULT '0000-00-00 00:00:00') does not fail with error 1067 when
+     * MODIFY COLUMN re-validates every column.
      *
-     * Safe to call at every startup: tables that already have AUTO_INCREMENT are
-     * skipped by the information_schema query.  FK checks are disabled for the
-     * duration so child-table ALTER statements do not fail.
+     * Safe to call at every startup: tables that already have AUTO_INCREMENT
+     * are skipped by the information_schema query. FK checks are disabled for
+     * the duration so child-table ALTER statements do not fail.
      *
      * @return list of table names that were altered (empty when nothing needed)
+     * @throws Exception (specifically SQLException) if any detected table still
+     *         lacks AUTO_INCREMENT after the fix loop (e.g. lock timeout or
+     *         missing privilege) — callers must not treat a silent partial
+     *         failure as success.
      */
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public List<String> applyAutoIncrementToAllEntityTables() throws Exception {
@@ -199,31 +250,44 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
         Connection conn = getRawJdbcConnection();
         try {
             conn.setAutoCommit(true);
-            // Find all BIGINT ID columns that do NOT yet have auto_increment
-            String query = "SELECT TABLE_NAME FROM information_schema.COLUMNS "
+            String detectQuery = "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS "
                     + "WHERE TABLE_SCHEMA = DATABASE() "
-                    + "AND COLUMN_NAME = 'ID' "
+                    + "AND UPPER(COLUMN_NAME) = 'ID' "
+                    + "AND COLUMN_KEY = 'PRI' "
                     + "AND DATA_TYPE = 'bigint' "
                     + "AND EXTRA NOT LIKE '%auto_increment%' "
                     + "ORDER BY TABLE_NAME";
-            List<String> tables = new ArrayList<>();
-            try (PreparedStatement ps = conn.prepareStatement(query);
+
+            List<String[]> rows = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(detectQuery);
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    tables.add(rs.getString(1));
+                    rows.add(new String[]{rs.getString(1), rs.getString(2), rs.getString(3)});
                 }
             }
-            if (tables.isEmpty()) {
+            if (rows.isEmpty()) {
                 return altered;
             }
-            // Disable FK checks so child-table ALTERs succeed
+
+            String originalSqlMode;
+            try (Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT @@SESSION.sql_mode")) {
+                originalSqlMode = rs.next() ? rs.getString(1) : "";
+            }
+            try (Statement relaxMode = conn.createStatement()) {
+                relaxMode.execute("SET SESSION sql_mode = ''");
+            }
             try (Statement fkOff = conn.createStatement()) {
                 fkOff.execute("SET FOREIGN_KEY_CHECKS=0");
             }
             try {
-                for (String tableName : tables) {
+                for (String[] row : rows) {
+                    String tableName = row[0];
+                    String columnName = row[1];
+                    String columnType = row[2];
                     try (Statement stmt = conn.createStatement()) {
-                        stmt.execute("ALTER TABLE `" + tableName + "` MODIFY COLUMN ID BIGINT NOT NULL AUTO_INCREMENT");
+                        stmt.execute("ALTER TABLE `" + tableName + "` MODIFY COLUMN `" + columnName
+                                + "` " + columnType + " NOT NULL AUTO_INCREMENT");
                         altered.add(tableName);
                         LOGGER.info("AutoIncrement: applied to table `" + tableName + "`");
                     } catch (Exception e) {
@@ -234,6 +298,21 @@ public class DatabaseMigrationFacade extends AbstractFacade<DatabaseMigration> {
                 try (Statement fkOn = conn.createStatement()) {
                     fkOn.execute("SET FOREIGN_KEY_CHECKS=1");
                 }
+                try (PreparedStatement restoreMode = conn.prepareStatement("SET SESSION sql_mode = ?")) {
+                    restoreMode.setString(1, originalSqlMode);
+                    restoreMode.execute();
+                }
+            }
+
+            List<String> remaining = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(detectQuery);
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    remaining.add(rs.getString(1));
+                }
+            }
+            if (!remaining.isEmpty()) {
+                throw new java.sql.SQLException("AUTO_INCREMENT could not be applied to: " + String.join(", ", remaining));
             }
         } finally {
             // Restore autoCommit=false before returning connection to Payara's JTA pool.
