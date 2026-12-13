@@ -108,7 +108,7 @@
                                             <p:column headerText="BillItem ID" width="8em" class="text-end">
                                                 <h:outputText value="#{r.billItemId}"/>
                                             </p:column>
-                                            <p:column headerText="Code" width="8em">
+                                            <p:column headerText="Code" width="8em" exportValue="#{pharmacyStockTakeController.asExcelText(r.code)}">
                                                 <h:outputText value="#{r.code}"/>
                                             </p:column>
                                             <p:column headerText="Category" sortBy="#{r.category}" filterBy="#{r.category}" filterMatchMode="contains" width="8em">

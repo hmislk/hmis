@@ -150,7 +150,7 @@
                                             <p:column headerText="Sheet Row" style="width: 80px; text-align:right;">
                                                 <h:outputText value="#{ur.rowNo}"/>
                                             </p:column>
-                                            <p:column headerText="Code" style="min-width: 110px;">
+                                            <p:column headerText="Code" style="min-width: 110px;" exportValue="#{pharmacyStockTakeController.asExcelText(ur.code)}">
                                                 <h:outputText value="#{ur.code}"/>
                                             </p:column>
                                             <p:column headerText="Name" style="min-width: 200px;">
