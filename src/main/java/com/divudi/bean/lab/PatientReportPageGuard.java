@@ -18,7 +18,8 @@ import javax.faces.event.PhaseListener;
  * save Y. The report pages post the id of the report they show in the
  * {@link #PARAM} field. Before JSF applies any posted value, this listener
  * compares that id with the session report. On a mismatch it applies and
- * saves nothing and reloads the page, which then shows the session report.
+ * saves nothing and reloads the report page that fits the session report
+ * (the bypass page only for a bypass-sample-workflow test).
  * <p>
  * A post without the field (for example a form in the page template) is not
  * checked.
@@ -34,6 +35,9 @@ public class PatientReportPageGuard implements PhaseListener {
      * page showed when it was rendered.
      */
     public static final String PARAM = "patientReportPageId";
+
+    static final String NORMAL_REPORT_VIEW = "/lab/patient_report.xhtml";
+    static final String BYPASS_REPORT_VIEW = "/lab/patient_report_without_sample_sending_process.xhtml";
 
     @Override
     public void beforePhase(PhaseEvent event) {
@@ -56,6 +60,7 @@ public class PatientReportPageGuard implements PhaseListener {
                 + "The page now shows the last report you opened. Check the patient name before you continue.");
         ec.getFlash().setKeepMessages(true);
         String viewId = context.getViewRoot() == null ? null : context.getViewRoot().getViewId();
+        viewId = reportViewIdFor(controller, viewId);
         if (viewId == null) {
             context.renderResponse();
             return;
@@ -69,6 +74,21 @@ public class PatientReportPageGuard implements PhaseListener {
             // Still skip applying values and the action.
             context.renderResponse();
         }
+    }
+
+    /**
+     * The lab report page that fits the session report. A normal test must
+     * not reload on the bypass page, which is only for tests marked "bypass
+     * sample workflow". Any other view is kept as it is.
+     */
+    static String reportViewIdFor(PatientReportController controller, String viewId) {
+        if (viewId == null) {
+            return null;
+        }
+        if (!NORMAL_REPORT_VIEW.equals(viewId) && !BYPASS_REPORT_VIEW.equals(viewId)) {
+            return viewId;
+        }
+        return controller.isCurrentReportBypassSampleWorkflow() ? BYPASS_REPORT_VIEW : NORMAL_REPORT_VIEW;
     }
 
     @Override
