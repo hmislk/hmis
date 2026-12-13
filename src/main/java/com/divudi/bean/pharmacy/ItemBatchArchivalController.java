@@ -49,6 +49,9 @@ public class ItemBatchArchivalController implements Serializable {
     private int batchSize;
     private int maxBatches;
     private boolean dryRun = true;
+    // Set when a live run is sent to the async service; keeps the status poll on until the tracker shows it.
+    private Date liveRunRequestedAt;
+    private static final long STATUS_POLL_GRACE_MILLIS = 5L * 60L * 1000L;
     private Long candidateCount;
 
     public String navigateToArchiveItemBatch() {
@@ -141,6 +144,7 @@ public class ItemBatchArchivalController implements Serializable {
                 JsfUtil.addSuccessMessage("Dry run: " + result.getCandidateCount()
                         + " ItemBatch row(s) would be archived");
             } else {
+                liveRunRequestedAt = new Date();
                 archivalService.archiveAsync(cutoffDate, batchSize, maxBatches);
             }
         } catch (Exception ex) {
@@ -180,6 +184,28 @@ public class ItemBatchArchivalController implements Serializable {
 
     public boolean isDryRun() { return dryRun; }
     public void setDryRun(boolean dryRun) { this.dryRun = dryRun; }
+
+    /**
+     * True while the page status poll must run: an archive is running, or a live
+     * run was just requested and the async service has not started it yet.
+     */
+    public boolean isStatusPollActive() {
+        if (tracker.isRunning()) {
+            return true;
+        }
+        if (liveRunRequestedAt == null) {
+            return false;
+        }
+        ArchiveResult last = tracker.getLastResult();
+        boolean finished = last != null && last.getEndedAt() != null
+                && !last.getEndedAt().before(liveRunRequestedAt);
+        boolean expired = System.currentTimeMillis() - liveRunRequestedAt.getTime() > STATUS_POLL_GRACE_MILLIS;
+        if (finished || expired) {
+            liveRunRequestedAt = null;
+            return false;
+        }
+        return true;
+    }
 
     public ArchiveResult getLastResult() { return tracker.getLastResult(); }
     public ItemBatchArchivalTracker getTracker() { return tracker; }
