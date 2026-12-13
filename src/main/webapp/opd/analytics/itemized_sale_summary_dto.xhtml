@@ -247,6 +247,71 @@
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                     </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Cash" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCashTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.cashAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Card" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCardTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.cardAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Credit" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCreditTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.creditAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Other Payments" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryOtherTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.otherAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Total Amount" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryPaymentGrandTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.totalAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
                                 </p:dataTable>
 
                                                   
