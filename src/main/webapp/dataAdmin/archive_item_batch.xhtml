@@ -56,8 +56,8 @@
                                                          class="ui-button-success m-1"
                                                          action="#{itemBatchArchivalController.run}"
                                                          update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.tracker.running}"
-                                                         onclick="if(#{itemBatchArchivalController.tracker.running}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                                         disabled="#{itemBatchArchivalController.statusPollActive}"
+                                                         onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
                                     </f:facet>
                                 </p:panel>
 

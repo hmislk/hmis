@@ -132,7 +132,8 @@ public class ItemBatchArchivalController implements Serializable {
         if (!validateInputs()) {
             return;
         }
-        if (tracker.isRunning()) {
+        // Also covers the gap after a live Run, before the async service starts the tracker.
+        if (isStatusPollActive()) {
             JsfUtil.addErrorMessage("Archival is already in progress.");
             return;
         }

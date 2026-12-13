@@ -67,8 +67,8 @@
                                                          class="ui-button-success m-1"
                                                          action="#{stockHistoryArchivalController.run}"
                                                          update="archiveForm"
-                                                         disabled="#{stockHistoryArchivalController.tracker.running}"
-                                                         onclick="if(#{stockHistoryArchivalController.tracker.running}) return false; return confirm('Run archive now? Non-dry-run moves rows out of STOCKHISTORY.');" />
+                                                         disabled="#{stockHistoryArchivalController.statusPollActive}"
+                                                         onclick="if(#{stockHistoryArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves rows out of STOCKHISTORY.');" />
                                     </f:facet>
                                 </p:panel>
                             </div>
