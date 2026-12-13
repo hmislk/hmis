@@ -206,6 +206,8 @@ public class LabBillWiseIncomeReportController implements Serializable {
         private double gross;
         private double discount;
         private double net;
+        private double refundedGross;
+        private double refundedDiscount;
         private double refundedNet;
         private long refundedCount;
 
@@ -219,9 +221,27 @@ public class LabBillWiseIncomeReportController implements Serializable {
             discount += row.getDiscountValue();
             net += row.getNet();
             if (row.isItemRefunded()) {
+                refundedGross += row.getGross();
+                refundedDiscount += row.getDiscountValue();
                 refundedNet += row.getNet();
                 refundedCount++;
             }
+        }
+
+        /**
+         * Bill TOTAL row values: 0 for a cancelled bill, and refunded tests
+         * left out for other bills.
+         */
+        public double getIncomeGross() {
+            return isCancelled() ? 0.0 : gross - refundedGross;
+        }
+
+        public double getIncomeDiscount() {
+            return isCancelled() ? 0.0 : discount - refundedDiscount;
+        }
+
+        public double getIncomeNet() {
+            return isCancelled() ? 0.0 : net - refundedNet;
         }
 
         public long getRefundedCount() {
