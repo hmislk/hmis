@@ -411,8 +411,11 @@
         }
     }
 
-    // Stop input in a blocked tab before page handlers see it.
-    ['keydown', 'keypress', 'click', 'mousedown', 'submit'].forEach(function (type) {
+    // Stop input in a blocked tab before page handlers see it. "change" stops
+    // a file that the user picks in a file dialog that opened before the tab
+    // was blocked: the auto upload of p:fileUpload starts on "change" and
+    // does not go through PrimeFaces.ajax.Request.send.
+    ['keydown', 'keypress', 'click', 'mousedown', 'submit', 'change'].forEach(function (type) {
         window.addEventListener(type, blockWhenLocked, true);
     });
 
