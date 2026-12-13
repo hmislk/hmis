@@ -298,4 +298,41 @@ public class OpdSaleSummaryDTO implements Serializable {
     private static double nz(Double d) {
         return d == null ? 0.0 : d;
     }
+
+    // User-wise itemized sales summary (issue #26815). The user who created the bill, and a row
+    // kind: ITEM (normal row), USER_SUBTOTAL (subtotal of one user) or GRAND_TOTAL.
+    public static final String ROW_ITEM = "ITEM";
+    public static final String ROW_USER_SUBTOTAL = "USER_SUBTOTAL";
+    public static final String ROW_GRAND_TOTAL = "GRAND_TOTAL";
+    private Long userId;
+    private String userName;
+    private String rowType = ROW_ITEM;
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getUserName() {
+        return userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
+
+    public String getRowType() {
+        return rowType;
+    }
+
+    public void setRowType(String rowType) {
+        this.rowType = rowType;
+    }
+
+    public boolean isTotalRow() {
+        return !ROW_ITEM.equals(rowType);
+    }
 }
