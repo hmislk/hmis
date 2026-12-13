@@ -6149,7 +6149,8 @@ public class ChannelReportController implements Serializable {
 
     // Excel Export: Channel Summary Collection Report
     public StreamedContent getChannelSummaryCollectionReportAsExcel() {
-        if (bookingsByShiftDto == null || bookingsByShiftDto.getIncomeDtos() == null || bookingsByShiftDto.getIncomeDtos().isEmpty()) {
+        // A shift with only doctor voucher payments can also be exported (#26849)
+        if (bookingsByShiftDto == null || bookingsByShiftDto.isEmpty()) {
             JsfUtil.addErrorMessage("Please generate the Summary Collection report before exporting.");
             return null;
         }
