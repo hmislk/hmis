@@ -2059,11 +2059,16 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             PaymentMethod appointmentPaymentMethod = getAppointmentBill().getPaymentMethod() != null
                     ? getAppointmentBill().getPaymentMethod()
                     : getCurrent().getPaymentMethod();
+            // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+            getInwardPaymentController().makeNull();
             getInwardPaymentController().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
             getInwardPaymentController().getCurrent().setTotal(appointmentFee);
             getInwardPaymentController().pay();
+            if (getInwardPaymentController().getCurrent().getId() == null) {
+                JsfUtil.addErrorMessage("The inward deposit was not saved. Please check the appointment bill and the admission.");
+            }
             getInwardPaymentController().makeNull();
         }
 
@@ -2144,11 +2149,16 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             PaymentMethod appointmentPaymentMethod = getAppointmentBill().getPaymentMethod() != null
                     ? getAppointmentBill().getPaymentMethod()
                     : getCurrent().getPaymentMethod();
+            // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+            getInwardPaymentController().makeNull();
             getInwardPaymentController().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPaymentMethod(appointmentPaymentMethod);
             getInwardPaymentController().getCurrent().setPatientEncounter(current);
             getInwardPaymentController().getCurrent().setTotal(appointmentFee);
             getInwardPaymentController().pay();
+            if (getInwardPaymentController().getCurrent().getId() == null) {
+                JsfUtil.addErrorMessage("The inward deposit was not saved. Please check the appointment bill and the admission.");
+            }
             getInwardPaymentController().makeNull();
         }
 
