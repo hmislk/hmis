@@ -646,11 +646,14 @@ public class InwardBhtChargeAggregationService implements Serializable {
         // Services on InwardBill: the margin and discount saved on the bill lines,
         // as the interim bill reads them. The BillFee rows of these bills are not
         // read, so a bill whose fee rows differ from its lines still counts once.
+        // Only lines with a charge type on the bill line, the lines the gross
+        // charge queries count, so margin is never counted without its gross.
         String serviceJpql = "select enc.id, sum(bi.discount), sum(bi.marginValue)"
                 + " from BillItem bi join bi.bill b join b.patientEncounter enc join bi.item i"
                 + " where bi.retired = false"
                 + " and b.retired = false"
                 + " and b.billType = :btp"
+                + " and bi.inwardChargeType is not null"
                 + " and enc in :encs"
                 + " group by enc.id";
         Map<String, Object> serviceParams = new HashMap<>();
