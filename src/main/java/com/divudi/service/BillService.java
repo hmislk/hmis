@@ -3206,6 +3206,23 @@ public class BillService {
         return (List<PharmacyIncomeBillItemDTO>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
     }
 
+    /**
+     * Bill types counted as OPD sales by the itemized sales summaries (item-wise and user-wise).
+     * A pre-bill sent to the cashier (OPD / package, bill or batch bill "to collect payment at
+     * cashier") is not a sale: when the cashier settles it, a settlement bill ("payment
+     * collection at cashier") is saved with its own copy of the items. The settlement bill is
+     * counted and the pre-bill is not, so a sale counts once and an unpaid pre-bill is not
+     * shown. There is no cancellation type for a pre-bill.
+     */
+    public static List<BillTypeAtomic> opdSaleSummaryBillTypes() {
+        List<BillTypeAtomic> bts = new ArrayList<>(BillTypeAtomic.findByServiceType(ServiceType.OPD));
+        bts.remove(BillTypeAtomic.OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER);
+        bts.remove(BillTypeAtomic.OPD_BATCH_BILL_TO_COLLECT_PAYMENT_AT_CASHIER);
+        bts.remove(BillTypeAtomic.PACKAGE_OPD_BILL_TO_COLLECT_PAYMENT_AT_CASHIER);
+        bts.remove(BillTypeAtomic.PACKAGE_OPD_BATCH_BILL_TO_COLLECT_PAYMENT_AT_CASHIER);
+        return bts;
+    }
+
     public List<OpdSaleSummaryDTO> fetchOpdSaleSummaryDTOs(Date fromDate,
             Date toDate,
             Institution institution,
@@ -3214,7 +3231,7 @@ public class BillService {
             Category category,
             Item item) {
         return fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site, department, category, item,
-                BillTypeAtomic.findByServiceType(ServiceType.OPD));
+                opdSaleSummaryBillTypes());
     }
 
     /**
@@ -3249,7 +3266,7 @@ public class BillService {
             dto.setOtherAmount(0.0);
             byItem.put(dto.getItemId(), dto);
         }
-        List<BillTypeAtomic> bts = BillTypeAtomic.findByServiceType(ServiceType.OPD);
+        List<BillTypeAtomic> bts = opdSaleSummaryBillTypes();
 
         String filters = " where b.retired=:ret"
                 + " and b.billTypeAtomic in :bts"
@@ -3384,7 +3401,7 @@ public class BillService {
             Category category,
             Item item,
             WebUser user) {
-        List<BillTypeAtomic> bts = BillTypeAtomic.findByServiceType(ServiceType.OPD);
+        List<BillTypeAtomic> bts = opdSaleSummaryBillTypes();
         String filters = " where b.retired=:ret"
                 + " and b.billTypeAtomic in :bts"
                 + " and b.createdAt between :fd and :td";
@@ -3468,7 +3485,8 @@ public class BillService {
                     "select u.id, u.name, p.name from WebUser u left join u.webUserPerson p where u.id in :ids",
                     up, TemporalType.TIMESTAMP);
             for (Object[] nr : nameRows) {
-                String n = nr[2] != null ? (String) nr[2] : (String) nr[1];
+                // Person name with the login name, so two users with the same name stay distinct.
+                String n = nr[2] != null ? nr[2] + " (" + nr[1] + ")" : (String) nr[1];
                 userNames.put((Long) nr[0], n);
             }
         }

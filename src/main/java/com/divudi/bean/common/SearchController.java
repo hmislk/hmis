@@ -18217,7 +18217,7 @@ public class SearchController implements Serializable {
     }
 
     public void createItemizedSalesSummaryUserWise() {
-        opdSaleSummaryUserWiseDtos = billService.fetchOpdSaleSummaryUserWise(fromDate, toDate, institution, site,
+        opdSaleSummaryUserWiseDtos = billService.fetchOpdSaleSummaryUserWise(getFromDate(), getToDate(), institution, site,
                 department, category, item, itemizedSalesUser);
     }
 
