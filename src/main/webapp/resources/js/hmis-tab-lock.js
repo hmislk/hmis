@@ -74,6 +74,13 @@
     var warning = null;
     // Ids of the other open tabs that replied to this tab's claim.
     var otherTabs = {};
+    // While "Check again" collects replies: the ids that replied so far.
+    // otherTabs keeps the old ids until the check ends, so the tab stays
+    // blocked during the check.
+    var recheckTabs = null;
+    var recheckTimer = null;
+    // Time for the other tabs to reply. Storage events come in a few ms.
+    var RECHECK_MS = 700;
 
     function firstPart(value) {
         return value ? String(value).split('|')[0] : null;
@@ -93,9 +100,34 @@
         }
     }
 
+    function stopRecheck() {
+        recheckTabs = null;
+        if (recheckTimer) {
+            clearTimeout(recheckTimer);
+            recheckTimer = null;
+        }
+    }
+
     function claim() {
+        stopRecheck();
         otherTabs = {};
         updateWarning();
+        write(KEY, instanceId);
+    }
+
+    // Claim again, but stay blocked until the replies are in. Then only the
+    // tabs that replied count as open.
+    function recheck() {
+        stopRecheck();
+        recheckTabs = {};
+        recheckTimer = setTimeout(function () {
+            var replied = recheckTabs;
+            stopRecheck();
+            if (!locked) {
+                otherTabs = replied;
+                updateWarning();
+            }
+        }, RECHECK_MS);
         write(KEY, instanceId);
     }
 
@@ -262,7 +294,7 @@
                 + '</div></div>';
         el.querySelector('#hmisTabLockCheckAgain').addEventListener('click', function () {
             // Ask again: only the tabs that are open now reply.
-            claim();
+            recheck();
         });
         return el;
     }
@@ -304,6 +336,7 @@
             return;
         }
         locked = true;
+        stopRecheck();
         otherTabs = {};
         updateWarning();
         addStyles();
@@ -388,13 +421,25 @@
             }
         } else if (event.key === REPLY_KEY) {
             if (!locked && firstPart(event.newValue) === instanceId) {
-                otherTabs[secondPart(event.newValue)] = true;
-                updateWarning();
+                var replier = secondPart(event.newValue);
+                if (recheckTabs) {
+                    recheckTabs[replier] = true;
+                } else {
+                    otherTabs[replier] = true;
+                    updateWarning();
+                }
             }
         } else if (event.key === GONE_KEY) {
             var gone = firstPart(event.newValue);
+            if (gone && recheckTabs) {
+                delete recheckTabs[gone];
+            }
             if (gone && otherTabs[gone]) {
                 delete otherTabs[gone];
+                if (recheckTabs && countOtherTabs() === 0) {
+                    // Tabs that replied to the check are still open.
+                    otherTabs = Object.assign({}, recheckTabs);
+                }
                 updateWarning();
             }
         }
