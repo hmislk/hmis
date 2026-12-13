@@ -999,7 +999,7 @@
                                         <!-- One table per payment method section. No paginator: every row must be visible for reconciliation. -->
                                         <ui:repeat value="#{channelReportController.bookingsByShiftDto.sections}" var="section">
                                             <p:dataTable value="#{section.rows}" var="row" rowIndexVar="n"
-                                                         styleClass="mb-3 table-sm"
+                                                         styleClass="mb-3 p-datatable-sm"
                                                          rowKey="#{row.bsId}">
                                                 <f:facet name="header">
                                                     <h:outputText value="#{section.label}"/>
@@ -1119,7 +1119,7 @@
 
                                         <!-- Summary by appointment date -->
                                         <p:dataTable value="#{channelReportController.bookingsByShiftDto.summeryDtos}" var="row" rowIndexVar="n"
-                                                     styleClass="mb-3 table-sm"
+                                                     styleClass="mb-3 p-datatable-sm"
                                                      rowKey="#{row.appoimentDate}"
                                                      rendered="#{channelReportController.bookingsByShiftDto.hasBookings()}">
                                             <f:facet name="header">
@@ -1191,7 +1191,7 @@
 
                                         <!-- Doctor voucher payments and their cancellations made by the cashier in this shift (#26849) -->
                                         <p:dataTable value="#{channelReportController.bookingsByShiftDto.doctorVoucherPayments}" var="dp" rowIndexVar="n"
-                                                     styleClass="mb-3 table-sm"
+                                                     styleClass="mb-3 p-datatable-sm"
                                                      rowKey="#{dp.billId}"
                                                      rendered="#{channelReportController.bookingsByShiftDto.hasDoctorVoucherPayments()}">
                                             <f:facet name="header">
