@@ -20,6 +20,7 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.FeeType;
 import com.divudi.core.data.InstitutionType;
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.PaymentType;
 
 import static com.divudi.core.data.PaymentMethod.Cash;
 import static com.divudi.core.data.PaymentMethod.MultiplePaymentMethods;
@@ -3214,6 +3215,169 @@ public class BillService {
             Item item) {
         return fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site, department, category, item,
                 BillTypeAtomic.findByServiceType(ServiceType.OPD));
+    }
+
+    /**
+     * Itemized sales summary with the net amount of every item split into Cash, Card, Credit
+     * and Other (issue #26814). The rows and filters are the same as
+     * {@link #fetchOpdSaleSummaryDTOs(Date, Date, Institution, Institution, Department, Category, Item)}.
+     *
+     * Allocation: a bill with a single payment method gives its whole item net to that method
+     * (cancellations and refunds are stored negative, so they reduce the same column). A bill
+     * paid with Multiple Payment Methods splits each item net over the Payment rows of the
+     * bill (or, for a bill of a batch bill, of the batch bill) in proportion to the amount of
+     * each payment method: item net x method payments / all payments. Credit means
+     * PaymentType.CREDIT. Any other method, or none, is shown as Other.
+     */
+    public List<OpdSaleSummaryDTO> fetchOpdSaleSummaryDTOsWithPaymentBreakdown(Date fromDate,
+            Date toDate,
+            Institution institution,
+            Institution site,
+            Department department,
+            Category category,
+            Item item) {
+        List<OpdSaleSummaryDTO> dtos = fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site,
+                department, category, item);
+        if (dtos == null || dtos.isEmpty()) {
+            return dtos;
+        }
+        Map<Long, OpdSaleSummaryDTO> byItem = new HashMap<>();
+        for (OpdSaleSummaryDTO dto : dtos) {
+            dto.setCashAmount(0.0);
+            dto.setCardAmount(0.0);
+            dto.setCreditAmount(0.0);
+            dto.setOtherAmount(0.0);
+            byItem.put(dto.getItemId(), dto);
+        }
+        List<BillTypeAtomic> bts = BillTypeAtomic.findByServiceType(ServiceType.OPD);
+
+        String filters = " where b.retired=:ret"
+                + " and b.billTypeAtomic in :bts"
+                + " and b.createdAt between :fd and :td";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("bts", bts);
+        params.put("fd", fromDate);
+        params.put("td", toDate);
+        if (institution != null) {
+            filters += " and b.department.institution=:ins";
+            params.put("ins", institution);
+        }
+        if (department != null) {
+            filters += " and b.department=:dep";
+            params.put("dep", department);
+        }
+        if (site != null) {
+            filters += " and b.department.site=:site";
+            params.put("site", site);
+        }
+        if (category != null) {
+            filters += " and bi.item.category=:cat";
+            params.put("cat", category);
+        }
+        if (item != null) {
+            filters += " and bi.item=:itm";
+            params.put("itm", item);
+        }
+
+        // Bills with one payment method (or none): the whole item net goes to that method.
+        String singleJpql = "select bi.item.id, b.paymentMethod, sum(bi.netValue)"
+                + " from BillItem bi join bi.bill b"
+                + filters
+                + " and (b.paymentMethod is null or b.paymentMethod <> :mpm)"
+                + " group by bi.item.id, b.paymentMethod";
+        Map<String, Object> singleParams = new HashMap<>(params);
+        singleParams.put("mpm", PaymentMethod.MultiplePaymentMethods);
+        List<Object[]> singleRows = billItemFacade.findObjectArrayByJpql(singleJpql, singleParams, TemporalType.TIMESTAMP);
+        for (Object[] r : singleRows) {
+            OpdSaleSummaryDTO dto = byItem.get((Long) r[0]);
+            if (dto == null) {
+                continue;
+            }
+            addToPaymentColumn(dto, (PaymentMethod) r[1], r[2] == null ? 0.0 : ((Number) r[2]).doubleValue());
+        }
+
+        // Bills with Multiple Payment Methods: split each item net over the payment rows.
+        String mpmJpql = "select b.id, bb.id, bi.item.id, sum(bi.netValue), fb.id"
+                + " from BillItem bi join bi.bill b left join b.backwardReferenceBill bb left join b.forwardReferenceBill fb"
+                + filters
+                + " and b.paymentMethod = :mpm"
+                + " group by b.id, bb.id, bi.item.id, fb.id";
+        List<Object[]> mpmRows = billItemFacade.findObjectArrayByJpql(mpmJpql, singleParams, TemporalType.TIMESTAMP);
+        if (mpmRows != null && !mpmRows.isEmpty()) {
+            Set<Long> paymentBillIds = new HashSet<>();
+            for (Object[] r : mpmRows) {
+                paymentBillIds.add((Long) r[0]);
+                if (r[1] != null) {
+                    paymentBillIds.add((Long) r[1]);
+                }
+                if (r[4] != null) {
+                    paymentBillIds.add((Long) r[4]);
+                }
+            }
+            // billId -> payment method -> sum of payments
+            Map<Long, Map<PaymentMethod, Double>> paymentsByBill = new HashMap<>();
+            List<Long> idList = new ArrayList<>(paymentBillIds);
+            for (int i = 0; i < idList.size(); i += 500) {
+                List<Long> chunk = idList.subList(i, Math.min(i + 500, idList.size()));
+                Map<String, Object> pp = new HashMap<>();
+                pp.put("ids", chunk);
+                pp.put("ret", false);
+                List<Object[]> payRows = paymentFacade.findObjectArrayByJpql(
+                        "select p.bill.id, p.paymentMethod, sum(p.paidValue)"
+                        + " from Payment p where p.retired=:ret and p.bill.id in :ids"
+                        + " group by p.bill.id, p.paymentMethod", pp, TemporalType.TIMESTAMP);
+                for (Object[] pr : payRows) {
+                    paymentsByBill
+                            .computeIfAbsent((Long) pr[0], k -> new HashMap<>())
+                            .put((PaymentMethod) pr[1], pr[2] == null ? 0.0 : ((Number) pr[2]).doubleValue());
+                }
+            }
+            for (Object[] r : mpmRows) {
+                OpdSaleSummaryDTO dto = byItem.get((Long) r[2]);
+                if (dto == null) {
+                    continue;
+                }
+                double itemNet = r[3] == null ? 0.0 : ((Number) r[3]).doubleValue();
+                // Payments are on the bill itself, or on its batch bill (backward reference),
+                // or, for a bill cancelled with its whole batch, on the cancellation batch
+                // bill (forward reference; billedBill points to the same bill).
+                Map<PaymentMethod, Double> pays = paymentsByBill.get((Long) r[0]);
+                if ((pays == null || pays.isEmpty()) && r[1] != null) {
+                    pays = paymentsByBill.get((Long) r[1]);
+                }
+                if ((pays == null || pays.isEmpty()) && r[4] != null) {
+                    pays = paymentsByBill.get((Long) r[4]);
+                }
+                double payTotal = 0.0;
+                if (pays != null) {
+                    for (Double v : pays.values()) {
+                        payTotal += v;
+                    }
+                }
+                if (pays == null || pays.isEmpty() || Math.abs(payTotal) < 0.000001) {
+                    // No payment rows to split by: keep the amount, show it as Other.
+                    addToPaymentColumn(dto, null, itemNet);
+                    continue;
+                }
+                for (Map.Entry<PaymentMethod, Double> e : pays.entrySet()) {
+                    addToPaymentColumn(dto, e.getKey(), itemNet * e.getValue() / payTotal);
+                }
+            }
+        }
+        return dtos;
+    }
+
+    private void addToPaymentColumn(OpdSaleSummaryDTO dto, PaymentMethod pm, double amount) {
+        if (pm == PaymentMethod.Cash) {
+            dto.setCashAmount(dto.getCashAmount() + amount);
+        } else if (pm == PaymentMethod.Card) {
+            dto.setCardAmount(dto.getCardAmount() + amount);
+        } else if (pm != null && pm.getPaymentType() == PaymentType.CREDIT) {
+            dto.setCreditAmount(dto.getCreditAmount() + amount);
+        } else {
+            dto.setOtherAmount(dto.getOtherAmount() + amount);
+        }
     }
 
     public List<OpdSaleSummaryDTO> fetchOpdSaleSummaryDTOs(Date fromDate,

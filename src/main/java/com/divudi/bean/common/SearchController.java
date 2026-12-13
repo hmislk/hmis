@@ -2870,6 +2870,40 @@ public class SearchController implements Serializable {
                 .sum();
     }
 
+    public double getOpdSaleSummaryCashTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCashAmount);
+    }
+
+    public double getOpdSaleSummaryCardTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCardAmount);
+    }
+
+    public double getOpdSaleSummaryCreditTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCreditAmount);
+    }
+
+    public double getOpdSaleSummaryOtherTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getOtherAmount);
+    }
+
+    public double getOpdSaleSummaryPaymentGrandTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getTotalAmount);
+    }
+
+    private double sumOpdSaleSummary(java.util.function.Function<OpdSaleSummaryDTO, Double> getter) {
+        if (opdSaleSummaryDtos == null || opdSaleSummaryDtos.isEmpty()) {
+            return 0.0;
+        }
+        double total = 0.0;
+        for (OpdSaleSummaryDTO dto : opdSaleSummaryDtos) {
+            Double v = getter.apply(dto);
+            if (v != null) {
+                total += v;
+            }
+        }
+        return total;
+    }
+
     public double getOpdSaleSummaryServiceChargeTotal() {
         if (opdSaleSummaryDtos == null || opdSaleSummaryDtos.isEmpty()) {
             return 0.0;
@@ -10710,6 +10744,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToOptimizedItemizedSaleSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/opd/analytics/itemized_sale_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -10726,6 +10762,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToCombinedItemizedServiceSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/inward/inward_itemized_service_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -20295,7 +20333,7 @@ public class SearchController implements Serializable {
     }
 
     public List<OpdSaleSummaryDTO> generateItemizedSalesSummaryDto() {
-        return billService.fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site,
+        return billService.fetchOpdSaleSummaryDTOsWithPaymentBreakdown(fromDate, toDate, institution, site,
                 department, category, item);
     }
 
