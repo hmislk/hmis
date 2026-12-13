@@ -42,8 +42,15 @@
         return; // No localStorage (for example a blocked storage): no lock.
     }
 
-    // One set of keys for each application (context path) on this host.
-    var appPath = window.location.pathname.split('/')[1] || 'root';
+    // One set of keys for each application on this host. The template writes
+    // the JSF context path into a meta tag, so all pages of one application
+    // use the same keys, also when the application runs at the root ("").
+    var appPath = (function () {
+        var meta = document.querySelector('meta[name="hmis-tab-lock-context-path"]');
+        var value = meta ? meta.getAttribute('content') : window.location.pathname.split('/')[1];
+        value = value ? String(value).replace(/^\/+/, '') : '';
+        return value || 'root';
+    })();
     // The page load that is active now.
     var KEY = 'hmisActiveTab:' + appPath;
     // A locked tab tells the active tab that it is open.
