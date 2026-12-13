@@ -72,6 +72,8 @@
     var cover = null;
     // Cover of the active tab while other tabs are open.
     var warning = null;
+    // The page control that had focus before the warning opened.
+    var focusBeforeWarning = null;
     // Ids of the other open tabs that replied to this tab's claim.
     var otherTabs = {};
     // While "Check again" collects replies: the ids that replied so far.
@@ -304,6 +306,13 @@
         if (locked || count === 0 || !document.body) {
             if (warning && warning.parentNode) {
                 warning.parentNode.removeChild(warning);
+                // Give focus back to the page, but not when the tab locks:
+                // then the lock cover takes focus.
+                var previous = focusBeforeWarning;
+                focusBeforeWarning = null;
+                if (!locked && previous && previous.focus && document.contains(previous)) {
+                    previous.focus();
+                }
             }
             return;
         }
@@ -324,11 +333,28 @@
                 + 'All tabs use the same login. You cannot work until you close the other '
                 + (one ? 'tab.' : 'tabs.');
         if (isNew) {
+            var active = document.activeElement;
+            focusBeforeWarning = active && active !== document.body ? active : null;
             document.body.appendChild(warning);
-            if (document.activeElement && document.activeElement.blur) {
-                document.activeElement.blur();
+            if (active && active.blur) {
+                active.blur();
             }
+            focusCoverButton();
         }
+    }
+
+    // Put keyboard focus on the button of the cover that shows now.
+    function focusCoverButton() {
+        var button = null;
+        if (locked && cover && cover.parentNode) {
+            button = cover.querySelector('#hmisTabLockUseHere');
+        } else if (warning && warning.parentNode) {
+            button = warning.querySelector('#hmisTabLockCheckAgain');
+        }
+        if (button) {
+            button.focus();
+        }
+        return button;
     }
 
     function lock() {
@@ -368,7 +394,18 @@
     }
 
     function blockWhenLocked(event) {
-        if (isBlocked() && !isCoverEvent(event)) {
+        if (!isBlocked()) {
+            return;
+        }
+        // Keep keyboard focus in the cover. Each cover has one button, so Tab
+        // and Shift+Tab stay on it.
+        if (event.type === 'keydown' && event.key === 'Tab') {
+            focusCoverButton();
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        if (!isCoverEvent(event)) {
             event.preventDefault();
             event.stopImmediatePropagation();
         }
@@ -471,6 +508,7 @@
         if (locked && cover && !cover.parentNode) {
             addStyles();
             document.body.appendChild(cover);
+            focusCoverButton();
         }
         updateWarning();
     });
