@@ -34,6 +34,7 @@
         <!--<h:outputScript library="js" name="jsfcrud.js"/>-->
         <h:outputScript library="js" name="hmis-request-guard.js"/>
         <ui:fragment rendered="#{sessionController.logged and configOptionApplicationController.getBooleanValueByKey('One Active Browser Tab Lock is Enabled', false)}">
+            <meta name="hmis-tab-lock-context-path" content="#{request.contextPath}"/>
             <meta name="hmis-tab-lock-system-name" content="#{configOptionApplicationController.getShortTextValueByKey('One Active Browser Tab Lock - System Name', 'HMIS')}"/>
         </ui:fragment>
         <h:outputScript library="js" name="hmis-tab-lock.js" rendered="#{sessionController.logged and configOptionApplicationController.getBooleanValueByKey('One Active Browser Tab Lock is Enabled', false)}"/>
