@@ -1041,18 +1041,11 @@ public class ChannelService {
                 + " b.paymentMethod, "
                 + " COALESCE(b.netTotal, 0), "
                 + " b.cancelled, "
-                + " si.sessionDate, "
-                + " si.name, "
-                + " psi.sessionDate, "
-                + " psi.name) "
+                + " pb.id) "
                 + " from Bill b "
                 + " left join b.staff st "
                 + " left join st.person sp "
-                + " left join b.singleBillSession sbs "
-                + " left join sbs.sessionInstance si "
                 + " left join b.billedBill pb "
-                + " left join pb.singleBillSession pbs "
-                + " left join pbs.sessionInstance psi "
                 + " where b.retired = :ret "
                 + " and b.billTypeAtomic in :bta "
                 + " and b.id > :shiftStartBillId "
@@ -1079,6 +1072,7 @@ public class ChannelService {
         if (rows == null) {
             rows = new ArrayList<>();
         }
+        fillDoctorVoucherPaymentSessions(rows);
 
         double total = 0;
         for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
@@ -1086,6 +1080,50 @@ public class ChannelService {
         }
         wrapperDto.setDoctorVoucherPayments(rows);
         wrapperDto.setDoctorVoucherPaymentTotal(total);
+    }
+
+    /**
+     * Sets the session of each doctor voucher row. Pay Doctor after a completed session saves the
+     * session only on the BillSession that refers to the payment bill (the bill's singleBillSession
+     * link is not stored), so the session is read from there. A cancellation shows the session of
+     * the payment it cancels. One batched query; rows without a session stay blank (#26849).
+     */
+    private void fillDoctorVoucherPaymentSessions(List<ChannelReportController.DoctorVoucherPaymentDto> rows) {
+        Set<Long> sessionBillIds = new LinkedHashSet<>();
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            if (row.getSessionBillId() != null) {
+                sessionBillIds.add(row.getSessionBillId());
+            }
+        }
+        if (sessionBillIds.isEmpty()) {
+            return;
+        }
+
+        String jpql = "select bs.bill.id, si.sessionDate, si.name "
+                + " from BillSession bs "
+                + " join bs.sessionInstance si "
+                + " where bs.retired = :ret "
+                + " and bs.bill.id in :billIds "
+                + " order by bs.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("billIds", new ArrayList<>(sessionBillIds));
+
+        List<Object[]> sessionRows = (List<Object[]>) billSessionFacade.findLightsByJpqlStrict(jpql, params);
+        Map<Long, Object[]> sessionByBill = new HashMap<>();
+        if (sessionRows != null) {
+            for (Object[] r : sessionRows) {
+                // First session per bill wins, so a payment never gets more than one row
+                sessionByBill.putIfAbsent((Long) r[0], r);
+            }
+        }
+
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            Object[] r = sessionByBill.get(row.getSessionBillId());
+            if (r != null) {
+                row.setSession((Date) r[1], (String) r[2]);
+            }
+        }
     }
 
     public Map getForeignFeesForDoctorAndInstitutionFromServiceSession(ServiceSession ss) {

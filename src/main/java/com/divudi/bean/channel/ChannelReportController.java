@@ -513,6 +513,8 @@ public class ChannelReportController implements Serializable {
             updated = null;
         }
         if (updated == null) {
+            // The shown rows no longer match the selected filters: hide them and block the export until a refresh succeeds
+            bookingsByShiftDto.setStale(true);
             JsfUtil.addErrorMessage("Could not update the report. Please try again.");
             return;
         }
@@ -1142,8 +1144,7 @@ public class ChannelReportController implements Serializable {
         private String sessionName;
 
         public DoctorVoucherPaymentDto(Long billId, String billDeptId, BillTypeAtomic billTypeAtomic, Date paidAt, String doctorName,
-                PaymentMethod paymentMethod, double netTotal, boolean cancelled,
-                Date sessionDate, String sessionName, Date paidBillSessionDate, String paidBillSessionName) {
+                PaymentMethod paymentMethod, double netTotal, boolean cancelled, Long paidBillId) {
             this.billId = billId;
             this.billDeptId = billDeptId;
             this.billTypeAtomic = billTypeAtomic;
@@ -1154,9 +1155,22 @@ public class ChannelReportController implements Serializable {
             double value = Math.abs(netTotal);
             this.amount = isCancellation() ? 0 - value : value;
             this.cancelled = cancelled;
-            // A cancellation bill has no session of its own; use the session of the payment it cancels
-            this.sessionDate = sessionDate != null ? sessionDate : paidBillSessionDate;
-            this.sessionName = sessionName != null ? sessionName : paidBillSessionName;
+            this.paidBillId = paidBillId;
+        }
+
+        private Long paidBillId;
+
+        /**
+         * The bill whose session this row shows: the payment itself, or for a
+         * cancellation the payment it cancels.
+         */
+        public Long getSessionBillId() {
+            return isCancellation() && paidBillId != null ? paidBillId : billId;
+        }
+
+        public void setSession(Date sessionDate, String sessionName) {
+            this.sessionDate = sessionDate;
+            this.sessionName = sessionName;
         }
 
         public final boolean isCancellation() {
@@ -1216,6 +1230,16 @@ public class ChannelReportController implements Serializable {
         private List<PaymentMethod> summaryMethods = new ArrayList<>();
         private List<DoctorVoucherPaymentDto> doctorVoucherPayments = new ArrayList<>();
         private double doctorVoucherPaymentTotal;
+        // True after a failed refresh: the rows do not match the selected filters
+        private boolean stale;
+
+        public boolean isStale() {
+            return stale;
+        }
+
+        public void setStale(boolean stale) {
+            this.stale = stale;
+        }
 
         public boolean isEmpty() {
             return !hasBookings() && !hasDoctorVoucherPayments();
@@ -6150,7 +6174,7 @@ public class ChannelReportController implements Serializable {
     // Excel Export: Channel Summary Collection Report
     public StreamedContent getChannelSummaryCollectionReportAsExcel() {
         // A shift with only doctor voucher payments can also be exported (#26849)
-        if (bookingsByShiftDto == null || bookingsByShiftDto.isEmpty()) {
+        if (bookingsByShiftDto == null || bookingsByShiftDto.isEmpty() || bookingsByShiftDto.isStale()) {
             JsfUtil.addErrorMessage("Please generate the Summary Collection report before exporting.");
             return null;
         }

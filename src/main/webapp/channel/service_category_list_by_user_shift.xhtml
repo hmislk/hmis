@@ -990,11 +990,17 @@
 
                                     <!-- Empty result -->
                                     <h:panelGroup layout="block" class="text-muted my-3"
-                                                  rendered="#{channelReportController.bookingsByShiftDto.isEmpty()}">
+                                                  rendered="#{channelReportController.bookingsByShiftDto.isEmpty() and not channelReportController.bookingsByShiftDto.stale}">
                                         <h:outputText value="No bills match the selected filters for this shift."/>
                                     </h:panelGroup>
 
-                                    <h:panelGroup layout="block" rendered="#{not channelReportController.bookingsByShiftDto.isEmpty()}">
+                                    <!-- Failed refresh: the old rows do not match the selected filters, so they are not shown -->
+                                    <h:panelGroup layout="block" class="text-danger my-3"
+                                                  rendered="#{channelReportController.bookingsByShiftDto.stale}">
+                                        <h:outputText value="Could not update the report. Click Apply Filters again."/>
+                                    </h:panelGroup>
+
+                                    <h:panelGroup layout="block" rendered="#{not channelReportController.bookingsByShiftDto.isEmpty() and not channelReportController.bookingsByShiftDto.stale}">
 
                                         <!-- One table per payment method section. No paginator: every row must be visible for reconciliation. -->
                                         <ui:repeat value="#{channelReportController.bookingsByShiftDto.sections}" var="section">
