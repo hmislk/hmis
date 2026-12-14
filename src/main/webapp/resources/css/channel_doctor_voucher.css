@@ -18,7 +18,7 @@
 .cdv-title .cdv-doc { font-size: 10pt; font-weight: bold; margin-top: 1mm; }
 .cdv-title .cdv-mark { font-size: 9pt; font-weight: bold; }
 
-.cdv-meta { font-family: "Courier New", monospace; font-size: 9pt; border-collapse: collapse; margin-bottom: 2mm; }
+.cdv-meta { font-family: inherit; font-size: 9pt; border-collapse: collapse; margin-bottom: 2mm; }
 .cdv-meta td { padding: 0.3mm 0; vertical-align: top; }
 .cdv-meta td.cdv-k { width: 42mm; }
 
@@ -41,12 +41,16 @@ table.cdv-list tr.cdv-sub td { font-weight: bold; border-top: 1px solid #999; bo
 .cdv-sig > div::before { content: ""; display: block; border-top: 1px dashed #000; margin-bottom: 1.5mm; }
 .cdv-printed { display: flex; justify-content: space-between; margin-top: 6mm; font-size: 8.5pt; }
 
-/* Summary voucher: one page, totals and signatures at the bottom of the box. */
-.cdv-summary { display: flex; flex-direction: column; min-height: 272mm; }
-.cdv-summary .cdv-spacer { flex: 1; }
+/* Both vouchers fill at least one A4 sheet; totals and signatures sit at the
+   bottom of the box. A long detailed list continues on more pages. */
+.cdv-summary,
+.cdv-detailed-sheet { display: flex; flex-direction: column; min-height: 272mm; }
+.cdv-spacer { flex: 1 1 auto; }
+.cdv-sheet > table, .cdv-sheet > div { flex-shrink: 0; }
 
 @media print {
     @page { size: A4; margin: 12mm; }
-    .cdv-sheet { max-width: none; }
+    /* A4 width (210mm) minus the 12mm page margins on each side. */
+    .cdv-sheet { width: 186mm !important; max-width: none !important; min-width: 186mm; margin: 0 !important; }
     .cdv-detailed-sheet { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 }

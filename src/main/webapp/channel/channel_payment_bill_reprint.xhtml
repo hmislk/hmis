@@ -119,7 +119,16 @@
                     </p:panel>
                 </h:form>
                 <h:form >
-                    <div class="d-flex justify-content-end my-2">
+                    <div class="d-flex justify-content-end gap-2 my-2">
+                        <p:commandButton id="btnPrintOriginal"
+                                         icon="fas fa-print"
+                                         styleClass="ui-button-info"
+                                         value="Print Original"
+                                         title="Print the voucher without the Duplicate mark"
+                                         type="button"
+                                         rendered="#{channelDoctorVoucherController.enabled}">
+                            <p:printer target="paybillOriginal" />
+                        </p:commandButton>
                         <p:commandButton icon="fas fa-print"
                                          styleClass="ui-button-success"
                                          style="min-width:120px"
@@ -127,6 +136,12 @@
                             <p:printer target="paybill" />
                         </p:commandButton>
                     </div>
+                    <!-- Original (not duplicate) summary voucher: hidden on screen, printed by Print Original. -->
+                    <h:panelGroup layout="block" style="display: none" rendered="#{channelDoctorVoucherController.enabled}">
+                        <h:panelGroup id="paybillOriginal" layout="block" class="d-flex justify-content-center">
+                            <bi:channel_doctor_payment_summary_voucher bill="#{channelSearchController.bill}" dup="false"/>
+                        </h:panelGroup>
+                    </h:panelGroup>
                     <h:panelGroup id="paybill">
                         <bi:A4PaperPamentChannelDoctor controller="#{channelSearchController}" bill="#{channelSearchController.bill}" dup="true"
                                                        rendered="#{!channelDoctorVoucherController.enabled}"/>

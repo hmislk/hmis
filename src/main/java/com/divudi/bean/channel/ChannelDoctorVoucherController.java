@@ -216,7 +216,7 @@ public class ChannelDoctorVoucherController implements Serializable {
 
         Font hospFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 13);
         Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10);
-        Font metaFont = FontFactory.getFont(FontFactory.COURIER, 9);
+        Font metaFont = FontFactory.getFont(FontFactory.HELVETICA, 9);
         Font headFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f);
         Font cellFont = FontFactory.getFont(FontFactory.HELVETICA, 8.5f);
         Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f);
@@ -439,6 +439,11 @@ public class ChannelDoctorVoucherController implements Serializable {
                 return;
             }
             PdfContentByte cb = writer.getDirectContent();
+            // Box round the page content, as on the printed voucher.
+            cb.setLineWidth(0.8f);
+            cb.rectangle(document.left() - 10f, document.bottom() - 8f,
+                    (document.right() - document.left()) + 20f, (document.top() - document.bottom()) + 18f);
+            cb.stroke();
             float y = document.bottom() - 20f;
             Font f = new Font(baseFont, 8);
             ColumnText.showTextAligned(cb, Element.ALIGN_LEFT, new Phrase(leftText, f), document.left(), y, 0);
