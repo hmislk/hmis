@@ -78,6 +78,7 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.OptionScope;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.service.ChannelService;
+import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.StaffService;
 import com.divudi.core.entity.Doctor;
 import com.divudi.core.entity.Payment;
@@ -5179,24 +5180,30 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-
-                    case Agent:
-                    case Credit:
-                    case PatientDeposit:
+                    case OnlineSettlement:
+                        // Each part keeps its own amount, so reports show it under its own method
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        break;
                     case Slip:
-                        p.setPaidValue(cd.getPaymentMethodData().getSlip().getTotalValue());
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
                         p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
-                    case OnCall:
-                    case OnlineSettlement:
+                        break;
                     case Staff:
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
                         if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
                             staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
                             JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
                         }
+                        break;
+                    case Agent:
+                    case Credit:
+                    case PatientDeposit:
+                    case OnCall:
                     case YouOweMe:
                     case MultiplePaymentMethods:
+                    default:
+                        break;
                 }
 
                 paymentFacade.create(p);

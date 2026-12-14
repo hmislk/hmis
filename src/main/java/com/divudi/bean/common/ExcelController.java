@@ -488,6 +488,7 @@ public class ExcelController {
             case "CollectingCentrePaymentCancel":
                 return addDataToExcelForCollectingCentrePaymentReceive(dataSheet, startRow, addingBundle);
             case "ChannelBookingsCancellation":
+            case "ChannelBookingsRefunds":
                 return addDataToExcelForChannelBookingsCancellation(dataSheet, startRow, addingBundle);
             case "cashierSummaryOpd":
             case "OutpatientCreditSettling":

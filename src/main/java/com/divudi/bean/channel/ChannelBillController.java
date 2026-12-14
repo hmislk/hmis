@@ -61,6 +61,7 @@ import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.StaffService;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.facade.PaymentFacade;
@@ -519,17 +520,26 @@ public class ChannelBillController implements Serializable {
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-
+                    case OnlineSettlement:
+                        // Each part keeps its own amount, so reports show it under its own method
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        break;
+                    case Slip:
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
+                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        break;
                     case Agent:
                     case Credit:
                         p.setInstitution(creditCompany);
+                        break;
                     case PatientDeposit:
-                    case Slip:
                     case OnCall:
-                    case OnlineSettlement:
                     case Staff:
                     case YouOweMe:
                     case MultiplePaymentMethods:
+                    default:
+                        break;
                 }
 
                 paymentFacade.create(p);
