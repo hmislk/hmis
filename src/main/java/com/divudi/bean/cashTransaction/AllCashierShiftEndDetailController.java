@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -78,6 +79,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
     private static final String PRIVILEGE_SHIFT_END_SUMMARY = "ReportsShiftStartAndEnd";
     private static final String PRIVILEGE_CASHIER_SUMMARY = "ReportsCashierSummary";
     private static final int ID_CHUNK = 500;
+    private static final TimeZone COLOMBO = TimeZone.getTimeZone("Asia/Colombo");
 
     private static final String SEC_OPD = "OPD";
     private static final String SEC_CHANNEL = "CHANNEL";
@@ -249,14 +251,6 @@ public class AllCashierShiftEndDetailController implements Serializable {
         if (shiftStartBill == null || shiftStartBill.getId() == null) {
             return;
         }
-        if (shiftEndBill == null) {
-            Bill reloaded = billFacade.find(shiftStartBill.getId());
-            if (reloaded != null) {
-                shiftStartBill = reloaded;
-                shiftEndBill = reloaded.getReferenceBill();
-            }
-        }
-
         Map<BillTypeAtomic, String> sectionOf = new EnumMap<>(BillTypeAtomic.class);
         Map<BillTypeAtomic, String> doctorFrom = new EnumMap<>(BillTypeAtomic.class);
         mapTypes(sectionOf, ShiftReportBillTypes.opdIncome(), SEC_OPD);
@@ -282,6 +276,14 @@ public class AllCashierShiftEndDetailController implements Serializable {
 
         Map<Long, DetailRow> rowsById;
         try {
+            if (shiftEndBill == null) {
+                // An open shift may have ended since it was opened: read the start bill again.
+                Bill reloaded = billFacade.find(shiftStartBill.getId());
+                if (reloaded != null) {
+                    shiftStartBill = reloaded;
+                    shiftEndBill = reloaded.getReferenceBill();
+                }
+            }
             rowsById = fetchRows(new ArrayList<>(sectionOf.keySet()));
             fillNames(rowsById);
         } catch (RuntimeException e) {
@@ -540,7 +542,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
         for (int c = 0; c < heads.size(); c++) {
             cell(h, c, heads.get(c), header);
         }
-        SimpleDateFormat df = new SimpleDateFormat(dateTimeFormat());
+        SimpleDateFormat df = dateFormat(dateTimeFormat());
         for (DetailRow d : s.getRows()) {
             Row row = sh.createRow(r++);
             int c = 0;
@@ -712,7 +714,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
         for (int i = 0; i < heads.size(); i++) {
             t.addHeaderCell(pdfCell(heads.get(i), boldFont, 7, i >= heads.size() - 4).setBackgroundColor(ColorConstants.LIGHT_GRAY));
         }
-        SimpleDateFormat df = new SimpleDateFormat(dateTimeFormat());
+        SimpleDateFormat df = dateFormat(dateTimeFormat());
         for (DetailRow d : s.getRows()) {
             t.addCell(pdfCell(d.getCreatedAt() == null ? "" : df.format(d.getCreatedAt()), null, 7, false));
             t.addCell(pdfCell(d.getBillNo(), null, 7, false));
@@ -789,6 +791,15 @@ public class AllCashierShiftEndDetailController implements Serializable {
         return isCanView() && shiftStartBill != null && sections != null && !loadFailed;
     }
 
+    /**
+     * The screen shows times in Asia/Colombo, so the exports use it too.
+     */
+    private static SimpleDateFormat dateFormat(String pattern) {
+        SimpleDateFormat f = new SimpleDateFormat(pattern);
+        f.setTimeZone(COLOMBO);
+        return f;
+    }
+
     private String dateTimeFormat() {
         String f = null;
         if (sessionController.getApplicationPreference() != null) {
@@ -809,7 +820,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
     }
 
     private List<String[]> headerInfo() {
-        SimpleDateFormat df = new SimpleDateFormat(dateTimeFormat());
+        SimpleDateFormat df = dateFormat(dateTimeFormat());
         List<String[]> list = new ArrayList<>();
         list.add(new String[]{"Cashier", getCashierName()});
         list.add(new String[]{"Status", isShiftEnded() ? "FINAL" : "PROVISIONAL - SHIFT NOT ENDED"});
@@ -836,7 +847,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
     private String fileName() {
         String name = "All_Cashier_Shift_End_Detail";
         if (shiftStartBill != null && shiftStartBill.getCreatedAt() != null) {
-            name += "_" + new SimpleDateFormat("yyyyMMdd_HHmm").format(shiftStartBill.getCreatedAt());
+            name += "_" + dateFormat("yyyyMMdd_HHmm").format(shiftStartBill.getCreatedAt());
         }
         return name;
     }
