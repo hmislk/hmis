@@ -520,7 +520,6 @@ public class ChannelBillController implements Serializable {
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-                    case OnlineSettlement:
                         // Each part keeps its own amount, so reports show it under its own method
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         break;
@@ -534,6 +533,7 @@ public class ChannelBillController implements Serializable {
                         p.setInstitution(creditCompany);
                         break;
                     case PatientDeposit:
+                    case OnlineSettlement:
                     case OnCall:
                     case Staff:
                     case YouOweMe:

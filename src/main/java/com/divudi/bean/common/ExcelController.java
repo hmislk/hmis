@@ -889,6 +889,9 @@ public class ExcelController {
             if (addingBundle.isHasCreditTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Credit");
             }
+            if (addingBundle.isHasStaffTransaction()) {
+                headerRow.createCell(colIndex++).setCellValue("Staff Credit");
+            }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Staff Welfare");
             }
@@ -981,6 +984,9 @@ public class ExcelController {
                 if (addingBundle.isHasCreditTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getCreditValue());
                 }
+                if (addingBundle.isHasStaffTransaction()) {
+                    excelRow.createCell(colIndex++).setCellValue(row.getStaffValue());
+                }
                 if (addingBundle.isHasStaffWelfareTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getStaffWelfareValue());
                 }
@@ -1039,6 +1045,9 @@ public class ExcelController {
             }
             if (addingBundle.isHasCreditTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getCreditValue());
+            }
+            if (addingBundle.isHasStaffTransaction()) {
+                footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffValue());
             }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffWelfareValue());

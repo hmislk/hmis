@@ -7326,7 +7326,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-                    case OnlineSettlement:
                         // Each part keeps its own amount, so reports show it under its own method
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         break;
@@ -7345,6 +7344,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     case Agent:
                     case Credit:
                     case PatientDeposit:
+                    case OnlineSettlement:
                     case OnCall:
                     case YouOweMe:
                     case MultiplePaymentMethods:
