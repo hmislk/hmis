@@ -160,12 +160,44 @@ public class ChannelDoctorVoucherController implements Serializable {
         return "";
     }
 
+    /**
+     * The paid doctor. Pay Session bills are saved without the staff, so
+     * fall back to the staff of the paid fees.
+     */
+    public Staff payeeOf(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        if (bill.getStaff() != null) {
+            return bill.getStaff();
+        }
+        if (bill.getToStaff() != null) {
+            return bill.getToStaff();
+        }
+        for (ChannelDoctorVoucherGroup g : groups(bill)) {
+            for (BillItem bi : g.getBillItems()) {
+                if (bi.getPaidForBillFee() != null && bi.getPaidForBillFee().getStaff() != null) {
+                    return bi.getPaidForBillFee().getStaff();
+                }
+            }
+        }
+        return null;
+    }
+
     public String payeeNameOf(Bill bill) {
-        Staff s = bill == null ? null : (bill.getStaff() != null ? bill.getStaff() : bill.getToStaff());
+        Staff s = payeeOf(bill);
         if (s == null || s.getPerson() == null) {
             return "";
         }
         return s.getPerson().getNameWithTitle();
+    }
+
+    public String specialityNameOf(Bill bill) {
+        Staff s = payeeOf(bill);
+        if (s == null || s.getSpeciality() == null) {
+            return "";
+        }
+        return s.getSpeciality().getName();
     }
 
     private static Date sessionDateOf(BillItem paymentBillItem) {
@@ -251,8 +283,7 @@ public class ChannelDoctorVoucherController implements Serializable {
         meta.setSpacingBefore(6f);
         addMeta(meta, "Voucher No", voucherNo, metaFont);
         addMeta(meta, "Date", bill.getBillDate() == null ? "" : longDate.format(bill.getBillDate()), metaFont);
-        addMeta(meta, "Speciality", bill.getStaff() != null && bill.getStaff().getSpeciality() != null
-                ? bill.getStaff().getSpeciality().getName() : "", metaFont);
+        addMeta(meta, "Speciality", specialityNameOf(bill), metaFont);
         addMeta(meta, "Payee", payeeNameOf(bill), metaFont);
         if (from != null) {
             addMeta(meta, "Session Period", shortDate.format(from) + " to " + shortDate.format(to), metaFont);
