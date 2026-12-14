@@ -241,6 +241,11 @@ public class AllCashierShiftEndDetailController implements Serializable {
         cancelRefundCount = 0;
         generatedAt = new Date();
         loadFailed = false;
+        if (!isCanView()) {
+            // The privilege was removed, or another user signed in on this session.
+            clearShift();
+            return;
+        }
         if (shiftStartBill == null || shiftStartBill.getId() == null) {
             return;
         }
@@ -781,7 +786,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
 
     // <editor-fold defaultstate="collapsed" desc="Helpers">
     private boolean isReportReady() {
-        return shiftStartBill != null && sections != null && !loadFailed;
+        return isCanView() && shiftStartBill != null && sections != null && !loadFailed;
     }
 
     private String dateTimeFormat() {
@@ -793,14 +798,14 @@ public class AllCashierShiftEndDetailController implements Serializable {
     }
 
     private String getInstitutionName() {
+        String name = null;
         if (shiftStartBill != null && shiftStartBill.getDepartment() != null
                 && shiftStartBill.getDepartment().getInstitution() != null) {
-            return shiftStartBill.getDepartment().getInstitution().getName();
+            name = shiftStartBill.getDepartment().getInstitution().getName();
+        } else if (sessionController.getInstitution() != null) {
+            name = sessionController.getInstitution().getName();
         }
-        if (sessionController.getInstitution() != null) {
-            return sessionController.getInstitution().getName();
-        }
-        return "";
+        return name == null ? "" : name;
     }
 
     private List<String[]> headerInfo() {
