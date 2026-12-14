@@ -124,8 +124,14 @@
                         <p:printer target="paybill" />
                     </p:commandButton>
                     <h:panelGroup id="paybill">
-                        <bi:A4PaperPamentChannelDoctor controller="#{channelSearchController}" bill="#{channelSearchController.bill}" dup="true"/>
+                        <bi:A4PaperPamentChannelDoctor controller="#{channelSearchController}" bill="#{channelSearchController.bill}" dup="true"
+                                                       rendered="#{!channelDoctorVoucherController.enabled}"/>
+                        <h:panelGroup layout="block" class="d-flex justify-content-center" rendered="#{channelDoctorVoucherController.enabled}">
+                            <bi:channel_doctor_payment_summary_voucher bill="#{channelSearchController.bill}" dup="true"/>
+                        </h:panelGroup>
                     </h:panelGroup>
+                    <bi:channel_doctor_payment_detailed_section bill="#{channelSearchController.bill}" dup="true"
+                                                                rendered="#{channelDoctorVoucherController.enabled}"/>
                 </h:form>
             </ui:define>
         </ui:composition>

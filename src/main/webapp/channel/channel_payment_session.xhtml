@@ -236,7 +236,17 @@
                 <h:form>
                     <h:panelGroup id="gpBillPreview" rendered="#{channelStaffPaymentBillController.printPreview}">
                         <p:commandButton ajax="false" class="ui-button-success mx-1 my-2" icon="fas fa-plus" style="float: right" value="New Bill" action="#{channelStaffPaymentBillController.makenull()}" />
-                        <bi:staffBill_1  controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                        <bi:staffBill_1  controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                         rendered="#{!channelDoctorVoucherController.enabled}"/>
+                        <h:panelGroup rendered="#{channelDoctorVoucherController.enabled}">
+                            <p:commandButton id="btnPrintSummary" value="Print" class="ui-button-info mx-1 my-2" icon="fas fa-print" style="float: right" type="button">
+                                <p:printer target="gpSummaryVoucher"/>
+                            </p:commandButton>
+                            <h:panelGroup id="gpSummaryVoucher" layout="block" class="d-flex justify-content-center" style="clear: both">
+                                <bi:channel_doctor_payment_summary_voucher bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                            </h:panelGroup>
+                            <bi:channel_doctor_payment_detailed_section bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                        </h:panelGroup>
                     </h:panelGroup>
                 </h:form>
             </ui:define>

@@ -335,8 +335,14 @@
                         </f:facet>
 
                         <h:panelGroup id="gpBillPreview" class="d-flex justify-content-center">
-                            <bi:A4PaperPamentChannelDoctor controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                            <bi:A4PaperPamentChannelDoctor controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                                           rendered="#{!channelDoctorVoucherController.enabled}"/>
+                            <bi:channel_doctor_payment_summary_voucher bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                                                       rendered="#{channelDoctorVoucherController.enabled}"/>
                         </h:panelGroup>
+
+                        <bi:channel_doctor_payment_detailed_section bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                                                    rendered="#{channelDoctorVoucherController.enabled}"/>
 
                         <!-- Individual per-patient vouchers -->
                         <h:panelGroup id="gpIndividualPreview" class="d-flex justify-content-center">
