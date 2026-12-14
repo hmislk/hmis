@@ -149,8 +149,10 @@ public class ChannelReportTemplateController implements Serializable {
         return String.join(", ", names);
     }
 
+    private String processedOnlineBookingAgentNames = "All";
+
     public String getSelectedOnlineBookingAgentNamesText() {
-        return selectedOnlineBookingAgentNames();
+        return processedOnlineBookingAgentNames;
     }
 
     public String getSelectedBillTypeInOBReport() {
@@ -338,6 +340,7 @@ public class ChannelReportTemplateController implements Serializable {
 
     public String navigateToOnlineBookings() {
         bundle = new ReportTemplateRowBundle();
+        onlineBookingAgentsForFilter = null;
         return "/channel/reports/online_session_booking_count?faces-redirect=true";
     }
 
@@ -1134,6 +1137,7 @@ public class ChannelReportTemplateController implements Serializable {
     public void generateOnlineSessionBookingsReport() {
         onlineBookingDetialRows = new ArrayList<>();
         totalNetTotalInOBReport = 0.0;
+        processedOnlineBookingAgentNames = selectedOnlineBookingAgentNames();
         String j;
         Map m = new HashMap();
         rows = new ArrayList<>();
@@ -8224,7 +8228,7 @@ public class ChannelReportTemplateController implements Serializable {
         params.put("Institution", institution != null ? institution.getName() : "All Institutions");
         params.put("Bill Type", selectedBillTypeInOBReport != null ? selectedBillTypeInOBReport : "All");
         params.put("Report Type", getSelectedReportTypeInOBReport());
-        params.put("Agents", selectedOnlineBookingAgentNames());
+        params.put("Agents", processedOnlineBookingAgentNames);
 
         return params;
     }
