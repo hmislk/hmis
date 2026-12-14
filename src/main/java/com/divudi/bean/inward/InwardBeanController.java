@@ -2237,6 +2237,17 @@ public class InwardBeanController implements Serializable {
     private String formatBhtText(AdmissionType admissionType, Long temp, boolean institutionBasedBht, Institution currentInstitution) {
         String bhtText;
 
+        // Zero-pad the running number (0 = no padding, the old behaviour).
+        Integer minDigits = configOptionApplicationController
+                .getIntegerValueByKey("BHT Number Minimum Digits", 0);
+        // Bounded (0..12) so a bad setting cannot overflow the bhtNo column; padded as
+        // plain ASCII so the digits never depend on the server locale.
+        int width = minDigits == null ? 0 : Math.max(0, Math.min(12, minDigits));
+        StringBuilder number = new StringBuilder(Long.toString(temp));
+        while (number.length() < width) {
+            number.insert(0, '0');
+        }
+
         if (getSessionController().getApplicationPreference().isBhtNumberWithOutAdmissionType()) {
             bhtText = "BHT";
         } else {
@@ -2248,7 +2259,7 @@ public class InwardBeanController implements Serializable {
             bhtText = bhtText + "/" + c.get(Calendar.YEAR);
         }
 
-        bhtText += "/" + Long.toString(temp);
+        bhtText += "/" + number;
 
         if (institutionBasedBht && currentInstitution != null
                 && currentInstitution.getInstitutionCode() != null
