@@ -16,6 +16,7 @@ import com.divudi.core.data.FeeType;
 import com.divudi.core.data.HistoryType;
 import com.divudi.core.data.OnlineBookingStatus;
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.InstitutionType;
 import com.divudi.core.data.PersonInstitutionType;
 import com.divudi.core.data.ReportTemplateRow;
 import com.divudi.core.data.ReportTemplateRowBundle;
@@ -59,6 +60,7 @@ import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillSessionFacade;
 import com.divudi.core.facade.DepartmentFacade;
+import com.divudi.core.facade.InstitutionFacade;
 import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SessionInstanceFacade;
 import com.divudi.core.facade.StaffFacade;
@@ -111,6 +113,45 @@ public class ChannelReportTemplateController implements Serializable {
     private List<WeekdayDisplay> weekdayDisplays;
     List<String> billTypeInOBReport;
     String selectedBillTypeInOBReport;
+    @EJB
+    private InstitutionFacade institutionFacade;
+    private List<Institution> selectedOnlineBookingAgents;
+    private List<Institution> onlineBookingAgentsForFilter;
+
+    public List<Institution> getOnlineBookingAgentsForFilter() {
+        if (onlineBookingAgentsForFilter == null) {
+            Map<String, Object> pm = new HashMap<>();
+            pm.put("ret", false);
+            pm.put("type", InstitutionType.OnlineBookingAgent);
+            onlineBookingAgentsForFilter = institutionFacade.findByJpql(
+                    "select i from Institution i where i.retired=:ret and i.inactive=false"
+                    + " and i.institutionType=:type order by i.name", pm);
+        }
+        return onlineBookingAgentsForFilter;
+    }
+
+    public List<Institution> getSelectedOnlineBookingAgents() {
+        return selectedOnlineBookingAgents;
+    }
+
+    public void setSelectedOnlineBookingAgents(List<Institution> selectedOnlineBookingAgents) {
+        this.selectedOnlineBookingAgents = selectedOnlineBookingAgents;
+    }
+
+    private String selectedOnlineBookingAgentNames() {
+        if (selectedOnlineBookingAgents == null || selectedOnlineBookingAgents.isEmpty()) {
+            return "All";
+        }
+        List<String> names = new ArrayList<>();
+        for (Institution a : selectedOnlineBookingAgents) {
+            names.add(a.getName());
+        }
+        return String.join(", ", names);
+    }
+
+    public String getSelectedOnlineBookingAgentNamesText() {
+        return selectedOnlineBookingAgentNames();
+    }
 
     public String getSelectedBillTypeInOBReport() {
         return selectedBillTypeInOBReport;
@@ -1146,6 +1187,15 @@ public class ChannelReportTemplateController implements Serializable {
         if (staff != null) {
             j += " and bs.sessionInstance.originatingSession.staff =:staff";
             m.put("staff", staff);
+        }
+
+        if (selectedOnlineBookingAgents != null && !selectedOnlineBookingAgents.isEmpty()) {
+            List<Long> agentIds = new ArrayList<>();
+            for (Institution a : selectedOnlineBookingAgents) {
+                agentIds.add(a.getId());
+            }
+            j += " and b.creditCompany.id in :agentIds ";
+            m.put("agentIds", agentIds);
         }
 
         if(selectedBillTypeInOBReport != null){
@@ -8174,6 +8224,7 @@ public class ChannelReportTemplateController implements Serializable {
         params.put("Institution", institution != null ? institution.getName() : "All Institutions");
         params.put("Bill Type", selectedBillTypeInOBReport != null ? selectedBillTypeInOBReport : "All");
         params.put("Report Type", getSelectedReportTypeInOBReport());
+        params.put("Agents", selectedOnlineBookingAgentNames());
 
         return params;
     }

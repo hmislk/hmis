@@ -139,8 +139,28 @@
                                     itemValue="#{rt}" />
                             </p:selectOneMenu>
                             <p:spacer width="50"/>
-                            <h:panelGroup/>
-                            <h:panelGroup/>
+
+                            <h:panelGroup layout="block" styleClass="form-group fp-label">
+                                <h:outputText value="&#xf0c0;" styleClass="fa" />
+                                <div class="fp-label-text">
+                                    <h:outputLabel for="obAgents" value="Agents"/>
+                                </div>
+                            </h:panelGroup>
+
+                            <p:selectCheckboxMenu id="obAgents"
+                                                  value="#{channelReportTemplateController.selectedOnlineBookingAgents}"
+                                                  label="All Agents"
+                                                  multiple="true"
+                                                  filter="true"
+                                                  filterMatchMode="contains"
+                                                  converter="institutionConverter"
+                                                  panelStyle="width:20rem"
+                                                  class="w-100">
+                                <f:selectItems value="#{channelReportTemplateController.onlineBookingAgentsForFilter}"
+                                               var="ag"
+                                               itemLabel="#{ag.name}"
+                                               itemValue="#{ag}" />
+                            </p:selectCheckboxMenu>
 
                         </h:panelGrid>
 
