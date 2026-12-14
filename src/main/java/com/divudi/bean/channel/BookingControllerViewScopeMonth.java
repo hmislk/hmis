@@ -3020,6 +3020,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
             }
             double differenceOfBillTotalAndPaymentValue = feeTotalForSelectedBill - multiplePaymentMethodTotalValue;
@@ -5180,6 +5181,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
+                    case OnlineSettlement:
                         // Each part keeps its own amount, so reports show it under its own method
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         break;
@@ -5198,7 +5200,6 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case OnlineSettlement:
                     case OnCall:
                     case YouOweMe:
                     case MultiplePaymentMethods:
@@ -6871,6 +6872,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
             }
             double differenceOfBillTotalAndPaymentValue = getSelectedBillSession().getBillItem().getBill().getNetTotal() - multiplePaymentMethodTotalValue;

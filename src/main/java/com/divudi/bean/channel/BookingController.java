@@ -3654,6 +3654,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
+                    case OnlineSettlement:
                         // Each part keeps its own amount, so reports show it under its own method
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         break;
@@ -3665,7 +3666,6 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case OnlineSettlement:
                     case OnCall:
                     case Staff:
                     case YouOweMe:
