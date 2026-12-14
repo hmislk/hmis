@@ -3,6 +3,7 @@ package com.divudi.bean.cashTransaction;
 import com.divudi.bean.cashTransaction.CashierShiftEndSummaryController.SummaryLine;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
+import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
@@ -110,6 +111,8 @@ public class AllCashierShiftEndDetailController implements Serializable {
     private SummaryLine totalIncome;
     private SummaryLine totalDoctorPayments;
     private SummaryLine netTotal;
+    private double cancelRefundTotal;
+    private long cancelRefundCount;
 
     // <editor-fold defaultstate="collapsed" desc="Access and navigation">
     /**
@@ -161,7 +164,7 @@ public class AllCashierShiftEndDetailController implements Serializable {
         shiftStartBill = start;
         shiftEndBill = start.getReferenceBill();
         processShift();
-        return "/reports/cashier_reports/all_cashier_shift_end_detail_view?faces-redirect=true";
+        return "/reports/cashier_reports/all_cashier_shift_end_detail?faces-redirect=true";
     }
 
     private void clearShift() {
@@ -173,6 +176,8 @@ public class AllCashierShiftEndDetailController implements Serializable {
         totalIncome = null;
         totalDoctorPayments = null;
         netTotal = null;
+        cancelRefundTotal = 0;
+        cancelRefundCount = 0;
         loadFailed = false;
     }
     // </editor-fold>
@@ -232,6 +237,8 @@ public class AllCashierShiftEndDetailController implements Serializable {
         totalIncome = new SummaryLine("Total Income");
         totalDoctorPayments = new SummaryLine("Doctor Voucher Payments");
         netTotal = new SummaryLine("Net Total");
+        cancelRefundTotal = 0;
+        cancelRefundCount = 0;
         generatedAt = new Date();
         loadFailed = false;
         if (shiftStartBill == null || shiftStartBill.getId() == null) {
@@ -293,6 +300,10 @@ public class AllCashierShiftEndDetailController implements Serializable {
                 doctors.addRow(r);
             } else if (key != null) {
                 byKey.get(key).addRow(r);
+                if (r.isReversal()) {
+                    cancelRefundTotal += r.getTotal();
+                    cancelRefundCount++;
+                }
             }
         }
 
@@ -476,6 +487,16 @@ public class AllCashierShiftEndDetailController implements Serializable {
             r = excelSummaryRow(sh, r, totalIncome, true, footer, numBold);
             r = excelSummaryRow(sh, r, totalDoctorPayments, true, null, num);
             r = excelSummaryRow(sh, r, netTotal, false, footer, numBold);
+            r++;
+            for (CollectionLine cl : getCollectionLines()) {
+                Row row = sh.createRow(r++);
+                cell(row, 0, cl.getLabel(), cl.isHighlight() ? footer : null);
+                if (cl.isCount()) {
+                    numCell(row, 5, cl.getValue(), cl.isHighlight() ? footer : null);
+                } else {
+                    numCell(row, 5, cl.getValue(), cl.isHighlight() ? numBold : num);
+                }
+            }
 
             for (int c = 0; c < 9; c++) {
                 sh.autoSizeColumn(c);
@@ -631,9 +652,24 @@ public class AllCashierShiftEndDetailController implements Serializable {
             pdfSummaryRow(sum, netTotal, false, boldFont);
             doc.add(sum);
 
-            Table sign = new Table(new float[]{1, 1}).useAllAvailableWidth().setMarginTop(36);
-            sign.addCell(new Cell().add(new Paragraph("..............................\nCashier").setFontSize(9)).setBorder(Border.NO_BORDER));
-            sign.addCell(new Cell().add(new Paragraph("..............................\nChecked by").setFontSize(9).setTextAlignment(TextAlignment.RIGHT)).setBorder(Border.NO_BORDER));
+            Table lines = new Table(new float[]{8, 3}).useAllAvailableWidth().setMarginTop(8);
+            for (CollectionLine cl : getCollectionLines()) {
+                PdfFont f = cl.isHighlight() ? boldFont : null;
+                Cell lc = pdfCell(cl.getLabel(), f, 8, false);
+                Cell vc = pdfCell(cl.isCount() ? String.valueOf((long) cl.getValue()) : money(cl.getValue()), f, 8, true);
+                if (cl.isHighlight()) {
+                    lc.setBackgroundColor(ColorConstants.LIGHT_GRAY);
+                    vc.setBackgroundColor(ColorConstants.LIGHT_GRAY);
+                }
+                lines.addCell(lc);
+                lines.addCell(vc);
+            }
+            doc.add(lines);
+
+            Table sign = new Table(new float[]{1, 1, 1}).useAllAvailableWidth().setMarginTop(36);
+            for (String label : new String[]{"Cashier Signature", "Checked By (Name & Signature)", "Date / Time"}) {
+                sign.addCell(new Cell().add(new Paragraph("..................................\n" + label).setFontSize(8).setTextAlignment(TextAlignment.CENTER)).setBorder(Border.NO_BORDER));
+            }
             doc.add(sign);
             doc.close();
 
@@ -716,6 +752,30 @@ public class AllCashierShiftEndDetailController implements Serializable {
 
     private static String money(double value) {
         return String.format("%,.2f", value);
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="Collection summary">
+    /**
+     * The label and value lines at the end of the report, the same style as
+     * the channel Summary Collection Report.
+     */
+    public List<CollectionLine> getCollectionLines() {
+        List<CollectionLine> list = new ArrayList<>();
+        if (totalIncome == null || netTotal == null || totalDoctorPayments == null) {
+            return list;
+        }
+        list.add(new CollectionLine("Total Cash Collection", totalIncome.getCash(), false, false));
+        list.add(new CollectionLine("Total Card Collection", totalIncome.getCard(), false, false));
+        list.add(new CollectionLine("Total Others Collection", totalIncome.getOthers(), false, false));
+        list.add(new CollectionLine("Grand Total Collection", totalIncome.getTotal(), false, true));
+        list.add(new CollectionLine("Doctor Voucher Payments", totalDoctorPayments.getTotal(), false, false));
+        list.add(new CollectionLine("Net Total (Grand Total Collection + Doctor Voucher Payments)", netTotal.getTotal(), false, true));
+        list.add(new CollectionLine("Total Bills", totalIncome.getBillCount(), true, false));
+        list.add(new CollectionLine("Cancel and Refund Collection", cancelRefundTotal, false, false));
+        list.add(new CollectionLine("Total Cancel and Refund Bills", cancelRefundCount, true, false));
+        list.add(new CollectionLine("Total Doctor Vouchers", totalDoctorPayments.getBillCount(), true, false));
+        return list;
     }
     // </editor-fold>
 
@@ -931,6 +991,17 @@ public class AllCashierShiftEndDetailController implements Serializable {
             return billTypeAtomic == null ? "" : billTypeAtomic.getLabel();
         }
 
+        /**
+         * True for a cancellation or a refund (money back to the patient).
+         */
+        public boolean isReversal() {
+            if (billTypeAtomic == null) {
+                return false;
+            }
+            return billTypeAtomic.getBillCategory() == BillCategory.CANCELLATION
+                    || billTypeAtomic.getBillCategory() == BillCategory.REFUND;
+        }
+
         public double getCash() {
             return cash;
         }
@@ -1036,6 +1107,41 @@ public class AllCashierShiftEndDetailController implements Serializable {
 
         public SummaryLine getTotals() {
             return totals;
+        }
+    }
+
+    /**
+     * One label and value line of the collection summary.
+     */
+    public static class CollectionLine implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+        private final String label;
+        private final double value;
+        private final boolean count;
+        private final boolean highlight;
+
+        public CollectionLine(String label, double value, boolean count, boolean highlight) {
+            this.label = label;
+            this.value = value;
+            this.count = count;
+            this.highlight = highlight;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public double getValue() {
+            return value;
+        }
+
+        public boolean isCount() {
+            return count;
+        }
+
+        public boolean isHighlight() {
+            return highlight;
         }
     }
     // </editor-fold>
