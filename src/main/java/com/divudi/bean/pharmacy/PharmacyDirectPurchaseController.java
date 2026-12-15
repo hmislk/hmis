@@ -1580,7 +1580,13 @@ public class PharmacyDirectPurchaseController implements Serializable {
         return true;
     }
 
-    private boolean isRetailRateBelowPurchaseRate(Item item, BigDecimal purchaseRate, BigDecimal retailRatePerUnit, BigDecimal packUnits) {
+    /**
+     * True only when the retail rate per unit is strictly below the purchase rate per unit.
+     * Both are compared at scale 4, the scale the retail rate per unit is stored with, so a line
+     * with equal pack rates (for example pack size 3, both rates 1) passes at Add and again at
+     * Approve after the save.
+     */
+    static boolean isRetailRateBelowPurchaseRate(Item item, BigDecimal purchaseRate, BigDecimal retailRatePerUnit, BigDecimal packUnits) {
         BigDecimal purchaseRatePerUnit = BigDecimalUtil.valueOrZero(purchaseRate);
         if (item instanceof Ampp) {
             BigDecimal unitsPerPack = BigDecimalUtil.valueOrZero(packUnits);
@@ -1590,7 +1596,9 @@ public class PharmacyDirectPurchaseController implements Serializable {
             }
             purchaseRatePerUnit = purchaseRatePerUnit.divide(unitsPerPack, 6, RoundingMode.HALF_UP);
         }
-        return purchaseRatePerUnit.compareTo(BigDecimalUtil.valueOrZero(retailRatePerUnit)) > 0;
+        BigDecimal purchaseAtStoredScale = purchaseRatePerUnit.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal retailAtStoredScale = BigDecimalUtil.valueOrZero(retailRatePerUnit).setScale(4, RoundingMode.HALF_UP);
+        return purchaseAtStoredScale.compareTo(retailAtStoredScale) > 0;
     }
 
     /**
