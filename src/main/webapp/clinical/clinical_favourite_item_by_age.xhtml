@@ -570,7 +570,7 @@
                             </f:facet>
                         </p:dialog>
 
-                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 table-striped" paginator="true" rows="15" sortBy="#{fi.createdAt}">
+                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 table-striped p-datatable-sm" paginator="true" rows="15" sortBy="#{fi.createdAt}">
                             <p:column>
                                 <f:facet name="header">
                                     <h:outputText value="From Age" />
