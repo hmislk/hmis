@@ -49,4 +49,21 @@ public class DirectPurchaseRetailRateCheckTest {
         assertTrue(PharmacyDirectPurchaseController.isRetailRateBelowPurchaseRate(
                 amp, new BigDecimal("5.00"), new BigDecimal("4.99"), BigDecimal.ONE));
     }
+
+    @Test
+    @DisplayName("Pack of 101, pack price 101.51 on both sides: equal passes, two cents lower fails (one cent is below the stored per-unit scale of 4)")
+    void pack101EqualAndLower() {
+        Ampp ampp = new Ampp();
+        ampp.setDblValue(101.0);
+        BigDecimal units = new BigDecimal("101");
+        BigDecimal equalRetailPerUnit = new BigDecimal("101.51").divide(units, 4, java.math.RoundingMode.HALF_UP);
+        assertFalse(PharmacyDirectPurchaseController.isRetailRateBelowPurchaseRate(
+                ampp, new BigDecimal("101.51"), equalRetailPerUnit, units));
+        BigDecimal unroundedEqual = new BigDecimal("101.51").divide(units, java.math.MathContext.DECIMAL64);
+        assertFalse(PharmacyDirectPurchaseController.isRetailRateBelowPurchaseRate(
+                ampp, new BigDecimal("101.51"), unroundedEqual, units));
+        BigDecimal lowerRetailPerUnit = new BigDecimal("101.49").divide(units, java.math.MathContext.DECIMAL64);
+        assertTrue(PharmacyDirectPurchaseController.isRetailRateBelowPurchaseRate(
+                ampp, new BigDecimal("101.51"), lowerRetailPerUnit, units));
+    }
 }
