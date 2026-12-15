@@ -211,6 +211,8 @@ public class ProfessionalPaymentService {
      * Scanning). Items in a group are sorted by session date, then channel
      * number. Used by the channel doctor summary and detailed vouchers.
      */
+    // Do not fetch-join rbi.billSession: some booked items have more than one
+    // BillSession row, and a join would repeat the item and double its amount.
     public List<ChannelDoctorVoucherGroup> groupChannelPaymentBillItemsByService(Bill paymentBill) {
         List<ChannelDoctorVoucherGroup> groups = new ArrayList<>();
         if (paymentBill == null || paymentBill.getId() == null) {
@@ -227,10 +229,11 @@ public class ProfessionalPaymentService {
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("b", paymentBill);
-        List<BillItem> paymentBillItems = billItemFacade.findByJpql(jpql, params);
-        if (paymentBillItems == null) {
+        List<BillItem> found = billItemFacade.findByJpql(jpql, params);
+        if (found == null) {
             return groups;
         }
+        List<BillItem> paymentBillItems = new ArrayList<>(found);
         paymentBillItems.sort(Comparator
                 .comparing(ProfessionalPaymentService::sessionDateOf, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparingInt(ProfessionalPaymentService::channelNoOf)
