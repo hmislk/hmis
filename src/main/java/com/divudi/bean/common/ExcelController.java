@@ -471,7 +471,7 @@ public class ExcelController {
                 return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle);
             case "CashierSummaryChannelDoctorPayments":
             case "CashierSummaryChannelDoctorPaymentsCancel":
-                return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle);
+                return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle, true);
             case "CreditCompanyPaymentOPReceive":
                 return addDataToExcelForCreditCompanyPaymentOPReceive(dataSheet, startRow, addingBundle);
             case "CreditCompanyPaymentOPCancel":
@@ -1754,6 +1754,16 @@ public class ExcelController {
     }
 
     private int addDataToExcelForProfessionalPaymentsOPD(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle) {
+        return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle, false);
+    }
+
+    /**
+     * Writes a bundle of doctor payment bills.
+     *
+     * @param showBillType true to add a Bill Type column after Bill No, for
+     * sections that mix bill types (channel doctor payments)
+     */
+    private int addDataToExcelForProfessionalPaymentsOPD(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle, boolean showBillType) {
         // Create title row only if there is data
         if (addingBundle.getReportTemplateRows() != null && !addingBundle.getReportTemplateRows().isEmpty()) {
             // Create title row with bundle name
@@ -1768,7 +1778,9 @@ public class ExcelController {
             Row headerRow = dataSheet.createRow(startRow++);
 
             // Base columns that are always present (matching XHTML template)
-            String[] baseHeaders = {"Serial", "Date & Time", "Bill No", "Doctor", "Net Total"};
+            String[] baseHeaders = showBillType
+                    ? new String[]{"Serial", "Date & Time", "Bill No", "Bill Type", "Doctor", "Net Total"}
+                    : new String[]{"Serial", "Date & Time", "Bill No", "Doctor", "Net Total"};
             int colIndex = 0;
 
             // Add base headers
@@ -1845,7 +1857,16 @@ public class ExcelController {
                     excelRow.createCell(colIndex++).setCellValue("");
                 }
 
-                // Doctor (instead of Patient, and instead of Bill Type which is hidden).
+                // Bill Type, only for sections that mix bill types
+                if (showBillType) {
+                    if (row.getBill() != null && row.getBill().getBillTypeAtomic() != null) {
+                        excelRow.createCell(colIndex++).setCellValue(row.getBill().getBillTypeAtomic().toString());
+                    } else {
+                        excelRow.createCell(colIndex++).setCellValue("");
+                    }
+                }
+
+                // Doctor (instead of Patient).
                 // Channel doctor payment rows carry the doctor on the row.
                 if (row.getStaff() != null && row.getStaff().getPerson() != null) {
                     excelRow.createCell(colIndex++).setCellValue(row.getStaff().getPerson().getNameWithTitle());
@@ -1909,8 +1930,9 @@ public class ExcelController {
             Row footerRow = dataSheet.createRow(startRow++);
             colIndex = 0;
 
-            // Empty cells for Serial, Date, Bill No, Doctor
-            for (int i = 0; i < 4; i++) {
+            // Empty cells for Serial, Date, Bill No, (Bill Type,) Doctor
+            int emptyFooterCells = showBillType ? 5 : 4;
+            for (int i = 0; i < emptyFooterCells; i++) {
                 footerRow.createCell(colIndex++).setCellValue("");
             }
 
