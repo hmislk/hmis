@@ -1057,15 +1057,19 @@ public class InstitutionController implements Serializable {
     }
 
     public void removeSelectedItems() {
-        for (Institution s : itemsToRemove) {
-            s.setRetired(true);
-            s.setRetireComments("Bulk Remove");
-            s.setRetirer(getSessionController().getLoggedUser());
-            getFacade().edit(s);
+        try {
+            for (Institution s : itemsToRemove) {
+                s.setRetired(true);
+                s.setRetireComments("Bulk Remove");
+                s.setRetirer(getSessionController().getLoggedUser());
+                getFacade().edit(s);
+            }
+        } finally {
+            // Some may be retired already when a later edit fails
+            institutionsForUsers = null;
         }
         itemsToRemove = null;
         items = null;
-        institutionsForUsers = null;
     }
 
     public List<Institution> getSelectedAgencies() {
@@ -1167,14 +1171,17 @@ public class InstitutionController implements Serializable {
             return;
         }
         g.getInstitutions().sort((a, b) -> a.getId().compareTo(b.getId()));
-        for (int i = 1; i < g.getInstitutions().size(); i++) {
-            Institution ins = g.getInstitutions().get(i);
-            ins.setRetired(true);
-            ins.setRetiredAt(new Date());
-            ins.setRetirer(sessionController.getLoggedUser());
-            save(ins);
+        try {
+            for (int i = 1; i < g.getInstitutions().size(); i++) {
+                Institution ins = g.getInstitutions().get(i);
+                ins.setRetired(true);
+                ins.setRetiredAt(new Date());
+                ins.setRetirer(sessionController.getLoggedUser());
+                save(ins);
+            }
+        } finally {
+            institutionsForUsers = null;
         }
-        institutionsForUsers = null;
         detectDuplicateInstitutions();
         JsfUtil.addSuccessMessage("Duplicates retired for " + g.getName());
     }
