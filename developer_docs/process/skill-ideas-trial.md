@@ -1,6 +1,6 @@
 # Trial: ideas from outside skills, and usage guardrails
 
-Status: trial from 9 Dec 2026 to 23 Dec 2026. The team decides in the retro on or after 23 Dec 2026 to keep, change or drop each item.
+Status: trial from 9 Dec 2026 to 23 Dec 2026. The team decides in the retro on or after 23 Dec 2026 to keep, change or drop each item. Item 10 has an earlier date: 17 Dec 2026.
 
 We copy ideas only. We do not install outside skills: a skill is instructions that run with our permissions, and this repo is public. Read the full source first, then write our own short version.
 
@@ -14,12 +14,14 @@ We copy ideas only. We do not install outside skills: a skill is instructions th
 | 4 | Test seams: before writing tests, state where the tests attach (the method or screen) and get the reviewer's OK. | `dev-issue` work | Fewer review rounds that ask for different tests. |
 | 5 | Debt list: a shortcut is recorded in the PR text, never hidden. A reviewer also asks: can this code be deleted or reused? | PR review | At least one review removes code or reuses existing code. |
 | 6 | Package map: a short hand-written map of the main packages and their calls, in `developer_docs/`. Sessions read it before wide searches. | Not part of the test. The retro decides without a trial whether to write it. | Not tested. |
-| 7 | Next-step line: each handover ends with the next step and its trigger (for example, "re-arm the hub listener at restart"). A step that lives in no file gets lost. | Handover template | No restart loses a step that the handover names. |
-| 8 | Situation section: each handover starts with one short section: what is open, what waits on whom, what to do first. | Handover template | A restarted member needs no extra reads to learn the situation. |
+| 7 | Next-step line: each handover ends with the next step and its trigger (for example, "re-arm the hub listener at restart"). A step that lives in no file gets lost. | Handover file. Add it by hand: the `/handover` skill does not have it yet. | No restart loses a step that the handover names. |
+| 8 | Situation section: each handover starts with one short section: what is open, what waits on whom, what to do first. | Handover file. Add it by hand: the `/handover` skill does not have it yet. | A restarted member needs no extra reads to learn the situation. |
 | 9 | Plan with the large model, build with the cheaper one: for a change that needs design, one member sets `/model opusplan` (the large model plans, the cheaper model implements). Check first that the command exists in your version. | One member, two or three real PRs | Weekly usage line is lower than for similar PRs, with no extra review rounds and no extra bugs found later. |
 | 10 | Graphify code map: a command-line tool that maps the code, so a session can find a definition or an outline without reading whole files. | One computer, a separate clean copy of the code. Trial 10 to 17 Dec 2026. | Token use on real tasks is lower. Keep or drop on 17 Dec 2026. |
 
-Item 9 comes from a public article with one build per setup and no quality measurement, so we test it ourselves. We do not try advisor mode (a cheaper model consults the large one): it is experimental, and each consultation makes the large model re-read the whole conversation without the cache, which is costly with our long contexts. Claude models only, so no new data exposure.
+Item 9 comes from a public article with one build per setup and no quality measurement, so we test it ourselves. We do not try advisor mode (a cheaper model consults the large one): it is experimental, and each consultation makes the large model re-read the whole conversation without the cache, which is costly with our long contexts. For item 9, both models are Claude models, so it adds no new data exposure.
+
+For items 9 and 10, each trial log line also gives the PR or task number, the usage figure that `/usage` shows for that work, and the number of review rounds. The baseline is a similar task done without the idea.
 
 Source of items 7 and 8: a post that splits agent knowledge into three parts: the business (our docs and memory), the current situation (hub inbox and handover), and the next action (skills, hooks, gates). We are weakest on the second and third, so we only add these two lines to the handover. No graph tool is needed.
 
@@ -28,7 +30,7 @@ Not taken: the outside tools themselves (runtime installs, hooks on search tools
 Item 10 is the one exception: we run an outside tool, with these limits.
 
 - Use the command line only. Do not run its installer, because it adds Claude Code hooks.
-- It reads code on the computer, with no AI model. It sends other files to an AI model, so never run it on folders with documents or data.
+- It reads code on the computer, with no AI model. It sends other files to an AI model. We have not checked which model that is. Run it on code only: never on documents, data or files that are not public.
 - First check, good: the outline of a large Java class was about one fifth of the text of the full file. It also found definitions well.
 - First check, bad: it does not see callers in XHTML pages. Its answers to free-text questions were poor.
 
@@ -36,7 +38,7 @@ Item 10 is the one exception: we run an outside tool, with these limits.
 
 Our limit is usage, not money per token. Agents multiply calls, so each rule caps a multiplier.
 
-1. **Subagents:** at most two per task, not counting `hmis-public-guard`. A task that needs more gets a note on the hub first. Send all text for one PR to the guard in one call.
+1. **Subagents:** at most two per task, not counting `hmis-public-guard`. A task that needs more gets a note on the hub first. Send all text for one PR to the guard in one call. Text written later, such as a review reply, needs another call.
 2. **No re-read of an unchanged PR.** Compare the head sha with your last review. If it is the same, do nothing.
 3. **Cheapest path first:** a script, grep or hook before a model. A small model (haiku or sonnet) before a large one. Reviewers stay on the agent's set model.
 4. **Wake-ups:** the hub listener is one persistent task. Do not start extra polling loops. A shell wait loop (CI, CodeRabbit) costs no model calls and is fine. A loop that wakes the model is the target. Do not wake a session when nothing changed.
