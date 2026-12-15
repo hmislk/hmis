@@ -638,12 +638,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
 
             List<BillFee> originalBillItemFees = getBillBean().fetchBillFees(bi);
 
-            double hospitalFee = 0.0;
-            double ccFee = 0.0;
-            double staffFee = 0.0;
-            double reagentFee = 0.0;
-            double otherFee = 0.0;
-
+            List<BillFee> cancelBillItemFees = new ArrayList<>();
             for (BillFee fee : originalBillItemFees) {
                 BillFee cancelBillItemFee = new BillFee();
                 cancelBillItemFee.copy(fee);
@@ -658,19 +653,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                     billFeeFacade.edit(cancelBillItemFee);
                 }
 
-                if (cancelBillItemFee.getFee().getFeeType() == FeeType.CollectingCentre) {
-                    ccFee += cancelBillItemFee.getFeeValue();
-                } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Staff) {
-                    staffFee += cancelBillItemFee.getFeeValue();
-                } else {
-                    hospitalFee += cancelBillItemFee.getFeeValue();
-                }
-
-                if (cancelBillItemFee.getFee().getFeeType() == FeeType.Chemical) {
-                    reagentFee += cancelBillItemFee.getFeeValue();
-                } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Additional) {
-                    otherFee += cancelBillItemFee.getFeeValue();
-                }
+                cancelBillItemFees.add(cancelBillItemFee);
 
                 //update Original BillItemFee
                 fee.setReferenceBillFee(cancelBillItemFee);
@@ -681,11 +664,13 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 }
             }
 
-            cancelBillItem.setHospitalFee(hospitalFee);
-            cancelBillItem.setStaffFee(staffFee);
-            cancelBillItem.setCollectingCentreFee(ccFee);
-            cancelBillItem.setReagentFee(reagentFee);
-            cancelBillItem.setOtherFee(otherFee);
+            // Same layout as settle: hospital fee includes reagent and other, which are its breakdown.
+            PackageFeeBreakdown breakdown = calculatePackageFeeBreakdown(cancelBillItemFees);
+            cancelBillItem.setHospitalFee(breakdown.hospitalFee);
+            cancelBillItem.setStaffFee(breakdown.staffFee);
+            cancelBillItem.setCollectingCentreFee(breakdown.collectingCentreFee);
+            cancelBillItem.setReagentFee(breakdown.reagentFee);
+            cancelBillItem.setOtherFee(breakdown.otherFee);
 
             if (cancelBillItem.getId() == null) {
                 billItemFacade.create(cancelBillItem);
@@ -1500,6 +1485,45 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         }
     }
 
+    /**
+     * Fee breakdown of a package bill item. CC, staff and hospital are split by
+     * fee type on the fee value, as before. Chemical and Additional fees are
+     * added into the hospital fee and also shown as reagent fee and other fee
+     * (the same inclusive layout as OPD).
+     * Used by package settle and package cancel so the two cannot differ.
+     */
+    public static class PackageFeeBreakdown {
+
+        public double hospitalFee;
+        public double staffFee;
+        public double collectingCentreFee;
+        public double reagentFee;
+        public double otherFee;
+    }
+
+    public static PackageFeeBreakdown calculatePackageFeeBreakdown(List<BillFee> fees) {
+        PackageFeeBreakdown r = new PackageFeeBreakdown();
+        if (fees == null) {
+            return r;
+        }
+        for (BillFee bf : fees) {
+            FeeType ft = bf.getFee().getFeeType();
+            if (ft == FeeType.CollectingCentre) {
+                r.collectingCentreFee += bf.getFeeValue();
+            } else if (ft == FeeType.Staff) {
+                r.staffFee += bf.getFeeValue();
+            } else {
+                r.hospitalFee += bf.getFeeValue();
+                if (ft == FeeType.Chemical) {
+                    r.reagentFee += bf.getFeeValue();
+                } else if (ft == FeeType.Additional) {
+                    r.otherFee += bf.getFeeValue();
+                }
+            }
+        }
+        return r;
+    }
+
     public void cancelSingleBillWhenCancellingPackageBatchBill(Bill originalBill, Bill cancellationBatchBill) {
         if (originalBill == null && originalBill == null) {
             JsfUtil.addErrorMessage("No Bill to cancel");
@@ -1550,6 +1574,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
             newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
             newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
+            newBillItem.setReagentFee(0 - originalBillItem.getReagentFee());
+            newBillItem.setOtherFee(0 - originalBillItem.getOtherFee());
             newBillItem.setRate(0 - originalBillItem.getRate());
             newBillItem.setVat(0 - originalBillItem.getVat());
             newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
@@ -1760,6 +1786,22 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         }
 
         saveBatchBill();
+
+        // Chemical and Additional fees are part of the hospital fee; reagent and other fee are their breakdown.
+        for (Bill settledBill : getBills()) {
+            if (settledBill.getBillItems() == null) {
+                continue;
+            }
+            for (BillItem settledItem : settledBill.getBillItems()) {
+                PackageFeeBreakdown fb = calculatePackageFeeBreakdown(getBillBean().fetchBillFees(settledItem));
+                settledItem.setHospitalFee(fb.hospitalFee);
+                settledItem.setStaffFee(fb.staffFee);
+                settledItem.setCollectingCentreFee(fb.collectingCentreFee);
+                settledItem.setReagentFee(fb.reagentFee);
+                settledItem.setOtherFee(fb.otherFee);
+                billItemFacade.edit(settledItem);
+            }
+        }
 
         // Transfer staff member data to paymentMethodData before payment creation
         transferStaffDataToPaymentMethodData();
