@@ -17,9 +17,13 @@
                     <p:panel>
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center">
-                                <h:outputText value="Manage Favourite Medicines By Age" />
+                                <div class="d-flex align-items-center">
+                                    <i class="fas fa-pills mr-2" aria-hidden="true"></i>
+                                    <h:outputText value="Manage Favourite Medicines By Age" />
+                                </div>
                                 <div>
                                     <p:commandButton value="Add New"
+                                                     title="Add a new favourite medicine by age"
                                                      styleClass="ui-button-success ui-button-sm mr-2"
                                                      icon="fas fa-plus"
                                                      process="@this"
@@ -27,6 +31,7 @@
                                                      oncomplete="PF('dlg2').show()"
                                                      action="#{favouriteController.prepareAddingFavouriteItem()}" />
                                     <p:commandButton value="Fill"
+                                                     title="Load favourite medicines"
                                                      styleClass="ui-button-info ui-button-sm"
                                                      icon="fas fa-fill-drip"
                                                      action="#{favouriteController.fillFavouriteMedicines()}"
@@ -80,10 +85,14 @@
                                     <div class="col-md-4">
                                         <div class="d-flex" style="gap: 0.5rem;">
                                             <p:commandButton value="All"
+                                                             title="Select all medicine types"
+                                                             icon="fas fa-check-double"
                                                              action="#{favouriteController.selectAllMedicineTypes}"
                                                              update="vtmToggle,atmToggle,vmpToggle,ampToggle,acItem,noTypesWarning,typeStatusText"
                                                              styleClass="ui-button-sm ui-button-outlined" />
                                             <p:commandButton value="None"
+                                                             title="Deselect all medicine types"
+                                                             icon="fas fa-times"
                                                              action="#{favouriteController.deselectAllMedicineTypes}"
                                                              update="vtmToggle,atmToggle,vmpToggle,ampToggle,acItem,noTypesWarning,typeStatusText"
                                                              styleClass="ui-button-sm ui-button-outlined" />
@@ -100,7 +109,7 @@
                                 </h:panelGroup>
 
                                 <div class="mt-3">
-                                    <label class="form-label font-weight-bold">Select Medicine</label>
+                                    <p:outputLabel for="acItem" value="Select Medicine" styleClass="form-label font-weight-bold d-block mb-1" />
                                     <p:autoComplete id="acItem"
                                                     value="#{favouriteController.item}"
                                                     forceSelection="true"
@@ -339,6 +348,8 @@
                                                  oncomplete="PF('dlg2').hide();" />
                                 <p:commandButton styleClass="ui-button-secondary ml-2"
                                                  icon="fas fa-times" value="Cancel"
+                                                 title="Close dialog"
+                                                 type="button"
                                                  onclick="PF('dlg2').hide(); return false;" />
                             </f:facet>
                         </p:dialog>
@@ -567,11 +578,13 @@
                                                  oncomplete="PF('dlgEdit').hide();" />
                                 <p:commandButton styleClass="ui-button-secondary ml-2"
                                                  icon="fas fa-times" value="Cancel"
+                                                 title="Close dialog"
+                                                 type="button"
                                                  onclick="PF('dlgEdit').hide(); return false;" />
                             </f:facet>
                         </p:dialog>
 
-                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 table-striped" paginator="true" rows="15" sortBy="#{fi.createdAt}">
+                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 p-datatable-sm" stripedRows="true" stickyHeader="true" paginator="true" paginatorPosition="bottom" rows="15" rowsPerPageTemplate="10,15,25,50" sortBy="#{fi.createdAt}">
                             <p:column>
                                 <f:facet name="header">
                                     <h:outputText value="From Age" />
