@@ -1380,6 +1380,15 @@ class PushSizeTests(Base):
         d, _ = self.repo({"src/B.java": b"class B {}"})
         self.allow("git push origin feat-x", cwd=d)
 
+    def test_up_to_date_push_ok(self):
+        d, head = self.repo({"src/B.java": b"class B {}"})
+        self.git(d, "update-ref", "refs/remotes/origin/feat-x", head)
+        self.allow("git push origin feat-x", cwd=d)
+        self.allow("git push origin HEAD", cwd=d)
+        self.allow("git push", cwd=d)
+        self.git(d, "checkout", "-q", "development")
+        self.allow("git push origin development", cwd=d)
+
     def test_env_file_denied(self):
         d, _ = self.repo({".env": b"x=1"})
         self.assertIn("env file", self.deny("git push origin feat-x", cwd=d))

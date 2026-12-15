@@ -3,7 +3,7 @@
 Moved from the root CLAUDE.md; each rule there links here. The rules are unchanged.
 
 - `git add`: never `git add -A` or `git add .`. Stage explicit paths only. This repo can carry many untracked local artifacts, so a sweep is a data-leak risk, not just noise. A scripted commit must print `git status --porcelain` and the exact file list, and refuse any path outside the intended set.
-- Session guard: `.claude/hooks/session-guard.py` refuses merges and pushes to deploy branches. The one exception is `gh pr merge` with an explicit `-R buddhika75/dev-hub` or a full dev-hub PR URL, and no env assignment on the command line. Pushes are unchanged.
+- Session guard: `.claude/hooks/session-guard.py` refuses merges and pushes to deploy branches. The one exception is `gh pr merge` with an explicit `-R buddhika75/dev-hub` or a full dev-hub PR URL, and no env assignment on the command line. Pushes have one added check: the push size check below.
 - Push size check: the session guard refuses a `git push` that adds a `.env` or `.env.*` file (any folder), more than 10 MB, or more than 50 images or PDFs. If the check cannot finish in 2 s, the push is refused.
 - Exception: with a peer REV OK, run that one push with `HMIS_PUSH_SIZE_OK=<full sha of the pushed head>` set inline. Any other value gives no exception.
 - Team pause: when the hub says the pause is on, the session guard refuses push, merge, PR create and workflow run, also through `gh api` writes. If the hub state is unknown (no answer, HTTP error, or HTTP 404), the guard refuses too, and the message shows the HTTP code. Merge this check only after the hub serves `/api/pause`. The pause is advisory: GitHub MCP merge tools are not checked.
