@@ -4,9 +4,9 @@
 
 The dev-hub team may change **production settings** (configuration options) without asking the user first. The team reports each change after it is done.
 
-This rule covers settings only. It covers any setting.
+This rule covers settings only. It covers any setting. If a change makes a new decision about money, clinical meaning or a business flow that no issue or earlier user answer covers, ask the user first. It was decided by the user on 4 December 2026.
 
-Each team member changes at most 5 production settings a day (Colombo calendar day). For the 6th and more, the member asks the user first. If a change makes a new decision about money, clinical meaning or a business flow that no issue or earlier user answer covers, ask the user first. It was decided by the user on 4 December 2026.
+Each team member changes at most 5 production settings a day (Colombo calendar day). For the 6th and more, the member asks the user first.
 
 ## Steps for each change
 
