@@ -1594,7 +1594,8 @@ public class PharmacyDirectPurchaseController implements Serializable {
                 double dblVal = item.getDblValue();
                 unitsPerPack = BigDecimal.valueOf(dblVal > 0 ? dblVal : 1);
             }
-            purchaseRatePerUnit = purchaseRatePerUnit.divide(unitsPerPack, 6, RoundingMode.HALF_UP);
+            // Divide straight to the stored scale; an extra scale-6 step would round twice.
+            purchaseRatePerUnit = purchaseRatePerUnit.divide(unitsPerPack, 4, RoundingMode.HALF_UP);
         }
         BigDecimal purchaseAtStoredScale = purchaseRatePerUnit.setScale(4, RoundingMode.HALF_UP);
         BigDecimal retailAtStoredScale = BigDecimalUtil.valueOrZero(retailRatePerUnit).setScale(4, RoundingMode.HALF_UP);
