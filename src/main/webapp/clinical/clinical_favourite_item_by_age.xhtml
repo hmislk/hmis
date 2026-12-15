@@ -73,7 +73,9 @@
                                                 <p:ajax update="acItem,noTypesWarning,typeStatusText" event="change" />
                                             </p:selectBooleanButton>
                                         </div>
-                                        <small id="typeStatusText" class="text-muted">#{favouriteController.selectedMedicineTypesText}</small>
+                                        <h:panelGroup id="typeStatusText">
+                                            <small class="text-muted">#{favouriteController.selectedMedicineTypesText}</small>
+                                        </h:panelGroup>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="d-flex" style="gap: 0.5rem;">
