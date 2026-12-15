@@ -110,11 +110,11 @@ public class ChannelDoctorVoucherController implements Serializable {
     }
 
     public double totalAmount(Bill bill) {
-        double total = 0.0;
+        BigDecimal total = BigDecimal.ZERO;
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
-            total += g.getSubtotal();
+            total = total.add(g.getExactSubtotal());
         }
-        return roundMoney(total);
+        return total.setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     /**
@@ -341,7 +341,7 @@ public class ChannelDoctorVoucherController implements Serializable {
         }
 
         int n = 0;
-        double total = 0.0;
+        BigDecimal exactTotal = BigDecimal.ZERO;
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
             PdfPCell gc = new PdfPCell(new Phrase(g.getHeading(), boldFont));
             gc.setColspan(7);
@@ -372,9 +372,9 @@ public class ChannelDoctorVoucherController implements Serializable {
             sv.setHorizontalAlignment(Element.ALIGN_RIGHT);
             sv.setPadding(3f);
             table.addCell(sv);
-            total += g.getSubtotal();
+            exactTotal = exactTotal.add(g.getExactSubtotal());
         }
-        total = roundMoney(total);
+        double total = exactTotal.setScale(2, RoundingMode.HALF_UP).doubleValue();
         document.add(table);
 
         PdfPTable end = new PdfPTable(new float[]{3f, 1f});

@@ -2,6 +2,8 @@ package com.divudi.core.data;
 
 import com.divudi.core.entity.BillItem;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,7 +21,7 @@ public class ChannelDoctorVoucherGroup implements Serializable {
 
     private String serviceName;
     private final Map<Object, ChannelDoctorVoucherRow> rowsByBooking = new LinkedHashMap<>();
-    private double subtotal;
+    private BigDecimal subtotal = BigDecimal.ZERO;
 
     public ChannelDoctorVoucherGroup() {
     }
@@ -50,7 +52,7 @@ public class ChannelDoctorVoucherGroup implements Serializable {
             rowsByBooking.put(key, row);
         }
         row.addPaymentBillItem(billItem);
-        subtotal += billItem.getNetValue();
+        subtotal = subtotal.add(BigDecimal.valueOf(billItem.getNetValue()));
     }
 
     public List<ChannelDoctorVoucherRow> getRows() {
@@ -81,7 +83,18 @@ public class ChannelDoctorVoucherGroup implements Serializable {
         this.serviceName = serviceName;
     }
 
+    /**
+     * Sub total of the group, rounded to two decimals (half up) for display.
+     */
     public double getSubtotal() {
+        return subtotal.setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
+     * Exact (not rounded) sub total. Add these to get the Net Total, then
+     * round once.
+     */
+    public BigDecimal getExactSubtotal() {
         return subtotal;
     }
 }

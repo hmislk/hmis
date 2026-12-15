@@ -2,6 +2,8 @@ package com.divudi.core.data;
 
 import com.divudi.core.entity.BillItem;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,7 +18,7 @@ public class ChannelDoctorVoucherRow implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private final List<BillItem> paymentBillItems = new ArrayList<>();
-    private double amount;
+    private BigDecimal amount = BigDecimal.ZERO;
 
     public ChannelDoctorVoucherRow() {
     }
@@ -26,7 +28,7 @@ public class ChannelDoctorVoucherRow implements Serializable {
             return;
         }
         paymentBillItems.add(paymentBillItem);
-        amount += paymentBillItem.getNetValue();
+        amount = amount.add(BigDecimal.valueOf(paymentBillItem.getNetValue()));
     }
 
     /**
@@ -41,7 +43,17 @@ public class ChannelDoctorVoucherRow implements Serializable {
         return paymentBillItems;
     }
 
+    /**
+     * Amount of the row, rounded to two decimals (half up) for display.
+     */
     public double getAmount() {
+        return amount.setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
+     * Exact (not rounded) amount of the row.
+     */
+    public BigDecimal getExactAmount() {
         return amount;
     }
 }
