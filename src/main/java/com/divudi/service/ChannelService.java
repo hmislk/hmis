@@ -1082,6 +1082,7 @@ public class ChannelService {
         wrapperDto.setShiftStartBillId(shiftStartBillId);
         wrapperDto.setShiftEndBillId(shiftEndBillId);
         wrapperDto.setHospital(hospital);
+        fillDoctorVoucherPaymentsForShiftEnd(wrapperDto, shiftStartBillId, shiftEndBillId, creatorId);
 
         return wrapperDto;
 
@@ -1102,8 +1103,111 @@ public class ChannelService {
         tempDto.setShiftStartBillId(shiftStartBillId);
         tempDto.setShiftEndBillId(shiftEndBillId);
         tempDto.setHospital(hospital);
+        fillDoctorVoucherPaymentsForShiftEnd(tempDto, shiftStartBillId, shiftEndBillId, createrId);
 
         return tempDto;
+    }
+
+    /**
+     * Adds the channel doctor payments (vouchers) and their cancellations that the cashier made in
+     * the shift. Both ways to pay a doctor are included: the Pay Doctor button after a completed
+     * session and Payments - Pay Doctor. Only the shift and cashier filters apply: the cash leaves
+     * the cashier's drawer whatever the institution, so the page's category and payment method
+     * filters and the shift hospital are not used (#26849).
+     */
+    private void fillDoctorVoucherPaymentsForShiftEnd(ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, Long shiftStartBillId, Long shiftEndBillId, Long createrId) {
+        String jpql = "select new com.divudi.bean.channel.ChannelReportController.DoctorVoucherPaymentDto("
+                + " b.id, "
+                + " b.deptId, "
+                + " b.billTypeAtomic, "
+                + " b.createdAt, "
+                + " sp.name, "
+                + " b.paymentMethod, "
+                + " COALESCE(b.netTotal, 0), "
+                + " b.cancelled, "
+                + " pb.id) "
+                + " from Bill b "
+                + " left join b.staff st "
+                + " left join st.person sp "
+                + " left join b.billedBill pb "
+                + " where b.retired = :ret "
+                + " and b.billTypeAtomic in :bta "
+                + " and b.id > :shiftStartBillId "
+                + " and b.creater.id = :createrId ";
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("bta", Arrays.asList(
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE,
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_SESSION,
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN));
+        params.put("shiftStartBillId", shiftStartBillId);
+        params.put("createrId", createrId);
+
+        if (shiftEndBillId != null) {
+            jpql += " and b.id < :shiftEndBillId ";
+            params.put("shiftEndBillId", shiftEndBillId);
+        }
+
+        jpql += " order by b.createdAt, b.id";
+
+        // Strict: a failed query must not look like a shift with no doctor payments
+        List<ChannelReportController.DoctorVoucherPaymentDto> rows = (List<ChannelReportController.DoctorVoucherPaymentDto>) billFacade.findLightsByJpqlStrict(jpql, params);
+        if (rows == null) {
+            rows = new ArrayList<>();
+        }
+        fillDoctorVoucherPaymentSessions(rows);
+
+        double total = 0;
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            total += row.getAmount();
+        }
+        wrapperDto.setDoctorVoucherPayments(rows);
+        wrapperDto.setDoctorVoucherPaymentTotal(total);
+    }
+
+    /**
+     * Sets the session of each doctor voucher row. Pay Doctor after a completed session saves the
+     * session only on the BillSession that refers to the payment bill (the bill's singleBillSession
+     * link is not stored), so the session is read from there. A cancellation shows the session of
+     * the payment it cancels. One batched query; rows without a session stay blank (#26849).
+     */
+    private void fillDoctorVoucherPaymentSessions(List<ChannelReportController.DoctorVoucherPaymentDto> rows) {
+        Set<Long> sessionBillIds = new LinkedHashSet<>();
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            if (row.getSessionBillId() != null) {
+                sessionBillIds.add(row.getSessionBillId());
+            }
+        }
+        if (sessionBillIds.isEmpty()) {
+            return;
+        }
+
+        String jpql = "select bs.bill.id, si.sessionDate, si.name "
+                + " from BillSession bs "
+                + " join bs.sessionInstance si "
+                + " where bs.retired = :ret "
+                + " and bs.bill.id in :billIds "
+                + " order by bs.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("billIds", new ArrayList<>(sessionBillIds));
+
+        List<Object[]> sessionRows = (List<Object[]>) billSessionFacade.findLightsByJpqlStrict(jpql, params);
+        Map<Long, Object[]> sessionByBill = new HashMap<>();
+        if (sessionRows != null) {
+            for (Object[] r : sessionRows) {
+                // First session per bill wins, so a payment never gets more than one row
+                sessionByBill.putIfAbsent((Long) r[0], r);
+            }
+        }
+
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            Object[] r = sessionByBill.get(row.getSessionBillId());
+            if (r != null) {
+                row.setSession((Date) r[1], (String) r[2]);
+            }
+        }
     }
 
     public Map getForeignFeesForDoctorAndInstitutionFromServiceSession(ServiceSession ss) {
