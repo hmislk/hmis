@@ -1355,16 +1355,19 @@ class PushSizeTests(Base):
         subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                         "-c", "commit.gpgsign=false"] + list(a), check=True, capture_output=True)
 
-    def repo(self, files):
+    def repo(self, files, base="development", head_ref=None):
         """A repo whose origin/development is the first commit; branch feat-x adds `files` (name -> bytes)."""
         d = tempfile.mkdtemp(prefix="push-size-", dir=TMP)
         subprocess.run(["git", "init", "-q", d], check=True)
-        self.git(d, "checkout", "-q", "-b", "development")
+        self.git(d, "checkout", "-q", "-b", base or "development")
         with open(os.path.join(d, "a.txt"), "w") as f:
             f.write("a")
         self.git(d, "add", "a.txt")
         self.git(d, "commit", "-q", "-m", "base")
-        self.git(d, "update-ref", "refs/remotes/origin/development", "HEAD")
+        if base:
+            self.git(d, "update-ref", "refs/remotes/origin/" + base, "HEAD")
+        if head_ref:
+            self.git(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + head_ref)
         self.git(d, "checkout", "-q", "-b", "feat-x")
         for name, data in files.items():
             path = os.path.join(d, *name.split("/"))
@@ -1375,6 +1378,24 @@ class PushSizeTests(Base):
         self.git(d, "commit", "-q", "-m", "work")
         head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         return d, head
+
+    def test_new_branch_base_falls_back_to_master(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base="master")
+        self.allow("git push -u origin feat-x", cwd=d)
+        self.allow("git push origin HEAD:new-branch", cwd=d)
+
+    def test_new_branch_base_uses_origin_head(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base="main", head_ref="main")
+        self.allow("git push -u origin feat-x", cwd=d)
+
+    def test_no_remote_refs_denied(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base=None)
+        err = self.deny("git push -u origin feat-x", cwd=d)
+        self.assertIn("no base branch", err)
+
+    def test_big_add_denied_in_master_only_repo(self):
+        d, _ = self.repo({"big.bin": os.urandom(11 * 1024 * 1024)}, base="master")
+        self.deny("git push -u origin feat-x", cwd=d)
 
     def test_small_push_ok(self):
         d, _ = self.repo({"src/B.java": b"class B {}"})

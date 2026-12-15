@@ -510,10 +510,15 @@ def check_push_size(positional, repo_flag, where, gitdir, env, deleting=False):
             if b.returncode == 0 and b.stdout.strip():
                 base = b.stdout.strip()
         if base is None:
-            b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/origin/development"], where, gitdir, deadline)
-            if b.returncode != 0 or not b.stdout.strip():
+            rem = remote if re.match(r"^[\w][\w.-]*$", remote) else "origin"
+            for r in ((rem,) if rem == "origin" else (rem, "origin")):  # a stray word may be taken for the remote
+                for name in ("HEAD", "development", "master", "main"):
+                    if base is None:
+                        b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/%s/%s" % (r, name)], where, gitdir, deadline)
+                        if b.returncode == 0 and b.stdout.strip():
+                            base = b.stdout.strip()
+            if base is None:
                 raise Deny(MSG_SIZE_RUN % "no base branch")
-            base = b.stdout.strip()
         d = _size_git(["diff", "--raw", "-z", "--no-renames", "--abbrev=40", "--diff-filter=A", base + "..." + head],
                       where, gitdir, deadline)
         if d.returncode != 0:
