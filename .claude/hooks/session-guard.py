@@ -465,7 +465,7 @@ def _size_git(args, where, gitdir, deadline, stdin=None):
 
 
 def size_refs(positional, repo_flag, deleting=False):
-    """(remote, [(source ref, destination branch)]) for the push. Delete specs are left out."""
+    """(remote, [(source ref, destination branch)]) for the push."""
     # shell redirections (2>&1, >out, &>x) are not git arguments
     positional = [p for p in positional if not re.match(r"^(?:\d*[<>]|&>)", p)]
     remote = "origin" if (repo_flag or not positional) else positional[0]
@@ -593,7 +593,7 @@ def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
-    if where or gitdir:  # delete specs (:ref or --delete) add no files; they are left out of size_refs
+    if where or gitdir:  # Build the refspec list for the size check.
         check_push_size(positional, repo_flag, where, gitdir, env, deleting)
 
 
