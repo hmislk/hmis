@@ -422,10 +422,12 @@ public class CreditCompanyBillSearch implements Serializable {
             if (true) {
                 cb.setBillTypeAtomic(BillTypeAtomic.OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION);
                 getCancelledBillFacade().create(cb);
-                cancelBillItems(cb);
+                // Mark the receipt cancelled before recounting so queries filtering r.cancelled=false exclude it (#26762).
                 getBill().setCancelled(true);
                 getBill().setCancelledBill(cb);
                 getBilledBillFacade().edit(getBill());
+                cancelBillItems(cb);
+                recountDirectReferenceBillIfUnvisited(getBill(), billItems);
                 JsfUtil.addSuccessMessage("Cancelled");
                 WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(cb, getSessionController().getLoggedUser());
                 getSessionController().setLoggedUser(wb);
@@ -455,6 +457,35 @@ public class CreditCompanyBillSearch implements Serializable {
             java.util.logging.Logger.getLogger(CreditCompanyBillSearch.class.getName())
                     .log(java.util.logging.Level.SEVERE, "Could not reverse claim links of a cancelled settlement", e);
             JsfUtil.addErrorMessage("The cancellation was saved, but the credit company claim could not be updated. Tell the administrator.");
+        }
+    }
+
+    /**
+     * Recounts a receipt's header {@code referenceBill} (e.g. an OPD patient credit settlement
+     * whose settled bill is stored on {@code referenceBill} with no bill items) unless
+     * {@code cancelBillItems} already recounted it via item references (#26762).
+     */
+    void recountDirectReferenceBillIfUnvisited(Bill cancelledReceipt, List<BillItem> sourceItems) {
+        if (cancelledReceipt == null || cancelledReceipt.getReferenceBill() == null
+                || cancelledReceipt.getReferenceBill().getId() == null || getCreditBean() == null) {
+            return;
+        }
+        Long settledBillId = cancelledReceipt.getReferenceBill().getId();
+        if (sourceItems != null) {
+            for (BillItem item : sourceItems) {
+                if (item != null && item.getReferenceBill() != null
+                        && settledBillId.equals(item.getReferenceBill().getId())) {
+                    return;
+                }
+            }
+        }
+        try {
+            getCreditBean().recountCreditSettlementsOfBill(settledBillId, null);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(CreditCompanyBillSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE,
+                            "Could not recount settled bill after cancelling receipt " + cancelledReceipt.getId(), e);
+            JsfUtil.addErrorMessage("The cancellation was saved, but the settled bill balance could not be updated. Tell the administrator.");
         }
     }
 
