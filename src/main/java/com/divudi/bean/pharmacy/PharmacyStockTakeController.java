@@ -2050,8 +2050,8 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     /**
-     * Value for the exportValue attribute of a Batch column. A non-String value
-     * makes the PrimeFaces xlsx exporter write a text cell, so a batch number
+     * Value for the exportValue attribute of a Batch or item Code column. A non-String value
+     * makes the PrimeFaces xlsx exporter write a text cell, so a number-like value
      * keeps its leading zeros and is not shown in scientific format.
      */
     public Object asExcelText(String text) {

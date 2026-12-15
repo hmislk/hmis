@@ -81,7 +81,7 @@
                                         <p:dataTable value="#{pharmacyStockTakeController.physicalCountBill.billItems}" var="bi"
                                                      rows="25" paginator="true" paginatorPosition="both"
                                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                                                     rowsPerPageTemplate="10,25,50,100" styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                                     rowsPerPageTemplate="10,25,50,100" styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm">
                                             <p:column headerText="Code" style="min-width: 110px;">
                                                 <h:outputText value="#{bi.pharmaceuticalBillItem.itemBatch.item.code}" />
                                             </p:column>
@@ -150,7 +150,7 @@
                                             <p:column headerText="Sheet Row" style="width: 80px; text-align:right;">
                                                 <h:outputText value="#{ur.rowNo}"/>
                                             </p:column>
-                                            <p:column headerText="Code" style="min-width: 110px;">
+                                            <p:column headerText="Code" style="min-width: 110px;" exportValue="#{pharmacyStockTakeController.asExcelText(ur.code)}">
                                                 <h:outputText value="#{ur.code}"/>
                                             </p:column>
                                             <p:column headerText="Name" style="min-width: 200px;">

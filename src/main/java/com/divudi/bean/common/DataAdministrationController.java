@@ -5034,6 +5034,23 @@ public class DataAdministrationController implements Serializable {
         this.auditDatabaseSuggestedSql = auditDatabaseSuggestedSql;
     }
 
+    /** Display-only text: feedback with HTML line-break markers turned into newlines. */
+    private static String feedbackAsPlainText(String feedback) {
+        return feedback == null ? null : feedback.replaceAll("(?i)<br\\s*/?>", "\n");
+    }
+
+    public String getExecutionFeedbackText() {
+        return feedbackAsPlainText(executionFeedback);
+    }
+
+    public String getMainDatabaseExecutionFeedbackText() {
+        return feedbackAsPlainText(mainDatabaseExecutionFeedback);
+    }
+
+    public String getAuditDatabaseExecutionFeedbackText() {
+        return feedbackAsPlainText(auditDatabaseExecutionFeedback);
+    }
+
     public String getMainDatabaseExecutionFeedback() {
         return mainDatabaseExecutionFeedback;
     }

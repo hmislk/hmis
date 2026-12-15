@@ -49,7 +49,10 @@ public class StockHistoryArchivalController implements Serializable {
     private int retentionDays;
     private int batchSize;
     private int maxBatches;
-    private boolean dryRun;
+    private boolean dryRun = true;
+    // Set when a live run is sent to the async service; keeps the status poll on until the tracker shows it.
+    private Date liveRunRequestedAt;
+    private static final long STATUS_POLL_GRACE_MILLIS = 5L * 60L * 1000L;
     private Long candidateCount;
 
     public String navigateToArchiveStockHistory() {
@@ -81,6 +84,15 @@ public class StockHistoryArchivalController implements Serializable {
     }
 
     public void preview() {
+        try {
+            doPreview();
+        } finally {
+            // @SessionScoped: the Dry Run box is honoured for this request only; reset to the safe default.
+            dryRun = true;
+        }
+    }
+
+    private void doPreview() {
         if (!validateInputs()) {
             return;
         }
@@ -110,13 +122,23 @@ public class StockHistoryArchivalController implements Serializable {
     }
 
     public void run() {
+        try {
+            doRun();
+        } finally {
+            // @SessionScoped: the Dry Run box is honoured for this request only; reset to the safe default.
+            dryRun = true;
+        }
+    }
+
+    private void doRun() {
         if (!requireAdmin()) {
             return;
         }
         if (!validateInputs()) {
             return;
         }
-        if (tracker.isRunning()) {
+        // Also covers the gap after a live Run, before the async service starts the tracker.
+        if (isStatusPollActive()) {
             JsfUtil.addErrorMessage("Archival is already in progress.");
             return;
         }
@@ -128,10 +150,13 @@ public class StockHistoryArchivalController implements Serializable {
                 JsfUtil.addSuccessMessage("Dry run: " + result.getCandidateCount()
                         + " row(s) would be archived");
             } else {
+                liveRunRequestedAt = new Date();
                 archivalService.archiveAsync(cutoffDate, batchSize, maxBatches);
             }
         } catch (Exception ex) {
             LOGGER.log(Level.SEVERE, "StockHistory archive run failed", ex);
+            // The async call was not submitted; let the user retry at once.
+            liveRunRequestedAt = null;
             JsfUtil.addErrorMessage("Archive run failed. Please check server logs for details.");
         }
     }
@@ -170,6 +195,29 @@ public class StockHistoryArchivalController implements Serializable {
 
     public boolean isDryRun() { return dryRun; }
     public void setDryRun(boolean dryRun) { this.dryRun = dryRun; }
+
+    /**
+     * True while the page status poll must run: an archive is running, or a live
+     * run was just requested and the async service has not started it yet.
+     */
+    public boolean isStatusPollActive() {
+        if (tracker.isRunning()) {
+            return true;
+        }
+        if (liveRunRequestedAt == null) {
+            return false;
+        }
+        // Only a live result ends the requested live run; a dry run or preview, from any session, does not.
+        Date liveEndedAt = tracker.getLastLiveEndedAt();
+        boolean finished = liveEndedAt != null && !liveEndedAt.before(liveRunRequestedAt);
+        boolean expired = System.currentTimeMillis() - liveRunRequestedAt.getTime() > STATUS_POLL_GRACE_MILLIS;
+        if (finished || expired) {
+            // Clear the request here so later polls stop; the getter is the only place that sees the run end.
+            liveRunRequestedAt = null;
+            return false;
+        }
+        return true;
+    }
 
     public ArchiveResult getLastResult() { return tracker.getLastResult(); }
     public StockHistoryArchivalTracker getTracker() { return tracker; }

@@ -12,8 +12,9 @@
         <ui:composition template="/dataAdmin/admin_data_administration.xhtml">
             <ui:define name="subcontent">
                 <h:form id="archiveForm" rendered="#{webUserController.hasPrivilege('ArchiveOldItemBatch')}">
-                    <p:poll interval="3" update="@form" globalStatus="false"
-                            active="#{itemBatchArchivalController.tracker.running}" />
+                    <p:poll interval="3" update="statusPanel previewBtn runBtn" process="@this" globalStatus="false"
+                            autoStart="#{itemBatchArchivalController.statusPollActive}"
+                            stop="#{not itemBatchArchivalController.statusPollActive}" />
 
                     <p:panel>
                         <f:facet name="header">
@@ -42,21 +43,21 @@
                                                        class="w-100" />
 
                                         <p:outputLabel for="dry" value="Dry Run (count only, do not move rows)" />
-                                        <p:selectBooleanCheckbox id="dry" value="#{itemBatchArchivalController.dryRun}" />
+                                        <p:selectBooleanCheckbox id="dry" value="#{itemBatchArchivalController.dryRun}" title="Tick to count rows only; untick to move rows to the archive" />
                                     </p:panelGrid>
 
                                     <f:facet name="footer">
-                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search"
+                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
                                                          class="ui-button-info m-1"
                                                          action="#{itemBatchArchivalController.preview}"
                                                          update="archiveForm"
                                                          disabled="#{itemBatchArchivalController.tracker.running}" />
-                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play"
+                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
                                                          class="ui-button-success m-1"
                                                          action="#{itemBatchArchivalController.run}"
                                                          update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.tracker.running}"
-                                                         onclick="if(#{itemBatchArchivalController.tracker.running}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                                         disabled="#{itemBatchArchivalController.statusPollActive}"
+                                                         onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
                                     </f:facet>
                                 </p:panel>
 
@@ -71,6 +72,7 @@
                             </div>
 
                             <div class="col-md-5">
+                                <h:panelGroup id="statusPanel" layout="block">
                                 <p:panel header="Archival in Progress"
                                          rendered="#{itemBatchArchivalController.tracker.running}">
                                     <p:progressBar value="#{itemBatchArchivalController.tracker.progressPercent}"
@@ -125,6 +127,7 @@
                                          rendered="#{itemBatchArchivalController.candidateCount ne null and itemBatchArchivalController.lastResult eq null}">
                                     <h:outputText value="#{itemBatchArchivalController.candidateCount} ItemBatch row(s) eligible for archival" />
                                 </p:panel>
+                                </h:panelGroup>
                             </div>
                         </div>
                     </p:panel>
