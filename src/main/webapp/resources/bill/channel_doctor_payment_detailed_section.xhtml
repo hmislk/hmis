@@ -20,6 +20,16 @@
                     <h:outputText value="Detailed Voucher"/>
                     <div class="d-flex gap-2">
                         <p:commandButton
+                            id="btnPrintOriginalDetailed"
+                            value="Print Original Detailed"
+                            title="Print the detailed voucher without the Duplicate mark"
+                            styleClass="ui-button-secondary"
+                            icon="fas fa-print"
+                            type="button"
+                            rendered="#{cc.attrs.dup eq true or cc.attrs.dup eq 'true'}">
+                            <p:printer target="gpDetailedVoucherOriginal"/>
+                        </p:commandButton>
+                        <p:commandButton
                             id="btnPrintDetailed"
                             value="Print Detailed"
                             styleClass="ui-button-info"
@@ -39,6 +49,12 @@
             </f:facet>
             <h:panelGroup id="gpDetailedVoucher" layout="block" class="d-flex justify-content-center">
                 <bi:channel_doctor_payment_detailed_voucher bill="#{cc.attrs.bill}" dup="#{cc.attrs.dup}"/>
+            </h:panelGroup>
+            <!-- Original (not duplicate) detailed voucher: hidden on screen, printed by Print Original Detailed. -->
+            <h:panelGroup layout="block" style="display: none" rendered="#{cc.attrs.dup eq true or cc.attrs.dup eq 'true'}">
+                <h:panelGroup id="gpDetailedVoucherOriginal" layout="block" class="d-flex justify-content-center">
+                    <bi:channel_doctor_payment_detailed_voucher bill="#{cc.attrs.bill}" dup="false"/>
+                </h:panelGroup>
             </h:panelGroup>
         </p:panel>
     </cc:implementation>
