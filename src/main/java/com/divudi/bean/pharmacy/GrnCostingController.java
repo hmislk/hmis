@@ -2044,6 +2044,12 @@ public class GrnCostingController implements Serializable {
         }
         recalculateFinancialsBeforeAddingBillItem(f);
 
+        // Same message as the save check; warning only, the rate is not changed.
+        String purchaseAboveRetailWarning = purchaseAboveRetailMessage(java.util.Collections.singletonList(tmp));
+        if (!purchaseAboveRetailWarning.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailWarning);
+        }
+
         // Redistribute bill discount after retail rate changes (even if discount is 0 to clear previous distributions)
         ensureBillDiscountSynchronization();
         calculateBillTotalsFromItems();
@@ -2983,6 +2989,11 @@ public class GrnCostingController implements Serializable {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(getBillItems());
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailMsg);
+            return;
+        }
         doRequestWithSaveApprove();
     }
 
@@ -3189,7 +3200,12 @@ public class GrnCostingController implements Serializable {
         }
 
         if (checkItemBatch(billItems)) {
-            msg = "Please Fill Batch deatail and Sale Price to All Item";
+            msg = "Please Fill Batch detail and Sale Price to All Item";
+        }
+
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(billItems);
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            msg = purchaseAboveRetailMsg;
         }
 
         if (b.getReferenceInstitution() == null) {
@@ -3322,6 +3338,32 @@ public class GrnCostingController implements Serializable {
         return "";
     }
 
+    /**
+     * Message for the first received line whose net purchase rate per unit is higher than its
+     * retail rate per unit, or an empty string when every line is fine. This is a hard block at
+     * save, finalize and approve; it does not read the Direct Purchase option "Allow Retail Rate
+     * Below Purchase Rate in Pharmacy Purchasing".
+     */
+    private String purchaseAboveRetailMessage(List<BillItem> list) {
+        if (list == null) {
+            return "";
+        }
+        for (BillItem i : list) {
+            if (i == null || i.isRetired()) {
+                continue;
+            }
+            PharmaceuticalBillItem ph = i.getPharmaceuticalBillItem();
+            if (ph == null) {
+                continue;
+            }
+            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
+                String name = i.getItem() == null ? "an item" : i.getItem().getName();
+                return "Purchase rate is higher than the retail rate for " + name + ".";
+            }
+        }
+        return "";
+    }
+
     public boolean checkItemBatch(List<BillItem> list) {
 
         for (BillItem i : list) {
@@ -3333,9 +3375,6 @@ public class GrnCostingController implements Serializable {
                 if (ph.getDoe() == null || ph.getStringValue() == null || ph.getStringValue().trim().isEmpty()) {
                     return true;
                 }
-            }
-            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
-                return true;
             }
 
         }
