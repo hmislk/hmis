@@ -438,6 +438,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
+        syncLinesWithSubmittedRates();
         String purchaseAboveRetailMsg = purchaseAboveRetailMessage(getBillItems());
         if (!purchaseAboveRetailMsg.isEmpty()) {
             JsfUtil.addErrorMessage(purchaseAboveRetailMsg);
@@ -630,6 +631,7 @@ public class GrnCostingNativeSqlController implements Serializable {
             }
         }
 
+        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -691,6 +693,7 @@ public class GrnCostingNativeSqlController implements Serializable {
             return;
         }
 
+        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -2743,6 +2746,30 @@ public class GrnCostingNativeSqlController implements Serializable {
         }
 
         return "";
+    }
+
+    /**
+     * Brings every line up to date with the values submitted by the page (a Save, Finalize or
+     * Approve post can arrive before the Retail box blur ajax has run), the same steps the
+     * retail and purchase rate listeners run. Called before the rate check at those actions.
+     */
+    private void syncLinesWithSubmittedRates() {
+        boolean any = false;
+        for (BillItem bi : getBillItems()) {
+            if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
+                continue;
+            }
+            recalculateFinancialsBeforeAddingBillItem(bi.getBillItemFinanceDetails());
+            any = true;
+        }
+        if (!any) {
+            return;
+        }
+        ensureBillDiscountSynchronization();
+        calculateBillTotalsFromItems();
+        distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
+        recalculateProfitMarginsForAllItems();
+        calDifference();
     }
 
     /**

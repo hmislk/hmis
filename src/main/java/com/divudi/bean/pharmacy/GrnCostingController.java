@@ -2989,6 +2989,7 @@ public class GrnCostingController implements Serializable {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
+        syncLinesWithSubmittedRates();
         String purchaseAboveRetailMsg = purchaseAboveRetailMessage(getBillItems());
         if (!purchaseAboveRetailMsg.isEmpty()) {
             JsfUtil.addErrorMessage(purchaseAboveRetailMsg);
@@ -3154,6 +3155,7 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate batch details and sale prices for finalization
+        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -3339,6 +3341,30 @@ public class GrnCostingController implements Serializable {
     }
 
     /**
+     * Brings every line up to date with the values submitted by the page (a Save, Finalize or
+     * Approve post can arrive before the Retail box blur ajax has run), the same steps the
+     * retail and purchase rate listeners run. Called before the rate check at those actions.
+     */
+    private void syncLinesWithSubmittedRates() {
+        boolean any = false;
+        for (BillItem bi : getBillItems()) {
+            if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
+                continue;
+            }
+            recalculateFinancialsBeforeAddingBillItem(bi.getBillItemFinanceDetails());
+            any = true;
+        }
+        if (!any) {
+            return;
+        }
+        ensureBillDiscountSynchronization();
+        calculateBillTotalsFromItems();
+        distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
+        recalculateProfitMarginsForAllItems();
+        calDifference();
+    }
+
+    /**
      * Message for the first received line whose net purchase rate per unit is higher than its
      * retail rate per unit, or an empty string when every line is fine. This is a hard block at
      * save, finalize and approve; it does not read the Direct Purchase option "Allow Retail Rate
@@ -3415,6 +3441,7 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate batch details and sale prices for finalization
+        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
