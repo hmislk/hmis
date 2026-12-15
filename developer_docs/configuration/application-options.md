@@ -124,6 +124,12 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 | --- | --- | --- | --- |
 | `Channel - Default Cash as Cancellation and Refund Payment Method` | Boolean | `false` | Manage Booking (by date). When `true`, the Cancel tab and the Refund tab open with Cash selected, also for a booking paid with Multiple Payment Methods. The cashier can select another method. If Cash is not available for channelling, the paid method stays the default. When `false`, they open with the method the booking was paid with. Agent, online and credit bookings keep their own default. See issue #26833. |
 
+## Channel Doctor Payment Voucher
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Channel Doctor Payment - Print Summary Voucher and Show Detailed Voucher` | Boolean | `false` | When `true`, the channel doctor payment pages print the A4 summary voucher (one row for each service, with the number of patients and the amount) and show a Detailed Voucher section below it (one row for each patient, grouped by service, with Print Detailed and Download PDF). Read on Pay Doctor (`channel/channel_payment_staff_bill.xhtml`), Pay Session (`channel/channel_payment_session_by_dates.xhtml`, `channel/channel_payment_session.xhtml`; the Paper Type selector is hidden) and the payment reprint page (`channel/channel_payment_bill_reprint.xhtml`, which also has Print Original and Print Original Detailed). The service is the category of the booked session item. Composites `resources/bill/channel_doctor_payment_summary_voucher.xhtml`, `channel_doctor_payment_detailed_voucher.xhtml` and `channel_doctor_payment_detailed_section.xhtml`; bean `ChannelDoctorVoucherController`. When `false`, the pages show the current vouchers. See issue #26793. |
+
 ## OPD Doctor Payment Voucher
 
 | Key | Type | Default | Description |
