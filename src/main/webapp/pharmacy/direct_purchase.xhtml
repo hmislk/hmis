@@ -523,6 +523,7 @@
                                 rowIndexVar="i"
                                 var="ph"
                                 value="#{pharmacyDirectPurchaseController.billItems}"
+                                styleClass="p-datatable-sm"
                                 id="itemList">
 
                                 <f:facet name="header">
@@ -852,6 +853,7 @@
                                     value="#{pharmacyDirectPurchaseController.billExpenses}" 
                                     var="be" 
                                     class="mt-2"
+                                    styleClass="p-datatable-sm"
                                     emptyMessage="No Bill Expenses" >
                                     <p:column headerText="Expense" >
                                         <h:outputLabel value="#{be.item.name}" ></h:outputLabel>
