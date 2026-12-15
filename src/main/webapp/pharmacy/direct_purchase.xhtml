@@ -663,7 +663,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.quantity}" />
+                                            value="#{pharmacyDirectPurchaseController.editQuantity}" />
 
                                         <p:outputLabel for="editFreeQty" value="Free Quantity" />
                                         <p:inputText
@@ -671,7 +671,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.freeQuantity}" />
+                                            value="#{pharmacyDirectPurchaseController.editFreeQuantity}" />
 
                                         <p:outputLabel for="editPRate" value="Purchase Rate" />
                                         <p:inputText
@@ -680,7 +680,7 @@
                                             autocomplete="off"
                                             onfocus="this.select()"
                                             converter="#{pharmacyDirectPurchaseController.editPurchaseRateConverter}"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.lineGrossRate}">
+                                            value="#{pharmacyDirectPurchaseController.editPurchaseRate}">
                                         </p:inputText>
 
                                         <p:outputLabel for="editDisRate" value="Discount Rate" />
@@ -689,7 +689,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.lineDiscountRate}">
+                                            value="#{pharmacyDirectPurchaseController.editDiscountRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -699,7 +699,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.retailSaleRate}">
+                                            value="#{pharmacyDirectPurchaseController.editRetailRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -710,7 +710,7 @@
                                             autocomplete="off"
                                             onfocus="this.select()"
                                             rendered="#{pharmacyDirectPurchaseController.isWholesaleTransactionsAllowed()}"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.wholesaleRate}">
+                                            value="#{pharmacyDirectPurchaseController.editWholesaleRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -736,7 +736,7 @@
                                             icon="fas fa-save"
                                             styleClass="ui-button-success mr-2"
                                             process=":bill:dlgEditBillItem"
-                                            update=":bill:itemList :bill:tot :bill:billFinanceDetails :bill:dlgEditBillItem"
+                                            update=":bill:itemList :bill:tot :bill:billFinanceDetails :#{p:resolveFirstComponentWithId('msg',view).clientId}"
                                             oncomplete="if (!args.validationFailed) PF('dlgEditBillItem').hide()"
                                             action="#{pharmacyDirectPurchaseController.updateBillItem()}" />
                                         <p:commandButton

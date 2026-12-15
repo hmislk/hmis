@@ -939,6 +939,65 @@ public class PharmacyDirectPurchaseController implements Serializable {
     public PharmacyDirectPurchaseController() {
     }
 
+    /**
+     * Buffered copies of the editable numeric values of the Edit Item dialog. The dialog
+     * binds to these, so a rejected Save or a Cancel never changes the live bill item.
+     */
+    private BigDecimal editQuantity;
+    private BigDecimal editFreeQuantity;
+    private BigDecimal editPurchaseRate;
+    private BigDecimal editDiscountRate;
+    private BigDecimal editRetailRate;
+    private BigDecimal editWholesaleRate;
+
+    public BigDecimal getEditQuantity() {
+        return editQuantity;
+    }
+
+    public void setEditQuantity(BigDecimal editQuantity) {
+        this.editQuantity = editQuantity;
+    }
+
+    public BigDecimal getEditFreeQuantity() {
+        return editFreeQuantity;
+    }
+
+    public void setEditFreeQuantity(BigDecimal editFreeQuantity) {
+        this.editFreeQuantity = editFreeQuantity;
+    }
+
+    public BigDecimal getEditPurchaseRate() {
+        return editPurchaseRate;
+    }
+
+    public void setEditPurchaseRate(BigDecimal editPurchaseRate) {
+        this.editPurchaseRate = editPurchaseRate;
+    }
+
+    public BigDecimal getEditDiscountRate() {
+        return editDiscountRate;
+    }
+
+    public void setEditDiscountRate(BigDecimal editDiscountRate) {
+        this.editDiscountRate = editDiscountRate;
+    }
+
+    public BigDecimal getEditRetailRate() {
+        return editRetailRate;
+    }
+
+    public void setEditRetailRate(BigDecimal editRetailRate) {
+        this.editRetailRate = editRetailRate;
+    }
+
+    public BigDecimal getEditWholesaleRate() {
+        return editWholesaleRate;
+    }
+
+    public void setEditWholesaleRate(BigDecimal editWholesaleRate) {
+        this.editWholesaleRate = editWholesaleRate;
+    }
+
     public void setBatch() {
         if (getCurrentBillItem() != null) {
             PharmaceuticalBillItem pharmaceuticalBillItem = getCurrentBillItem().getPharmaceuticalBillItem();
@@ -1028,6 +1087,7 @@ public class PharmacyDirectPurchaseController implements Serializable {
     public void addExpense() {
         if (getBill().isCompleted()) {
             JsfUtil.addErrorMessage("This bill is completed and cannot be edited.");
+            markEditValidationFailed();
             return;
         }
         if (getCurrentExpense().getItem() == null) {
@@ -1130,6 +1190,9 @@ public class PharmacyDirectPurchaseController implements Serializable {
         }
         if (getBill().getFromInstitution() == null) {
             JsfUtil.addErrorMessage("Select Dealer");
+            return;
+        }
+        if (!validateRetailRatesNotBelowPurchase(getBillItems())) {
             return;
         }
         if (getBill().getReferenceInstitution() == null) {
@@ -1315,6 +1378,13 @@ public class PharmacyDirectPurchaseController implements Serializable {
 
     public void prepareEditBillItem(BillItem bi) {
         this.editingBillItem = bi;
+        BillItemFinanceDetails bf = bi == null ? null : bi.getBillItemFinanceDetails();
+        editQuantity = bf == null ? null : bf.getQuantity();
+        editFreeQuantity = bf == null ? null : bf.getFreeQuantity();
+        editPurchaseRate = bf == null ? null : bf.getLineGrossRate();
+        editDiscountRate = bf == null ? null : bf.getLineDiscountRate();
+        editRetailRate = bf == null ? null : bf.getRetailSaleRate();
+        editWholesaleRate = bf == null ? null : bf.getWholesaleRate();
     }
 
     public void updateBillItem() {
@@ -1324,6 +1394,7 @@ public class PharmacyDirectPurchaseController implements Serializable {
         }
         if (editingBillItem == null) {
             JsfUtil.addErrorMessage("No item selected for editing");
+            markEditValidationFailed();
             return;
         }
         BillItemFinanceDetails f = editingBillItem.getBillItemFinanceDetails();
@@ -1331,31 +1402,34 @@ public class PharmacyDirectPurchaseController implements Serializable {
             Item item = editingBillItem.getItem();
             PharmaceuticalBillItem pbi = editingBillItem.getPharmaceuticalBillItem();
 
-            // Sync retailSaleRatePerUnit from retailSaleRate (same logic as onRetailSaleRateChange)
-            if (f.getRetailSaleRate() != null) {
-                if (item instanceof Ampp) {
-                    double dblVal = item.getDblValue();
-                    BigDecimal unitsPerPack = dblVal > 0.0 ? BigDecimal.valueOf(dblVal) : BigDecimal.ONE;
-                    f.setRetailSaleRatePerUnit(f.getRetailSaleRate().divide(unitsPerPack, MathContext.DECIMAL64));
-                } else {
-                    f.setRetailSaleRatePerUnit(f.getRetailSaleRate());
-                }
+            // Validate the buffered values first. The live line is not touched on failure.
+            BigDecimal retailPerUnit = f.getRetailSaleRatePerUnit();
+            if (editRetailRate != null) {
+                retailPerUnit = ratePerUnit(item, editRetailRate);
+            }
+            if (!isAllowRetailRateBelowPurchaseRate()
+                    && isRetailRateBelowPurchaseRate(item, editPurchaseRate, retailPerUnit, f.getUnitsPerPack())) {
+                JsfUtil.addErrorMessage("Retail rate is below the purchase rate. Enable 'Allow Retail Rate Below Purchase Rate in Pharmacy Purchasing' to proceed.");
+                markEditValidationFailed();
+                return;
             }
 
-            if (!isAllowRetailRateBelowPurchaseRate() && isRetailRateBelowPurchaseRate(item, f)) {
-                JsfUtil.addErrorMessage("Retail rate is below the purchase rate. Enable 'Allow Retail Rate Below Purchase Rate in Pharmacy Purchasing' to proceed.");
-                return;
+            // Valid: copy the buffered values into the line.
+            f.setQuantity(editQuantity);
+            f.setFreeQuantity(editFreeQuantity);
+            f.setLineGrossRate(editPurchaseRate);
+            f.setLineDiscountRate(editDiscountRate);
+            f.setRetailSaleRate(editRetailRate);
+            f.setWholesaleRate(editWholesaleRate);
+
+            // Sync retailSaleRatePerUnit from retailSaleRate (same logic as onRetailSaleRateChange)
+            if (f.getRetailSaleRate() != null) {
+                f.setRetailSaleRatePerUnit(ratePerUnit(item, f.getRetailSaleRate()));
             }
 
             // Sync wholesaleRatePerUnit from wholesaleRate (same logic as onWholesaleRateChange)
             if (f.getWholesaleRate() != null) {
-                if (item instanceof Ampp) {
-                    double dblVal = item.getDblValue();
-                    BigDecimal unitsPerPack = dblVal > 0.0 ? BigDecimal.valueOf(dblVal) : BigDecimal.ONE;
-                    f.setWholesaleRatePerUnit(f.getWholesaleRate().divide(unitsPerPack, MathContext.DECIMAL64));
-                } else {
-                    f.setWholesaleRatePerUnit(f.getWholesaleRate());
-                }
+                f.setWholesaleRatePerUnit(ratePerUnit(item, f.getWholesaleRate()));
             }
 
             // Sync billItem.qty (pack-level quantity) - mirrors addItem() line 333
@@ -1383,17 +1457,77 @@ public class PharmacyDirectPurchaseController implements Serializable {
         editingBillItem = null;
     }
 
+    /**
+     * Tells the client (args.validationFailed) that the edit dialog save was rejected so
+     * the dialog stays open and the user can see the error message and correct the values.
+     */
+    private void markEditValidationFailed() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc != null) {
+            fc.validationFailed();
+        }
+    }
+
     private boolean isRetailRateBelowPurchaseRate(Item item, BillItemFinanceDetails f) {
-        BigDecimal purchaseRatePerUnit = BigDecimalUtil.valueOrZero(f.getLineGrossRate());
+        return isRetailRateBelowPurchaseRate(item, f.getLineGrossRate(), f.getRetailSaleRatePerUnit(), f.getUnitsPerPack());
+    }
+
+    /**
+     * Converts a pack rate to a per-unit rate for an Ampp; other items are already per unit.
+     */
+    private BigDecimal ratePerUnit(Item item, BigDecimal rate) {
+        if (rate == null || !(item instanceof Ampp)) {
+            return rate;
+        }
+        double dblVal = item.getDblValue();
+        BigDecimal unitsPerPack = dblVal > 0.0 ? BigDecimal.valueOf(dblVal) : BigDecimal.ONE;
+        return rate.divide(unitsPerPack, MathContext.DECIMAL64);
+    }
+
+    /**
+     * Checks every active line of the bill for a retail rate below the purchase rate.
+     * Shows an error naming the first bad item. Callers use it only when the option
+     * 'Allow Retail Rate Below Purchase Rate in Pharmacy Purchasing' is off.
+     *
+     * @return true when all lines are fine (or the option allows it)
+     */
+    private boolean validateRetailRatesNotBelowPurchase(List<BillItem> items) {
+        if (isAllowRetailRateBelowPurchaseRate() || items == null) {
+            return true;
+        }
+        for (BillItem bi : items) {
+            if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
+                continue;
+            }
+            if (isRetailRateBelowPurchaseRate(bi.getItem(), bi.getBillItemFinanceDetails())) {
+                String name = bi.getItem() == null ? "an item" : bi.getItem().getName();
+                JsfUtil.addErrorMessage("Retail rate is below the purchase rate for " + name
+                        + ". Correct the item, or enable 'Allow Retail Rate Below Purchase Rate in Pharmacy Purchasing'.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * True only when the retail rate per unit is strictly below the purchase rate per unit.
+     * Both are compared at scale 4, the scale the retail rate per unit is stored with, so a line
+     * with equal pack rates (for example pack size 3, both rates 1) passes at Add and again at
+     * Approve after the save.
+     */
+    static boolean isRetailRateBelowPurchaseRate(Item item, BigDecimal purchaseRate, BigDecimal retailRatePerUnit, BigDecimal packUnits) {
+        BigDecimal purchaseRatePerUnit = BigDecimalUtil.valueOrZero(purchaseRate);
         if (item instanceof Ampp) {
-            BigDecimal unitsPerPack = BigDecimalUtil.valueOrZero(f.getUnitsPerPack());
+            BigDecimal unitsPerPack = BigDecimalUtil.valueOrZero(packUnits);
             if (unitsPerPack.compareTo(BigDecimal.ZERO) <= 0) {
                 double dblVal = item.getDblValue();
                 unitsPerPack = BigDecimal.valueOf(dblVal > 0 ? dblVal : 1);
             }
             purchaseRatePerUnit = purchaseRatePerUnit.divide(unitsPerPack, 6, RoundingMode.HALF_UP);
         }
-        return purchaseRatePerUnit.compareTo(BigDecimalUtil.valueOrZero(f.getRetailSaleRatePerUnit())) > 0;
+        BigDecimal purchaseAtStoredScale = purchaseRatePerUnit.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal retailAtStoredScale = BigDecimalUtil.valueOrZero(retailRatePerUnit).setScale(4, RoundingMode.HALF_UP);
+        return purchaseAtStoredScale.compareTo(retailAtStoredScale) > 0;
     }
 
     /**
@@ -1551,6 +1685,9 @@ public class PharmacyDirectPurchaseController implements Serializable {
         }
         if (getBill().getFromInstitution() == null) {
             JsfUtil.addErrorMessage("Please select a Supplier");
+            return false;
+        }
+        if (!validateRetailRatesNotBelowPurchase(getBillItems())) {
             return false;
         }
 
@@ -1777,6 +1914,15 @@ public class PharmacyDirectPurchaseController implements Serializable {
         // pending in-memory selection itself (not the possibly-stale freshBill copy) before
         // persisting it, so an invalid choice is rejected without ever being written.
         if (!isPaymentMethodValid(bill)) {
+            return;
+        }
+        // Check the saved lines (not the in-memory list) before anything is claimed or saved.
+        java.util.Map<String, Object> savedItemParams = new java.util.HashMap<>();
+        savedItemParams.put("billId", freshBill.getId());
+        List<BillItem> savedItems = billItemFacade.findByJpql(
+                "SELECT bi FROM BillItem bi WHERE bi.bill.id = :billId AND bi.retired = false ORDER BY bi.searialNo",
+                savedItemParams);
+        if (!validateRetailRatesNotBelowPurchase(savedItems)) {
             return;
         }
         PaymentMethod pendingPaymentMethod = bill.getPaymentMethod();
