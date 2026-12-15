@@ -1459,14 +1459,9 @@ class PushSizeTests(Base):
         err = self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_SESSION_GUARD_SIZE_BUDGET": "0.01"})
         self.assertIn("push size check could not run", err)
 
-    def test_exception_sha_match_allows(self):
+    def test_inline_size_variable_changes_nothing(self):
         d, head = self.repo({".env": b"x=1"})
-        self.allow("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head, cwd=d)
-
-    def test_exception_wrong_sha_denies(self):
-        d, head = self.repo({".env": b"x=1"})
-        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % ("0" * 40), cwd=d)
-        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head[:12], cwd=d)
+        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head, cwd=d)
         self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_PUSH_SIZE_OK": head})
 
 

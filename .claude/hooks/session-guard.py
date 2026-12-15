@@ -445,9 +445,8 @@ SIZE_MAX_IMAGES = 50
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".pdf")
 MSG_SIZE_RUN = ("session-guard hook: push size check could not run (%s), so the push is refused. "
                 "Check the repository and run the push again.")
-MSG_SIZE_BAD = ("session-guard hook: this push adds %s. Env files, more than 10 MB, or more than 50 images or PDFs "
-                "in one push need a peer REV OK; then run the push with HMIS_PUSH_SIZE_OK=<full sha of the pushed head> "
-                "set inline for that one command.")
+MSG_SIZE_BAD = ("Push refused: it adds %s, which is not allowed in a normal push. Remove the file(s). "
+                "For a large push that is really needed, ask the user.")
 
 
 def _size_git(args, where, gitdir, deadline, stdin=None):
@@ -539,7 +538,7 @@ def check_push_size(positional, repo_flag, where, gitdir, env, deleting=False):
             total = sum(int(x) for x in sz.stdout.split() if x.isdigit())
             if total > SIZE_MAX_BYTES:
                 why.append("%d MB" % (total // (1024 * 1024)))
-        if why and (env or {}).get("HMIS_PUSH_SIZE_OK", "").strip().lower() != head:
+        if why:
             raise Deny(MSG_SIZE_BAD % " and ".join(why))
 
 
