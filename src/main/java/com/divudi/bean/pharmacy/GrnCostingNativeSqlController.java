@@ -438,6 +438,12 @@ public class GrnCostingNativeSqlController implements Serializable {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
+        syncLinesWithSubmittedRates();
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(getBillItems());
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailMsg);
+            return;
+        }
         doRequestWithSaveApprove();
     }
 
@@ -600,6 +606,9 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Please fill invoice number");
             return;
         }
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -677,6 +686,9 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Please fill invoice number");
             return;
         }
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -1418,6 +1430,12 @@ public class GrnCostingNativeSqlController implements Serializable {
             return;
         }
         recalculateFinancialsBeforeAddingBillItem(f);
+
+        // Same message as the save check; warning only, the rate is not changed.
+        String purchaseAboveRetailWarning = purchaseAboveRetailMessage(java.util.Collections.singletonList(tmp));
+        if (!purchaseAboveRetailWarning.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailWarning);
+        }
         ensureBillDiscountSynchronization();
         calculateBillTotalsFromItems();
         distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
@@ -2621,7 +2639,12 @@ public class GrnCostingNativeSqlController implements Serializable {
         }
 
         if (checkItemBatch(billItems)) {
-            msg = "Please Fill Batch deatail and Sale Price to All Item";
+            msg = "Please Fill Batch detail and Sale Price to All Item";
+        }
+
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(billItems);
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            msg = purchaseAboveRetailMsg;
         }
 
         if (b.getReferenceInstitution() == null) {
@@ -2729,6 +2752,82 @@ public class GrnCostingNativeSqlController implements Serializable {
         return "";
     }
 
+    /**
+     * Purchase Value entry (issue #22864): when a typed purchase value drives the line, decide
+     * from the submitted values whether the user edited the Purchase Value box or the Purchase
+     * Rate box, exactly as purchaseValueChangedListner and purchaseRateChangedListner do, so the
+     * recalculation does not put the older typed value back over a submitted edit. A value or
+     * rate that only came back unchanged (exact, or its 2-decimal display) keeps the typed value.
+     */
+    private void resolveSubmittedPurchaseEdit(BillItemFinanceDetails f) {
+        if (f == null || f.getEnteredLineGrossTotal() == null || !isPurchaseValueEntryEnabled()
+                || !BigDecimalUtil.isPositive(f.getQuantity())) {
+            return;
+        }
+        BigDecimal entered = f.getEnteredLineGrossTotal();
+        BigDecimal submittedValue = f.getLineGrossTotal();
+        boolean valueUntouched = submittedValue == null
+                || submittedValue.compareTo(entered) == 0
+                || submittedValue.compareTo(entered.setScale(2, RoundingMode.HALF_UP)) == 0;
+        if (!valueUntouched && !BigDecimalUtil.isNegative(submittedValue)) {
+            f.setEnteredLineGrossTotal(submittedValue);
+            f.setLineGrossRate(PurchaseValueRate.derive(submittedValue, f.getQuantity()));
+        } else if (!PurchaseValueRate.isRateUntouched(entered, f.getQuantity(), f.getLineGrossRate())) {
+            f.setEnteredLineGrossTotal(null);
+        }
+    }
+
+    /**
+     * Brings every line up to date with the values submitted by the page (a Save, Finalize or
+     * Approve post can arrive before the Retail box blur ajax has run), the same steps the
+     * retail and purchase rate listeners run. Called before the rate check at those actions.
+     */
+    private void syncLinesWithSubmittedRates() {
+        boolean any = false;
+        for (BillItem bi : getBillItems()) {
+            if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
+                continue;
+            }
+            resolveSubmittedPurchaseEdit(bi.getBillItemFinanceDetails());
+            recalculateFinancialsBeforeAddingBillItem(bi.getBillItemFinanceDetails());
+            any = true;
+        }
+        if (!any) {
+            return;
+        }
+        ensureBillDiscountSynchronization();
+        calculateBillTotalsFromItems();
+        distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
+        recalculateProfitMarginsForAllItems();
+        calDifference();
+    }
+
+    /**
+     * Message for the first received line whose net purchase rate per unit is higher than its
+     * retail rate per unit, or an empty string when every line is fine. This is a hard block at
+     * save, finalize and approve; it does not read the Direct Purchase option "Allow Retail Rate
+     * Below Purchase Rate in Pharmacy Purchasing".
+     */
+    private String purchaseAboveRetailMessage(List<BillItem> list) {
+        if (list == null) {
+            return "";
+        }
+        for (BillItem i : list) {
+            if (i == null || i.isRetired()) {
+                continue;
+            }
+            PharmaceuticalBillItem ph = i.getPharmaceuticalBillItem();
+            if (ph == null) {
+                continue;
+            }
+            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
+                String name = i.getItem() == null ? "an item" : i.getItem().getName();
+                return "Purchase rate is higher than the retail rate for " + name + ".";
+            }
+        }
+        return "";
+    }
+
     public boolean checkItemBatch(List<BillItem> list) {
         for (BillItem i : list) {
             PharmaceuticalBillItem ph = i.getPharmaceuticalBillItem();
@@ -2739,9 +2838,6 @@ public class GrnCostingNativeSqlController implements Serializable {
                 if (ph.getDoe() == null || ph.getStringValue() == null || ph.getStringValue().trim().isEmpty()) {
                     return true;
                 }
-            }
-            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
-                return true;
             }
         }
         return false;

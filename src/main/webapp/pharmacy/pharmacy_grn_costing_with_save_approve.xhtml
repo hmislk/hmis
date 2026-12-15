@@ -232,7 +232,7 @@
                                         <f:ajax 
                                             event="blur"
                                             execute="rRate" 
-                                            render=":#{p:resolveFirstComponentWithId('panelBillDetails',view).clientId} total profMargin diff :#{p:resolveFirstComponentWithId('txtBillNetTotal', view).clientId} :#{p:resolveFirstComponentWithId('billFinanceDetails', view).clientId}" 
+                                            render=":#{p:resolveFirstComponentWithId('panelBillDetails',view).clientId} total profMargin diff :#{p:resolveFirstComponentWithId('txtBillNetTotal', view).clientId} :#{p:resolveFirstComponentWithId('billFinanceDetails', view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId}" 
                                             listener="#{grnCostingController.retailRateChangedListner(bi)}"></f:ajax>
                                         <f:convertNumber pattern="#,##0.00" />
                                     </p:inputText>
