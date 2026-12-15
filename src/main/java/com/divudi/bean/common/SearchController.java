@@ -19029,6 +19029,27 @@ public class SearchController implements Serializable {
             bundle.getBundles().add(professionalPaymentsInwardCancelBundle);
             collectionForTheDay += getSafeTotal(professionalPaymentsInwardCancelBundle);
 
+// Generate Channel Doctor Payments (per booking and per session) and add to the main bundle
+            List<BillTypeAtomic> channelDoctorPayments = new ArrayList<>();
+            channelDoctorPayments.add(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE);
+            channelDoctorPayments.add(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_SESSION);
+            ReportTemplateRowBundle channelDoctorPaymentsBundle = generatePaymentMethodColumnsByBills(channelDoctorPayments);
+            fillDoctorOfChannelDoctorPaymentRows(channelDoctorPaymentsBundle);
+            channelDoctorPaymentsBundle.setBundleType("CashierSummaryChannelDoctorPayments");
+            channelDoctorPaymentsBundle.setName("Channel Doctor Payments");
+            bundle.getBundles().add(channelDoctorPaymentsBundle);
+            collectionForTheDay += getSafeTotal(channelDoctorPaymentsBundle);
+
+// Generate Channel Doctor Payments - Cancel and add to the main bundle
+            List<BillTypeAtomic> channelDoctorPaymentsCancel = new ArrayList<>();
+            channelDoctorPaymentsCancel.add(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN);
+            ReportTemplateRowBundle channelDoctorPaymentsCancelBundle = generatePaymentMethodColumnsByBills(channelDoctorPaymentsCancel);
+            fillDoctorOfChannelDoctorPaymentRows(channelDoctorPaymentsCancelBundle);
+            channelDoctorPaymentsCancelBundle.setBundleType("CashierSummaryChannelDoctorPaymentsCancel");
+            channelDoctorPaymentsCancelBundle.setName("Channel Doctor Payments - Cancel");
+            bundle.getBundles().add(channelDoctorPaymentsCancelBundle);
+            collectionForTheDay += getSafeTotal(channelDoctorPaymentsCancelBundle);
+
 // Generate Petty Cash Payment and add to the main bundle
             List<BillTypeAtomic> pettyCashPayment = new ArrayList<>();
             pettyCashPayment.add(BillTypeAtomic.PETTY_CASH_ISSUE);
@@ -20288,6 +20309,54 @@ public class SearchController implements Serializable {
         b.createRowValuesFromBillItems();
         b.calculateTotalsWithCredit();
         return b;
+    }
+
+    /**
+     * Sets the doctor on each row of a channel doctor payment bundle. The
+     * doctor is the bill's staff. A per-session payment bill can have no
+     * staff, so then the staff of the fee that the bill paid is used.
+     */
+    private void fillDoctorOfChannelDoctorPaymentRows(ReportTemplateRowBundle doctorPaymentBundle) {
+        if (doctorPaymentBundle == null || doctorPaymentBundle.getReportTemplateRows() == null) {
+            return;
+        }
+        List<Long> billIdsWithoutStaff = new ArrayList<>();
+        for (ReportTemplateRow row : doctorPaymentBundle.getReportTemplateRows()) {
+            if (row.getBill() == null) {
+                continue;
+            }
+            if (row.getBill().getStaff() != null) {
+                row.setStaff(row.getBill().getStaff());
+            } else {
+                billIdsWithoutStaff.add(row.getBill().getId());
+            }
+        }
+        if (billIdsWithoutStaff.isEmpty()) {
+            return;
+        }
+        String jpql = "select bi.bill.id, bi.paidForBillFee.staff "
+                + " from BillItem bi "
+                + " where bi.retired=:ret "
+                + " and bi.bill.id in :billIds "
+                + " and bi.paidForBillFee.staff is not null "
+                + " order by bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("billIds", billIdsWithoutStaff);
+        List<Object[]> results = billItemFacade.findObjectArrayByJpql(jpql, params, null);
+        Map<Long, Staff> doctorByBillId = new HashMap<>();
+        if (results != null) {
+            for (Object[] result : results) {
+                if (result[0] instanceof Long && result[1] instanceof Staff) {
+                    doctorByBillId.putIfAbsent((Long) result[0], (Staff) result[1]);
+                }
+            }
+        }
+        for (ReportTemplateRow row : doctorPaymentBundle.getReportTemplateRows()) {
+            if (row.getBill() != null && row.getStaff() == null) {
+                row.setStaff(doctorByBillId.get(row.getBill().getId()));
+            }
+        }
     }
 
     private double getSafeTotal(ReportTemplateRowBundle bundle) {

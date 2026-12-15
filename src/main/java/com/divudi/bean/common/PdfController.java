@@ -1240,6 +1240,10 @@ public class PdfController {
             case "PharmacyCreditRefund":
                 populateTableForopdServiceBilled(document, addingBundle);
                 break;
+            case "CashierSummaryChannelDoctorPayments":
+            case "CashierSummaryChannelDoctorPaymentsCancel":
+                populateTableForopdServiceBilled(document, addingBundle, true);
+                break;
             case "patientDepositReceiptsSummary":
             case "carriedOutPatientDeposit":
                 populateSummaryOnlyBundleForPdf(document, addingBundle);
@@ -1420,6 +1424,14 @@ public class PdfController {
     }
 
     private void populateTableForopdServiceBilled(Document document, ReportTemplateRowBundle addingBundle) {
+        populateTableForopdServiceBilled(document, addingBundle, false);
+    }
+
+    /**
+     * @param showDoctor true to show the row's staff (the doctor) in the
+     * fifth column in place of the patient
+     */
+    private void populateTableForopdServiceBilled(Document document, ReportTemplateRowBundle addingBundle, boolean showDoctor) {
         if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
             // Handle empty data case - create simple table with "No Data" message
             Table noDataTable = new Table(1);
@@ -1441,7 +1453,7 @@ public class PdfController {
         List<String> dynamicColumns = new ArrayList<>();
 
         // Add base columns
-        List<String> baseColumns = Arrays.asList("Serial", "Date & Time", "Bill No", "Bill Type", "Patient", "Net Total");
+        List<String> baseColumns = Arrays.asList("Serial", "Date & Time", "Bill No", "Bill Type", showDoctor ? "Doctor" : "Patient", "Net Total");
 
         // Add conditional payment type columns based on bundle properties
         if (addingBundle.isHasCashTransaction()) {
@@ -1563,9 +1575,13 @@ public class PdfController {
                     .add(new Paragraph(row.getBill().getBillTypeAtomic() != null ? row.getBill().getBillTypeAtomic().toString() : ""))
                     .setPadding(4));
 
-            // Patient
+            // Patient, or the doctor for channel doctor payments
             String patientName = "";
-            if (row.getBill().getPatient() != null &&
+            if (showDoctor) {
+                if (row.getStaff() != null && row.getStaff().getPerson() != null) {
+                    patientName = row.getStaff().getPerson().getNameWithTitle();
+                }
+            } else if (row.getBill().getPatient() != null &&
                     row.getBill().getPatient().getPerson() != null) {
                 patientName = row.getBill().getPatient().getPerson().getNameWithTitle();
             }

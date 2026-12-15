@@ -469,6 +469,9 @@ public class ExcelController {
                 return addDataToExcelForpharmacyServiceCancellations(dataSheet, startRow, addingBundle);
             case "ProfessionalPaymentsOPD":
                 return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle);
+            case "CashierSummaryChannelDoctorPayments":
+            case "CashierSummaryChannelDoctorPaymentsCancel":
+                return addDataToExcelForProfessionalPaymentsOPD(dataSheet, startRow, addingBundle);
             case "CreditCompanyPaymentOPReceive":
                 return addDataToExcelForCreditCompanyPaymentOPReceive(dataSheet, startRow, addingBundle);
             case "CreditCompanyPaymentOPCancel":
@@ -1842,8 +1845,11 @@ public class ExcelController {
                     excelRow.createCell(colIndex++).setCellValue("");
                 }
 
-                // Doctor (instead of Patient, and instead of Bill Type which is hidden)
-                if (row.getBill() != null && row.getBill().getStaff() != null &&
+                // Doctor (instead of Patient, and instead of Bill Type which is hidden).
+                // Channel doctor payment rows carry the doctor on the row.
+                if (row.getStaff() != null && row.getStaff().getPerson() != null) {
+                    excelRow.createCell(colIndex++).setCellValue(row.getStaff().getPerson().getNameWithTitle());
+                } else if (row.getBill() != null && row.getBill().getStaff() != null &&
                         row.getBill().getStaff().getPerson() != null) {
                     excelRow.createCell(colIndex++).setCellValue(row.getBill().getStaff().getPerson().getNameWithTitle());
                 } else {
