@@ -1,0 +1,79 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:cc="http://xmlns.jcp.org/jsf/composite"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets">
+
+    <!-- Channel doctor payment detailed voucher: one row for each patient, grouped by service. Can run to more than one A4 page. Issue #26793. -->
+    <cc:interface>
+        <cc:attribute name="bill" type="com.divudi.core.entity.Bill" required="true"/>
+        <cc:attribute name="dup" default="false"/>
+    </cc:interface>
+
+    <cc:implementation>
+        <h:outputStylesheet library="css" name="channel_doctor_voucher.css" rendered="#{channelDoctorVoucherController.enabled}"/>
+
+        <div class="cdv-sheet cdv-detailed-sheet">
+            <ui:include src="/resources/channel_voucher/channel_doctor_payment_voucher_header.xhtml">
+                <ui:param name="voucherBill" value="#{cc.attrs.bill}"/>
+                <ui:param name="voucherDup" value="#{cc.attrs.dup}"/>
+            </ui:include>
+
+            <table class="cdv-list cdv-detailed">
+                <thead>
+                    <tr>
+                        <th style="width: 8mm">No</th>
+                        <th style="width: 20mm">Session Date</th>
+                        <th class="cdv-c" style="width: 14mm">Ch. No</th>
+                        <th style="width: 30mm">Bill No</th>
+                        <th>Patient Name</th>
+                        <th style="width: 28mm">Service</th>
+                        <th class="cdv-r" style="width: 24mm">Amount (Rs)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <ui:repeat value="#{channelDoctorVoucherController.groups(cc.attrs.bill)}" var="g" varStatus="gs">
+                        <tr class="cdv-group">
+                            <td colspan="7"><h:outputText value="#{g.heading}"/></td>
+                        </tr>
+                        <ui:repeat value="#{g.rows}" var="r" varStatus="s">
+                            <tr>
+                                <td><h:outputText value="#{channelDoctorVoucherController.rowNo(cc.attrs.bill, gs.index, s.index)}"/></td>
+                                <td>
+                                    <h:outputText value="#{r.billItem.referanceBillItem.billSession.sessionDate}">
+                                        <f:convertDateTime pattern="dd/MM/yyyy"/>
+                                    </h:outputText>
+                                </td>
+                                <td class="cdv-c"><h:outputText value="#{r.billItem.referanceBillItem.billSession.serialNo}"/></td>
+                                <td><h:outputText value="#{r.billItem.referanceBillItem.bill.deptId}"/></td>
+                                <td><h:outputText value="#{channelDoctorVoucherController.patientNameOf(r.billItem)}"/></td>
+                                <td><h:outputText value="#{g.serviceName}"/></td>
+                                <td class="cdv-r">
+                                    <h:outputText value="#{r.amount}">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </td>
+                            </tr>
+                        </ui:repeat>
+                        <tr class="cdv-sub">
+                            <td colspan="6"><h:outputText value="#{g.serviceName} Sub Total"/></td>
+                            <td class="cdv-r">
+                                <h:outputText value="#{g.subtotal}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputText>
+                            </td>
+                        </tr>
+                    </ui:repeat>
+                </tbody>
+            </table>
+
+            <div class="cdv-spacer"></div>
+
+            <ui:include src="/resources/channel_voucher/channel_doctor_payment_voucher_footer.xhtml">
+                <ui:param name="voucherBill" value="#{cc.attrs.bill}"/>
+            </ui:include>
+        </div>
+    </cc:implementation>
+</html>
