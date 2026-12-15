@@ -499,7 +499,7 @@ def check_push_size(positional, repo_flag, where, gitdir, env):
         head = _size_git(["rev-parse", "--verify", "-q", src + "^{commit}"], where, gitdir, deadline)
         if head.returncode != 0 or not head.stdout.strip():
             if src.isdigit() and dst == src:
-                continue  # leftover of a shell redirection such as 2>&1 (the guard splits on "&"), not a ref
+                continue  # shell redirection leftover, not a ref
             raise Deny(MSG_SIZE_RUN % "git error")
         head = head.stdout.strip().lower()
         if not dst:
@@ -593,7 +593,7 @@ def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
-    if (where or gitdir) and not deleting:  # --delete / -d targets add nothing: skip the size check
+    if (where or gitdir) and not deleting:  # delete pushes add no files; size check not needed
         check_push_size(positional, repo_flag, where, gitdir, env)
 
 
