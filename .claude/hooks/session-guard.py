@@ -28,6 +28,9 @@ never echoes the command. A failed merge-base lookup is refused (fail closed).
      pushes, merges, creates a PR or runs a workflow is refused. Only when DEVHUB_URL and DEVHUB_TOKEN are
      set (environment, else the env block of ~/.claude/settings.json). One GET /api/pause, 3 s timeout,
      result cached 60 s in the user temp dir. Without those variables nothing changes.
+     The pause is advisory: GitHub MCP merge tools are not checked. A hub answer of HTTP 404 (no /api/pause
+     yet) or any other error blocks too, and the message shows the HTTP code. Merge this only after the hub
+     serves /api/pause (dev-hub PR 194).
 
 Applies to Claude Code Bash and PowerShell calls.
 Env for tests: HMIS_SESSION_GUARD_GH = gh binary or command line (default gh);
@@ -102,7 +105,7 @@ MSG_ALONE_GQL = ("session-guard hook: this GraphQL call reads a file that could 
                  "so it must be the only command on the line. Run it on its own.")
 MSG_ALONE_REST = ("session-guard hook: this API call reads a body file that could change before gh reads it, "
                   "so it must be the only command on the line. Run it on its own.")
-MSG_PAUSE_UNKNOWN = ("Team pause state unknown (hub not reachable); push/merge/deploy blocked. "
+MSG_PAUSE_UNKNOWN = ("Team pause state unknown (%s); push/merge/deploy blocked. "
                      "Retry when the hub answers.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
@@ -161,13 +164,21 @@ def pause_cache_file(url, token):
     return os.path.join(tempfile.gettempdir(), "hmis-session-guard-pause-%s.json" % key)
 
 
+LAST_PAUSE_ERR = ["hub not reachable"]
+
+
 def fetch_pause(url, token):
-    """The pause state dict from the hub, or None when it cannot be read (network, HTTP error, bad JSON)."""
+    """The pause state dict from the hub, or None when it cannot be read (network, HTTP error, bad JSON).
+    LAST_PAUSE_ERR[0] says why: the HTTP code, or "hub not reachable"."""
+    LAST_PAUSE_ERR[0] = "hub not reachable"
     req = urllib.request.Request(url + "/api/pause", headers={"Authorization": "Bearer " + token,
                                                               "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=3) as r:
             st = json.loads(r.read(65536).decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as e:
+        LAST_PAUSE_ERR[0] = "hub answered HTTP %d" % e.code
+        return None
     except Exception:
         return None
     return st if isinstance(st, dict) else None
@@ -211,7 +222,7 @@ def check_pause():
         raise Deny("Team PAUSE is on (%s, by %s: %s). Push, merge, deploy and production work are blocked "
                    "until the user clears it on the dashboard."
                    % (pause_text(st.get("scope")), pause_text(st.get("set_by")), pause_text(st.get("reason"))))
-    raise Deny(MSG_PAUSE_UNKNOWN)
+    raise Deny(MSG_PAUSE_UNKNOWN % (LAST_PAUSE_ERR[0] if st is None else "hub answer not usable"))
 
 
 def tokenize(cmd, ps=False, posix=True):
@@ -942,7 +953,7 @@ def api_method(rest):
 SENSITIVE = re.compile(r"^(repos/[^/]+/[^/]+|repositories/[^/]+)/"
                        r"(?:(pulls/([^/]+)/merge)|(merges)|(git/refs(?:/(.*))?)|(contents(?:/.*)?)|"
                        r"(branches/[^/]+/protection(?:/.*)?)|(merge-upstream)|(dispatches)|"
-                       r"(actions/workflows/[^/]+/dispatches)|(pulls/[^/]+))$", re.I)
+                       r"(actions/workflows/[^/]+/dispatches)|(pulls(?:/[^/]+)?))$", re.I)
 
 
 def check_api(rest, env, cwd, raw=""):
@@ -962,8 +973,7 @@ def check_api(rest, env, cwd, raw=""):
         if not m:
             continue
         prefix = m.group(1)
-        if m.group(2) or m.group(4):
-            RISKY[0] = True
+        RISKY[0] = True  # every sensitive write is push-equivalent: the pause check applies
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
         bodies = read_bodies(rest, cwd, raw)

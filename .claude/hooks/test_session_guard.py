@@ -1229,7 +1229,41 @@ class PauseTests(Base):
     def test_http_503_is_unknown(self):
         self.set_reply(503, {"paused": None})
         err = self.deny("git push origin feat-x", extra_env=self.env)
-        self.assertIn("Team pause state unknown (hub not reachable)", err)
+        self.assertIn("Team pause state unknown (hub answered HTTP 503)", err)
+
+    def test_http_404_shows_code(self):
+        self.set_reply(404, {"error": "not found"})
+        err = self.deny("git push origin feat-x", extra_env=self.env)
+        self.assertIn("Team pause state unknown (hub answered HTTP 404)", err)
+
+    def test_network_error_says_not_reachable(self):
+        env = dict(self.env, DEVHUB_URL="http://%s:1" % self.HOST)
+        self.assertIn("Team pause state unknown (hub not reachable)", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_paused_covers_every_sensitive_api_write(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "Lead", "reason": "freeze"})
+        cmds = [
+            "gh api -X POST repos/O/R/pulls -f title=t -f head=feat-x -f base=development",
+            "gh api -X POST repos/O/R/actions/workflows/build.yml/dispatches -f ref=feat-x",
+            "gh api -X POST repos/O/R/dispatches -f event_type=x",
+            "gh api -X POST repos/O/R/git/refs -f ref=refs/heads/feat-x -f sha=abc123",
+            "gh api -X PATCH repos/O/R/git/refs/heads/feat-x -f sha=abc123",
+            "gh api -X PUT repos/O/R/contents/a.txt -f message=m -f content=Zm9v -f branch=feat-x",
+            "gh api -X POST repos/O/R/merge-upstream -f branch=feat-x",
+        ]
+        for c in cmds:
+            os.path.exists(self.cache) and os.remove(self.cache)
+            err = self.deny(c, extra_env=self.env)
+            if not c.endswith("/dispatches -f event_type=x"):  # repository dispatch is refused outright
+                self.assertIn("Team PAUSE is on", err, c)
+
+    def test_unpaused_allows_sensitive_api_write(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("gh api -X POST repos/O/R/pulls -f title=t -f head=feat-x -f base=development", extra_env=self.env)
+
+    def test_paused_get_api_not_checked(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.allow("gh api repos/O/R/pulls", extra_env=self.env)
 
     def test_paused_null_is_unknown(self):
         self.set_reply(200, {"paused": None})
