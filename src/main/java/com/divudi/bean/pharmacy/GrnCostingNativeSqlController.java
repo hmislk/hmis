@@ -606,6 +606,9 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Please fill invoice number");
             return;
         }
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -631,7 +634,6 @@ public class GrnCostingNativeSqlController implements Serializable {
             }
         }
 
-        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -684,6 +686,9 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Please fill invoice number");
             return;
         }
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -693,7 +698,6 @@ public class GrnCostingNativeSqlController implements Serializable {
             return;
         }
 
-        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -2749,6 +2753,31 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     /**
+     * Purchase Value entry (issue #22864): when a typed purchase value drives the line, decide
+     * from the submitted values whether the user edited the Purchase Value box or the Purchase
+     * Rate box, exactly as purchaseValueChangedListner and purchaseRateChangedListner do, so the
+     * recalculation does not put the older typed value back over a submitted edit. A value or
+     * rate that only came back unchanged (exact, or its 2-decimal display) keeps the typed value.
+     */
+    private void resolveSubmittedPurchaseEdit(BillItemFinanceDetails f) {
+        if (f == null || f.getEnteredLineGrossTotal() == null || !isPurchaseValueEntryEnabled()
+                || !BigDecimalUtil.isPositive(f.getQuantity())) {
+            return;
+        }
+        BigDecimal entered = f.getEnteredLineGrossTotal();
+        BigDecimal submittedValue = f.getLineGrossTotal();
+        boolean valueUntouched = submittedValue == null
+                || submittedValue.compareTo(entered) == 0
+                || submittedValue.compareTo(entered.setScale(2, RoundingMode.HALF_UP)) == 0;
+        if (!valueUntouched && !BigDecimalUtil.isNegative(submittedValue)) {
+            f.setEnteredLineGrossTotal(submittedValue);
+            f.setLineGrossRate(PurchaseValueRate.derive(submittedValue, f.getQuantity()));
+        } else if (!PurchaseValueRate.isRateUntouched(entered, f.getQuantity(), f.getLineGrossRate())) {
+            f.setEnteredLineGrossTotal(null);
+        }
+    }
+
+    /**
      * Brings every line up to date with the values submitted by the page (a Save, Finalize or
      * Approve post can arrive before the Retail box blur ajax has run), the same steps the
      * retail and purchase rate listeners run. Called before the rate check at those actions.
@@ -2759,6 +2788,7 @@ public class GrnCostingNativeSqlController implements Serializable {
             if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
                 continue;
             }
+            resolveSubmittedPurchaseEdit(bi.getBillItemFinanceDetails());
             recalculateFinancialsBeforeAddingBillItem(bi.getBillItemFinanceDetails());
             any = true;
         }

@@ -3127,6 +3127,9 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate required fields for finalization
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -3155,7 +3158,6 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate batch details and sale prices for finalization
-        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
@@ -3430,6 +3432,9 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate required fields for finalization
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -3441,7 +3446,6 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate batch details and sale prices for finalization
-        syncLinesWithSubmittedRates();
         String msg = errorCheck(getCurrentGrnBillPre(), getBillItems());
         if (!msg.isEmpty()) {
             JsfUtil.addErrorMessage(msg);
