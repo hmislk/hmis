@@ -1348,5 +1348,77 @@ class PauseTests(Base):
         self.allow("git push origin a", extra_env=self.env)
 
 
+class PushSizeTests(Base):
+    """Pre-push check: env files, more than 10 MB, more than 50 images. Each test uses a temp git repo."""
+
+    def git(self, d, *a):
+        subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false"] + list(a), check=True, capture_output=True)
+
+    def repo(self, files):
+        """A repo whose origin/development is the first commit; branch feat-x adds `files` (name -> bytes)."""
+        d = tempfile.mkdtemp(prefix="push-size-", dir=TMP)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        self.git(d, "checkout", "-q", "-b", "development")
+        with open(os.path.join(d, "a.txt"), "w") as f:
+            f.write("a")
+        self.git(d, "add", "a.txt")
+        self.git(d, "commit", "-q", "-m", "base")
+        self.git(d, "update-ref", "refs/remotes/origin/development", "HEAD")
+        self.git(d, "checkout", "-q", "-b", "feat-x")
+        for name, data in files.items():
+            path = os.path.join(d, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            self.git(d, "add", name)
+        self.git(d, "commit", "-q", "-m", "work")
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        return d, head
+
+    def test_small_push_ok(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_env_file_denied(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.assertIn("env file", self.deny("git push origin feat-x", cwd=d))
+
+    def test_env_local_in_subfolder_denied(self):
+        d, _ = self.repo({"conf/deep/.env.local": b"x=1"})
+        self.deny("git push origin feat-x", cwd=d)
+
+    def test_env_named_files_not_env(self):
+        d, _ = self.repo({"conf/env.txt": b"x", "conf/.envrc": b"x"})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_large_push_denied(self):
+        d, _ = self.repo({"big.bin": os.urandom(11 * 1024 * 1024)})
+        self.assertIn("MB", self.deny("git push origin feat-x", cwd=d))
+
+    def test_51_images_denied(self):
+        d, _ = self.repo({"img/p%d.png" % i: b"p%d" % i for i in range(51)})
+        self.assertIn("51 images", self.deny("git push origin feat-x", cwd=d))
+
+    def test_50_images_ok(self):
+        d, _ = self.repo({"img/p%d.png" % i: b"p%d" % i for i in range(50)})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_timeout_denies(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"})
+        err = self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_SESSION_GUARD_SIZE_BUDGET": "0.01"})
+        self.assertIn("push size check could not run", err)
+
+    def test_exception_sha_match_allows(self):
+        d, head = self.repo({".env": b"x=1"})
+        self.allow("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head, cwd=d)
+
+    def test_exception_wrong_sha_denies(self):
+        d, head = self.repo({".env": b"x=1"})
+        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % ("0" * 40), cwd=d)
+        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head[:12], cwd=d)
+        self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_PUSH_SIZE_OK": head})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

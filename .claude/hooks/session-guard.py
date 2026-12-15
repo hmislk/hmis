@@ -439,7 +439,107 @@ def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
     return bool(urls) and all(WIKI_REMOTE.match(u) for u in urls)
 
 
-def check_push(rest, cwd=None, opts=None, prefix=()):
+SIZE_BUDGET = 2.0  # seconds in total for the push size check
+SIZE_MAX_BYTES = 10 * 1024 * 1024
+SIZE_MAX_IMAGES = 50
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".pdf")
+MSG_SIZE_RUN = ("session-guard hook: push size check could not run (%s), so the push is refused. "
+                "Check the repository and run the push again.")
+MSG_SIZE_BAD = ("session-guard hook: this push adds %s. Env files, more than 10 MB, or more than 50 images or PDFs "
+                "in one push need a peer REV OK; then run the push with HMIS_PUSH_SIZE_OK=<full sha of the pushed head> "
+                "set inline for that one command.")
+
+
+def _size_git(args, where, gitdir, deadline, stdin=None):
+    left = min(deadline - time.monotonic(), time_left())
+    if left <= 0.05:
+        raise Deny(MSG_SIZE_RUN % "time budget used")
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=left, cwd=where, input=stdin)
+    except subprocess.TimeoutExpired:
+        raise Deny(MSG_SIZE_RUN % "timeout")
+    except Exception:
+        raise Deny(MSG_SIZE_RUN % "git error")
+
+
+def size_refs(positional, repo_flag):
+    """(remote, [(source ref, destination branch)]) for the push. Delete specs are left out."""
+    remote = "origin" if (repo_flag or not positional) else positional[0]
+    specs = positional if repo_flag else positional[1:]
+    out = []
+    for r in specs or ["HEAD"]:
+        src, _, dst = r.partition(":")
+        if ":" in r and not src:
+            continue
+        src = src or "HEAD"
+        dst = re.sub(r"^refs/heads/", "", dst) if dst else (src if src not in ("HEAD", "@") else "")
+        out.append((src, dst))
+    return remote, out
+
+
+def check_push_size(positional, repo_flag, where, gitdir, env):
+    """Refuse a push that adds an env file, more than 10 MB, or more than 50 images/PDFs. Fails closed."""
+    budget = SIZE_BUDGET
+    try:  # the test hook can only shorten the budget
+        budget = min(budget, float(os.environ.get("HMIS_SESSION_GUARD_SIZE_BUDGET", budget)))
+    except ValueError:
+        pass
+    deadline = time.monotonic() + budget
+    probe = _size_git(["rev-parse", "--git-dir"], where, gitdir, deadline)
+    if probe.returncode != 0 and "not a git repository" in probe.stderr.lower():
+        return  # no repository here: the push itself cannot run
+    remote, refs = size_refs(positional, repo_flag)
+    for src, dst in refs:
+        if not re.match(r"^[\w][\w./@{}^~-]*$", src) or src.startswith("-"):
+            raise Deny(MSG_SIZE_RUN % "unusual ref")
+        head = _size_git(["rev-parse", "--verify", "-q", src + "^{commit}"], where, gitdir, deadline)
+        if head.returncode != 0 or not head.stdout.strip():
+            raise Deny(MSG_SIZE_RUN % "git error")
+        head = head.stdout.strip().lower()
+        if not dst:
+            cur = current_branch(where, gitdir)
+            dst = cur or ""
+        base = None
+        if dst and re.match(r"^[\w][\w./-]*$", dst) and re.match(r"^[\w][\w.-]*$", remote):
+            b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/%s/%s" % (remote, dst)], where, gitdir, deadline)
+            if b.returncode == 0 and b.stdout.strip():
+                base = b.stdout.strip()
+        if base is None:
+            b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/origin/development"], where, gitdir, deadline)
+            if b.returncode != 0 or not b.stdout.strip():
+                raise Deny(MSG_SIZE_RUN % "no base branch")
+            base = b.stdout.strip()
+        d = _size_git(["diff", "--raw", "-z", "--no-renames", "--abbrev=40", "--diff-filter=A", base + "..." + head],
+                      where, gitdir, deadline)
+        if d.returncode != 0:
+            raise Deny(MSG_SIZE_RUN % "git error")
+        parts = d.stdout.split("\0")
+        files = []  # (path, blob sha)
+        for k in range(0, len(parts) - 1, 2):
+            meta = parts[k].split()
+            if len(meta) >= 4 and k + 1 < len(parts):
+                files.append((parts[k + 1], meta[3]))
+        why = []
+        if any(re.match(r"^\.env(\..*)?$", f[0].replace("\\", "/").rsplit("/", 1)[-1], re.I) for f in files):
+            why.append("an env file")
+        images = [f for f in files if f[0].lower().endswith(IMAGE_EXT)]
+        if len(images) > SIZE_MAX_IMAGES:
+            why.append("%d images or PDFs" % len(images))
+        if files:
+            sz = _size_git(["cat-file", "--batch-check=%(objectsize)"], where, gitdir, deadline,
+                           stdin="".join(f[1] + "\n" for f in files))
+            if sz.returncode != 0:
+                raise Deny(MSG_SIZE_RUN % "git error")
+            total = sum(int(x) for x in sz.stdout.split() if x.isdigit())
+            if total > SIZE_MAX_BYTES:
+                why.append("%d MB" % (total // (1024 * 1024)))
+        if why and (env or {}).get("HMIS_PUSH_SIZE_OK", "").strip().lower() != head:
+            raise Deny(MSG_SIZE_BAD % " and ".join(why))
+
+
+def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
         if re.match(r"(?i)^(?:remote\.[^=]*\.(?:push|mirror)|push\.)", val or ""):
@@ -486,6 +586,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
+    if where or gitdir:
+        check_push_size(positional, repo_flag, where, gitdir, env)
 
 
 def gh_command():
@@ -1378,7 +1480,7 @@ def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
             check_add(args)
         elif sub == "push":
             RISKY[0] = True
-            check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1])
+            check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1], env)
     elif prog in REMOTE:
         check_remote(raw)
 
