@@ -4868,6 +4868,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
             }
             double differenceOfBillTotalAndPaymentValue = feeTotalForSelectedBill - multiplePaymentMethodTotalValue;
@@ -7326,24 +7327,30 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-
-                    case Agent:
-                    case Credit:
-                    case PatientDeposit:
+                    case OnlineSettlement:
+                        // Each part keeps its own amount, so reports show it under its own method
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        break;
                     case Slip:
-                        p.setPaidValue(cd.getPaymentMethodData().getSlip().getTotalValue());
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
                         p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
                         p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
-                    case OnCall:
-                    case OnlineSettlement:
+                        break;
                     case Staff:
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
                         if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
                             staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
                             JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
                         }
+                        break;
+                    case Agent:
+                    case Credit:
+                    case PatientDeposit:
+                    case OnCall:
                     case YouOweMe:
                     case MultiplePaymentMethods:
+                    default:
+                        break;
                 }
 
                 paymentFacade.create(p);
@@ -9200,6 +9207,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
+                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
             }
 //            System.out.println("multiplePaymentMethodTotalValue = " + multiplePaymentMethodTotalValue);
