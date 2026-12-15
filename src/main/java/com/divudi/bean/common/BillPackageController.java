@@ -702,14 +702,12 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                     ccFee += cancelBillItemFee.getFeeValue();
                 } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Staff) {
                     staffFee += cancelBillItemFee.getFeeValue();
-                } else {
-                    hospitalFee += cancelBillItemFee.getFeeValue();
-                }
-
-                if (cancelBillItemFee.getFee().getFeeType() == FeeType.Chemical) {
+                } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Chemical) {
                     reagentFee += cancelBillItemFee.getFeeValue();
                 } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Additional) {
                     otherFee += cancelBillItemFee.getFeeValue();
+                } else {
+                    hospitalFee += cancelBillItemFee.getFeeValue();
                 }
 
                 //update Original BillItemFee
