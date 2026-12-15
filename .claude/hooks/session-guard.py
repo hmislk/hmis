@@ -464,16 +464,16 @@ def _size_git(args, where, gitdir, deadline, stdin=None):
         raise Deny(MSG_SIZE_RUN % "git error")
 
 
-def size_refs(positional, repo_flag):
+def size_refs(positional, repo_flag, deleting=False):
     """(remote, [(source ref, destination branch)]) for the push. Delete specs are left out."""
     # shell redirections (2>&1, >out, &>x) are not git arguments
     positional = [p for p in positional if not re.match(r"^(?:\d*[<>]|&>)", p)]
     remote = "origin" if (repo_flag or not positional) else positional[0]
     specs = positional if repo_flag else positional[1:]
     out = []
-    for r in specs or ["HEAD"]:
+    for r in (specs if (specs or deleting) else ["HEAD"]):
         src, _, dst = r.partition(":")
-        if ":" in r and not src:
+        if (":" in r and not src) or (deleting and ":" not in r):
             continue
         src = src or "HEAD"
         dst = re.sub(r"^refs/heads/", "", dst) if dst else (src if src not in ("HEAD", "@") else "")
@@ -481,7 +481,7 @@ def size_refs(positional, repo_flag):
     return remote, out
 
 
-def check_push_size(positional, repo_flag, where, gitdir, env):
+def check_push_size(positional, repo_flag, where, gitdir, env, deleting=False):
     """Refuse a push that adds an env file, more than 10 MB, or more than 50 images/PDFs. Fails closed."""
     budget = SIZE_BUDGET
     try:  # the test hook can only shorten the budget
@@ -492,7 +492,7 @@ def check_push_size(positional, repo_flag, where, gitdir, env):
     probe = _size_git(["rev-parse", "--git-dir"], where, gitdir, deadline)
     if probe.returncode != 0 and "not a git repository" in probe.stderr.lower():
         return  # no repository here: the push itself cannot run
-    remote, refs = size_refs(positional, repo_flag)
+    remote, refs = size_refs(positional, repo_flag, deleting)
     for src, dst in refs:
         if not re.match(r"^[\w][\w./@{}^~-]*$", src) or src.startswith("-"):
             raise Deny(MSG_SIZE_RUN % "unusual ref")
@@ -593,8 +593,8 @@ def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
-    if (where or gitdir) and not deleting:  # delete pushes add no files; size check not needed
-        check_push_size(positional, repo_flag, where, gitdir, env)
+    if where or gitdir:  # delete specs (:ref or --delete) add no files; they are left out of size_refs
+        check_push_size(positional, repo_flag, where, gitdir, env, deleting)
 
 
 def gh_command():

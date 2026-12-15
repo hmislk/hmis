@@ -1422,6 +1422,14 @@ class PushSizeTests(Base):
         self.allow("git push origin :feat-x", cwd=d)
         self.deny("git push origin feat-x", cwd=d)
 
+    def test_mixed_delete_and_push_checks_the_push(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.deny("git push origin --delete old-x HEAD:new-branch", cwd=d)
+        self.deny("git push origin :old-x HEAD:new-branch", cwd=d)
+        d, _ = self.repo({"a.txt": b"x"})
+        self.allow("git push origin --delete old-x HEAD:new-branch", cwd=d)
+        self.allow("git push origin :old-x HEAD:new-branch", cwd=d)
+
     def test_env_file_denied(self):
         d, _ = self.repo({".env": b"x=1"})
         self.assertIn("env file", self.deny("git push origin feat-x", cwd=d))
