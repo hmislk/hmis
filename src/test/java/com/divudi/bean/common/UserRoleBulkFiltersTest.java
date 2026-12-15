@@ -1,0 +1,110 @@
+package com.divudi.bean.common;
+
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.facade.DepartmentFacade;
+import com.divudi.core.facade.InstitutionFacade;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Tests for #26802 and #26803 on UserRoleManagementController and
+ * user_role_bulk_operations.xhtml.
+ */
+class UserRoleBulkFiltersTest {
+
+    @Test
+    void allDepartmentsAndInstitutionsUseLoginDepartmentFiltersAndResetOnNavigate() throws Exception {
+        UserRoleManagementController controller = new UserRoleManagementController();
+
+        Department opd = new Department();
+        opd.setId(10L);
+        opd.setName("OPD");
+        Institution hospital = new Institution();
+        hospital.setId(20L);
+        hospital.setName("Main Hospital");
+
+        final String[] capturedDeptJpql = new String[1];
+        final int[] deptCalls = new int[1];
+        Field deptFacadeField = UserRoleManagementController.class.getDeclaredField("departmentFacade");
+        deptFacadeField.setAccessible(true);
+        deptFacadeField.set(controller, new DepartmentFacade() {
+            @Override
+            public List<Department> findByJpql(String jpql) {
+                deptCalls[0]++;
+                capturedDeptJpql[0] = jpql;
+                return Collections.singletonList(opd);
+            }
+        });
+
+        final String[] capturedInstJpql = new String[1];
+        final int[] instCalls = new int[1];
+        Field instFacadeField = UserRoleManagementController.class.getDeclaredField("institutionFacade");
+        instFacadeField.setAccessible(true);
+        instFacadeField.set(controller, new InstitutionFacade() {
+            @Override
+            public List<Institution> findByJpql(String jpql) {
+                instCalls[0]++;
+                capturedInstJpql[0] = jpql;
+                return Collections.singletonList(hospital);
+            }
+        });
+
+        List<Department> firstDepts = controller.getAllDepartments();
+        assertEquals(1, firstDepts.size());
+        assertSame(opd, firstDepts.get(0));
+        assertSame(firstDepts, controller.getAllDepartments());
+        assertEquals(1, deptCalls[0]);
+
+        String deptJpql = capturedDeptJpql[0];
+        assertTrue(deptJpql.contains("d.retired=false"), deptJpql);
+        assertTrue(deptJpql.contains("d.inactive=false"), deptJpql);
+        assertTrue(deptJpql.contains("from WebUserDepartment wd"), deptJpql);
+        assertTrue(deptJpql.contains("wd.retired=false"), deptJpql);
+        assertTrue(deptJpql.contains("wd.webUser.retired=false"), deptJpql);
+
+        List<Institution> firstInsts = controller.getInstitutions();
+        assertEquals(1, firstInsts.size());
+        assertSame(hospital, firstInsts.get(0));
+        assertSame(firstInsts, controller.getInstitutions());
+        assertEquals(1, instCalls[0]);
+
+        String instJpql = capturedInstJpql[0];
+        assertTrue(instJpql.contains("i.retired=false"), instJpql);
+        assertTrue(instJpql.contains("i.inactive=false"), instJpql);
+        assertTrue(instJpql.contains("from WebUser u"), instJpql);
+        assertTrue(instJpql.contains("from WebUserDepartment wd"), instJpql);
+
+        assertEquals("/admin/users/user_role_bulk_operations?faces-redirect=true",
+                controller.navigateToBulkRoleOperations());
+        controller.getAllDepartments();
+        controller.getInstitutions();
+        assertEquals(2, deptCalls[0]);
+        assertEquals(2, instCalls[0]);
+    }
+
+    @Test
+    void bulkOperationsPagePreventsDropdownOverflowAndKeepsDefaultCommand() throws Exception {
+        String page = new String(
+                Files.readAllBytes(Paths.get("src/main/webapp/admin/users/user_role_bulk_operations.xhtml")),
+                StandardCharsets.UTF_8);
+
+        assertTrue(page.contains("id=\"cmbFilterRole\""));
+        assertTrue(page.contains("id=\"cmbFilterDepartment\""));
+        assertTrue(page.contains("id=\"cmbFilterInstitution\""));
+        assertTrue(page.contains("id=\"cmbBulkRole\""));
+
+        int autoWidthCount = page.split("autoWidth=\"false\"", -1).length - 1;
+        assertTrue(autoWidthCount >= 4, "Expected autoWidth=false on all 4 selectOneMenu filters, found " + autoWidthCount);
+        assertTrue(page.contains("<p:defaultCommand target=\"btnFilterUsers\" />"));
+    }
+}
