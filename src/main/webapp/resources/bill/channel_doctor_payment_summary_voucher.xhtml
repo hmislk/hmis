@@ -13,7 +13,7 @@
     </cc:interface>
 
     <cc:implementation>
-        <h:outputStylesheet library="css" name="channel_doctor_voucher.css"/>
+        <h:outputStylesheet library="css" name="channel_doctor_voucher.css" rendered="#{channelDoctorVoucherController.enabled}"/>
 
         <div class="cdv-sheet cdv-summary">
             <ui:include src="/resources/channel_voucher/channel_doctor_payment_voucher_header.xhtml">

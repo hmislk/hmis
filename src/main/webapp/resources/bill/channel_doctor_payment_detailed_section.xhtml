@@ -43,7 +43,7 @@
                             styleClass="ui-button-secondary"
                             icon="fas fa-file-pdf"
                             ajax="false"
-                            action="#{channelDoctorVoucherController.downloadDetailedPdf(cc.attrs.bill)}"/>
+                            action="#{channelDoctorVoucherController.downloadDetailedPdf(cc.attrs.bill, cc.attrs.dup eq true or cc.attrs.dup eq 'true')}"/>
                     </div>
                 </div>
             </f:facet>

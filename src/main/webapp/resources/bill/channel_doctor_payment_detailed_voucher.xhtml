@@ -13,7 +13,7 @@
     </cc:interface>
 
     <cc:implementation>
-        <h:outputStylesheet library="css" name="channel_doctor_voucher.css"/>
+        <h:outputStylesheet library="css" name="channel_doctor_voucher.css" rendered="#{channelDoctorVoucherController.enabled}"/>
 
         <div class="cdv-sheet cdv-detailed-sheet">
             <ui:include src="/resources/channel_voucher/channel_doctor_payment_voucher_header.xhtml">
@@ -38,20 +38,20 @@
                         <tr class="cdv-group">
                             <td colspan="7"><h:outputText value="#{g.heading}"/></td>
                         </tr>
-                        <ui:repeat value="#{g.billItems}" var="bi" varStatus="s">
+                        <ui:repeat value="#{g.rows}" var="r" varStatus="s">
                             <tr>
                                 <td><h:outputText value="#{channelDoctorVoucherController.rowNo(cc.attrs.bill, gs.index, s.index)}"/></td>
                                 <td>
-                                    <h:outputText value="#{bi.referanceBillItem.billSession.sessionDate}">
+                                    <h:outputText value="#{r.billItem.referanceBillItem.billSession.sessionDate}">
                                         <f:convertDateTime pattern="dd/MM/yyyy"/>
                                     </h:outputText>
                                 </td>
-                                <td class="cdv-c"><h:outputText value="#{bi.referanceBillItem.billSession.serialNo}"/></td>
-                                <td><h:outputText value="#{bi.referanceBillItem.bill.deptId}"/></td>
-                                <td><h:outputText value="#{channelDoctorVoucherController.patientNameOf(bi)}"/></td>
+                                <td class="cdv-c"><h:outputText value="#{r.billItem.referanceBillItem.billSession.serialNo}"/></td>
+                                <td><h:outputText value="#{r.billItem.referanceBillItem.bill.deptId}"/></td>
+                                <td><h:outputText value="#{channelDoctorVoucherController.patientNameOf(r.billItem)}"/></td>
                                 <td><h:outputText value="#{g.serviceName}"/></td>
                                 <td class="cdv-r">
-                                    <h:outputText value="#{bi.netValue}">
+                                    <h:outputText value="#{r.amount}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>

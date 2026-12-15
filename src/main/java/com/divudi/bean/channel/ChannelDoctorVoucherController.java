@@ -3,9 +3,11 @@ package com.divudi.bean.channel;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.ChannelDoctorVoucherGroup;
+import com.divudi.core.data.ChannelDoctorVoucherRow;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillSession;
+import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
@@ -31,6 +33,8 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -110,14 +114,23 @@ public class ChannelDoctorVoucherController implements Serializable {
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
             total += g.getSubtotal();
         }
-        return total;
+        return roundMoney(total);
+    }
+
+    /**
+     * One rounding rule for every printed amount: two decimals, half up.
+     * The numeric Net Total and the amount in words both use it, so they
+     * always agree.
+     */
+    public static double roundMoney(double amount) {
+        return BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     public Date sessionPeriodFrom(Bill bill) {
         Date from = null;
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
-            for (BillItem bi : g.getBillItems()) {
-                Date d = sessionDateOf(bi);
+            for (ChannelDoctorVoucherRow r : g.getRows()) {
+                Date d = sessionDateOf(r.getBillItem());
                 if (d != null && (from == null || d.before(from))) {
                     from = d;
                 }
@@ -129,8 +142,8 @@ public class ChannelDoctorVoucherController implements Serializable {
     public Date sessionPeriodTo(Bill bill) {
         Date to = null;
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
-            for (BillItem bi : g.getBillItems()) {
-                Date d = sessionDateOf(bi);
+            for (ChannelDoctorVoucherRow r : g.getRows()) {
+                Date d = sessionDateOf(r.getBillItem());
                 if (d != null && (to == null || d.after(to))) {
                     to = d;
                 }
@@ -140,7 +153,7 @@ public class ChannelDoctorVoucherController implements Serializable {
     }
 
     public String amountInWords(double amount) {
-        return CommonFunctions.convertToWord(Math.abs(amount));
+        return CommonFunctions.convertToWord(roundMoney(Math.abs(amount)));
     }
 
     public String patientNameOf(BillItem paymentBillItem) {
@@ -156,6 +169,13 @@ public class ChannelDoctorVoucherController implements Serializable {
         }
         if (bookedBill.getPatient() != null && bookedBill.getPatient().getPerson() != null) {
             return bookedBill.getPatient().getPerson().getNameWithTitle();
+        }
+        // Completed online bookings have no patient; the name is on the
+        // online booking of the pending bill (see channel-online-booking-bills.md).
+        OnlineBooking ob = bookedBill.getReferenceBill() == null ? null : bookedBill.getReferenceBill().getOnlineBooking();
+        if (ob != null && ob.getPatientName() != null) {
+            String title = ob.getTitle() == null || ob.getTitle().trim().isEmpty() ? "" : ob.getTitle().trim() + " ";
+            return title + ob.getPatientName().trim();
         }
         return "";
     }
@@ -175,9 +195,11 @@ public class ChannelDoctorVoucherController implements Serializable {
             return bill.getToStaff();
         }
         for (ChannelDoctorVoucherGroup g : groups(bill)) {
-            for (BillItem bi : g.getBillItems()) {
-                if (bi.getPaidForBillFee() != null && bi.getPaidForBillFee().getStaff() != null) {
-                    return bi.getPaidForBillFee().getStaff();
+            for (ChannelDoctorVoucherRow r : g.getRows()) {
+                for (BillItem bi : r.getPaymentBillItems()) {
+                    if (bi.getPaidForBillFee() != null && bi.getPaidForBillFee().getStaff() != null) {
+                        return bi.getPaidForBillFee().getStaff();
+                    }
                 }
             }
         }
@@ -214,6 +236,14 @@ public class ChannelDoctorVoucherController implements Serializable {
     // Detailed voucher PDF
     // ------------------------------------------------------------------
     public void downloadDetailedPdf(Bill bill) {
+        downloadDetailedPdf(bill, false);
+    }
+
+    /**
+     * @param duplicate true on the reprint page: the PDF shows "**Duplicate**",
+     * the same as the detailed voucher on the screen.
+     */
+    public void downloadDetailedPdf(Bill bill, boolean duplicate) {
         if (bill == null || bill.getId() == null) {
             JsfUtil.addErrorMessage("No payment bill to export");
             return;
@@ -221,7 +251,7 @@ public class ChannelDoctorVoucherController implements Serializable {
         FacesContext facesContext = FacesContext.getCurrentInstance();
         ExternalContext externalContext = facesContext.getExternalContext();
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            writeDetailedPdf(bill, baos);
+            writeDetailedPdf(bill, duplicate, baos);
             byte[] pdfBytes = baos.toByteArray();
             String billNo = bill.getDeptId() == null ? String.valueOf(bill.getId()) : bill.getDeptId();
             String fileName = "Channel_Doctor_Payment_Voucher_" + billNo.replaceAll("[^A-Za-z0-9_-]", "_") + "_Detailed.pdf";
@@ -240,8 +270,9 @@ public class ChannelDoctorVoucherController implements Serializable {
         }
     }
 
-    private void writeDetailedPdf(Bill bill, OutputStream os) throws DocumentException {
+    private void writeDetailedPdf(Bill bill, boolean duplicate, OutputStream os) throws DocumentException {
         DecimalFormat money = new DecimalFormat("#,##0.00");
+        money.setRoundingMode(RoundingMode.HALF_UP);
         SimpleDateFormat shortDate = new SimpleDateFormat("dd/MM/yyyy");
         SimpleDateFormat longDate = new SimpleDateFormat("dd MMMM yyyy");
         SimpleDateFormat dateTime = new SimpleDateFormat("dd MMM yyyy HH:mm:ss");
@@ -270,6 +301,11 @@ public class ChannelDoctorVoucherController implements Serializable {
         p.setAlignment(Element.ALIGN_CENTER);
         p.setSpacingAfter(4f);
         document.add(p);
+        if (duplicate) {
+            p = new Paragraph("**Duplicate**", titleFont);
+            p.setAlignment(Element.ALIGN_CENTER);
+            document.add(p);
+        }
         if (bill.isCancelled()) {
             p = new Paragraph("**Cancelled**", titleFont);
             p.setAlignment(Element.ALIGN_CENTER);
@@ -313,7 +349,8 @@ public class ChannelDoctorVoucherController implements Serializable {
             gc.setBackgroundColor(new Color(240, 240, 240));
             gc.setPadding(3f);
             table.addCell(gc);
-            for (BillItem bi : g.getBillItems()) {
+            for (ChannelDoctorVoucherRow r : g.getRows()) {
+                BillItem bi = r.getBillItem();
                 n++;
                 BillSession bs = bookedSessionOf(bi);
                 Bill booked = bi.getReferanceBillItem() == null ? null : bi.getReferanceBillItem().getBill();
@@ -323,7 +360,7 @@ public class ChannelDoctorVoucherController implements Serializable {
                 addCell(table, booked == null || booked.getDeptId() == null ? "" : booked.getDeptId(), cellFont, Element.ALIGN_LEFT);
                 addCell(table, patientNameOf(bi), cellFont, Element.ALIGN_LEFT);
                 addCell(table, g.getServiceName(), cellFont, Element.ALIGN_LEFT);
-                addCell(table, money.format(bi.getNetValue()), cellFont, Element.ALIGN_RIGHT);
+                addCell(table, money.format(r.getAmount()), cellFont, Element.ALIGN_RIGHT);
             }
             PdfPCell sl = new PdfPCell(new Phrase(g.getServiceName() + " Sub Total", boldFont));
             sl.setColspan(6);
@@ -337,6 +374,7 @@ public class ChannelDoctorVoucherController implements Serializable {
             table.addCell(sv);
             total += g.getSubtotal();
         }
+        total = roundMoney(total);
         document.add(table);
 
         PdfPTable end = new PdfPTable(new float[]{3f, 1f});

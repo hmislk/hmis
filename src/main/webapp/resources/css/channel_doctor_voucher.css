@@ -50,6 +50,8 @@ table.cdv-list tr.cdv-sub td { font-weight: bold; border-top: 1px solid #999; bo
 
 @media print {
     @page { size: A4; margin: 12mm; }
+    /* Some page templates add body padding; it would push a one-page voucher onto a second page. */
+    body { padding-bottom: 0 !important; }
     /* A4 width (210mm) minus the 12mm page margins on each side. */
     .cdv-sheet { width: 186mm !important; max-width: none !important; min-width: 186mm; margin: 0 !important; }
     .cdv-detailed-sheet { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
