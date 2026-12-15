@@ -73,7 +73,9 @@
                                                 <p:ajax update="acItem,noTypesWarning,typeStatusText" event="change" />
                                             </p:selectBooleanButton>
                                         </div>
-                                        <small id="typeStatusText" class="text-muted">#{favouriteController.selectedMedicineTypesText}</small>
+                                        <h:outputText id="typeStatusText"
+                                                      value="#{favouriteController.selectedMedicineTypesText}"
+                                                      styleClass="text-muted small" />
                                     </div>
                                     <div class="col-md-4">
                                         <div class="d-flex" style="gap: 0.5rem;">
@@ -90,11 +92,12 @@
                                 </div>
 
                                 <!-- Warning message -->
-                                <p:panel id="noTypesWarning"
-                                         styleClass="ui-panel-warning mt-2 mb-0"
-                                         rendered="#{not favouriteController.includeVtm and not favouriteController.includeAtm and not favouriteController.includeVmp and not favouriteController.includeAmp}">
-                                    <strong>Please select at least one medicine type to search.</strong>
-                                </p:panel>
+                                <h:panelGroup id="noTypesWarning" layout="block">
+                                    <p:panel styleClass="ui-panel-warning mt-2 mb-0"
+                                             rendered="#{not favouriteController.includeVtm and not favouriteController.includeAtm and not favouriteController.includeVmp and not favouriteController.includeAmp}">
+                                        <strong>Please select at least one medicine type to search.</strong>
+                                    </p:panel>
+                                </h:panelGroup>
 
                                 <div class="mt-3">
                                     <label class="form-label font-weight-bold">Select Medicine</label>
