@@ -326,54 +326,40 @@ public class BillService {
         return pms;
     }
 
-    /**
-     * Fee breakdown of one bill item in the layout used by OPD settle: the
-     * hospital fee includes the reagent and other fees, which are shown as a
-     * breakdown of it. Gross values are used. Fees collected by the doctor at
-     * billing are left out (#25731).
-     */
-    public static class BillItemFeeBreakdown {
+    public void createBillItemFeeBreakdownAsHospitalFeeItemDiscount(BillItem bi) {
+        double staffFeesCalculatedByBillFees = 0.0;
+        double collectingCentreFeesCalculateByBillFees = 0.0;
+        double hospitalFeeCalculatedByBillFess = 0.0;
+        double reagentFeeCalculatedByBillFees = 0.0;
+        double additionalFeeCalculatedByBillFees = 0.0;
 
-        public double staffFee;
-        public double collectingCentreFee;
-        public double hospitalFee;
-        public double reagentFee;
-        public double otherFee;
-    }
+        List<BillFee> bfs = fetchBillFees(bi);
 
-    public static BillItemFeeBreakdown calculateBillItemFeeBreakdown(List<BillFee> bfs) {
-        BillItemFeeBreakdown r = new BillItemFeeBreakdown();
-        if (bfs == null) {
-            return r;
-        }
         for (BillFee bf : bfs) {
             if (bf.isCollectedByDoctorAtBilling()) {
                 // Collected by the doctor: not part of the bill's fee totals (#25731).
                 continue;
             }
             if (bf.getInstitution() != null && bf.getInstitution().getInstitutionType() == InstitutionType.CollectingCentre) {
-                r.collectingCentreFee += bf.getFeeGrossValue();
+                collectingCentreFeesCalculateByBillFees += bf.getFeeGrossValue();
             } else if (bf.getStaff() != null || bf.getSpeciality() != null) {
-                r.staffFee += bf.getFeeGrossValue();
+                staffFeesCalculatedByBillFees += bf.getFeeGrossValue();
             } else {
-                r.hospitalFee += bf.getFeeGrossValue();
+                hospitalFeeCalculatedByBillFess += bf.getFeeGrossValue();
             }
-            if (bf.getFee() != null && bf.getFee().getFeeType() == FeeType.Chemical) {
-                r.reagentFee += bf.getFeeGrossValue();
-            } else if (bf.getFee() != null && bf.getFee().getFeeType() == FeeType.Additional) {
-                r.otherFee += bf.getFeeGrossValue();
+            if (bf.getFee().getFeeType() == FeeType.Chemical) {
+                reagentFeeCalculatedByBillFees += bf.getFeeGrossValue();
+            } else if (bf.getFee().getFeeType() == FeeType.Additional) {
+                additionalFeeCalculatedByBillFees += bf.getFeeGrossValue();
             }
-        }
-        return r;
-    }
 
-    public void createBillItemFeeBreakdownAsHospitalFeeItemDiscount(BillItem bi) {
-        BillItemFeeBreakdown r = calculateBillItemFeeBreakdown(fetchBillFees(bi));
-        bi.setCollectingCentreFee(r.collectingCentreFee);
-        bi.setStaffFee(r.staffFee);
-        bi.setHospitalFee(r.hospitalFee);
-        bi.setReagentFee(r.reagentFee);
-        bi.setOtherFee(r.otherFee);
+        }
+
+        bi.setCollectingCentreFee(collectingCentreFeesCalculateByBillFees);
+        bi.setStaffFee(staffFeesCalculatedByBillFees);
+        bi.setHospitalFee(hospitalFeeCalculatedByBillFess);
+        bi.setReagentFee(reagentFeeCalculatedByBillFees);
+        bi.setOtherFee(additionalFeeCalculatedByBillFees);
         billItemFacade.edit(bi);
     }
 
