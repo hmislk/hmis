@@ -24,10 +24,17 @@ any other command that mentions gh and merge is refused. Unreadable input is ref
 Deny = exit 2 with the reason on stderr (same as public-guard.py). The message
 never echoes the command. A failed merge-base lookup is refused (fail closed).
 
+  5. Team pause: while the hub says the team pause is on (or its state cannot be read), a command that
+     pushes, merges, creates a PR or runs a workflow is refused. Only when DEVHUB_URL and DEVHUB_TOKEN are
+     set (environment, else the env block of ~/.claude/settings.json). One GET /api/pause, 3 s timeout,
+     result cached 60 s in the user temp dir. Without those variables nothing changes.
+
 Applies to Claude Code Bash and PowerShell calls.
-Env for tests: HMIS_SESSION_GUARD_GH = gh binary or command line (default gh).
+Env for tests: HMIS_SESSION_GUARD_GH = gh binary or command line (default gh);
+HMIS_SESSION_GUARD_SETTINGS = settings file for the hub variables; HMIS_SESSION_GUARD_PAUSE_CACHE = cache file.
 Tests: .claude/hooks/test_session_guard.py. Policy: developer_docs/rules/git.md
 """
+import hashlib
 import json
 import os
 import posixpath
@@ -36,8 +43,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
 # The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
@@ -92,6 +102,8 @@ MSG_ALONE_GQL = ("session-guard hook: this GraphQL call reads a file that could 
                  "so it must be the only command on the line. Run it on its own.")
 MSG_ALONE_REST = ("session-guard hook: this API call reads a body file that could change before gh reads it, "
                   "so it must be the only command on the line. Run it on its own.")
+MSG_PAUSE_UNKNOWN = ("Team pause state unknown (hub not reachable); push/merge/deploy blocked. "
+                     "Retry when the hub answers.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
 
@@ -118,6 +130,88 @@ DYNAMIC_PROG = re.compile(
 
 class Deny(Exception):
     pass
+
+
+RISKY = [False]  # set when the command pushes, merges, creates a PR or runs a workflow
+PAUSE_TTL = 60.0  # seconds a hub answer is reused
+
+
+def hub_settings():
+    """(url, token) of the hub from the environment, else the env block of the user settings file; or None."""
+    url, token = os.environ.get("DEVHUB_URL"), os.environ.get("DEVHUB_TOKEN")
+    if not (url and token):
+        path = os.environ.get("HMIS_SESSION_GUARD_SETTINGS") or \
+            os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                env = json.load(f).get("env") or {}
+            url, token = url or env.get("DEVHUB_URL"), token or env.get("DEVHUB_TOKEN")
+        except Exception:
+            pass
+    if isinstance(url, str) and isinstance(token, str) and url.strip() and token.strip():
+        return url.strip().rstrip("/"), token.strip()
+    return None
+
+
+def pause_cache_file(url, token):
+    path = os.environ.get("HMIS_SESSION_GUARD_PAUSE_CACHE")
+    if path:
+        return path
+    key = hashlib.sha256((url + "\0" + token).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), "hmis-session-guard-pause-%s.json" % key)
+
+
+def fetch_pause(url, token):
+    """The pause state dict from the hub, or None when it cannot be read (network, HTTP error, bad JSON)."""
+    req = urllib.request.Request(url + "/api/pause", headers={"Authorization": "Bearer " + token,
+                                                              "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            st = json.loads(r.read(65536).decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    return st if isinstance(st, dict) else None
+
+
+def pause_state(url, token):
+    """Cached (60 s) pause state. Only a definite true/false answer is cached."""
+    path = pause_cache_file(url, token)
+    try:
+        with open(path, encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict) and isinstance(c.get("state"), dict) and 0 <= time.time() - float(c["t"]) < PAUSE_TTL \
+                and c["state"].get("paused") in (True, False):
+            return c["state"]
+    except Exception:
+        pass
+    st = fetch_pause(url, token)
+    if isinstance(st, dict) and st.get("paused") in (True, False):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"t": time.time(), "state": st}, f)
+        except Exception:
+            pass
+    return st
+
+
+def pause_text(v):
+    return re.sub(r"\s+", " ", str(v if v is not None else "-"))[:200]
+
+
+def check_pause():
+    """Refuse a risky command while the team pause is on, or its state is unknown. No hub variables: no check."""
+    hub = hub_settings()
+    if hub is None:
+        return
+    st = pause_state(*hub)
+    paused = st.get("paused") if isinstance(st, dict) else None
+    if paused is False:
+        return
+    if paused is True:
+        raise Deny("Team PAUSE is on (%s, by %s: %s). Push, merge, deploy and production work are blocked "
+                   "until the user clears it on the dashboard."
+                   % (pause_text(st.get("scope")), pause_text(st.get("set_by")), pause_text(st.get("reason"))))
+    raise Deny(MSG_PAUSE_UNKNOWN)
 
 
 def tokenize(cmd, ps=False, posix=True):
@@ -868,6 +962,8 @@ def check_api(rest, env, cwd, raw=""):
         if not m:
             continue
         prefix = m.group(1)
+        if m.group(2) or m.group(4):
+            RISKY[0] = True
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
         bodies = read_bodies(rest, cwd, raw)
@@ -1150,6 +1246,8 @@ def check_gh(args, env, cwd, raw):
         sub = rest[j]
         if dyn(sub):
             raise Deny(MSG_DYNAMIC)
+        if sub in ("merge", "create"):
+            RISKY[0] = True
         if sub == "edit":
             for k, a in enumerate(rest[j + 1:]):
                 base = None
@@ -1172,6 +1270,7 @@ def check_gh(args, env, cwd, raw):
     elif top == "extension" and rest[:1] == ["exec"]:
         raise Deny(MSG_UNKNOWN)
     elif top == "workflow" and rest[:1] == ["run"]:
+        RISKY[0] = True
         for k, a in enumerate(rest):
             ref = None
             if a in ("--ref", "-r") and k + 1 < len(rest):
@@ -1253,6 +1352,7 @@ def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
         if sub == "add":
             check_add(args)
         elif sub == "push":
+            RISKY[0] = True
             check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1])
     elif prog in REMOTE:
         check_remote(raw)
@@ -1283,6 +1383,8 @@ def check_hardening_cmd(command, cwd, ps=False):
 
 def raw_fallback(cmd):
     """Used only when shlex cannot parse the command."""
+    if re.search(r"\bgit\b[^\n;&|]*\bpush\b|\bgh\b[^\n]*\b(?:pr\s+(?:merge|create)|workflow\s+run)\b", cmd):
+        RISKY[0] = True
     if re.search(r"\bgit\b[^\n;&|]*\badd\s+(?:[^\n;&|]*\s)?(?:-[A-Za-z]*A[A-Za-z]*|--all|\./?)(?=\s|$|[;&|)\"'])", cmd):
         raise Deny(MSG_ADD)
     if re.search(r"\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*(?:\s-[A-Za-z]*f|\s--force|\s\+\S)", cmd):
@@ -1621,6 +1723,7 @@ def _main():
         if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", QUOTED.sub('""', an)):
             raise Deny(MSG_FORM)
         if intent and (gh_present or exec_present):
+            RISKY[0] = True
             info = parse_strict(command)
             if info is None:
                 raise Deny(MSG_FORM)
@@ -1644,6 +1747,8 @@ def _main():
         if gh_present:
             check_hardening_cmd(command, cwd, ps=(tool == "PowerShell"))
         analyse(an, cwd, ps=(tool == "PowerShell"))
+        if RISKY[0]:
+            check_pause()
     except Deny as d:
         sys.stderr.write(str(d) + "\n")
         return 2

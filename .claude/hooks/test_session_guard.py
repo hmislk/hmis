@@ -100,8 +100,13 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
+    # No hub by default: a developer's own hub variables must not change the results.
+    env.pop("DEVHUB_URL", None)
+    env.pop("DEVHUB_TOKEN", None)
     env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base, "PRJSON": PR_OK,
-                "GH_LOG": os.path.join(TMP, "gh.log")})
+                "GH_LOG": os.path.join(TMP, "gh.log"),
+                "HMIS_SESSION_GUARD_SETTINGS": os.path.join(TMP, "no-settings.json"),
+                "HMIS_SESSION_GUARD_PAUSE_CACHE": os.path.join(TMP, "pause-cache-default.json")})
     env.update(extra_env or {})
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
         {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": cwd or TMP}),
@@ -1146,6 +1151,138 @@ class HardeningBodyTests(Base):
         self.deny('gh pr create --title "%s" --body-file "$BODY_FILE"' % self.TITLE)
         self.deny('gh pr create --title "%s" --body "$(cat x.md)"' % self.TITLE)
         self.deny('gh pr create --title "%s"' % self.TITLE)  # no body given: gh would prompt or fill
+
+
+class PauseTests(Base):
+    """Team pause: a local stub plays the hub (loopback only, no real network)."""
+    TOKEN = "test-token-value"
+    HOST = ".".join(["127", "0", "0", "1"])
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+        outer = cls
+        cls.hits, cls.auth = [], []
+        cls.reply = (200, b'{"paused": false}')
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.hits.append(self.path)
+                outer.auth.append(self.headers.get("Authorization"))
+                code, body = outer.reply
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        cls.srv = http.server.HTTPServer((cls.HOST, 0), H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = "http://%s:%d" % (cls.HOST, cls.srv.server_address[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        type(self).hits, type(self).auth = [], []
+        self.cache = os.path.join(TMP, "pause-cache-%s.json" % self.id().split(".")[-1])
+        if os.path.exists(self.cache):
+            os.remove(self.cache)
+        self.env = {"DEVHUB_URL": self.url, "DEVHUB_TOKEN": self.TOKEN, "HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache}
+
+    def set_reply(self, code, body):
+        type(self).reply = (code, body if isinstance(body, bytes) else json.dumps(body).encode())
+
+    def test_paused_true_denies_risky_commands(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "Lead", "reason": "release freeze"})
+        cmds = ["git push origin feat-x", "git -C . push -u origin feat-x", 'gh pr create --title "t" --body "b"',
+                merge_cmd(), "gh workflow run build.yml --ref feat-x"]  # API paths are refused earlier
+        for c in cmds:
+            os.path.exists(self.cache) and os.remove(self.cache)
+            err = self.deny(c, extra_env=self.env)
+            self.assertIn("Team PAUSE is on (all, by Lead: release freeze)", err)
+            self.assertIn("blocked until the user clears it on the dashboard", err)
+        self.assertNotIn(self.TOKEN, err)
+
+    def test_request_uses_bearer_token_and_pause_path(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin feat-x", extra_env=self.env)
+        self.assertEqual(self.hits, ["/api/pause"])
+        self.assertEqual(self.auth, ["Bearer " + self.TOKEN])
+
+    def test_paused_false_allows(self):
+        self.set_reply(200, {"paused": False, "scope": None})
+        self.allow("git push origin feat-x", extra_env=self.env)
+        self.allow('gh pr create --title "t" --body "b"', extra_env=self.env)
+
+    def test_paused_false_keeps_other_checks(self):
+        self.set_reply(200, {"paused": False})
+        self.deny("git push --force origin feat-x", extra_env=self.env)
+        self.deny("git push origin master", extra_env=self.env)
+
+    def test_http_503_is_unknown(self):
+        self.set_reply(503, {"paused": None})
+        err = self.deny("git push origin feat-x", extra_env=self.env)
+        self.assertIn("Team pause state unknown (hub not reachable)", err)
+
+    def test_paused_null_is_unknown(self):
+        self.set_reply(200, {"paused": None})
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+
+    def test_bad_json_is_unknown(self):
+        self.set_reply(200, b"not json")
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+
+    def test_network_error_is_unknown(self):
+        env = dict(self.env, DEVHUB_URL="http://%s:1" % self.HOST)  # nothing listens on port 1
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_no_env_no_check(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.allow("git push origin feat-x", extra_env={"HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache})
+        self.assertEqual(self.hits, [])
+
+    def test_settings_file_is_a_source(self):
+        settings = os.path.join(TMP, "pause-settings.json")
+        with open(settings, "w") as f:
+            json.dump({"env": {"DEVHUB_URL": self.url, "DEVHUB_TOKEN": self.TOKEN}}, f)
+        self.set_reply(200, {"paused": True, "scope": "member", "set_by": "A", "reason": "r"})
+        env = {"HMIS_SESSION_GUARD_SETTINGS": settings, "HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache}
+        self.assertIn("Team PAUSE is on (member", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_read_only_commands_not_checked(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        for c in ("git status", "git log -3", "git fetch origin", "git pull", "gh pr view 5", "gh pr list",
+                  "gh issue list", "gh api repos/o/r/pulls/5", "gh run list", "ls"):
+            self.allow(c, extra_env=self.env)
+        self.assertEqual(self.hits, [])
+
+    def test_cache_hit(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin a", extra_env=self.env)
+        self.allow("git push origin b", extra_env=self.env)
+        self.assertEqual(len(self.hits), 1)
+        # A new pause is seen once the cache is gone (here: expired).
+        with open(self.cache) as f:
+            c = json.load(f)
+        c["t"] -= 61
+        with open(self.cache, "w") as f:
+            json.dump(c, f)
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.deny("git push origin c", extra_env=self.env)
+        self.assertEqual(len(self.hits), 2)
+
+    def test_unknown_is_not_cached(self):
+        self.set_reply(503, {"paused": None})
+        self.deny("git push origin a", extra_env=self.env)
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin a", extra_env=self.env)
 
 
 if __name__ == "__main__":
