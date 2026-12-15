@@ -1389,6 +1389,39 @@ class PushSizeTests(Base):
         self.git(d, "checkout", "-q", "development")
         self.allow("git push origin development", cwd=d)
 
+    def test_refspec_forms(self):
+        d, head = self.repo({"src/B.java": b"class B {}"})
+        # new remote branch, src:dst
+        self.allow("git push origin HEAD:new-branch", cwd=d)
+        self.allow("git push origin feat-x:new-branch", cwd=d)
+        self.allow("git push origin refs/heads/feat-x:refs/heads/new-branch", cwd=d)
+        # redirections are not refspecs
+        self.allow("git push origin HEAD:new-branch 2>&1 | tail -4", cwd=d)
+        self.allow("git push 2>&1", cwd=d)
+        # existing remote branch, up to date
+        self.git(d, "update-ref", "refs/remotes/origin/feat-x", head)
+        self.allow("git push origin HEAD:feat-x", cwd=d)
+        self.allow("git push origin refs/heads/feat-x:refs/heads/feat-x", cwd=d)
+        # bare push, upstream is origin/development, branch name differs
+        self.git(d, "config", "branch.feat-x.remote", "origin")
+        self.git(d, "config", "branch.feat-x.merge", "refs/heads/development")
+        self.allow("git push", cwd=d)
+        # rules still apply through src:dst
+        self.deny("git push origin HEAD:master", cwd=d)
+        self.deny("git push origin +HEAD:new-branch", cwd=d)
+
+    def test_refspec_env_file_denied(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.deny("git push origin HEAD:new-branch 2>&1 | tail -4", cwd=d)
+        self.deny("git push origin refs/heads/feat-x:refs/heads/new-branch", cwd=d)
+
+    def test_delete_branch_with_env_allowed(self):
+        d, _ = self.repo({".env": b"x=1", "big.bin": os.urandom(11 * 1024 * 1024)})
+        self.allow("git push origin --delete feat-x", cwd=d)
+        self.allow("git push -d origin feat-x", cwd=d)
+        self.allow("git push origin :feat-x", cwd=d)
+        self.deny("git push origin feat-x", cwd=d)
+
     def test_env_file_denied(self):
         d, _ = self.repo({".env": b"x=1"})
         self.assertIn("env file", self.deny("git push origin feat-x", cwd=d))

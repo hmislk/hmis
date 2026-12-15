@@ -466,6 +466,8 @@ def _size_git(args, where, gitdir, deadline, stdin=None):
 
 def size_refs(positional, repo_flag):
     """(remote, [(source ref, destination branch)]) for the push. Delete specs are left out."""
+    # shell redirections (2>&1, >out, &>x) are not git arguments
+    positional = [p for p in positional if not re.match(r"^(?:\d*[<>]|&>)", p)]
     remote = "origin" if (repo_flag or not positional) else positional[0]
     specs = positional if repo_flag else positional[1:]
     out = []
@@ -496,6 +498,8 @@ def check_push_size(positional, repo_flag, where, gitdir, env):
             raise Deny(MSG_SIZE_RUN % "unusual ref")
         head = _size_git(["rev-parse", "--verify", "-q", src + "^{commit}"], where, gitdir, deadline)
         if head.returncode != 0 or not head.stdout.strip():
+            if src.isdigit() and dst == src:
+                continue  # leftover of a shell redirection such as 2>&1 (the guard splits on "&"), not a ref
             raise Deny(MSG_SIZE_RUN % "git error")
         head = head.stdout.strip().lower()
         if not dst:
@@ -545,8 +549,11 @@ def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
         if re.match(r"(?i)^(?:remote\.[^=]*\.(?:push|mirror)|push\.)", val or ""):
             raise Deny(MSG_PUSH)
     positional, repo_flag, i = [], False, 0
+    deleting = False
     while i < len(rest):
         a = rest[i]
+        if a in ("-d", "--delete"):
+            deleting = True
         if a in ("-f", "--force", "--force-if-includes") or a.startswith("--force-with-lease"):
             raise Deny(MSG_FORCE)
         if a.startswith("-") and not a.startswith("--") and re.match(r"^-[A-Za-z]+$", a) and "f" in a[1:]:
@@ -586,7 +593,7 @@ def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
-    if where or gitdir:
+    if (where or gitdir) and not deleting:  # --delete / -d targets add nothing: skip the size check
         check_push_size(positional, repo_flag, where, gitdir, env)
 
 
