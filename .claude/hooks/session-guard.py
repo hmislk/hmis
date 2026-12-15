@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -164,6 +165,7 @@ def pause_cache_file(url, token):
     return os.path.join(tempfile.gettempdir(), "hmis-session-guard-pause-%s.json" % key)
 
 
+PAUSE_TIMEOUT = 3.0  # seconds for the whole hub request
 LAST_PAUSE_ERR = ["hub not reachable"]
 
 
@@ -173,14 +175,27 @@ def fetch_pause(url, token):
     LAST_PAUSE_ERR[0] = "hub not reachable"
     req = urllib.request.Request(url + "/api/pause", headers={"Authorization": "Bearer " + token,
                                                               "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=3) as r:
-            st = json.loads(r.read(65536).decode("utf-8", errors="replace"))
-    except urllib.error.HTTPError as e:
-        LAST_PAUSE_ERR[0] = "hub answered HTTP %d" % e.code
+    out = {}
+
+    def work():
+        try:
+            with urllib.request.urlopen(req, timeout=PAUSE_TIMEOUT) as r:
+                out["st"] = json.loads(r.read(65536).decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as e:
+            out["err"] = "hub answered HTTP %d" % e.code
+        except Exception:
+            pass
+
+    # One total deadline for connect, headers and body: a slow-drip answer is "unknown", not a long wait.
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(PAUSE_TIMEOUT)
+    if t.is_alive():
         return None
-    except Exception:
+    if "err" in out:
+        LAST_PAUSE_ERR[0] = out["err"]
         return None
+    st = out.get("st")
     return st if isinstance(st, dict) else None
 
 
@@ -191,12 +206,12 @@ def pause_state(url, token):
         with open(path, encoding="utf-8") as f:
             c = json.load(f)
         if isinstance(c, dict) and isinstance(c.get("state"), dict) and 0 <= time.time() - float(c["t"]) < PAUSE_TTL \
-                and c["state"].get("paused") in (True, False):
+                and isinstance(c["state"].get("paused"), bool):
             return c["state"]
     except Exception:
         pass
     st = fetch_pause(url, token)
-    if isinstance(st, dict) and st.get("paused") in (True, False):
+    if isinstance(st, dict) and isinstance(st.get("paused"), bool):
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"t": time.time(), "state": st}, f)

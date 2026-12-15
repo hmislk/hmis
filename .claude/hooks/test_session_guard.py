@@ -1165,6 +1165,7 @@ class PauseTests(Base):
         outer = cls
         cls.hits, cls.auth = [], []
         cls.reply = (200, b'{"paused": false}')
+        cls.drip = False
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -1175,12 +1176,22 @@ class PauseTests(Base):
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
+                if outer.drip:
+                    import time
+                    try:
+                        for i in range(len(body)):
+                            self.wfile.write(body[i:i + 1])
+                            self.wfile.flush()
+                            time.sleep(1)
+                    except Exception:
+                        pass
+                    return
                 self.wfile.write(body)
 
             def log_message(self, *a):
                 pass
 
-        cls.srv = http.server.HTTPServer((cls.HOST, 0), H)
+        cls.srv = http.server.ThreadingHTTPServer((cls.HOST, 0), H)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.url = "http://%s:%d" % (cls.HOST, cls.srv.server_address[1])
 
@@ -1268,6 +1279,24 @@ class PauseTests(Base):
     def test_paused_null_is_unknown(self):
         self.set_reply(200, {"paused": None})
         self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+
+    def test_paused_not_boolean_is_unknown(self):
+        for v in (0, 1, "false"):
+            self.set_reply(200, {"paused": v})
+            self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+            self.assertFalse(os.path.exists(self.cache), "non-boolean answer must not be cached")
+
+    def test_slow_drip_answer_is_unknown_within_deadline(self):
+        import time
+        type(self).drip = True
+        try:
+            self.set_reply(200, b'{"paused": false}' + b" " * 20)
+            t0 = time.monotonic()
+            self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+            self.assertLess(time.monotonic() - t0, 8)
+            self.assertFalse(os.path.exists(self.cache))
+        finally:
+            type(self).drip = False
 
     def test_bad_json_is_unknown(self):
         self.set_reply(200, b"not json")
