@@ -15,7 +15,7 @@ The first member who sees the leak leads the incident until the user takes over.
 
 1. **Record first, on the hub only.** Write down the PR URL, the first bad commit SHA and all comment ids. Do this before any delete.
 2. **Stop the source.** If a batch, loop or worker session is still running and committing, `TaskStop` it.
-3. **Credentials:** treat any exposed credential as compromised. Only the user rotates it. Tell the user at once: hub `ask_user` plus Telegram. For night contact, use the channel in the PLAYBOOK incident rule.
+3. **Credentials:** treat any exposed credential as compromised. Only the user rotates it. Tell the user at once: hub `ask_user` plus Telegram. Until the team has a night-contact rule, reach the user through the hub (ask_user) and Telegram, and keep doing the steps a member may do alone.
 4. **Close the PR, then delete the feature branch.** Do not describe the leaked content in the close reason. Do not force-push or force-reset.
    ```bash
    gh pr close <N>
