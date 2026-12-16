@@ -610,6 +610,27 @@ public class PharmacyBean {
 
     }
 
+    /**
+     * Call after a bill that carries a new BillFinanceDetails was saved with edit().
+     * merge() saves a COPY of a BillFinanceDetails that has no id and leaves the caller's
+     * instance without an id, so the next edit of the same bill saved one more copy and left
+     * the earlier one with no bill pointing to it (#26979). This reads the saved instance back
+     * and puts it on the bill, so later edits reuse it.
+     */
+    public void useSavedFinanceDetails(Bill bill) {
+        if (bill == null || bill.getId() == null
+                || !bill.hasBillFinanceDetails() || bill.getBillFinanceDetails().getId() != null) {
+            return;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", bill.getId());
+        List<Object> rows = getBillFacade().findObjectByJpql(
+                "select b.billFinanceDetails from Bill b where b.id = :id", m, TemporalType.TIMESTAMP);
+        if (rows != null && !rows.isEmpty() && rows.get(0) instanceof BillFinanceDetails) {
+            bill.setBillFinanceDetails((BillFinanceDetails) rows.get(0));
+        }
+    }
+
     public Bill reAddToStock(Bill bill, WebUser user, Department department, BillNumberSuffix billNumberSuffix) {
 //        if (bill.isCancelled()) {
 //            JsfUtil.addErrorMessage("Bill Already Cancelled");
@@ -627,6 +648,7 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(preBill);
 
         getBillFacade().edit(preBill);
+        useSavedFinanceDetails(preBill);
 
         return preBill;
     }
@@ -662,6 +684,7 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(newCancellationPreBillCreated);
 
         getBillFacade().edit(newCancellationPreBillCreated);
+        useSavedFinanceDetails(newCancellationPreBillCreated);
 
         return newCancellationPreBillCreated;
     }
@@ -682,6 +705,7 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(preBill);
 
         getBillFacade().edit(preBill);
+        useSavedFinanceDetails(preBill);
 
         return preBill;
     }

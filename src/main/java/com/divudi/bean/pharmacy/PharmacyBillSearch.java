@@ -2457,6 +2457,11 @@ public class PharmacyBillSearch implements Serializable {
 
         cb.setBilledBill(originalBill);
         cb.copy(originalBill);
+        // copy() clones the original BillFinanceDetails. When the original has a saved one,
+        // calculateCancelledRetailSaleFinancials replaces the clone, so do not save the clone (#26979).
+        if (originalBill.hasBillFinanceDetails() && originalBill.getBillFinanceDetails().getId() != null) {
+            cb.setBillFinanceDetails(null);
+        }
         cb.setReferenceBill(originalBill.getReferenceBill());
         cb.invertAndAssignValuesFromOtherBill(originalBill);
 
@@ -3503,6 +3508,8 @@ public class PharmacyBillSearch implements Serializable {
             // Calculate and set BillFinanceDetails for retail sale cancellation
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
+            // Keep the saved finance details on the bill so the later edits below reuse them (#26979).
+            getPharmacyBean().useSavedFinanceDetails(newlyCreatedRetailSaleCancellationBill);
 
             getBill().setCancelled(true);
             getBill().setCancelledBill(newlyCreatedRetailSaleCancellationBill);
