@@ -3088,6 +3088,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return null;
         }
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
         setPrintBill(getBillFacade().find(getPreBill().getId()));
         if (configOptionController.getBooleanValueByKey("Enable token system in sale for cashier", false)) {
             if (getPatient() != null) {
@@ -3311,6 +3312,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
         Long id = getPreBill().getId();
         if (id == null) {
             JsfUtil.addErrorMessage("Pre-bill is not persisted; cannot load for printing");
@@ -3964,6 +3966,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
         savePreBill(pt);
         savePreBillItems(); // Stocks are Updated here
+        recordPreBillFinanceDetails();
 
         saveSaleBill();
         saveSaleBillItems();
@@ -4054,6 +4057,24 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         t.setBill(getPreBill());
         tokenController.save(t);
     }
+
+    /**
+     * Writes BillFinanceDetails and BillItemFinanceDetails on the PRE_TO_SETTLE_AT_CASHIER pre-bill,
+     * with the same values and signs as the sale bill (stock out = negative), so F-15 can count the
+     * sale stock value on the pre-bill day (#26965). Uses updateRetailSaleFinanceDetails.
+     */
+    private void recordPreBillFinanceDetails() {
+        Bill pb = getPreBill();
+        if (pb == null || pb.getBillItems() == null || pb.getBillItems().isEmpty()) {
+            return;
+        }
+        updateRetailSaleFinanceDetails(pb);
+        for (BillItem bi : pb.getBillItems()) {
+            getBillItemFacade().edit(bi);
+        }
+        getBillFacade().edit(pb);
+    }
+
 
     /**
      * Updates BillFinanceDetails for retail sales by calculating from existing

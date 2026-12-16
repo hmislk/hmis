@@ -1814,6 +1814,7 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
         savePreBillFinallyForRetailSale(pt);
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
 
         saveSaleBill();
         List<Payment> payments = createPaymentsForBill(getSaleBill());
@@ -2816,6 +2817,24 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
      * @param bill The retail sale bill to calculate financial details for
      */
     /**
+     * Writes BillFinanceDetails and BillItemFinanceDetails on the PRE_TO_SETTLE_AT_CASHIER pre-bill,
+     * with the same values and signs as the sale bill (stock out = negative), so F-15 can count the
+     * sale stock value on the pre-bill day (#26965). Uses updateRetailSaleFinanceDetails.
+     */
+    protected void recordPreBillFinanceDetails() {
+        Bill pb = getPreBill();
+        if (pb == null || pb.getBillItems() == null || pb.getBillItems().isEmpty()) {
+            return;
+        }
+        updateRetailSaleFinanceDetails(pb);
+        for (BillItem bi : pb.getBillItems()) {
+            billItemFacade.edit(bi);
+        }
+        getBillFacade().edit(pb);
+    }
+
+
+    /**
      * Comprehensive method to update retail sale finance details for bill and bill items.
      * Combines functionality from updateBillFinanceDetailsForRetailSale and calculateAndRecordCostingValues
      * with simplified retail-only calculations and proper cost rate handling.
@@ -2942,12 +2961,14 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         bfd.setNetTotal(BigDecimal.valueOf(bill.getNetTotal()));
         bfd.setGrossTotal(BigDecimal.valueOf(bill.getTotal()));
 
-        // Set calculated totals
-        bfd.setTotalCostValue(totalCostValue);
-        bfd.setTotalPurchaseValue(totalPurchaseValue);
-        bfd.setTotalRetailSaleValue(totalRetailSaleValue);
-        bfd.setTotalQuantity(totalQuantity);
-        bfd.setTotalFreeQuantity(totalFreeQuantity);
+        // Set calculated totals (negative for retail sales - stock goes out).
+        // Same signs as PharmacySaleController.updateRetailSaleFinanceDetails, so F-15
+        // and the other stock reports add fast and normal retail sales the same way (#26965).
+        bfd.setTotalCostValue(totalCostValue.negate());
+        bfd.setTotalPurchaseValue(totalPurchaseValue.negate());
+        bfd.setTotalRetailSaleValue(totalRetailSaleValue.negate());
+        bfd.setTotalQuantity(totalQuantity.negate());
+        bfd.setTotalFreeQuantity(totalFreeQuantity.negate());
 
 
     }
