@@ -317,6 +317,7 @@ public class OpdReportController implements Serializable {
     }
 
     public String navigateToBillItemReport() {
+        generateBillItemReport();
         return "/opd/analytics/summary_reports/bill_item_report.xhtml?faces-redirect=true";
     }
 
