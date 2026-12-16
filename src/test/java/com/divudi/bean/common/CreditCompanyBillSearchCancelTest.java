@@ -549,4 +549,30 @@ class CreditCompanyBillSearchCancelTest {
         search.recountDirectReferenceBillIfUnvisited(receipt, Collections.emptyList());
         assertTrue(faces.messages.stream().anyMatch(m -> m.contains("settled bill balance could not be updated")));
     }
+
+    @Test
+    void skipsDirectReferenceRecountForNonPatientSettlementReceipt() {
+        SharedStore store = new SharedStore();
+        InMemoryBillFacade bf = new InMemoryBillFacade(store);
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade(store);
+        StubBilledBillFacade billedFacade = new StubBilledBillFacade();
+
+        CreditBean creditBean = new CreditBean() {
+            @Override
+            public Bill recountCreditSettlementsOfBill(Long billId, Double cashPaid) {
+                store.recountCalls++;
+                return null;
+            }
+        };
+        CreditCompanyBillSearch search = createSearchBean(store, billedFacade, creditBean, bf, bif);
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        BilledBill pharmacyCreditReceipt = new BilledBill();
+        pharmacyCreditReceipt.setId(20L);
+        pharmacyCreditReceipt.setBillType(BillType.CashRecieveBill);
+        pharmacyCreditReceipt.setReferenceBill(opd);
+
+        search.recountDirectReferenceBillIfUnvisited(pharmacyCreditReceipt, Collections.emptyList());
+        assertEquals(0, store.recountCalls);
+    }
 }

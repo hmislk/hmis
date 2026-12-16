@@ -466,7 +466,9 @@ public class CreditCompanyBillSearch implements Serializable {
      * {@code cancelBillItems} already recounted it via item references (#26762).
      */
     void recountDirectReferenceBillIfUnvisited(Bill cancelledReceipt, List<BillItem> sourceItems) {
-        if (cancelledReceipt == null || cancelledReceipt.getReferenceBill() == null
+        if (cancelledReceipt == null
+                || cancelledReceipt.getBillTypeAtomic() != BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT
+                || cancelledReceipt.getReferenceBill() == null
                 || cancelledReceipt.getReferenceBill().getId() == null || getCreditBean() == null) {
             return;
         }
