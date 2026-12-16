@@ -58,75 +58,121 @@ public class StockTakeApprovalService {
      * @return null when no line moved; otherwise an error message that lists the moved lines
      */
     public String describeMovedLines(List<BillItem> items) {
+        return describeMovedLines(items, false);
+    }
+
+    /**
+     * Same as {@link #describeMovedLines(List)}. When countAlreadySaved is true the
+     * message says the count bill was saved but not approved.
+     */
+    public String describeMovedLines(List<BillItem> items, boolean countAlreadySaved) {
         if (items == null || items.isEmpty()) {
             return null;
         }
         Map<Long, List<BillItem>> linesByStockId = new java.util.LinkedHashMap<>();
+        Map<Long, Integer> countedLinesByStockId = new java.util.LinkedHashMap<>();
         for (BillItem bi : items) {
             if (bi == null || bi.getQty() == null) {
                 continue;
             }
+            Long stockId = stockIdOf(bi);
+            if (stockId == null) {
+                continue;
+            }
+            countedLinesByStockId.merge(stockId, 1, Integer::sum);
             if (round4(bi.getAdjustedValue()) == 0) {
                 continue;
             }
-            Stock stock = null;
-            if (bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getPharmaceuticalBillItem() != null) {
-                stock = bi.getReferanceBillItem().getPharmaceuticalBillItem().getStock();
-            }
-            if (stock == null && bi.getPharmaceuticalBillItem() != null) {
-                stock = bi.getPharmaceuticalBillItem().getStock();
-            }
-            if (stock == null || stock.getId() == null) {
-                continue;
-            }
-            linesByStockId.computeIfAbsent(stock.getId(), k -> new ArrayList<>()).add(bi);
+            linesByStockId.computeIfAbsent(stockId, k -> new ArrayList<>()).add(bi);
         }
-        if (linesByStockId.isEmpty()) {
+        List<Long> duplicateIds = new ArrayList<>();
+        for (Map.Entry<Long, Integer> e : countedLinesByStockId.entrySet()) {
+            if (e.getValue() > 1) {
+                duplicateIds.add(e.getKey());
+            }
+        }
+        if (linesByStockId.isEmpty() && duplicateIds.isEmpty()) {
             return null;
         }
-        List<Long> ids = new ArrayList<>(linesByStockId.keySet());
-        List<String> moved = new ArrayList<>();
+        java.util.Set<Long> idSet = new java.util.LinkedHashSet<>(linesByStockId.keySet());
+        idSet.addAll(duplicateIds);
+        List<Long> ids = new ArrayList<>(idSet);
+        Map<Long, Double> currentByStockId = new HashMap<>();
+        Map<Long, String> labelByStockId = new HashMap<>();
+        java.util.Set<Long> presentIds = new java.util.HashSet<>();
         for (int from = 0; from < ids.size(); from += 500) {
             List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + 500));
             Map<String, Object> params = new HashMap<>();
             params.put("ids", chunk);
             List<Object[]> rows = stockFacade.findObjectsArrayByJpql(
-                    "select s.id, s.stock from Stock s where s.id in :ids", params, null);
-            Map<Long, Double> currentByStockId = new HashMap<>();
-            java.util.Set<Long> presentIds = new java.util.HashSet<>();
+                    "select s.id, s.stock, s.itemBatch.batchNo, s.itemBatch.item.name from Stock s where s.id in :ids", params, null);
             for (Object[] row : rows) {
-                currentByStockId.put((Long) row[0],
+                Long id = (Long) row[0];
+                currentByStockId.put(id,
                         row[1] == null ? null : round4(((Number) row[1]).doubleValue()));
-                presentIds.add((Long) row[0]);
+                presentIds.add(id);
+                String name = row[3] != null ? row[3].toString() : "Unknown item";
+                String batch = row[2] != null ? " (batch " + row[2] + ")" : "";
+                labelByStockId.put(id, name + batch);
             }
-            for (Long id : chunk) {
-                for (BillItem bi : linesByStockId.get(id)) {
-                    String name = bi.getItem() != null ? bi.getItem().getName() : "Unknown item";
-                    String batch = bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getItemBatch() != null
-                            && bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() != null
-                            ? " (batch " + bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() + ")" : "";
-                    if (!presentIds.contains(id)) {
-                        moved.add(name + batch + ": stock no longer exists");
-                        continue;
-                    }
-                    Double currentValue = currentByStockId.get(id);
-                    // A null stock quantity is read as the snapshot did: COALESCE(s.stock, referenced item qty).
-                    double current = currentValue != null ? currentValue
-                            : (bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getQty() != null
-                            ? round4(bi.getReferanceBillItem().getQty()) : 0.0);
-                    double snapshot = round4(bi.getQty() - bi.getAdjustedValue());
-                    if (Math.abs(current - snapshot) > 0.0005) {
-                        moved.add(name + batch + ": stock at count " + snapshot + ", stock now " + current);
-                    }
+        }
+        List<String> moved = new ArrayList<>();
+        for (Long id : duplicateIds) {
+            String label = labelByStockId.getOrDefault(id, "stock id " + id);
+            moved.add(label + ": counted on more than one line");
+        }
+        for (Map.Entry<Long, List<BillItem>> e : linesByStockId.entrySet()) {
+            Long id = e.getKey();
+            String label = labelByStockId.getOrDefault(id, "stock id " + id);
+            for (BillItem bi : e.getValue()) {
+                if (!presentIds.contains(id)) {
+                    moved.add(label + ": stock no longer exists");
+                    continue;
+                }
+                Double currentValue = currentByStockId.get(id);
+                // A null stock quantity is read as the snapshot did: COALESCE(s.stock, referenced item qty).
+                double current = currentValue != null ? currentValue
+                        : (bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getQty() != null
+                        ? round4(bi.getReferanceBillItem().getQty()) : 0.0);
+                double snapshot = round4(bi.getQty() - bi.getAdjustedValue());
+                if (Math.abs(current - snapshot) > 0.0005) {
+                    moved.add(label + ": stock at upload " + snapshot + ", stock now " + current);
                 }
             }
         }
         if (moved.isEmpty()) {
             return null;
         }
+        if (countAlreadySaved) {
+            return "Cannot approve. Stock moved after the count for " + moved.size()
+                    + " line(s). The count was saved but not approved. Recount these lines, then approve again: "
+                    + String.join("; ", moved);
+        }
         return "Cannot approve. Stock moved after the count for " + moved.size()
                 + " line(s). Nothing was changed. Recount these lines, then approve again: "
                 + String.join("; ", moved);
+    }
+
+    /**
+     * Reads the stock id of a count line without creating a new PharmaceuticalBillItem.
+     * The referenced snapshot line is used first, then the line's own stock.
+     */
+    private static Long stockIdOf(BillItem bi) {
+        Stock stock = null;
+        BillItem ref = bi.getReferanceBillItem();
+        if (ref != null) {
+            PharmaceuticalBillItem refPbi = ref.getPharmaceuticalBillItemIfPresent();
+            if (refPbi != null) {
+                stock = refPbi.getStock();
+            }
+        }
+        if (stock == null) {
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItemIfPresent();
+            if (pbi != null) {
+                stock = pbi.getStock();
+            }
+        }
+        return stock == null ? null : stock.getId();
     }
 
     private static double round4(double v) {

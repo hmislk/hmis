@@ -1661,7 +1661,9 @@ public class PharmacyStockTakeController implements Serializable {
 
         billFacade.create(physicalCountBill);
 
-        doApprovalLogic();
+        if (!doApprovalLogic()) {
+            return null;
+        }
 
         if (snapshotBillDisplay != null) {
             snapshotBillDisplay = new com.divudi.core.light.common.PharmacySnapshotBillLight(
@@ -4206,7 +4208,7 @@ public class PharmacyStockTakeController implements Serializable {
      * - approvePhysicalCount() (review page, after privilege check)
      * - parseAndPersistNavigateNativeSQL() (upload path, privilege already checked via Pharmacy)
      */
-    private void doApprovalLogic() {
+    private boolean doApprovalLogic() {
         // Validate that there is at least one item with variance
         boolean hasVariance = false;
         if (physicalCountBill.getBillItems() != null && !physicalCountBill.getBillItems().isEmpty()) {
@@ -4219,13 +4221,14 @@ public class PharmacyStockTakeController implements Serializable {
         }
         if (!hasVariance) {
             JsfUtil.addErrorMessage("Cannot approve. No variance found in any item. Please review the physical count.");
-            return;
+            return false;
         }
 
-        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
+        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems(),
+                physicalCountBill.getId() != null);
         if (movedMessage != null) {
             JsfUtil.addErrorMessage(movedMessage);
-            return;
+            return false;
         }
 
         Department dept = physicalCountBill.getDepartment();
@@ -4364,6 +4367,7 @@ public class PharmacyStockTakeController implements Serializable {
         } else {
             JsfUtil.addSuccessMessage("Physical count approved. " + appliedLines + " stock line(s) updated.");
         }
+        return true;
     }
 
     public void rejectPhysicalCount() {
