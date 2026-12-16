@@ -67,7 +67,7 @@ class UserRoleBulkFiltersTest {
 
         String deptJpql = capturedDeptJpql[0];
         assertTrue(deptJpql.contains("d.retired=false"), deptJpql);
-        assertTrue(deptJpql.contains("d.inactive=false"), deptJpql);
+        assertTrue(deptJpql.contains("(d.inactive=false or d.inactive is null)"), deptJpql);
         assertTrue(deptJpql.contains("from WebUserDepartment wd"), deptJpql);
         assertTrue(deptJpql.contains("wd.retired=false"), deptJpql);
         assertTrue(deptJpql.contains("wd.webUser.retired=false"), deptJpql);
@@ -80,7 +80,8 @@ class UserRoleBulkFiltersTest {
 
         String instJpql = capturedInstJpql[0];
         assertTrue(instJpql.contains("i.retired=false"), instJpql);
-        assertTrue(instJpql.contains("i.inactive=false"), instJpql);
+        assertTrue(instJpql.contains("(i.inactive=false or i.inactive is null)"), instJpql);
+        assertTrue(instJpql.contains("(d.inactive=false or d.inactive is null)"), instJpql);
         assertTrue(instJpql.contains("from WebUser u"), instJpql);
         assertTrue(instJpql.contains("from WebUserDepartment wd"), instJpql);
 

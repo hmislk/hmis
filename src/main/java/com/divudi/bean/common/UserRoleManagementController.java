@@ -661,7 +661,7 @@ public class UserRoleManagementController implements Serializable {
 
     static final String ALL_DEPARTMENTS_JPQL =
             "select d from Department d "
-            + "where d.retired=false and d.inactive=false and d.name is not null "
+            + "where d.retired=false and (d.inactive=false or d.inactive is null) and d.name is not null "
             + "and d.id in ("
             + "select wd.department.id from WebUserDepartment wd "
             + "where wd.retired=false and wd.department is not null "
@@ -670,12 +670,12 @@ public class UserRoleManagementController implements Serializable {
 
     static final String INSTITUTIONS_JPQL =
             "select i from Institution i "
-            + "where i.retired=false and i.inactive=false and i.name is not null "
+            + "where i.retired=false and (i.inactive=false or i.inactive is null) and i.name is not null "
             + "and ("
             + "i.id in (select u.institution.id from WebUser u where u.retired=false and u.institution is not null) "
             + "or i.id in ("
             + "select d.institution.id from Department d "
-            + "where d.retired=false and d.inactive=false and d.institution is not null "
+            + "where d.retired=false and (d.inactive=false or d.inactive is null) and d.institution is not null "
             + "and d.id in ("
             + "select wd.department.id from WebUserDepartment wd "
             + "where wd.retired=false and wd.department is not null "
