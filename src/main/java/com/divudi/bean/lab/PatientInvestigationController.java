@@ -652,6 +652,12 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public String navigateToCreatePatientReportBypassingSampleProcess() {
+        if (!(webUserController.hasPrivilege("LabDataentry")
+                || webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests"))) {
+            JsfUtil.addErrorMessage("You do not have the privilege to create this report");
+            return "";
+        }
         if (current == null || current.getBillItem() == null || current.getBillItem().getBill() == null) {
             JsfUtil.addErrorMessage("No patient investigation selected");
             return "";
