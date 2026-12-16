@@ -102,6 +102,8 @@ public class PharmacyStockTakeController implements Serializable {
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
+    private com.divudi.core.facade.BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
+    @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
     private BillNumberGenerator billNumberBean;
@@ -4329,6 +4331,9 @@ public class PharmacyStockTakeController implements Serializable {
                     java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
                     abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
                     abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                    // create() the new finance details row, then edit() the line to write the link;
+                    // a merge alone would insert a second row when the bill is saved later.
+                    billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
                     billItemFacade.edit(abi);
                 } else {
                     LOGGER.log(Level.SEVERE, "[StockTake] resetStock returned false - quantity NOT applied. refItemId={0}, stockId={1}, target={2}",
