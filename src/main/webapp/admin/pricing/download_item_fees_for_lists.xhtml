@@ -183,7 +183,7 @@
                                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                                      currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords} entries"
                                                      rowsPerPageTemplate="10,25,50,100,500,1000"
-                                                     styleClass="table table-striped table-hover"
+                                                     styleClass="p-datatable-sm table table-striped table-hover"
                                                      paginatorPosition="both"
                                                      emptyMessage="No list fees found."
                                                      widgetVar="listFeesTable"
@@ -194,11 +194,11 @@
                                             <f:facet name="header">
                                                 <div class="d-flex justify-content-between align-items-center p-2">
                                                     <div>
-                                                        <strong>Total Records: #{itemFeeManager.itemFees.size()}</strong>
-                                                        <h:outputText value="List: #{itemFeeManager.feeListType.name}" styleClass="badge bg-success ms-2" rendered="#{itemFeeManager.feeListType ne null}"/>
+                                                        <h:outputText value="Total Records: #{itemFeeManager.itemFees.size()}" styleClass="fw-bold"/>
+                                                        <p:badge value="List: #{itemFeeManager.feeListType.name}" severity="success" styleClass="ms-2" rendered="#{itemFeeManager.feeListType ne null}"/>
                                                     </div>
                                                     <div>
-                                                        <span class="text-muted">Use column filters below to search specific fields</span>
+                                                        <h:outputText value="Use column filters below to search specific fields" styleClass="text-muted"/>
                                                     </div>
                                                 </div>
                                             </f:facet>
@@ -273,7 +273,7 @@
                                         Fee Type
                                     </div>
                                 </f:facet>
-                                <span class="badge bg-info">#{f.feeType.label}</span>
+                                <p:badge value="#{f.feeType.label}" severity="info"/>
                             </p:column>
 
                             <!-- Fee Values Columns -->
@@ -324,10 +324,7 @@
                                         Discount
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.discountAllowed ? 'bg-success' : 'bg-secondary'}">
-                                    <i class="fa #{f.discountAllowed ? 'fa-check' : 'fa-times'} me-1"></i>
-                                    #{f.discountAllowed ? 'Yes' : 'No'}
-                                </span>
+                                <p:badge value="#{f.discountAllowed ? 'Yes' : 'No'}" severity="#{f.discountAllowed ? 'success' : 'secondary'}"/>
                             </p:column>
 
                             <p:column headerText="Status" 
@@ -342,10 +339,7 @@
                                         Status
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.retired ? 'bg-danger' : 'bg-success'}">
-                                    <i class="fa #{f.retired ? 'fa-times-circle' : 'fa-check-circle'} me-1"></i>
-                                    #{f.retired ? 'Retired' : 'Active'}
-                                </span>
+                                <p:badge value="#{f.retired ? 'Retired' : 'Active'}" severity="#{f.retired ? 'danger' : 'success'}"/>
                             </p:column>
 
                             <!-- Organizational Columns -->
