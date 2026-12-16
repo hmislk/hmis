@@ -104,12 +104,14 @@ class ReportsTransferDisposalSignTest {
         assertEquals(1.0, ReportsTransfer.disposalIssueSign(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE), 0.0001);
         assertEquals(-1.0, ReportsTransfer.disposalIssueSign(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN), 0.0001);
         assertEquals(-1.0, ReportsTransfer.disposalIssueSign(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED), 0.0001);
+        assertEquals(-1.0, ReportsTransfer.disposalIssueSign(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED), 0.0001);
 
         assertEquals(1000.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, 1000.0), 0.0001);
         assertEquals(-300.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 300.0), 0.0001);
         assertEquals(-300.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, -300.0), 0.0001);
         assertEquals(-500.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, 500.0), 0.0001);
         assertEquals(-500.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, -500.0), 0.0001);
+        assertEquals(-250.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, 250.0), 0.0001);
         assertEquals(0.0, ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, null), 0.0001);
         assertEquals(Double.valueOf(0.0), ReportsTransfer.signedDisposalAmount(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, 0.0));
     }
@@ -120,6 +122,7 @@ class ReportsTransferDisposalSignTest {
         Department wardA = dept(10L, "Ward A");
         Department wardB = dept(20L, "Ward B");
         Department wardC = dept(30L, "Ward C");
+        Department wardD = dept(40L, "Ward D");
 
         final String[] capturedJpql = new String[1];
         final Map<?, ?>[] capturedParams = new Map<?, ?>[1];
@@ -135,7 +138,9 @@ class ReportsTransferDisposalSignTest {
                         new Object[]{wardB, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, 500.0},
                         new Object[]{wardB, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, 500.0},
                         new Object[]{wardC, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, 400.0},
-                        new Object[]{wardC, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 150.0}
+                        new Object[]{wardC, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 150.0},
+                        new Object[]{wardD, BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, 600.0},
+                        new Object[]{wardD, BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, 600.0}
                 );
             }
         });
@@ -147,6 +152,10 @@ class ReportsTransferDisposalSignTest {
 
         assertNotNull(capturedJpql[0]);
         assertTrue(capturedJpql[0].contains("b.billTypeAtomic"), capturedJpql[0]);
+        assertTrue(capturedJpql[0].contains("left join b.billedBill bb"), capturedJpql[0]);
+        assertTrue(capturedJpql[0].contains("left join b.referenceBill rb"), capturedJpql[0]);
+        assertTrue(capturedJpql[0].contains(":issueCancelBta"), capturedJpql[0]);
+        assertTrue(capturedJpql[0].contains(":disposalBta"), capturedJpql[0]);
         assertTrue(capturedJpql[0].contains("sum(abs(b.netTotal))"), capturedJpql[0]);
         assertTrue(capturedJpql[0].contains("group by b.toDepartment, b.billTypeAtomic"), capturedJpql[0]);
         assertTrue(capturedJpql[0].contains("b.fromDepartment = :fromDept"), capturedJpql[0]);
@@ -156,9 +165,11 @@ class ReportsTransferDisposalSignTest {
         assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE));
         assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN));
         assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED));
+        assertEquals(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, capturedParams[0].get("issueCancelBta"));
+        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, capturedParams[0].get("disposalBta"));
 
         List<String1Value3> rows = controller.getListz();
-        assertEquals(3, rows.size());
+        assertEquals(4, rows.size());
 
         assertEquals("Ward A", rows.get(0).getString());
         assertEquals(700.0, rows.get(0).getValue1(), 0.0001);
@@ -168,6 +179,9 @@ class ReportsTransferDisposalSignTest {
 
         assertEquals("Ward C", rows.get(2).getString());
         assertEquals(250.0, rows.get(2).getValue1(), 0.0001);
+
+        assertEquals("Ward D", rows.get(3).getString());
+        assertEquals(0.0, rows.get(3).getValue1(), 0.0001);
 
         assertEquals(950.0, controller.getNetTotalValues(), 0.0001);
         assertFalse(ReportsTransfer.buildDepartmentIssueSummaryJpql(false).contains(":fromDept"));

@@ -1357,9 +1357,27 @@ public class ReportsTransfer implements Serializable {
         this.transferList = transferList;
     }
 
+    private static final String DISPOSAL_JOIN_AND_FILTER =
+            " left join b.billedBill bb "
+            + " left join b.referenceBill rb "
+            + " where (b.billTypeAtomic in :bts "
+            + " or (b.billTypeAtomic = :issueCancelBta "
+            + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta))) ";
+
+    private static void addDisposalTypeParams(Map<String, Object> m) {
+        List<BillTypeAtomic> bts = new ArrayList<>();
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        m.put("bts", bts);
+        m.put("issueCancelBta", BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        m.put("disposalBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+    }
+
     static double disposalIssueSign(BillTypeAtomic billTypeAtomic) {
         if (billTypeAtomic == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN
-                || billTypeAtomic == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED) {
+                || billTypeAtomic == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED
+                || billTypeAtomic == BillTypeAtomic.PHARMACY_ISSUE_CANCELLED) {
             return -1.0;
         }
         return 1.0;
@@ -1376,7 +1394,7 @@ public class ReportsTransfer implements Serializable {
         StringBuilder jpql = new StringBuilder();
         jpql.append("select b.toDepartment, b.billTypeAtomic, sum(abs(b.netTotal)) ")
                 .append(" from Bill b ")
-                .append(" where b.billTypeAtomic in :bts ")
+                .append(DISPOSAL_JOIN_AND_FILTER)
                 .append(" and b.createdAt between :fromDate and :toDate")
                 .append(" and b.retired = false");
         if (hasFromDepartment) {
@@ -1394,7 +1412,7 @@ public class ReportsTransfer implements Serializable {
                 .append("b.billType, b.billTypeAtomic, b.cancelled, b.refunded, ")
                 .append("b.total, b.netTotal, b.discount) ")
                 .append(" from Bill b")
-                .append(" where b.billTypeAtomic in :bts")
+                .append(DISPOSAL_JOIN_AND_FILTER)
                 .append(" and b.createdAt between :fd and :td")
                 .append(" and b.retired = false");
         if (hasFromDepartment) {
@@ -1495,16 +1513,12 @@ public class ReportsTransfer implements Serializable {
 
         listz = new ArrayList<>();
 
-        // Create custom DTO-based query for disposal bill types
+        // Create custom DTO-based query for disposal bill types (and legacy disposal cancellations)
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        addDisposalTypeParams(m);
 
         String jpql = buildDepartmentIssueSummaryJpql(getFromDepartment() != null);
 
-        m.put("bts", bts);
         m.put("fromDate", getFromDate());
         m.put("toDate", getToDate());
 
@@ -1864,14 +1878,10 @@ public class ReportsTransfer implements Serializable {
         auditEventApplicationController.logAuditEvent(auditEvent);
 
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        addDisposalTypeParams(m);
 
         String jpql = buildDepartmentUnitIssueByBillJpql(fromDepartment != null, toDepartment != null);
 
-        m.put("bts", bts);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
