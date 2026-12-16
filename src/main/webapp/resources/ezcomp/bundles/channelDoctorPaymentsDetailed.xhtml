@@ -48,45 +48,45 @@
                         <th style="width: 18%;">Bill Type</th>
                         <th style="width: 20%;">Doctor</th>
                         <th class="text-end" style="width: 10%;">Net Total</th>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCashTransaction}">
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCashTransaction}">
                                 <th class="text-end">Cash</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCardTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCardTransaction}">
                                 <th class="text-end">Card</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCreditTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCreditTransaction}">
                                 <th class="text-end">Credit</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
                                 <th class="text-end">Staff Welfare</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
                                 <th class="text-end">Voucher</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasIouTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasIouTransaction}">
                                 <th class="text-end">IOU</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasAgentTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasAgentTransaction}">
                                 <th class="text-end">Agent</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasChequeTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasChequeTransaction}">
                                 <th class="text-end">Cheque</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasSlipTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasSlipTransaction}">
                                 <th class="text-end">Slip</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
                                 <th class="text-end">eWallet</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
                                 <th class="text-end">Patient Deposit</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
                                 <th class="text-end">Patient Points</th>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
                                 <th class="text-end">Online Settlement</th>
-                            </ui:fragment>
+                            </h:panelGroup>
                     </tr>
                 </thead>
                 <tbody>
@@ -114,99 +114,99 @@
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                             </td>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasCashTransaction}">
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasCashTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.cashValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasCardTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasCardTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.cardValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasCreditTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasCreditTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.creditValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.staffWelfareValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.voucherValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasIouTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasIouTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.iouValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasAgentTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasAgentTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.agentValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasChequeTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasChequeTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.chequeValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasSlipTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasSlipTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.slipValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.ewalletValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.patientDepositValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.patientPointsValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
-                                <ui:fragment rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
+                                </h:panelGroup>
+                                <h:panelGroup rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
                                     <td class="text-end">
                                         <h:outputText value="#{row.onlineSettlementValue}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </td>
-                                </ui:fragment>
+                                </h:panelGroup>
                         </tr>
-                        <ui:fragment rendered="#{not empty row.channelDoctorPaymentLines}">
+                        <h:panelGroup rendered="#{not empty row.channelDoctorPaymentLines}">
                             <tr>
                                 <td colspan="#{columnCount}" style="padding: 2px 0 8px 4em; border-top: none;">
                                     <table class="table table-sm table-borderless w-100 mb-0" style="table-layout: fixed; font-size: 0.85em;">
@@ -264,7 +264,7 @@
                                     </table>
                                 </td>
                             </tr>
-                        </ui:fragment>
+                        </h:panelGroup>
                     </ui:repeat>
                 </tbody>
                 <tfoot>
@@ -275,97 +275,97 @@
                                 <f:convertNumber pattern="#,##0.00"/>
                             </h:outputText>
                         </td>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCashTransaction}">
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCashTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.cashValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCardTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCardTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.cardValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasCreditTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasCreditTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.creditValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.staffWelfareValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasVoucherTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.voucherValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasIouTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasIouTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.iouValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasAgentTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasAgentTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.agentValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasChequeTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasChequeTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.chequeValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasSlipTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasSlipTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.slipValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasEWalletTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.ewalletValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientDepositTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.patientDepositValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasPatientPointsTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.patientPointsValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
-                            <ui:fragment rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{cc.attrs.bundle.hasOnlineSettlementTransaction}">
                                 <td class="text-end">
                                     <h:outputText value="#{cc.attrs.bundle.onlineSettlementValue}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </td>
-                            </ui:fragment>
+                            </h:panelGroup>
                     </tr>
                 </tfoot>
             </table>
