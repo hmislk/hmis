@@ -11,6 +11,8 @@
 
         <h:form id="frmInvestigationConsumption">
             <p:growl id="growl" />
+            <!-- The investigation this tab shows. No action re-renders it, so a stale tab keeps its own ID. -->
+            <h:inputHidden id="hidInvestigationId" value="#{investigationConsumptionController.investigationId}" />
 
             <p:panel>
                 <f:facet name="header">
@@ -24,7 +26,9 @@
                                 styleClass="ui-button-secondary"
                                 ajax="false"
                                 immediate="true"
-                                action="#{investigationConsumptionController.navigateBackToInvestigation()}" />
+                                action="#{investigationConsumptionController.navigateBackToInvestigation()}">
+                                <f:param name="investigationId" value="#{investigationConsumptionController.investigationId}" />
+                            </p:commandButton>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <h:outputText styleClass="fa fa-flask" />
@@ -60,7 +64,6 @@
                                     </p:commandButton>
                                 </div>
                             </f:facet>
-                            <h:inputHidden id="hidInvestigationId" value="#{investigationConsumptionController.investigationId}" />
                             <p:panelGrid columns="2" layout="tabular"
                                          columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
 
@@ -122,7 +125,7 @@
                                     styleClass="ui-button-warning"
                                     style="min-width:120px"
                                     action="#{investigationConsumptionController.save()}"
-                                    process="gpDetail"
+                                    process="gpDetail :frmInvestigationConsumption:hidInvestigationId"
                                     update="gpDetail tbl growl" >
                                 </p:commandButton>
                                 <p:defaultCommand target="btnSave" scope="gpDetail" />
@@ -163,8 +166,9 @@
                                                  title="Edit this record"
                                                  styleClass="ui-button-warning ui-button-sm"
                                                  action="#{investigationConsumptionController.toEdit(c)}"
-                                                 process="@this"
-                                                 update=":frmEditConsumption:gpEdit :frmInvestigationConsumption:growl">
+                                                 process="@this :frmInvestigationConsumption:hidInvestigationId"
+                                                 update=":frmEditConsumption:gpEdit :frmInvestigationConsumption:tbl :frmInvestigationConsumption:growl">
+                                    <f:param name="recordId" value="#{c.id}" />
                                     <p:resetInput target=":frmEditConsumption:gpEdit" />
                                 </p:commandButton>
                                 <p:commandButton id="btnDelete"
@@ -172,10 +176,12 @@
                                                  title="Delete this record"
                                                  styleClass="ui-button-danger ui-button-sm ms-1"
                                                  action="#{investigationConsumptionController.delete(c)}"
-                                                 process="@this"
+                                                 process="@this :frmInvestigationConsumption:hidInvestigationId"
                                                  update=":frmInvestigationConsumption:gpDetail :frmInvestigationConsumption:tbl :frmInvestigationConsumption:growl"
                                                  onclick="if (!confirm('Delete this consumption record?'))
-                                                             return false;" />
+                                                             return false;">
+                                    <f:param name="recordId" value="#{c.id}" />
+                                </p:commandButton>
                             </p:column>
                         </p:dataTable>
                     </div>
