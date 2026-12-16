@@ -358,7 +358,7 @@
                                 <h:panelGroup rendered="#{pharmacyReportController.expiryReportType eq 'stockList'}">
                                     <h5>Expiry Item Report - Stock List</h5>
                                     <p:dataTable
-                                        id="stockListTable"
+                                        id="stockListTable" styleClass="p-datatable-sm" stickyHeader="true"
                                         value="#{pharmacyReportController.expiryStockListDtos}"
                                         var="stock"
                                         paginator="true"
@@ -451,7 +451,7 @@
                                 <h:panelGroup rendered="#{pharmacyReportController.expiryReportType eq 'itemList'}">
                                     <h5>Expiry Item Report - Item List</h5>
                                     <p:dataTable
-                                        id="itemListTable"
+                                        id="itemListTable" styleClass="p-datatable-sm" stickyHeader="true"
                                         value="#{pharmacyReportController.expiryItemListDtos}"
                                         var="item"
                                         paginator="true"
@@ -533,7 +533,7 @@
                                     <ui:repeat value="#{pharmacyReportController.itemStockMap.entrySet()}" var="entry"
                                                varStatus="status1">
                                         <p:dataTable
-                                            id="tblExport2"
+                                            id="tblExport2" styleClass="p-datatable-sm"
                                             value="#{entry.value.entrySet()}"
                                             rows="10"
                                             var="map"
