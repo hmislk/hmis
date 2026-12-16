@@ -4317,12 +4317,6 @@ public class PharmacyStockTakeController implements Serializable {
                             before, bi.getQty(), target, variance});
             }
             abi.setPharmaceuticalBillItem(apbi);
-            if (stock != null) {
-                // Signed like the stock movement (#26965); saved with the line by create()
-                java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
-                abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
-                abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
-            }
             billItemFacade.create(abi);
             adjustmentBill.getBillItems().add(abi);
             if (stock != null) {
@@ -4330,6 +4324,12 @@ public class PharmacyStockTakeController implements Serializable {
                 boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
                 if (ok) {
                     appliedLines++;
+                    // Signed like the stock movement (#26965); saved only after the stock moved,
+                    // so a line whose reset failed has no finance details for the F15 reports.
+                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                    billItemFacade.edit(abi);
                 } else {
                     LOGGER.log(Level.SEVERE, "[StockTake] resetStock returned false - quantity NOT applied. refItemId={0}, stockId={1}, target={2}",
                             new Object[]{bi.getId(), stock.getId(), targetQty});
