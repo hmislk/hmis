@@ -5474,7 +5474,8 @@ public class BillService {
      * Writes the finance details of one stock movement line (in memory only; the
      * caller saves the bill item). The signed quantity decides the sign of all
      * stock values: stock in is positive, stock out is negative. Rates come from the
-     * pharmaceutical bill item when set, else from the item batch. Cost rate falls
+     * item batch (as the stock history uses them), else from the pharmaceutical
+     * bill item. Cost rate falls
      * back to the purchase rate. Used by the stock-take approval and the ward return
      * accept, which wrote no finance details before (#26965).
      *
@@ -5488,20 +5489,22 @@ public class BillService {
         }
         PharmaceuticalBillItem pbi = billItem.getPharmaceuticalBillItem();
         ItemBatch batch = pbi.getItemBatch();
-        double purchaseRate = pbi.getPurchaseRate();
-        double retailRate = pbi.getRetailRate();
+        double purchaseRate = 0.0;
+        double retailRate = 0.0;
         double costRate = 0.0;
         if (batch != null) {
-            if (purchaseRate <= 0) {
-                purchaseRate = batch.getPurcahseRate();
-            }
-            if (retailRate <= 0) {
-                retailRate = batch.getRetailsaleRate();
-            }
+            purchaseRate = batch.getPurcahseRate();
+            retailRate = batch.getRetailsaleRate();
             Double batchCost = batch.getCostRate();
             if (batchCost != null && batchCost > 0) {
                 costRate = batchCost;
             }
+        }
+        if (purchaseRate <= 0) {
+            purchaseRate = pbi.getPurchaseRate();
+        }
+        if (retailRate <= 0) {
+            retailRate = pbi.getRetailRate();
         }
         if (costRate <= 0) {
             costRate = purchaseRate;
