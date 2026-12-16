@@ -13,6 +13,7 @@ import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.WebUserFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.ejb.BillNumberGenerator;
@@ -34,6 +35,8 @@ public class StockTakeApprovalService {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
@@ -120,18 +123,21 @@ public class StockTakeApprovalService {
                     apbi.setAfterAdjustmentValue(target);
                 }
                 abi.setPharmaceuticalBillItem(apbi);
-                if (stock != null && dept != null) {
-                    // Signed like the stock movement (#26965); saved with the line by create()
-                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
-                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
-                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
-                }
                 billItemFacade.create(abi);
                 adjustmentBill.getBillItems().add(abi);
                 // Update stock at approval time and write StockHistory
                 if (stock != null && dept != null) {
                     double targetQty = apbi.getAfterAdjustmentValue();
                     boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
+                    if (ok) {
+                        // Signed like the stock movement (#26965); saved only after the stock moved,
+                        // so a line whose reset failed has no finance details for the F15 reports.
+                        java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                        abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                        abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                        billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
+                        billItemFacade.edit(abi);
+                    }
                     LOGGER.log(Level.INFO, "[StockTake-Async] Posted adjustment line. adjItemId={0}, refItemId={1}, stockId={2}, before={3}, after={4}, variance={5}, resetOk={6}",
                             new Object[]{abi.getId(), bi.getId(), stock.getId(), apbi.getBeforeAdjustmentValue(), apbi.getAfterAdjustmentValue(), variance, ok});
                 } else {
