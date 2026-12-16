@@ -78,22 +78,24 @@
                                 </p:selectOneMenu>
 
                                 <p:outputLabel for="txtQuantity" value="Quantity" />
-                                <p:inputNumber id="txtQuantity"
-                                               value="#{analyzerConsumptionController.current.quantity}"
-                                               decimalPlaces="2"
-                                               minValue="0"
-                                               autocomplete="off"
-                                               styleClass="w-100" inputStyleClass="w-100 text-end" />
-
-                                <p:outputLabel for="cmbUnit" value="Unit" />
-                                <p:selectOneMenu id="cmbUnit"
-                                                 value="#{analyzerConsumptionController.current.unit}"
-                                                 filter="true"
-                                                 filterMatchMode="contains"
-                                                 styleClass="w-100">
-                                    <f:selectItem itemLabel="Select" noSelectionOption="true" />
-                                    <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
-                                </p:selectOneMenu>
+                                <h:panelGroup layout="block" styleClass="d-flex gap-2 w-100">
+                                    <p:inputNumber id="txtQuantity"
+                                                   value="#{analyzerConsumptionController.current.quantity}"
+                                                   decimalPlaces="2"
+                                                   minValue="0"
+                                                   autocomplete="off"
+                                                   style="flex: 1 1 0; min-width: 0;"
+                                                   inputStyleClass="w-100 text-end" />
+                                    <p:selectOneMenu id="cmbUnit"
+                                                     value="#{analyzerConsumptionController.current.unit}"
+                                                     filter="true"
+                                                     filterMatchMode="contains"
+                                                     title="Unit"
+                                                     style="flex: 1 1 0; min-width: 0;">
+                                        <f:selectItem itemLabel="Unit" noSelectionOption="true" />
+                                        <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
+                                    </p:selectOneMenu>
+                                </h:panelGroup>
 
                                 <p:outputLabel value="Created By" rendered="#{analyzerConsumptionController.current.id ne null}" />
                                 <h:outputText value="#{analyzerConsumptionController.current.creater.webUserPerson.name}"
