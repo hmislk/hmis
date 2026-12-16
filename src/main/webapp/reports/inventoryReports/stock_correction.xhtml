@@ -294,7 +294,7 @@
                             </p:column>
                             <p:column headerText="New Value (Cost/ Purchase/ Sale)">
                                 <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
-                                <h:outputText value="#{item.afterAdjustment * item.quantity}" rendered="#{item.valuesDetermined}" >
+                                <h:outputText value="#{item.preciseNewValue}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
