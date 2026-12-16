@@ -138,6 +138,8 @@ public class PatientReportController implements Serializable {
     @Inject
     PdfController pdfController;
     @Inject
+    com.divudi.bean.common.WebUserController webUserController;
+    @Inject
     private PatientReportBean prBean;
     @Inject
     SessionController sessionController;
@@ -2325,9 +2327,29 @@ public class PatientReportController implements Serializable {
         return true;
     }
 
+    /**
+     * Server-side privilege gate for approving reports of bypass-sample tests.
+     * Returns true when the report may be approved by the current user.
+     */
+    private boolean bypassSampleApprovalAllowed(PatientReport report) {
+        if (report == null || report.getPatientInvestigation() == null
+                || report.getPatientInvestigation().getInvestigation() == null) {
+            return true;
+        }
+        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
+            return true;
+        }
+        return webUserController.hasPrivilege("LabApproveBypassSampleTests");
+    }
+
     public void approvePatientReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+
+        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
             return;
         }
 

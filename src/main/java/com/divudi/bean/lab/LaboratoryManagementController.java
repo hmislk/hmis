@@ -263,8 +263,26 @@ public class LaboratoryManagementController implements Serializable {
         }
     }
 
+    private boolean canOpenReportForEditing() {
+        return webUserController.hasPrivilege("LabDataentry")
+                || webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+    }
+
     public String navigateToEditReport(Long patientReportID) {
+        if (!canOpenReportForEditing()) {
+            JsfUtil.addErrorMessage("You do not have the privilege to open this report");
+            return null;
+        }
+        if (patientReportID == null) {
+            JsfUtil.addErrorMessage("No Select Patient Report");
+            return null;
+        }
         PatientReport currentPatientReport = patientReportFacade.find(patientReportID);
+        if (currentPatientReport == null) {
+            JsfUtil.addErrorMessage("Report not found");
+            return null;
+        }
         reportHandoverStaff = null;
         if (null == currentPatientReport.getReportType()) {
             patientReportController.setCurrentPatientReport(currentPatientReport);
