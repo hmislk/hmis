@@ -460,7 +460,7 @@ public class PharmacyBean {
             // absolute cancellation quantity (stock return, so positive) so bill totals are not zero (#26965).
             PharmaceuticalBillItem origPh = newBillItem.getPharmaceuticalBillItem();
             if (origPh != null && newBillItem.getQty() != null) {
-                BigDecimal cancelQty = BigDecimal.valueOf(Math.abs(newBillItem.getQty()));
+                BigDecimal cancelQty = BigDecimal.valueOf(Math.abs(newBillItem.getQty()) + Math.abs(origPh.getFreeQty()));
                 if (originalFinanceDetails.getValueAtPurchaseRate() == null && origPh.getPurchaseRate() > 0) {
                     BigDecimal rate = BigDecimal.valueOf(origPh.getPurchaseRate());
                     newFinanceDetails.setPurchaseRate(rate);
