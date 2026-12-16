@@ -1724,8 +1724,13 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         // Calculate and record costing values for stock valuation
         // #26965: only when missing; pre-bills saved by the sale controllers already
         // carry correct finance details (with free qty) that F-15 reads on the pre-bill day.
-        // Bill.getBillFinanceDetails() never returns null (it creates an unsaved one), so a null id means "missing".
-        if (getPreBill().getBillFinanceDetails() == null || getPreBill().getBillFinanceDetails().getId() == null) {
+        // Bill.getBillFinanceDetails() never returns null (it creates an unsaved one), so a null id means "missing"; a saved row with empty totals is filled too.
+        BillFinanceDetails savedPreBillBfd = getPreBill().getBillFinanceDetails();
+        boolean preBillBfdReady = savedPreBillBfd != null && savedPreBillBfd.getId() != null
+                && (savedPreBillBfd.getTotalCostValue() != null
+                || savedPreBillBfd.getTotalPurchaseValue() != null
+                || savedPreBillBfd.getTotalRetailSaleValue() != null);
+        if (!preBillBfdReady) {
             calculateAndRecordCostingValues(getPreBill());
         }
         saveSaleBill();
