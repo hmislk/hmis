@@ -346,7 +346,7 @@
                                                  action="#{favouriteController.saveFavMedicine}"
                                                  update="favouriteTable"
                                                  oncomplete="PF('dlg2').hide();" />
-                                <p:commandButton styleClass="ui-button-secondary ml-2"
+                                <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
                                                  title="Close dialog"
                                                  type="button"
@@ -576,7 +576,7 @@
                                                  action="#{favouriteController.updateFavMedicine}"
                                                  update="favouriteTable"
                                                  oncomplete="PF('dlgEdit').hide();" />
-                                <p:commandButton styleClass="ui-button-secondary ml-2"
+                                <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
                                                  title="Close dialog"
                                                  type="button"
@@ -584,7 +584,7 @@
                             </f:facet>
                         </p:dialog>
 
-                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 p-datatable-sm" stripedRows="true" stickyHeader="true" paginator="true" paginatorPosition="bottom" rows="15" rowsPerPageTemplate="10,15,25,50" sortBy="#{fi.createdAt}">
+                        <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 p-datatable-sm" stripedRows="true" paginator="true" paginatorPosition="bottom" rows="15" rowsPerPageTemplate="10,15,25,50" sortBy="#{fi.createdAt}">
                             <p:column>
                                 <f:facet name="header">
                                     <h:outputText value="From Age" />
