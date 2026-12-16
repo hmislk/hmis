@@ -5,6 +5,7 @@ import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.WebUser;
 import java.util.Date;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Agencies and online booking agents have no departments of their own. A user
@@ -22,11 +23,18 @@ public final class AgencyDepartments {
                 || institution.getInstitutionType() == InstitutionType.OnlineBookingAgent);
     }
 
+    /** Drops retired and inactive departments: a user cannot log in with one. */
+    public static List<Department> usable(List<Department> departments) {
+        return departments.stream()
+                .filter(d -> !d.isRetired() && !d.isInactive())
+                .collect(Collectors.toList());
+    }
+
     /**
      * The department to reuse: the selected one if it belongs to the
      * institution, else the only one, else the one named after the institution.
      *
-     * @param existing the institution's departments that are not retired
+     * @param existing the institution's usable departments
      * @return null when there is no single clear choice
      */
     public static Department choose(Institution institution, Department selected, List<Department> existing) {

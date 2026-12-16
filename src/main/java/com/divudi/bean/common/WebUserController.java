@@ -884,9 +884,9 @@ public class WebUserController implements Serializable {
     private boolean assignAgencyDepartment(Institution agency) {
         Map<String, Object> params = new HashMap<>();
         params.put("ins", agency);
-        List<Department> existing = getDepartmentFacade().findByJpql(
+        List<Department> existing = AgencyDepartments.usable(getDepartmentFacade().findByJpql(
                 "select d from Department d where d.retired=false and d.institution=:ins "
-                + "and TYPE(d) <> Route order by d.id", params);
+                + "and TYPE(d) <> Route order by d.id", params));
         Department chosen = AgencyDepartments.choose(agency, getDepartment(), existing);
         if (chosen == null) {
             if (!existing.isEmpty()) {

@@ -56,6 +56,18 @@ class AgencyDepartmentsTest {
     }
 
     @Test
+    void skipsInactiveAndRetiredDepartments() {
+        Department active = department(2, "A");
+        Department inactive = department(3, "Sample Agency");
+        inactive.setInactive(true);
+        Department retired = department(4, "B");
+        retired.setRetired(true);
+        assertEquals(Collections.singletonList(active),
+                AgencyDepartments.usable(Arrays.asList(inactive, active, retired)));
+        assertTrue(AgencyDepartments.usable(Collections.singletonList(inactive)).isEmpty());
+    }
+
+    @Test
     void namesTheNewDepartmentAfterTheInstitution() {
         Institution agency = institution(InstitutionType.Agency);
         Department d = AgencyDepartments.newFor(agency, null);
