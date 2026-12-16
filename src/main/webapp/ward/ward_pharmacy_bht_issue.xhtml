@@ -426,13 +426,27 @@
                                                     converter="stockConverter"
                                                     completeMethod="#{pharmacySaleBhtController.completeAllDepartmentStock}"
                                                     var="stk"
-                                                    itemLabel="#{stk.itemBatch.item.name} (Batch: #{stk.itemBatch.batchNo}, Qty: #{stk.stock})"
+                                                    itemLabel="#{stk.itemBatch.item.name}"
                                                     itemValue="#{stk}"
                                                     forceSelection="true"
                                                     minQueryLength="2"
                                                     styleClass="w-100"
                                                     inputStyleClass="w-100"
                                                     placeholder="#{bItm.item.name}">
+                                        <p:column headerText="Item">
+                                            <h:outputText value="#{stk.itemBatch.item.name}"/>
+                                        </p:column>
+                                        <p:column headerText="Batch">
+                                            <h:outputText value="#{stk.itemBatch.batchNo}"/>
+                                        </p:column>
+                                        <p:column headerText="Expiry">
+                                            <h:outputText value="#{stk.itemBatch.dateOfExpire}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}"/>
+                                            </h:outputText>
+                                        </p:column>
+                                        <p:column headerText="Qty">
+                                            <h:outputText value="#{stk.stock}"/>
+                                        </p:column>
                                         <p:ajax event="itemSelect" process="@this"
                                                 listener="#{pharmacySaleBhtController.replaceIssuingBillItem(bItm)}"
                                                 update="itemList" oncomplete="refreshBillDetails();" />
