@@ -135,11 +135,6 @@
                                      emptyMessage="Select an analyzer to see its consumption records"
                                      styleClass="compact-table"
                                      size="small">
-                            <p:column headerText="Created At" sortBy="#{c.createdAt}" width="9rem">
-                                <h:outputText value="#{c.createdAt}">
-                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-                                </h:outputText>
-                            </p:column>
                             <p:column headerText="Analyzer" sortBy="#{c.analyzer.name}" filterBy="#{c.analyzer.name}" filterMatchMode="contains">
                                 <h:outputText value="#{c.analyzer.name}" />
                             </p:column>
@@ -156,9 +151,6 @@
                             </p:column>
                             <p:column headerText="Unit" width="6rem">
                                 <h:outputText value="#{c.unit.name}" />
-                            </p:column>
-                            <p:column headerText="Created By">
-                                <h:outputText value="#{c.creater.webUserPerson.name}" />
                             </p:column>
                             <p:column headerText="Actions" width="6rem" styleClass="text-center">
                                 <p:commandButton id="btnEdit"
