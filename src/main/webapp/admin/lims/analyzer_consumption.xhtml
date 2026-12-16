@@ -19,23 +19,26 @@
                             <h:outputText styleClass="fa fa-flask" />
                             <h:outputText value="Analyzer Consumption" />
                         </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <p:commandButton id="btnAdd"
-                                             value="Add New"
-                                             icon="fa fa-plus"
-                                             title="Clear the form to add a new consumption record"
-                                             styleClass="ui-button-success"
-                                             action="#{analyzerConsumptionController.prepareAdd()}"
-                                             process="@this"
-                                             update="gpDetail growl" />
-                        </div>
                     </div>
                 </f:facet>
 
                 <div class="row">
 
                     <div class="col-md-4">
-                        <p:panel id="gpDetail" header="Consumption Details" styleClass="w-100">
+                        <p:panel id="gpDetail" styleClass="w-100">
+                            <f:facet name="header">
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <h:outputText value="Consumption Details" />
+                                    <p:commandButton id="btnAdd"
+                                                     value="Add New"
+                                                     icon="fa fa-plus"
+                                                     title="Clear the form to add a new consumption record"
+                                                     styleClass="ui-button-success"
+                                                     action="#{analyzerConsumptionController.prepareAdd()}"
+                                                     process="@this"
+                                                     update=":frmAnalyzerConsumption:gpDetail :frmAnalyzerConsumption:growl" />
+                                </div>
+                            </f:facet>
                             <p:panelGrid columns="2" layout="tabular"
                                          columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
 
