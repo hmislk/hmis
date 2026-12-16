@@ -93,10 +93,14 @@
                                             <!-- Status/Info Column -->
                                             <div class="col-lg-2 col-md-6">
                                                 <div class="text-center">
-                                                    <div class="badge bg-light text-dark p-2">
+                                                    <h:panelGroup layout="block" styleClass="badge bg-light text-dark p-2" rendered="#{itemFeeManager.forSite ne null}">
                                                         <i class="fa fa-info-circle me-1"></i>
                                                         Site: <strong>#{itemFeeManager.forSite.name}</strong>
-                                                    </div>
+                                                    </h:panelGroup>
+                                                    <h:panelGroup layout="block" styleClass="badge bg-secondary p-2" rendered="#{itemFeeManager.forSite eq null}">
+                                                        <i class="fa fa-exclamation-circle me-1"></i>
+                                                        No Site Selected
+                                                    </h:panelGroup>
                                                 </div>
                                             </div>
                                         </div>
@@ -197,7 +201,7 @@
                                                 <div class="d-flex justify-content-between align-items-center p-2">
                                                     <div>
                                                         <h:outputText value="Total Records: #{itemFeeManager.itemFees.size()}" styleClass="fw-bold"/>
-                                                        <p:badge value="Site: #{itemFeeManager.forSite.name}" severity="info" styleClass="ms-2"/>
+                                                        <p:badge value="Site: #{itemFeeManager.forSite.name}" severity="info" styleClass="ms-2" rendered="#{itemFeeManager.forSite ne null}"/>
                                                     </div>
                                                     <div>
                                                         <h:outputText value="Use column filters below to search specific fields" styleClass="text-muted"/>
