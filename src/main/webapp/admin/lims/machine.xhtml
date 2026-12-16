@@ -7,7 +7,6 @@
                 xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:p="http://primefaces.org/ui">
 
-
     <ui:define name="subcontent">
 
         <h:panelGroup >
@@ -71,9 +70,6 @@
 
                                     <p:outputLabel for="txtCode" value="Code" />
                                     <p:inputText autocomplete="off" id="txtCode" value="#{machineController.current.code}" styleClass="w-100" />
-
-                                    <p:outputLabel for="txtId" value="ID" />
-                                    <p:inputText readonly="true" autocomplete="off" id="txtId" value="#{machineController.current.id}" styleClass="w-100" />
 
                                     <p:outputLabel for="txtDes" value="Description" />
                                     <p:inputTextarea id="txtDes" value="#{machineController.current.description}" rows="3" styleClass="w-100" />
