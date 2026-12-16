@@ -28,6 +28,8 @@
                                     <h:panelGroup id="rs">
                                         <h:outputLabel value="#{staffTransferFormController.currentTransferForm.staff.roster.name}" 
                                                        rendered="#{staffTransferFormController.currentTransferForm.staff.roster ne null}"/>
+                                        <h:outputLabel value="(none)"
+                                                       rendered="#{staffTransferFormController.currentTransferForm.staff.roster eq null}"/>
                                     </h:panelGroup>
                                     <h:outputLabel value="Changing Roster: "/>
                                     <p:selectOneMenu class="w-100 mx-4"  value="#{staffTransferFormController.currentTransferForm.toRoster}">
