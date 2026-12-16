@@ -4352,8 +4352,9 @@ public class PharmacyStockTakeController implements Serializable {
         billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
         physicalCountBill.setApproveUser(sessionController.getLoggedUser());
         physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // Save the adjustment header with its finance totals before marking the count approved, so a stop between the two saves leaves the count unapproved (#26965).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(physicalCountBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
                 new Object[]{physicalCountBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
         this.printPreview = true;

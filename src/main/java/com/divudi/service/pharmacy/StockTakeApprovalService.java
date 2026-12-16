@@ -151,8 +151,9 @@ public class StockTakeApprovalService {
 
         physicalCountBill.setApproveUser(approver);
         physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // Save the adjustment header with its finance totals before marking the count approved, so a stop between the two saves leaves the count unapproved (#26965).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(physicalCountBill);
         progressTracker.complete(jobId);
         LOGGER.log(Level.INFO, "[StockTake-Async] Approval completed. pcBillId={0}, adjBillId={1}", new Object[]{physicalCountBill.getId(), adjustmentBill.getId()});
     }
