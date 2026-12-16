@@ -23,6 +23,8 @@ import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.Amp;
+import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.data.dto.ItemRatesDTO;
 import com.divudi.core.entity.pharmacy.Ampp;
 import com.divudi.core.entity.pharmacy.ItemBatch;
 import com.divudi.core.entity.pharmacy.MeasurementUnit;
@@ -2459,6 +2461,56 @@ public class PharmacyBean {
         params.put("t1", BillType.PharmacyPurchaseBill);
 
         return getBillItemFacade().findFirstByJpql(jpql, params);
+    }
+
+    /**
+     * Per-unit purchase, retail and cost rates from the newest GRN / Direct
+     * Purchase line of an item, counting single units and packs together: for
+     * an Amp or any of its Ampps, the lines of the Amp and of all its Ampps.
+     * Cancellation bills are ignored. Multiply by the units per pack to price a
+     * pack. With "Manage Costing" off the rates come from the item batch, which
+     * is already per unit and shared by units and packs.
+     *
+     * @param item Amp, Ampp, Vmp or Vmpp
+     * @param dept used only when "Manage Costing" is off
+     */
+    public ItemRatesDTO getLastUnitRatesIncludingPacks(Item item, Department dept) {
+        Item rateItem = item;
+        if (item instanceof Ampp && ((Ampp) item).getAmp() != null) {
+            rateItem = ((Ampp) item).getAmp();
+        } else if (item instanceof Vmpp && ((Vmpp) item).getVmp() != null) {
+            rateItem = ((Vmpp) item).getVmp();
+        }
+        if (rateItem == null) {
+            return new ItemRatesDTO(0.0, 0.0, 0.0);
+        }
+        if (!configOptionApplicationController.getBooleanValueByKey("Manage Costing", true)) {
+            double purchaseRate = getLastPurchaseRate(rateItem, dept);
+            double retailRate = getLastRetailRate(rateItem, dept);
+            double costRate = getLastCostRate(rateItem, dept);
+            return new ItemRatesDTO(purchaseRate, retailRate, costRate);
+        }
+        String jpql = "SELECT f.lineGrossRate, f.retailSaleRate, f.retailSaleRatePerUnit, f.totalCostRate, f.unitsPerPack "
+                + "FROM BillItem bi JOIN bi.billItemFinanceDetails f "
+                + "WHERE bi.retired = false "
+                + "AND bi.bill.retired = false "
+                + "AND bi.bill.cancelled = false "
+                + "AND TYPE(bi.bill) <> :cancellation "
+                + "AND (bi.item.id = :id OR bi.item.id IN (SELECT p.id FROM Ampp p WHERE p.amp.id = :id)) "
+                + "AND (bi.bill.billType = :t OR bi.bill.billType = :t1) "
+                + "ORDER BY bi.id DESC";
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", rateItem.getId());
+        params.put("cancellation", CancelledBill.class);
+        params.put("t", BillType.PharmacyGrnBill);
+        params.put("t1", BillType.PharmacyPurchaseBill);
+        List<?> rows = getBillItemFacade().findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 1);
+        if (rows.isEmpty()) {
+            return new ItemRatesDTO(0.0, 0.0, 0.0);
+        }
+        Object[] row = (Object[]) rows.get(0);
+        return ItemRatesDTO.perUnit((BigDecimal) row[0], (BigDecimal) row[1], (BigDecimal) row[2],
+                (BigDecimal) row[3], (BigDecimal) row[4]);
     }
 
     public double getLastPurchaseRate(Item item, Department dept) {

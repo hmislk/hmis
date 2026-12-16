@@ -13,6 +13,7 @@ import com.divudi.core.data.*;
 import com.divudi.core.data.admin.ConfigOptionInfo;
 import com.divudi.core.data.admin.PageMetadata;
 import com.divudi.core.data.admin.PrivilegeInfo;
+import com.divudi.core.data.dto.ItemRatesDTO;
 import com.divudi.core.entity.*;
 import com.divudi.core.util.BigDecimalUtil;
 import com.divudi.core.util.CommonFunctions;
@@ -301,8 +302,9 @@ public class TransferRequestController implements Serializable {
         Item item = bi.getItem();
 
         bi.setSearialNo(getBillItems().size());
-        ph.setPurchaseRate(getPharmacyBean().getLastPurchaseRate(item, getSessionController().getDepartment()));
-        ph.setRetailRateInUnit(getPharmacyBean().getLastRetailRate(item, getSessionController().getDepartment()));
+        ItemRatesDTO rates = getPharmacyBean().getLastUnitRatesIncludingPacks(item, getSessionController().getDepartment());
+        ph.setPurchaseRate(rates.getPurchaseRate());
+        ph.setRetailRateInUnit(rates.getRetailRate());
 
         updateFinancials(fd);
         getBillItems().add(bi);
@@ -1045,7 +1047,7 @@ public class TransferRequestController implements Serializable {
 
         // Line Gross Rate is expected to be entered manually or by caller
         BigDecimal grossRate = fd.getLineGrossRate();
-        if (grossRate == null || grossRate.equals(BigDecimal.ZERO)) {
+        if (grossRate == null || grossRate.compareTo(BigDecimal.ZERO) == 0) {
             BigDecimal tmpGrossRate = determineTransferRate(item);
             grossRate = tmpGrossRate.multiply(unitsPerPack);
             fd.setLineGrossRate(grossRate);
@@ -1066,8 +1068,11 @@ public class TransferRequestController implements Serializable {
         fd.setQuantityByUnits(qtyByUnits);
         fd.setTotalQuantityByUnits(qtyByUnits);
 
-        // Retail sale rate in unit is defined by the user via PBI
-        fd.setRetailSaleRate(BigDecimal.valueOf(ph.getRetailRateInUnit()));
+        // Retail sale rate in unit is defined by the user via PBI. The costing
+        // service reads an Ampp line's retail sale rate as per pack and divides
+        // it back, so give it the pack rate.
+        BigDecimal retailSaleRate = BigDecimal.valueOf(ph.getRetailRateInUnit());
+        fd.setRetailSaleRate(item instanceof Ampp ? retailSaleRate.multiply(unitsPerPack) : retailSaleRate);
 
         // Optional zero fields to avoid nulls
         fd.setLineDiscount(BigDecimal.ZERO);
@@ -1105,10 +1110,11 @@ public class TransferRequestController implements Serializable {
 
             fd.setUnitsPerPack(BigDecimal.valueOf(bi.getItem().getDblValue()));
 
-            Double retailRatePerUnit = pharmacyBean.getLastRetailRate(amp, sessionController.getDepartment());
-            Double purchaseRatePerUnit = pharmacyBean.getLastPurchaseRate(amp, sessionController.getDepartment());
-            Double costRatePerUnit = pharmacyBean.getLastCostRate(amp, sessionController.getDepartment());
-            BigDecimal transferRate = determineTransferRate(amp);
+            ItemRatesDTO rates = pharmacyBean.getLastUnitRatesIncludingPacks(amp, sessionController.getDepartment());
+            Double retailRatePerUnit = rates.getRetailRate();
+            Double purchaseRatePerUnit = rates.getPurchaseRate();
+            Double costRatePerUnit = rates.getCostRate();
+            BigDecimal transferRate = determineTransferRateFromRates(rates);
 
             ph.setPurchaseRate(purchaseRatePerUnit * fd.getUnitsPerPack().doubleValue());
             ph.setPurchaseRatePack(purchaseRatePerUnit * fd.getUnitsPerPack().doubleValue());
@@ -1127,10 +1133,11 @@ public class TransferRequestController implements Serializable {
 
             fd.setUnitsPerPack(BigDecimal.valueOf(bi.getItem().getDblValue()));
 
-            Double retailRatePerUnit = pharmacyBean.getLastRetailRate(vmp, sessionController.getDepartment());
-            Double purchaseRatePerUnit = pharmacyBean.getLastPurchaseRate(vmp, sessionController.getDepartment());
-            Double costRatePerUnit = pharmacyBean.getLastCostRate(vmp, sessionController.getDepartment());
-            BigDecimal transferRate = determineTransferRate(vmp);
+            ItemRatesDTO rates = pharmacyBean.getLastUnitRatesIncludingPacks(vmp, sessionController.getDepartment());
+            Double retailRatePerUnit = rates.getRetailRate();
+            Double purchaseRatePerUnit = rates.getPurchaseRate();
+            Double costRatePerUnit = rates.getCostRate();
+            BigDecimal transferRate = determineTransferRateFromRates(rates);
 
             ph.setPurchaseRate(purchaseRatePerUnit * fd.getUnitsPerPack().doubleValue());
             ph.setPurchaseRatePack(purchaseRatePerUnit * fd.getUnitsPerPack().doubleValue());
@@ -1148,10 +1155,11 @@ public class TransferRequestController implements Serializable {
 
             fd.setUnitsPerPack(BigDecimal.ONE);
 
-            Double retailRatePerUnit = pharmacyBean.getLastRetailRate(amp, sessionController.getDepartment());
-            Double purchaseRatePerUnit = pharmacyBean.getLastPurchaseRate(amp, sessionController.getDepartment());
-            Double costRatePerUnit = pharmacyBean.getLastCostRate(amp, sessionController.getDepartment());
-            BigDecimal transferRate = determineTransferRate(amp);
+            ItemRatesDTO rates = pharmacyBean.getLastUnitRatesIncludingPacks(amp, sessionController.getDepartment());
+            Double retailRatePerUnit = rates.getRetailRate();
+            Double purchaseRatePerUnit = rates.getPurchaseRate();
+            Double costRatePerUnit = rates.getCostRate();
+            BigDecimal transferRate = determineTransferRateFromRates(rates);
 
             ph.setPurchaseRate(purchaseRatePerUnit);
             ph.setPurchaseRatePack(purchaseRatePerUnit);
@@ -1169,10 +1177,11 @@ public class TransferRequestController implements Serializable {
 
             fd.setUnitsPerPack(BigDecimal.ONE);
 
-            Double retailRatePerUnit = pharmacyBean.getLastRetailRate(vmp, sessionController.getDepartment());
-            Double purchaseRatePerUnit = pharmacyBean.getLastPurchaseRate(vmp, sessionController.getDepartment());
-            Double costRatePerUnit = pharmacyBean.getLastCostRate(vmp, sessionController.getDepartment());
-            BigDecimal transferRate = determineTransferRate(vmp);
+            ItemRatesDTO rates = pharmacyBean.getLastUnitRatesIncludingPacks(vmp, sessionController.getDepartment());
+            Double retailRatePerUnit = rates.getRetailRate();
+            Double purchaseRatePerUnit = rates.getPurchaseRate();
+            Double costRatePerUnit = rates.getCostRate();
+            BigDecimal transferRate = determineTransferRateFromRates(rates);
 
             ph.setPurchaseRate(purchaseRatePerUnit);
             ph.setPurchaseRatePack(purchaseRatePerUnit);
@@ -1459,16 +1468,20 @@ public class TransferRequestController implements Serializable {
     }
 
     private BigDecimal determineTransferRate(Item item) {
+        return determineTransferRateFromRates(
+                pharmacyBean.getLastUnitRatesIncludingPacks(item, sessionController.getDepartment()));
+    }
+
+    private BigDecimal determineTransferRateFromRates(ItemRatesDTO rates) {
         boolean byPurchase = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Purchase Rate", false);
         boolean byCost = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Cost Rate", false);
-        boolean byRetail = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Retail Rate", true);
 
         if (byPurchase) {
-            return BigDecimal.valueOf(pharmacyBean.getLastPurchaseRate(item, sessionController.getDepartment()));
+            return BigDecimal.valueOf(rates.getPurchaseRate());
         } else if (byCost) {
-            return BigDecimal.valueOf(pharmacyBean.getLastCostRate(item, sessionController.getDepartment()));
+            return BigDecimal.valueOf(rates.getCostRate());
         } else {
-            return BigDecimal.valueOf(pharmacyBean.getLastRetailRate(item, sessionController.getDepartment()));
+            return BigDecimal.valueOf(rates.getRetailRate());
         }
     }
 
