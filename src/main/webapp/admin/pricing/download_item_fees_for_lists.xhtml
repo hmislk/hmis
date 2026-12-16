@@ -88,14 +88,14 @@
                                             <!-- Status/Info Column -->
                                             <div class="col-lg-2 col-md-6">
                                                 <div class="text-center">
-                                                    <div class="badge bg-light text-dark p-2" rendered="#{itemFeeManager.feeListType ne null}">
+                                                    <h:panelGroup layout="block" styleClass="badge bg-light text-dark p-2" rendered="#{itemFeeManager.feeListType ne null}">
                                                         <i class="fa fa-info-circle me-1"></i>
                                                         List: <strong>#{itemFeeManager.feeListType.name}</strong>
-                                                    </div>
-                                                    <div class="badge bg-secondary p-2" rendered="#{itemFeeManager.feeListType eq null}">
+                                                    </h:panelGroup>
+                                                    <h:panelGroup layout="block" styleClass="badge bg-secondary p-2" rendered="#{itemFeeManager.feeListType eq null}">
                                                         <i class="fa fa-exclamation-circle me-1"></i>
                                                         No List Selected
-                                                    </div>
+                                                    </h:panelGroup>
                                                 </div>
                                             </div>
                                         </div>
@@ -195,9 +195,7 @@
                                                 <div class="d-flex justify-content-between align-items-center p-2">
                                                     <div>
                                                         <strong>Total Records: #{itemFeeManager.itemFees.size()}</strong>
-                                                        <span class="badge bg-success ms-2" rendered="#{itemFeeManager.feeListType ne null}">
-                                                            List: #{itemFeeManager.feeListType.name}
-                                                        </span>
+                                                        <h:outputText value="List: #{itemFeeManager.feeListType.name}" styleClass="badge bg-success ms-2" rendered="#{itemFeeManager.feeListType ne null}"/>
                                                     </div>
                                                     <div>
                                                         <span class="text-muted">Use column filters below to search specific fields</span>
@@ -363,7 +361,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.institution.name}" rendered="#{f.institution ne null}"/>
-                                <span class="text-muted" rendered="#{f.institution eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.institution eq null}"/>
                             </p:column>
 
                             <p:column headerText="Department" 
@@ -378,7 +376,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.department.name}" rendered="#{f.department ne null}"/>
-                                <span class="text-muted" rendered="#{f.department eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.department eq null}"/>
                             </p:column>
 
                             <p:column headerText="Staff" 
@@ -393,7 +391,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.staff.person.nameWithTitle}" rendered="#{f.staff ne null}"/>
-                                <span class="text-muted" rendered="#{f.staff eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.staff eq null}"/>
                             </p:column>
 
                                         </p:dataTable>
