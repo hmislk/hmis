@@ -17,8 +17,11 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
@@ -46,6 +49,77 @@ public class StockTakeApprovalService {
     @EJB
     private ApprovalProgressTracker progressTracker;
 
+    /**
+     * Finds the count lines whose stock moved after the count was taken.
+     * The count variance is physical minus the stock at count time, so the stock
+     * at count time is (counted qty - variance). The current stock is read fresh
+     * from the database. Reads only; changes nothing.
+     *
+     * @return null when no line moved; otherwise an error message that lists the moved lines
+     */
+    public String describeMovedLines(List<BillItem> items) {
+        if (items == null || items.isEmpty()) {
+            return null;
+        }
+        Map<Long, BillItem> lineByStockId = new java.util.LinkedHashMap<>();
+        Map<Long, Double> snapshotQtyByStockId = new HashMap<>();
+        for (BillItem bi : items) {
+            if (bi == null || bi.getQty() == null) {
+                continue;
+            }
+            if (round4(bi.getAdjustedValue()) == 0) {
+                continue;
+            }
+            Stock stock = null;
+            if (bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getPharmaceuticalBillItem() != null) {
+                stock = bi.getReferanceBillItem().getPharmaceuticalBillItem().getStock();
+            }
+            if (stock == null && bi.getPharmaceuticalBillItem() != null) {
+                stock = bi.getPharmaceuticalBillItem().getStock();
+            }
+            if (stock == null || stock.getId() == null) {
+                continue;
+            }
+            lineByStockId.put(stock.getId(), bi);
+            snapshotQtyByStockId.put(stock.getId(), round4(bi.getQty() - bi.getAdjustedValue()));
+        }
+        if (lineByStockId.isEmpty()) {
+            return null;
+        }
+        List<Long> ids = new ArrayList<>(lineByStockId.keySet());
+        List<String> moved = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += 500) {
+            List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + 500));
+            Map<String, Object> params = new HashMap<>();
+            params.put("ids", chunk);
+            List<Object[]> rows = stockFacade.findObjectsArrayByJpql(
+                    "select s.id, s.stock from Stock s where s.id in :ids", params, null);
+            for (Object[] row : rows) {
+                Long id = (Long) row[0];
+                double current = row[1] == null ? 0.0 : round4(((Number) row[1]).doubleValue());
+                double snapshot = snapshotQtyByStockId.get(id);
+                if (Math.abs(current - snapshot) > 0.0001) {
+                    BillItem bi = lineByStockId.get(id);
+                    String name = bi.getItem() != null ? bi.getItem().getName() : "Unknown item";
+                    String batch = bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getItemBatch() != null
+                            && bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() != null
+                            ? " (batch " + bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() + ")" : "";
+                    moved.add(name + batch + ": stock at count " + snapshot + ", stock now " + current);
+                }
+            }
+        }
+        if (moved.isEmpty()) {
+            return null;
+        }
+        return "Cannot approve. Stock moved after the count for " + moved.size()
+                + " line(s). Nothing was changed. Recount these lines, then approve again: "
+                + String.join("; ", moved);
+    }
+
+    private static double round4(double v) {
+        return com.divudi.core.util.CommonFunctions.round(v, 4);
+    }
+
     @Asynchronous
     public void approvePhysicalCountAsync(Long physicalCountBillId, Long approverUserId, String jobId) {
         LOGGER.log(Level.INFO, "[StockTake-Async] approvePhysicalCountAsync() called. pcBillId={0}, approverId={1}, jobId={2}",
@@ -53,6 +127,12 @@ public class StockTakeApprovalService {
         Bill physicalCountBill = billFacade.find(physicalCountBillId);
         if (physicalCountBill == null) {
             LOGGER.log(Level.WARNING, "[StockTake-Async] PhysicalCount bill not found. id={0}", physicalCountBillId);
+            return;
+        }
+        String movedMessage = describeMovedLines(physicalCountBill.getBillItems());
+        if (movedMessage != null) {
+            LOGGER.log(Level.WARNING, "[StockTake-Async] Approval refused, stock moved after the count. pcBillId={0}", physicalCountBillId);
+            progressTracker.fail(jobId, movedMessage);
             return;
         }
         Department dept = physicalCountBill.getDepartment();

@@ -1651,6 +1651,12 @@ public class PharmacyStockTakeController implements Serializable {
             }
         }
 
+        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
+        if (movedMessage != null) {
+            JsfUtil.addErrorMessage(movedMessage);
+            return null;
+        }
+
         billFacade.create(physicalCountBill);
 
         doApprovalLogic();
@@ -4211,6 +4217,12 @@ public class PharmacyStockTakeController implements Serializable {
         }
         if (!hasVariance) {
             JsfUtil.addErrorMessage("Cannot approve. No variance found in any item. Please review the physical count.");
+            return;
+        }
+
+        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
+        if (movedMessage != null) {
+            JsfUtil.addErrorMessage(movedMessage);
             return;
         }
 
