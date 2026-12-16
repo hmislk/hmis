@@ -263,14 +263,26 @@ public class LaboratoryManagementController implements Serializable {
         }
     }
 
-    private boolean canOpenReportForEditing() {
+    private boolean canOpenAnyReportForEditing() {
         return webUserController.hasPrivilege("LabDataentry")
-                || webUserController.hasPrivilege("LabAutherizing")
-                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+                || webUserController.hasPrivilege("LabAutherizing");
+    }
+
+    private boolean canOpenReportForEditing(PatientReport report) {
+        if (canOpenAnyReportForEditing()) {
+            return true;
+        }
+        if (!webUserController.hasPrivilege("LabApproveBypassSampleTests")) {
+            return false;
+        }
+        return report != null
+                && report.getPatientInvestigation() != null
+                && report.getPatientInvestigation().getInvestigation() != null
+                && report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
     }
 
     public String navigateToEditReport(Long patientReportID) {
-        if (!canOpenReportForEditing()) {
+        if (!canOpenAnyReportForEditing() && !webUserController.hasPrivilege("LabApproveBypassSampleTests")) {
             JsfUtil.addErrorMessage("You do not have the privilege to open this report");
             return null;
         }
@@ -281,6 +293,10 @@ public class LaboratoryManagementController implements Serializable {
         PatientReport currentPatientReport = patientReportFacade.find(patientReportID);
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Report not found");
+            return null;
+        }
+        if (!canOpenReportForEditing(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to open this report");
             return null;
         }
         reportHandoverStaff = null;

@@ -2339,7 +2339,8 @@ public class PatientReportController implements Serializable {
         if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
             return true;
         }
-        return webUserController.hasPrivilege("LabApproveBypassSampleTests");
+        return webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
     }
 
     public void approvePatientReport() {
