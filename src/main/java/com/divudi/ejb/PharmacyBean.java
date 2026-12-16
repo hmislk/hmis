@@ -2943,32 +2943,42 @@ public class PharmacyBean {
         if (!configOptionApplicationController.getBooleanValueByKey("Manage Costing", true)) {
             return getLastRatesForItem(rateItem, dept);
         }
-        // Load the pack ids first: an OR with a subquery on bill items cannot use the item index.
+        // One query per item id: with several ids at once the database reads bill items
+        // backwards by id instead of using the item index.
         Map<String, Object> packParams = new HashMap<>();
         packParams.put("id", rateItem.getId());
         List<Long> itemIds = new ArrayList<>();
         itemIds.add(rateItem.getId());
         itemIds.addAll(getItemFacade().findLongValuesByJpql(
                 "SELECT p.id FROM Ampp p WHERE p.amp.id = :id", packParams));
-        String jpql = "SELECT f.lineGrossRate, f.retailSaleRate, f.retailSaleRatePerUnit, f.totalCostRate, f.unitsPerPack "
+        String jpql = "SELECT f.lineGrossRate, f.retailSaleRate, f.retailSaleRatePerUnit, f.totalCostRate, f.unitsPerPack, bi.id "
                 + "FROM BillItem bi JOIN bi.billItemFinanceDetails f "
                 + "WHERE bi.retired = false "
                 + "AND bi.bill.retired = false "
                 + "AND bi.bill.cancelled = false "
                 + "AND TYPE(bi.bill) <> :cancellation "
-                + "AND bi.item.id IN :itemIds "
+                + "AND bi.item.id = :id "
                 + "AND (bi.bill.billType = :t OR bi.bill.billType = :t1) "
                 + "ORDER BY bi.id DESC";
         Map<String, Object> params = new HashMap<>();
-        params.put("itemIds", itemIds);
         params.put("cancellation", CancelledBill.class);
         params.put("t", BillType.PharmacyGrnBill);
         params.put("t1", BillType.PharmacyPurchaseBill);
-        List<?> rows = getBillItemFacade().findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 1);
-        if (rows.isEmpty()) {
+        Object[] row = null;
+        for (Long itemId : itemIds) {
+            params.put("id", itemId);
+            List<?> rows = getBillItemFacade().findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 1);
+            if (!rows.isEmpty()) {
+                Object[] candidate = (Object[]) rows.get(0);
+                // Column 5 is bi.id: the highest id is the newest purchase line.
+                if (row == null || ((Number) candidate[5]).longValue() > ((Number) row[5]).longValue()) {
+                    row = candidate;
+                }
+            }
+        }
+        if (row == null) {
             return new ItemRatesDTO(0.0, 0.0, 0.0);
         }
-        Object[] row = (Object[]) rows.get(0);
         return ItemRatesDTO.perUnit((BigDecimal) row[0], (BigDecimal) row[1], (BigDecimal) row[2],
                 (BigDecimal) row[3], (BigDecimal) row[4]);
     }
