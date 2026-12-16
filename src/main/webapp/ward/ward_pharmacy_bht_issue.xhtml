@@ -376,6 +376,7 @@
                          row scope. Issue #23328. -->
                     <p:remoteCommand name="refreshBillDetails" update="billDetailsPanel" />
                     <p:dataTable
+                        styleClass="p-datatable-sm"
                         var="bItm"
                         value="#{pharmacySaleBhtController.billItems}"
                         id="itemList"
