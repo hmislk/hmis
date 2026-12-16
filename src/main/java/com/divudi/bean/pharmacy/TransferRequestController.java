@@ -1351,17 +1351,14 @@ public class TransferRequestController implements Serializable {
                 f.setLineGrossTotal(grossRate.multiply(qty));
             }
 
-            if (f.getGrossTotal() == null || f.getGrossTotal().compareTo(BigDecimal.ZERO) == 0) {
-                f.setGrossTotal(f.getLineGrossTotal());
-            }
-
             if (f.getLineNetTotal() == null || f.getLineNetTotal().compareTo(BigDecimal.ZERO) == 0) {
                 f.setLineNetTotal(f.getLineGrossTotal());
             }
 
-            if (f.getNetTotal() == null || f.getNetTotal().compareTo(BigDecimal.ZERO) == 0) {
-                f.setNetTotal(f.getLineNetTotal());
-            }
+            // A request has no bill-level discount, expense or tax, so the line totals
+            // always follow the line's own values. A rate edit changes only those.
+            f.setGrossTotal(f.getLineGrossTotal());
+            f.setNetTotal(f.getLineNetTotal());
 
             BigDecimal lineGrossTotal = Optional.ofNullable(f.getLineGrossTotal()).orElse(BigDecimal.ZERO);
             BigDecimal lineNetTotal = Optional.ofNullable(f.getLineNetTotal()).orElse(lineGrossTotal);
