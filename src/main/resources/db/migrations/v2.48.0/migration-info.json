@@ -1,0 +1,18 @@
+{
+  "version": "v2.48.0",
+  "description": "Create the INVESTIGATIONCONSUMPTION table for LIMS investigation reagent consumption records",
+  "author": "H.K. Damith Deshan",
+  "date": "2026-12-16",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["investigationconsumption"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps InvestigationConsumption."
+  ],
+  "migrationSteps": [
+    {"description": "Create INVESTIGATIONCONSUMPTION with indexes on the investigation and the created time"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the table and deletes every investigation consumption record."]
+}
