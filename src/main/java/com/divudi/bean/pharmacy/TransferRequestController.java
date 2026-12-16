@@ -43,6 +43,7 @@ import java.text.DecimalFormat;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.io.Serializable;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -1068,11 +1069,9 @@ public class TransferRequestController implements Serializable {
         fd.setQuantityByUnits(qtyByUnits);
         fd.setTotalQuantityByUnits(qtyByUnits);
 
-        // Retail sale rate in unit is defined by the user via PBI. The costing
-        // service reads an Ampp line's retail sale rate as per pack and divides
-        // it back, so give it the pack rate.
-        BigDecimal retailSaleRate = BigDecimal.valueOf(ph.getRetailRateInUnit());
-        fd.setRetailSaleRate(item instanceof Ampp ? retailSaleRate.multiply(unitsPerPack) : retailSaleRate);
+        // Retail sale rate in unit is defined by the user via PBI. The line's
+        // retail sale rate is per entered quantity, so a pack line takes the pack rate.
+        fd.setRetailSaleRate(BigDecimal.valueOf(ph.getRetailRateInUnit()).multiply(unitsPerPack));
 
         // Optional zero fields to avoid nulls
         fd.setLineDiscount(BigDecimal.ZERO);
@@ -1087,11 +1086,56 @@ public class TransferRequestController implements Serializable {
         fd.setFreeQuantityByUnits(BigDecimal.ZERO);
 
         // Call final adjustment logic
-        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        recalculateRequestLine(fd);
 
         // Update PBI and BI fields
         ph.setQty(qtyByUnits.doubleValue());
         ph.setQtyPacks(qty.doubleValue());
+    }
+
+    private void recalculateRequestLine(BillItemFinanceDetails fd) {
+        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        applyPackLineUnits(fd);
+    }
+
+    /**
+     * Sets the per-unit values of a pack line after the costing service has
+     * calculated it. The line's rates are per pack. The service multiplies the
+     * pack retail rate by the quantity in units, and it does not treat a Vmpp
+     * line as a pack. A unit line is not changed.
+     */
+    static void applyPackLineUnits(BillItemFinanceDetails fd) {
+        BillItem bi = fd.getBillItem();
+        Item item = bi.getItem();
+        if (!(item instanceof Ampp || item instanceof Vmpp)) {
+            return;
+        }
+        PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
+
+        BigDecimal unitsPerPack = item.getDblValue() > 0 ? BigDecimal.valueOf(item.getDblValue()) : BigDecimal.ONE;
+        BigDecimal qty = BigDecimalUtil.valueOrZero(fd.getQuantity());
+        BigDecimal freeQty = BigDecimalUtil.valueOrZero(fd.getFreeQuantity());
+        BigDecimal totalQty = qty.add(freeQty);
+        BigDecimal totalQtyInUnits = totalQty.multiply(unitsPerPack);
+        BigDecimal retailPackRate = BigDecimalUtil.valueOrZero(fd.getRetailSaleRate());
+        BigDecimal retailUnitRate = retailPackRate.divide(unitsPerPack, 4, RoundingMode.HALF_UP);
+        BigDecimal retailValue = retailPackRate.multiply(totalQty);
+
+        fd.setUnitsPerPack(unitsPerPack);
+        fd.setQuantityByUnits(qty.multiply(unitsPerPack));
+        fd.setFreeQuantityByUnits(freeQty.multiply(unitsPerPack));
+        fd.setTotalQuantityByUnits(totalQtyInUnits);
+        fd.setRetailSaleRatePerUnit(retailUnitRate);
+        fd.setLineCostRate(totalQtyInUnits.signum() > 0
+                ? BigDecimalUtil.valueOrZero(fd.getLineNetTotal()).divide(totalQtyInUnits, 4, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO);
+
+        pbi.setPurchaseRate(BigDecimalUtil.valueOrZero(fd.getLineGrossRate())
+                .divide(unitsPerPack, 4, RoundingMode.HALF_UP).doubleValue());
+        pbi.setRetailRate(retailUnitRate.doubleValue());
+        pbi.setRetailRatePack(retailPackRate.doubleValue());
+        pbi.setRetailValue(retailValue.doubleValue());
+        pbi.setRetailPackValue(retailValue.doubleValue());
     }
 
     // ChatGPT contributed - Populate default rates when an item is selected
@@ -1195,7 +1239,7 @@ public class TransferRequestController implements Serializable {
             fd.setLineGrossRate(transferRate);
         }
 
-        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        recalculateRequestLine(fd);
         recalculateTransferRequestBillTotals();
     }
 
@@ -1206,7 +1250,7 @@ public class TransferRequestController implements Serializable {
         }
 
         BillItemFinanceDetails fd = bi.getBillItemFinanceDetails();
-        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        recalculateRequestLine(fd);
         recalculateTransferRequestBillTotals();
     }
 
@@ -1223,7 +1267,7 @@ public class TransferRequestController implements Serializable {
             return;
         }
         updateFinancials(fd);
-        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        recalculateRequestLine(fd);
         recalculateTransferRequestBillTotals();
     }
 
@@ -1237,7 +1281,7 @@ public class TransferRequestController implements Serializable {
             return;
         }
         updateFinancials(fd);
-        pharmacyCostingService.recalculateFinancialsBeforeAddingBillItem(fd);
+        recalculateRequestLine(fd);
         recalculateTransferRequestBillTotals();
     }
 
