@@ -1814,7 +1814,6 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
         savePreBillFinallyForRetailSale(pt);
         savePreBillItemsFinally(tmpBillItems);
-        recordPreBillFinanceDetails();
 
         saveSaleBill();
         List<Payment> payments = createPaymentsForBill(getSaleBill());

@@ -3966,7 +3966,6 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
         savePreBill(pt);
         savePreBillItems(); // Stocks are Updated here
-        recordPreBillFinanceDetails();
 
         saveSaleBill();
         saveSaleBillItems();
