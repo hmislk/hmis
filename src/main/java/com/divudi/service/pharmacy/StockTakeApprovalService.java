@@ -17,6 +17,7 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.Asynchronous;
@@ -43,6 +44,8 @@ public class StockTakeApprovalService {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private com.divudi.service.BillService billService;
     @EJB
     private ApprovalProgressTracker progressTracker;
 
@@ -117,6 +120,12 @@ public class StockTakeApprovalService {
                     apbi.setAfterAdjustmentValue(target);
                 }
                 abi.setPharmaceuticalBillItem(apbi);
+                if (stock != null && dept != null) {
+                    // Signed like the stock movement (#26965); saved with the line by create()
+                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                }
                 billItemFacade.create(abi);
                 adjustmentBill.getBillItems().add(abi);
                 // Update stock at approval time and write StockHistory
@@ -130,6 +139,15 @@ public class StockTakeApprovalService {
                 }
             }
         }
+
+        // Signed stock values and quantity for the F15 reports (#26965)
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
 
         physicalCountBill.setApproveUser(approver);
         physicalCountBill.setApproveAt(new Date());

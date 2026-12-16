@@ -5471,6 +5471,132 @@ public class BillService {
     }
 
     /**
+     * Writes the finance details of one stock movement line (in memory only; the
+     * caller saves the bill item). The signed quantity decides the sign of all
+     * stock values: stock in is positive, stock out is negative. Rates come from the
+     * pharmaceutical bill item when set, else from the item batch. Cost rate falls
+     * back to the purchase rate. Used by the stock-take approval and the ward return
+     * accept, which wrote no finance details before (#26965).
+     *
+     * @return the line cost, purchase and retail values and the quantity, signed,
+     * in that order, so the caller can add them to the bill totals
+     */
+    public BigDecimal[] populateSignedStockLineFinanceDetails(BillItem billItem, double signedQty) {
+        BigDecimal zero = BigDecimal.ZERO;
+        if (billItem == null || billItem.getPharmaceuticalBillItem() == null) {
+            return new BigDecimal[]{zero, zero, zero, zero};
+        }
+        PharmaceuticalBillItem pbi = billItem.getPharmaceuticalBillItem();
+        ItemBatch batch = pbi.getItemBatch();
+        double purchaseRate = pbi.getPurchaseRate();
+        double retailRate = pbi.getRetailRate();
+        double costRate = 0.0;
+        if (batch != null) {
+            if (purchaseRate <= 0) {
+                purchaseRate = batch.getPurcahseRate();
+            }
+            if (retailRate <= 0) {
+                retailRate = batch.getRetailsaleRate();
+            }
+            Double batchCost = batch.getCostRate();
+            if (batchCost != null && batchCost > 0) {
+                costRate = batchCost;
+            }
+        }
+        if (costRate <= 0) {
+            costRate = purchaseRate;
+        }
+        BigDecimal qty = BigDecimal.valueOf(signedQty);
+        BigDecimal costValue = BigDecimal.valueOf(costRate).multiply(qty);
+        BigDecimal purchaseValue = BigDecimal.valueOf(purchaseRate).multiply(qty);
+        BigDecimal retailValue = BigDecimal.valueOf(retailRate).multiply(qty);
+
+        BillItemFinanceDetails bifd = billItem.getBillItemFinanceDetails();
+        if (bifd == null) {
+            bifd = new BillItemFinanceDetails();
+            bifd.setBillItem(billItem);
+            billItem.setBillItemFinanceDetails(bifd);
+        }
+        bifd.setQuantity(qty);
+        bifd.setQuantityByUnits(qty);
+        bifd.setFreeQuantity(zero);
+        bifd.setTotalQuantity(qty);
+        bifd.setCostRate(BigDecimal.valueOf(costRate));
+        bifd.setPurchaseRate(BigDecimal.valueOf(purchaseRate));
+        bifd.setRetailSaleRate(BigDecimal.valueOf(retailRate));
+        bifd.setValueAtCostRate(costValue);
+        bifd.setValueAtPurchaseRate(purchaseValue);
+        bifd.setValueAtRetailRate(retailValue);
+        if (bifd.getCreatedAt() == null) {
+            bifd.setCreatedAt(new Date());
+        }
+        return new BigDecimal[]{costValue, purchaseValue, retailValue, qty};
+    }
+
+    /**
+     * Writes the bill finance details of a stock-take adjustment bill from the
+     * finance details of its lines (in memory only; the caller saves the bill).
+     * Totals are signed like the stock movement: a count above the system stock is
+     * positive, below is negative. Gross is the absolute retail value and net the
+     * signed retail value, as the single stock adjustment writes them (#26965).
+     */
+    public void applyStockTakeAdjustmentFinanceDetails(Bill adjustmentBill, List<BillItem> movedItems) {
+        if (adjustmentBill == null) {
+            return;
+        }
+        BigDecimal[] t = sumLineFinanceDetails(movedItems);
+        BillFinanceDetails bfd = adjustmentBill.getBillFinanceDetails();
+        bfd.setTotalCostValue(t[0]);
+        bfd.setTotalPurchaseValue(t[1]);
+        bfd.setTotalRetailSaleValue(t[2]);
+        bfd.setTotalQuantity(t[3]);
+        bfd.setGrossTotal(t[2].abs());
+        bfd.setNetTotal(t[2]);
+    }
+
+    /**
+     * Writes the bill finance details of a ward return accept bill
+     * (ACCEPT_RETURN_MEDICINE_INWARD, the step that adds stock to the pharmacy
+     * department) from the finance details of its lines (in memory only; the caller
+     * saves the bill). Stock values and quantity are positive, the stock coming back
+     * in. Gross and net follow the bill totals the caller set (negative, the mirror
+     * of the issue) (#26965).
+     */
+    public void applyWardReturnAcceptFinanceDetails(Bill receivedBill, List<BillItem> acceptedItems) {
+        if (receivedBill == null) {
+            return;
+        }
+        BigDecimal[] t = sumLineFinanceDetails(acceptedItems);
+        BillFinanceDetails bfd = receivedBill.getBillFinanceDetails();
+        bfd.setTotalCostValue(t[0]);
+        bfd.setTotalPurchaseValue(t[1]);
+        bfd.setTotalRetailSaleValue(t[2]);
+        bfd.setTotalQuantity(t[3]);
+        bfd.setGrossTotal(BigDecimal.valueOf(receivedBill.getTotal()));
+        bfd.setNetTotal(BigDecimal.valueOf(receivedBill.getNetTotal()));
+    }
+
+    private BigDecimal[] sumLineFinanceDetails(List<BillItem> items) {
+        BigDecimal cost = BigDecimal.ZERO;
+        BigDecimal purchase = BigDecimal.ZERO;
+        BigDecimal retail = BigDecimal.ZERO;
+        BigDecimal qty = BigDecimal.ZERO;
+        if (items != null) {
+            for (BillItem bi : items) {
+                if (bi == null || !bi.hasBillItemFinanceDetails()) {
+                    continue;
+                }
+                BillItemFinanceDetails d = bi.getBillItemFinanceDetails();
+                cost = cost.add(d.getValueAtCostRate() == null ? BigDecimal.ZERO : d.getValueAtCostRate());
+                purchase = purchase.add(d.getValueAtPurchaseRate() == null ? BigDecimal.ZERO : d.getValueAtPurchaseRate());
+                retail = retail.add(d.getValueAtRetailRate() == null ? BigDecimal.ZERO : d.getValueAtRetailRate());
+                qty = qty.add(d.getQuantity() == null ? BigDecimal.ZERO : d.getQuantity());
+            }
+        }
+        return new BigDecimal[]{cost, purchase, retail, qty};
+    }
+
+    /**
      * Creates and populates BillItemFinanceDetails and BillFinanceDetails for
      * OPD and pharmacy retail sale bills. This method handles correction of
      * historical bills that have incorrect (positive) stock values. For

@@ -90,6 +90,8 @@ public class PharmacyStockTakeController implements Serializable {
     ConfigOptionApplicationController configOptionApplicationController;
 
     @EJB
+    private com.divudi.service.BillService billService;
+    @EJB
     private StockFacade stockFacade;
     @EJB
     private com.divudi.core.facade.ItemFacade itemFacade;
@@ -4315,6 +4317,12 @@ public class PharmacyStockTakeController implements Serializable {
                             before, bi.getQty(), target, variance});
             }
             abi.setPharmaceuticalBillItem(apbi);
+            if (stock != null) {
+                // Signed like the stock movement (#26965); saved with the line by create()
+                java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+            }
             billItemFacade.create(abi);
             adjustmentBill.getBillItems().add(abi);
             if (stock != null) {
@@ -4333,6 +4341,15 @@ public class PharmacyStockTakeController implements Serializable {
                         new Object[]{bi.getId(), bi.getItem() != null ? bi.getItem().getName() : "null"});
             }
         }
+        // The stock moved above, so the adjustment bill carries the signed stock values and
+        // quantity for the F15 reports (#26965). Only lines with a stock row moved stock.
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
         physicalCountBill.setApproveUser(sessionController.getLoggedUser());
         physicalCountBill.setApproveAt(new Date());
         billFacade.edit(physicalCountBill);

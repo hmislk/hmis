@@ -539,7 +539,6 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
             billFacade.create(receivedBill);
             receivedBill.setBillItems(items);
 
-            boolean totalsAdjusted = false;
             for (BillItem bi : itemsToAccept) {
                 PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
                 double qty = Math.abs(pbi.getQty());
@@ -551,6 +550,10 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                 bi.setBill(receivedBill);
                 bi.setCreatedAt(new Date());
                 bi.setCreater(sessionController.getLoggedUser());
+                // Stock values of the accepted quantity, positive (stock back in) (#26965)
+                billService.populateSignedStockLineFinanceDetails(bi, qty);
+                bi.getBillItemFinanceDetails().setLineGrossTotal(java.math.BigDecimal.valueOf(bi.getGrossValue()));
+                bi.getBillItemFinanceDetails().setLineNetTotal(java.math.BigDecimal.valueOf(bi.getNetValue()));
                 billItemFacade.create(bi);
 
                 if (pharmacyBean.deductFromStock(pbi, qty, porter)) {
@@ -566,19 +569,23 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                     bi.setGrossValue(0.0);
                     bi.setNetValue(0.0);
                     bi.setMarginValue(0.0);
-                    totalsAdjusted = true;
                     pbi.setQty(0);
                     bi.setQty(0.0);
+                    // Nothing was received: no stock value either (#26965)
+                    billService.populateSignedStockLineFinanceDetails(bi, 0.0);
+                    bi.getBillItemFinanceDetails().setLineGrossTotal(java.math.BigDecimal.ZERO);
+                    bi.getBillItemFinanceDetails().setLineNetTotal(java.math.BigDecimal.ZERO);
                 }
 
                 billItemFacade.edit(bi);
             }
-            if (totalsAdjusted) {
-                List<BillItem> persistedItems = receivedBill.getBillItems();
-                receivedBill.setBillItems(new ArrayList<>());
-                billFacade.edit(receivedBill);
-                receivedBill.setBillItems(persistedItems);
-            }
+            // The stock moved above, so the accept bill carries the stock values and
+            // quantity for the F15 reports (#26965).
+            billService.applyWardReturnAcceptFinanceDetails(receivedBill, itemsToAccept);
+            List<BillItem> persistedItems = receivedBill.getBillItems();
+            receivedBill.setBillItems(new ArrayList<>());
+            billFacade.edit(receivedBill);
+            receivedBill.setBillItems(persistedItems);
         }
 
         // Update remainingQty on the original return items using DB-derived accepted total (#21510)
