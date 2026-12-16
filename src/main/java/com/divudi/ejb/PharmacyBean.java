@@ -521,7 +521,19 @@ public class PharmacyBean {
      * @param cancellationBill The cancellation pre-bill
      */
     private void createFinanceDetailsForCancellationBill(Bill cancellationBill) {
-        if (cancellationBill == null || cancellationBill.getBillItems() == null || cancellationBill.getBillItems().isEmpty()) {
+        if (cancellationBill == null) {
+            return;
+        }
+        createFinanceDetailsForCancellationBill(cancellationBill, cancellationBill.getBillItems());
+    }
+
+    /**
+     * Same as above, aggregating from the given items. The caller passes the items it has in
+     * memory, because a bill that was reloaded after the persistence context was cleared holds
+     * only the rows already flushed.
+     */
+    private void createFinanceDetailsForCancellationBill(Bill cancellationBill, List<BillItem> items) {
+        if (cancellationBill == null || items == null || items.isEmpty()) {
             return;
         }
 
@@ -535,7 +547,7 @@ public class PharmacyBean {
         BigDecimal totalWholesaleValue = BigDecimal.ZERO;
 
         // Aggregate values from bill items
-        for (BillItem billItem : cancellationBill.getBillItems()) {
+        for (BillItem billItem : items) {
             if (billItem == null || billItem.getBillItemFinanceDetails() == null) {
                 continue;
             }
@@ -615,6 +627,23 @@ public class PharmacyBean {
 
     }
 
+    /**
+     * Gives back the managed instance of a bill that was saved earlier in this transaction.
+     * Saving the item stock (addToStock -> editAndCommit) flushes and CLEARS the persistence
+     * context, so the bill created before it is detached afterwards. Linking a new
+     * BillFinanceDetails to that detached instance makes the back reference cascade to it, and
+     * the instance returned to the caller is then not the one that is saved: the caller's later
+     * edit (type, number, finance values) never reaches the row (#26979). A bill that is still
+     * managed (not flushed, or not cleared) is returned unchanged.
+     */
+    private Bill managedInstanceOf(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null) {
+            return savedBill;
+        }
+        Bill found = getBillFacade().find(savedBill.getId());
+        return found != null ? found : savedBill;
+    }
+
     public Bill reAddToStock(Bill bill, WebUser user, Department department, BillNumberSuffix billNumberSuffix) {
 //        if (bill.isCancelled()) {
 //            JsfUtil.addErrorMessage("Bill Already Cancelled");
@@ -622,14 +651,18 @@ public class PharmacyBean {
 //        }
         Bill preBill = createPreBill(bill, user, department, billNumberSuffix);
         List<BillItem> list = savePreBillItems(bill, preBill, user, department);
+        // The stock save may have detached preBill; continue with the managed instance.
+        Bill savedPreBill = managedInstanceOf(preBill);
+        if (savedPreBill == preBill) {
+            preBill.setBillItems(list);
+        }
+        preBill = savedPreBill;
 
         bill.setForwardReferenceBill(preBill);
         getBillFacade().edit(bill);
 
-        preBill.setBillItems(list);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(preBill);
+        createFinanceDetailsForCancellationBill(preBill, list);
 
         getBillFacade().edit(preBill);
 
@@ -658,13 +691,18 @@ public class PharmacyBean {
 
         List<BillItem> listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill = createBillItemsForPharmacyRetailSaleCancellationPreBillWithStockReturn(originalBill, newCancellationPreBillCreated, user, department);
 
+        // The stock save may have detached the pre-bill; continue with the managed instance.
+        Bill savedCancellationPreBill = managedInstanceOf(newCancellationPreBillCreated);
+        if (savedCancellationPreBill == newCancellationPreBillCreated) {
+            newCancellationPreBillCreated.setBillItems(listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
+        }
+        newCancellationPreBillCreated = savedCancellationPreBill;
+
         originalBill.setForwardReferenceBill(newCancellationPreBillCreated);
         getBillFacade().edit(originalBill);
 
-        newCancellationPreBillCreated.setBillItems(listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(newCancellationPreBillCreated);
+        createFinanceDetailsForCancellationBill(newCancellationPreBillCreated, listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
 
         getBillFacade().edit(newCancellationPreBillCreated);
 
@@ -677,14 +715,18 @@ public class PharmacyBean {
         }
         Bill preBill = createPreBillForIssueCancel(bill, user, department, billNumberSuffix);
         List<BillItem> list = savePreBillItems(bill, preBill, user, department);
+        // The stock save may have detached preBill; continue with the managed instance.
+        Bill savedPreBill = managedInstanceOf(preBill);
+        if (savedPreBill == preBill) {
+            preBill.setBillItems(list);
+        }
+        preBill = savedPreBill;
 
         bill.setForwardReferenceBill(preBill);
         getBillFacade().edit(bill);
 
-        preBill.setBillItems(list);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(preBill);
+        createFinanceDetailsForCancellationBill(preBill, list);
 
         getBillFacade().edit(preBill);
 

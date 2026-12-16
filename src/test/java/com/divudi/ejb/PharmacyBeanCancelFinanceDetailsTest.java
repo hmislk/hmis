@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,11 +40,29 @@ public class PharmacyBeanCancelFinanceDetailsTest {
         final List<Bill> created = new ArrayList<>();
         final List<Bill> edited = new ArrayList<>();
         long nextId = 100;
+        /** When true, find() returns a new instance, as after the persistence context was cleared. */
+        boolean simulateClear;
+        Bill reloaded;
 
         @Override
         public void create(Bill b) {
             b.setId(nextId++);
             created.add(b);
+        }
+
+        @Override
+        public Bill find(Object id) {
+            for (Bill b : created) {
+                if (b.getId().equals(id)) {
+                    if (!simulateClear) {
+                        return b;
+                    }
+                    reloaded = new PreBill();
+                    reloaded.setId(b.getId());
+                    return reloaded;
+                }
+            }
+            return null;
         }
 
         @Override
@@ -116,6 +135,48 @@ public class PharmacyBeanCancelFinanceDetailsTest {
         items.add(item);
         original.setBillItems(items);
         return original;
+    }
+
+    private static PharmacyBean beanWith(CountingBillFacade billFacade, CountingBfdFacade bfdFacade) throws Exception {
+        PharmacyBean bean = new PharmacyBean();
+        set(bean, "billFacade", billFacade);
+        set(bean, "billFinanceDetailsFacade", bfdFacade);
+        set(bean, "billItemFacade", new StubBillItemFacade());
+        set(bean, "pharmaceuticalBillItemFacade", new StubPharmaceuticalBillItemFacade());
+        bean.setBillNumberBean(new BillNumberGenerator() {
+            @Override
+            public synchronized String institutionBillNumberGenerator(Department d, BillType t, BillClassType c, BillNumberSuffix s) {
+                return "N";
+            }
+
+            @Override
+            public synchronized String institutionBillNumberGenerator(Institution i, BillType t, BillClassType c, BillNumberSuffix s) {
+                return "N";
+            }
+        });
+        return bean;
+    }
+
+    @Test
+    @DisplayName("when the stock save cleared the persistence context, the returned pre-bill is the managed instance that holds the finance details")
+    public void returnsManagedInstanceAfterContextClear() throws Exception {
+        CountingBillFacade billFacade = new CountingBillFacade();
+        billFacade.simulateClear = true;
+        CountingBfdFacade bfdFacade = new CountingBfdFacade();
+        PharmacyBean bean = beanWith(billFacade, bfdFacade);
+        Bill original = originalIssueWithSavedFinanceDetails();
+
+        Bill preBill = bean.reAddToStock(original, new WebUser(), original.getDepartment(), BillNumberSuffix.PHISSCAN);
+
+        assertNotNull(billFacade.reloaded, "the pre-bill was reloaded");
+        assertSame(billFacade.reloaded, preBill, "the caller gets the reloaded (saved) instance, not the detached one");
+        assertNotSame(billFacade.created.get(0), preBill);
+        assertEquals(1, bfdFacade.created.size());
+        BillFinanceDetails saved = bfdFacade.created.get(0);
+        assertSame(saved, preBill.getBillFinanceDetails(), "the saved instance holds the finance details");
+        assertSame(preBill, saved.getBill(), "the finance details point back to the returned instance, not the detached one");
+        assertEquals(0, BigDecimal.valueOf(82.5).compareTo(saved.getTotalRetailSaleValue()), "values come from the in-memory items");
+        assertSame(preBill, original.getForwardReferenceBill());
     }
 
     @Test
