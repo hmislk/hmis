@@ -282,6 +282,9 @@ public class PharmacyBean {
         Bill newPre = new PreBill();
         newPre.invertQty();
         newPre.copy(bill);
+        // copy() clones the original BillFinanceDetails; the caller replaces it with new ones.
+        // Clear the clone so it is not saved as a row that no bill points to (#26979).
+        newPre.setBillFinanceDetails(null);
         newPre.setBilledBill(bill);
         newPre.setDeptId(getBillNumberBean().institutionBillNumberGenerator(department, bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
         newPre.setInsId(getBillNumberBean().institutionBillNumberGenerator(department.getInstitution(), bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
@@ -303,6 +306,9 @@ public class PharmacyBean {
         Bill newPre = new PreBill();
         newPre.invertQty();
         newPre.copy(bill);
+        // copy() clones the original BillFinanceDetails; the caller replaces it with new ones.
+        // Clear the clone so it is not saved as a row that no bill points to (#26979).
+        newPre.setBillFinanceDetails(null);
         newPre.setBilledBill(bill);
         newPre.setDeptId(getBillNumberBean().institutionBillNumberGenerator(department, bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
         newPre.setInsId(getBillNumberBean().institutionBillNumberGenerator(department.getInstitution(), bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
