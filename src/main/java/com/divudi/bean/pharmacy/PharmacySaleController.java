@@ -4072,6 +4072,11 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             getBillItemFacade().edit(bi);
         }
         getBillFacade().edit(pb);
+        // edit() merges a copy; link the saved finance rows back so a later merge does not add a second row.
+        Bill savedPb = getBillFacade().find(pb.getId());
+        if (savedPb != null && savedPb.getBillFinanceDetails() != null && savedPb.getBillFinanceDetails().getId() != null) {
+            pb.setBillFinanceDetails(savedPb.getBillFinanceDetails());
+        }
     }
 
 
