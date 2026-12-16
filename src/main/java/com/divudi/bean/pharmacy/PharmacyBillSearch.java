@@ -46,6 +46,7 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillFeePaymentFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -132,6 +133,8 @@ public class PharmacyBillSearch implements Serializable {
     private BillComponentFacade billCommponentFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
 
@@ -2529,6 +2532,27 @@ public class PharmacyBillSearch implements Serializable {
         }
     }
 
+    /**
+     * Saves a new BillFinanceDetails of an already saved bill with create(), then links it
+     * again. edit() of a saved bill that holds an unsaved BillFinanceDetails saves a COPY of it
+     * and leaves the original without an id, so every later edit() of the same bill saved one
+     * more copy (#26979). Each facade call here is its own transaction, so the back reference is
+     * set only after create(); set before, the persist would cascade to the bill and save a
+     * second bill row.
+     */
+    private void saveNewFinanceDetailsFirst(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null || !savedBill.hasBillFinanceDetails()) {
+            return;
+        }
+        BillFinanceDetails newBfd = savedBill.getBillFinanceDetails();
+        if (newBfd.getId() != null) {
+            return;
+        }
+        newBfd.setBill(null);
+        getBillFinanceDetailsFacade().create(newBfd);
+        savedBill.setBillFinanceDetails(newBfd);
+    }
+
     private void calculateCancelledRetailSaleFinancials(CancelledBill cancelledBill, Bill originalBill) {
         // Use getId() to check for a persisted BillFinanceDetails.
         // Bill.getBillFinanceDetails() lazily creates a new instance, so a null
@@ -3507,15 +3531,8 @@ public class PharmacyBillSearch implements Serializable {
 
             // Calculate and set BillFinanceDetails for retail sale cancellation
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
+            saveNewFinanceDetailsFirst(newlyCreatedRetailSaleCancellationBill);
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
-            // Keep the saved finance details on the bill so the later edits below reuse them (#26979).
-            // The read-back only stops a later edit from saving a second finance row. If it fails,
-            // the cancellation must still complete, because the stock, payments and drawer are already committed.
-            try {
-                getPharmacyBean().useSavedFinanceDetails(newlyCreatedRetailSaleCancellationBill);
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Could not reuse the saved finance details after the retail sale cancellation save (#26979)", e);
-            }
 
             getBill().setCancelled(true);
             getBill().setCancelledBill(newlyCreatedRetailSaleCancellationBill);
@@ -5613,6 +5630,10 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setBillBean(BillBeanController billBean) {
         this.billBean = billBean;
+    }
+
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
     }
 
     public BillFacade getBillFacade() {

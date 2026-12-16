@@ -43,6 +43,7 @@ import com.divudi.core.entity.clinical.Prescription;
 import com.divudi.core.facade.AmpFacade;
 import com.divudi.core.facade.AmppFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.CategoryFacade;
 import com.divudi.core.facade.IssueRateMarginsFacade;
@@ -149,6 +150,8 @@ public class PharmacyBean {
     private CategoryFacade categoryFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -524,7 +527,6 @@ public class PharmacyBean {
 
         // Create bill finance details
         BillFinanceDetails billFinanceDetails = new BillFinanceDetails();
-        billFinanceDetails.setBill(cancellationBill);
 
         // Initialize aggregated values
         BigDecimal totalCostValue = BigDecimal.ZERO;
@@ -560,7 +562,10 @@ public class PharmacyBean {
         billFinanceDetails.setTotalRetailSaleValue(totalRetailSaleValue);
         billFinanceDetails.setTotalWholesaleValue(totalWholesaleValue);
 
-        // Set the finance details on the bill (will be cascaded on save)
+        // A new entity is saved with create(), before it is linked. A later edit() of the bill
+        // then only updates the link; it does not save a second copy (#26979). The bill is
+        // already managed in this transaction, so setBillFinanceDetails() also sets the back reference.
+        getBillFinanceDetailsFacade().create(billFinanceDetails);
         cancellationBill.setBillFinanceDetails(billFinanceDetails);
     }
 
@@ -610,27 +615,6 @@ public class PharmacyBean {
 
     }
 
-    /**
-     * Call after a bill that carries a new BillFinanceDetails was saved with edit().
-     * merge() saves a COPY of a BillFinanceDetails that has no id and leaves the caller's
-     * instance without an id, so the next edit of the same bill saved one more copy and left
-     * the earlier one with no bill pointing to it (#26979). This reads the saved instance back
-     * and puts it on the bill, so later edits reuse it.
-     */
-    public void useSavedFinanceDetails(Bill bill) {
-        if (bill == null || bill.getId() == null
-                || !bill.hasBillFinanceDetails() || bill.getBillFinanceDetails().getId() != null) {
-            return;
-        }
-        Map<String, Object> m = new HashMap<>();
-        m.put("id", bill.getId());
-        List<Object> rows = getBillFacade().findObjectByJpql(
-                "select b.billFinanceDetails from Bill b where b.id = :id", m, TemporalType.TIMESTAMP);
-        if (rows != null && !rows.isEmpty() && rows.get(0) instanceof BillFinanceDetails) {
-            bill.setBillFinanceDetails((BillFinanceDetails) rows.get(0));
-        }
-    }
-
     public Bill reAddToStock(Bill bill, WebUser user, Department department, BillNumberSuffix billNumberSuffix) {
 //        if (bill.isCancelled()) {
 //            JsfUtil.addErrorMessage("Bill Already Cancelled");
@@ -648,7 +632,6 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(preBill);
 
         getBillFacade().edit(preBill);
-        useSavedFinanceDetails(preBill);
 
         return preBill;
     }
@@ -684,7 +667,6 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(newCancellationPreBillCreated);
 
         getBillFacade().edit(newCancellationPreBillCreated);
-        useSavedFinanceDetails(newCancellationPreBillCreated);
 
         return newCancellationPreBillCreated;
     }
@@ -705,7 +687,6 @@ public class PharmacyBean {
         createFinanceDetailsForCancellationBill(preBill);
 
         getBillFacade().edit(preBill);
-        useSavedFinanceDetails(preBill);
 
         return preBill;
     }
@@ -2545,6 +2526,10 @@ public class PharmacyBean {
 
     public BillFacade getBillFacade() {
         return billFacade;
+    }
+
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
     }
 
     public void setBillFacade(BillFacade billFacade) {
