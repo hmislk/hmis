@@ -22458,6 +22458,42 @@ public class SearchController implements Serializable {
         this.bills = bills;
     }
 
+    // Totals of the listed direct purchase bills (issue #25787): the same rows the
+    // table shows. Cancelled bills stay in the list, so they are totalled
+    // separately and left out of the "excluding cancelled" figures.
+
+    public double getPurchaseTotalNet() {
+        return bills == null ? 0.0 : bills.stream().mapToDouble(Bill::getNetTotal).sum();
+    }
+
+    public double getPurchaseTotalSale() {
+        return bills == null ? 0.0 : bills.stream().mapToDouble(Bill::getSaleValue).sum();
+    }
+
+    public double getPurchaseCancelledNet() {
+        return bills == null ? 0.0 : bills.stream().filter(Bill::isCancelled).mapToDouble(Bill::getNetTotal).sum();
+    }
+
+    public double getPurchaseCancelledSale() {
+        return bills == null ? 0.0 : bills.stream().filter(Bill::isCancelled).mapToDouble(Bill::getSaleValue).sum();
+    }
+
+    public int getPurchaseCancelledCount() {
+        return bills == null ? 0 : (int) bills.stream().filter(Bill::isCancelled).count();
+    }
+
+    public double getPurchaseActiveNet() {
+        return getPurchaseTotalNet() - getPurchaseCancelledNet();
+    }
+
+    public double getPurchaseActiveSale() {
+        return getPurchaseTotalSale() - getPurchaseCancelledSale();
+    }
+
+    public boolean isPurchaseListCapped() {
+        return maxResult > 0 && bills != null && bills.size() >= maxResult;
+    }
+
     public List<Bill> getFilteredBills() {
         return filteredBills;
     }
