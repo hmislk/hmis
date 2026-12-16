@@ -159,7 +159,9 @@
                                                  styleClass="ui-button-warning ui-button-sm"
                                                  action="#{analyzerConsumptionController.toEdit(c)}"
                                                  process="@this"
-                                                 update=":frmEditConsumption:gpEdit :frmAnalyzerConsumption:growl" />
+                                                 update=":frmEditConsumption:gpEdit :frmAnalyzerConsumption:growl">
+                                    <p:resetInput target=":frmEditConsumption:gpEdit" />
+                                </p:commandButton>
                                 <p:commandButton id="btnDelete"
                                                  icon="fa fa-trash"
                                                  title="Delete this record"
@@ -188,6 +190,7 @@
             <h:form id="frmEditConsumption">
                 <p:growl id="growlEdit" />
                 <h:panelGroup id="gpEdit" layout="block">
+                    <h:inputHidden id="hidEditId" value="#{analyzerConsumptionController.editId}" />
                     <p:panelGrid columns="2" layout="tabular"
                                  columnClasses="w-25, w-75" styleClass="w-100 ui-noborder"
                                  rendered="#{analyzerConsumptionController.editing ne null}">

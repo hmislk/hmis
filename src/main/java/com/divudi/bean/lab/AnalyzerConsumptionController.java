@@ -47,6 +47,7 @@ public class AnalyzerConsumptionController implements Serializable {
 
     private AnalyzerConsumption current;
     private AnalyzerConsumption editing;
+    private Long submittedEditId;
     private List<AnalyzerConsumption> items;
 
     public AnalyzerConsumptionController() {
@@ -80,6 +81,7 @@ public class AnalyzerConsumptionController implements Serializable {
             JsfUtil.addErrorMessage("This record is not saved yet");
             return;
         }
+        submittedEditId = null;
         editing = ejbFacade.find(ac.getId());
         if (editing == null) {
             JsfUtil.addErrorMessage("This record is not available");
@@ -96,18 +98,28 @@ public class AnalyzerConsumptionController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to update");
             return;
         }
+        if (submittedEditId == null || !submittedEditId.equals(editing.getId())) {
+            // Another tab opened a different record in this session after this popup opened.
+            // Drop the in-memory copy so the submitted values are not saved to the wrong record.
+            editing = null;
+            submittedEditId = null;
+            JsfUtil.addErrorMessage("Another record was opened for editing. Close this popup and open the record again.");
+            return;
+        }
         if (!isValidRecord(editing)) {
             return;
         }
         ejbFacade.edit(editing);
         JsfUtil.addSuccessMessage("Updated");
         editing = null;
+        submittedEditId = null;
         fillItems();
         PrimeFaces.current().executeScript("PF('dlgEditConsumption').hide()");
     }
 
     public void cancelEdit() {
         editing = null;
+        submittedEditId = null;
     }
 
     private boolean isValidRecord(AnalyzerConsumption ac) {
@@ -233,6 +245,19 @@ public class AnalyzerConsumptionController implements Serializable {
 
     public void setEditing(AnalyzerConsumption editing) {
         this.editing = editing;
+    }
+
+    /**
+     * The ID of the record the Edit popup shows. The popup posts it back so
+     * that saveEdit() can reject a save when another tab changed the record
+     * held in this session.
+     */
+    public Long getEditId() {
+        return editing == null ? null : editing.getId();
+    }
+
+    public void setEditId(Long editId) {
+        this.submittedEditId = editId;
     }
 
     public List<AnalyzerConsumption> getItems() {
