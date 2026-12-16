@@ -1698,6 +1698,13 @@ public class TransferRequestController implements Serializable {
         requestMetadata.setDescription("Create and manage pharmacy transfer requests between departments");
         requestMetadata.setControllerClass("TransferRequestController");
 
+        requestMetadata.addConfigOption(new ConfigOptionInfo(
+            "Pharmacy Transfer Request - Hide Rates and Values",
+            "Hides all rates, values and totals on transfer requests. Display only: rates are still calculated and saved",
+            "Rate and value fields, value columns, request total and item history values",
+            OptionScope.APPLICATION
+        ));
+
         // Configuration Options
         requestMetadata.addConfigOption(new ConfigOptionInfo(
             "Stock Request - Show Rate and Value",
@@ -1842,6 +1849,13 @@ public class TransferRequestController implements Serializable {
         approvalMetadata.setControllerClass("TransferRequestController");
 
         approvalMetadata.addConfigOption(new ConfigOptionInfo(
+            "Pharmacy Transfer Request - Hide Rates and Values",
+            "Hides all rates, values and totals on transfer requests. Display only: rates are still calculated and saved",
+            "Rate and value fields, value columns, request total and item history values",
+            OptionScope.APPLICATION
+        ));
+
+        approvalMetadata.addConfigOption(new ConfigOptionInfo(
             "Pharmacy Transfer Request Receipt is A4",
             "Uses A4 paper format for transfer request receipts",
             "Line 174 (XHTML): Receipt format selection",
@@ -1933,6 +1947,13 @@ public class TransferRequestController implements Serializable {
         finalizeListMetadata.setDescription("List of saved transfer requests that need to be finalized");
         finalizeListMetadata.setControllerClass("SearchController");
 
+        finalizeListMetadata.addConfigOption(new ConfigOptionInfo(
+            "Pharmacy Transfer Request - Hide Rates and Values",
+            "Hides all rates, values and totals on transfer requests. Display only: rates are still calculated and saved",
+            "Rate and value fields, value columns, request total and item history values",
+            OptionScope.APPLICATION
+        ));
+
         finalizeListMetadata.addPrivilege(new PrivilegeInfo(
             "Admin",
             "Administrative access to configuration interface",
@@ -1947,6 +1968,13 @@ public class TransferRequestController implements Serializable {
         approveListMetadata.setPageName("Pharmacy Transfer Requests to Approve");
         approveListMetadata.setDescription("List of finalized transfer requests awaiting approval");
         approveListMetadata.setControllerClass("SearchController");
+
+        approveListMetadata.addConfigOption(new ConfigOptionInfo(
+            "Pharmacy Transfer Request - Hide Rates and Values",
+            "Hides all rates, values and totals on transfer requests. Display only: rates are still calculated and saved",
+            "Rate and value fields, value columns, request total and item history values",
+            OptionScope.APPLICATION
+        ));
 
         approveListMetadata.addPrivilege(new PrivilegeInfo(
             "Admin",
