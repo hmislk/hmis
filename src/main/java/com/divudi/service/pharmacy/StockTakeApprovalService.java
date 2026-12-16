@@ -61,8 +61,7 @@ public class StockTakeApprovalService {
         if (items == null || items.isEmpty()) {
             return null;
         }
-        Map<Long, BillItem> lineByStockId = new java.util.LinkedHashMap<>();
-        Map<Long, Double> snapshotQtyByStockId = new HashMap<>();
+        Map<Long, List<BillItem>> linesByStockId = new java.util.LinkedHashMap<>();
         for (BillItem bi : items) {
             if (bi == null || bi.getQty() == null) {
                 continue;
@@ -80,13 +79,12 @@ public class StockTakeApprovalService {
             if (stock == null || stock.getId() == null) {
                 continue;
             }
-            lineByStockId.put(stock.getId(), bi);
-            snapshotQtyByStockId.put(stock.getId(), round4(bi.getQty() - bi.getAdjustedValue()));
+            linesByStockId.computeIfAbsent(stock.getId(), k -> new ArrayList<>()).add(bi);
         }
-        if (lineByStockId.isEmpty()) {
+        if (linesByStockId.isEmpty()) {
             return null;
         }
-        List<Long> ids = new ArrayList<>(lineByStockId.keySet());
+        List<Long> ids = new ArrayList<>(linesByStockId.keySet());
         List<String> moved = new ArrayList<>();
         for (int from = 0; from < ids.size(); from += 500) {
             List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + 500));
@@ -94,17 +92,32 @@ public class StockTakeApprovalService {
             params.put("ids", chunk);
             List<Object[]> rows = stockFacade.findObjectsArrayByJpql(
                     "select s.id, s.stock from Stock s where s.id in :ids", params, null);
+            Map<Long, Double> currentByStockId = new HashMap<>();
+            java.util.Set<Long> presentIds = new java.util.HashSet<>();
             for (Object[] row : rows) {
-                Long id = (Long) row[0];
-                double current = row[1] == null ? 0.0 : round4(((Number) row[1]).doubleValue());
-                double snapshot = snapshotQtyByStockId.get(id);
-                if (Math.abs(current - snapshot) > 0.0001) {
-                    BillItem bi = lineByStockId.get(id);
+                currentByStockId.put((Long) row[0],
+                        row[1] == null ? null : round4(((Number) row[1]).doubleValue()));
+                presentIds.add((Long) row[0]);
+            }
+            for (Long id : chunk) {
+                for (BillItem bi : linesByStockId.get(id)) {
                     String name = bi.getItem() != null ? bi.getItem().getName() : "Unknown item";
                     String batch = bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getItemBatch() != null
                             && bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() != null
                             ? " (batch " + bi.getPharmaceuticalBillItem().getItemBatch().getBatchNo() + ")" : "";
-                    moved.add(name + batch + ": stock at count " + snapshot + ", stock now " + current);
+                    if (!presentIds.contains(id)) {
+                        moved.add(name + batch + ": stock no longer exists");
+                        continue;
+                    }
+                    Double currentValue = currentByStockId.get(id);
+                    // A null stock quantity is read as the snapshot did: COALESCE(s.stock, referenced item qty).
+                    double current = currentValue != null ? currentValue
+                            : (bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getQty() != null
+                            ? round4(bi.getReferanceBillItem().getQty()) : 0.0);
+                    double snapshot = round4(bi.getQty() - bi.getAdjustedValue());
+                    if (Math.abs(current - snapshot) > 0.0005) {
+                        moved.add(name + batch + ": stock at count " + snapshot + ", stock now " + current);
+                    }
                 }
             }
         }

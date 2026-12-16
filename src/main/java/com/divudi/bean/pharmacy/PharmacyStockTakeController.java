@@ -1611,6 +1611,14 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("Not authorized to approve stock adjustments");
             return null;
         }
+        // Check moved stock first: a refusal must not use a bill number or create new batches.
+        // Ticked new-batch rows have no stock yet, so the check skips them.
+        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
+        if (movedMessage != null) {
+            JsfUtil.addErrorMessage(movedMessage);
+            return null;
+        }
+
         if (!addTickedUnmatchedRowsAsNewBatches()) {
             return null;
         }
@@ -1649,12 +1657,6 @@ public class PharmacyStockTakeController implements Serializable {
                     pbi.setStock(stockFacade.getReference(pbi.getStock().getId()));
                 }
             }
-        }
-
-        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
-        if (movedMessage != null) {
-            JsfUtil.addErrorMessage(movedMessage);
-            return null;
         }
 
         billFacade.create(physicalCountBill);
