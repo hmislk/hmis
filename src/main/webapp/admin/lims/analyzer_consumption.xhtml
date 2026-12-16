@@ -179,15 +179,17 @@
             </p:panel>
         </h:form>
 
-        <p:dialog id="dlgEditConsumption"
-                  widgetVar="dlgEditConsumption"
-                  header="Edit Consumption"
-                  modal="true"
-                  resizable="false"
-                  closeOnEscape="true"
-                  width="560">
-            <p:ajax event="close" listener="#{analyzerConsumptionController.cancelEdit()}" />
-            <h:form id="frmEditConsumption">
+        <h:form id="frmEditConsumption">
+            <p:dialog id="dlgEditConsumption"
+                      widgetVar="dlgEditConsumption"
+                      header="Edit Consumption"
+                      modal="true"
+                      resizable="false"
+                      closeOnEscape="true"
+                      width="560">
+                <p:ajax event="close"
+                        listener="#{analyzerConsumptionController.cancelEdit()}"
+                        process="@this hidEditId" />
                 <p:growl id="growlEdit" />
                 <h:panelGroup id="gpEdit" layout="block">
                     <h:inputHidden id="hidEditId" value="#{analyzerConsumptionController.editId}" />
@@ -275,8 +277,8 @@
                         <p:defaultCommand target="btnEditSave" scope="gpEdit" />
                     </div>
                 </h:panelGroup>
-            </h:form>
-        </p:dialog>
+            </p:dialog>
+        </h:form>
 
     </ui:define>
 

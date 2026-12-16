@@ -100,8 +100,9 @@ public class AnalyzerConsumptionController implements Serializable {
         }
         if (submittedEditId == null || !submittedEditId.equals(editing.getId())) {
             // Another tab opened a different record in this session after this popup opened.
-            // Drop the in-memory copy so the submitted values are not saved to the wrong record.
-            editing = null;
+            // Keep that tab's record, but reload it so the values this stale popup submitted
+            // are dropped and never saved to the wrong record.
+            editing = ejbFacade.find(editing.getId());
             submittedEditId = null;
             JsfUtil.addErrorMessage("Another record was opened for editing. Close this popup and open the record again.");
             return;
@@ -117,8 +118,14 @@ public class AnalyzerConsumptionController implements Serializable {
         PrimeFaces.current().executeScript("PF('dlgEditConsumption').hide()");
     }
 
+    /**
+     * Clears the Edit popup state only when the closing popup owns the record
+     * held in this session, so a stale tab cannot clear another tab's record.
+     */
     public void cancelEdit() {
-        editing = null;
+        if (editing != null && editing.getId() != null && editing.getId().equals(submittedEditId)) {
+            editing = null;
+        }
         submittedEditId = null;
     }
 
