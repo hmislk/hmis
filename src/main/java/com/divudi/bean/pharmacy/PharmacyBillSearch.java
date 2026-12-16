@@ -3509,7 +3509,13 @@ public class PharmacyBillSearch implements Serializable {
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
             // Keep the saved finance details on the bill so the later edits below reuse them (#26979).
-            getPharmacyBean().useSavedFinanceDetails(newlyCreatedRetailSaleCancellationBill);
+            // The read-back only stops a later edit from saving a second finance row. If it fails,
+            // the cancellation must still complete, because the stock, payments and drawer are already committed.
+            try {
+                getPharmacyBean().useSavedFinanceDetails(newlyCreatedRetailSaleCancellationBill);
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Could not reuse the saved finance details after the retail sale cancellation save (#26979)", e);
+            }
 
             getBill().setCancelled(true);
             getBill().setCancelledBill(newlyCreatedRetailSaleCancellationBill);
