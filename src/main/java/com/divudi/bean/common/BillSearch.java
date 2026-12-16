@@ -5569,6 +5569,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 pharmacyBillSearch.setBill(bill);
                 return pharmacyBillSearch.navigateToViewPharmacyDisposalReturnBill();
             case PHARMACY_ISSUE_CANCELLED:
+            case PHARMACY_DISPOSAL_ISSUE_CANCELLED:
                 return navigateToPharmacyIssueCancelled();
 
             case PHARMACY_RECEIVE:
@@ -5931,6 +5932,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 pharmacyBillSearch.setBill(bill);
                 return pharmacyBillSearch.navigateToViewPharmacyIssueBill();
             case PHARMACY_ISSUE_CANCELLED:
+            case PHARMACY_DISPOSAL_ISSUE_CANCELLED:
                 return navigateToPharmacyIssueCancelled();
 
             case PHARMACY_RECEIVE:
