@@ -582,10 +582,10 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
             // The stock moved above, so the accept bill carries the stock values and
             // quantity for the F15 reports (#26965).
             billService.applyWardReturnAcceptFinanceDetails(receivedBill, itemsToAccept);
-            List<BillItem> persistedItems = receivedBill.getBillItems();
-            receivedBill.setBillItems(null);
+            // Carry the saved accepted lines into the merge. A null or empty collection
+            // would let orphanRemoval delete them (#26965).
+            receivedBill.setBillItems(new ArrayList<>(itemsToAccept));
             billFacade.edit(receivedBill);
-            receivedBill.setBillItems(persistedItems);
         }
 
         // Update remainingQty on the original return items using DB-derived accepted total (#21510)

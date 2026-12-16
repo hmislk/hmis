@@ -5475,8 +5475,8 @@ public class BillService {
      * caller saves the bill item). The signed quantity decides the sign of all
      * stock values: stock in is positive, stock out is negative. Rates come from the
      * item batch (as the stock history uses them), else from the pharmaceutical
-     * bill item. Cost rate falls
-     * back to the purchase rate. Used by the stock-take approval and the ward return
+     * bill item. The purchase rate is used as the cost rate ONLY when the cost
+     * rate is unknown (null, or no batch). Used by the stock-take approval and the ward return
      * accept, which wrote no finance details before (#26965).
      *
      * @return the line cost, purchase and retail values and the quantity, signed,
