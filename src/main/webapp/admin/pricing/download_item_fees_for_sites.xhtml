@@ -186,7 +186,7 @@
                                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                                      currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords} entries"
                                                      rowsPerPageTemplate="10,25,50,100,500,1000"
-                                                     styleClass="table table-striped table-hover"
+                                                     styleClass="p-datatable-sm table table-striped table-hover"
                                                      paginatorPosition="both"
                                                      emptyMessage="No site-specific item fees found."
                                                      widgetVar="siteFeesTable"
@@ -196,11 +196,11 @@
                                             <f:facet name="header">
                                                 <div class="d-flex justify-content-between align-items-center p-2">
                                                     <div>
-                                                        <strong>Total Records: #{itemFeeManager.itemFees.size()}</strong>
-                                                        <span class="badge bg-info ms-2">Site: #{itemFeeManager.forSite.name}</span>
+                                                        <h:outputText value="Total Records: #{itemFeeManager.itemFees.size()}" styleClass="fw-bold"/>
+                                                        <p:badge value="Site: #{itemFeeManager.forSite.name}" severity="info" styleClass="ms-2"/>
                                                     </div>
                                                     <div>
-                                                        <span class="text-muted">Use column filters below to search specific fields</span>
+                                                        <h:outputText value="Use column filters below to search specific fields" styleClass="text-muted"/>
                                                     </div>
                                                 </div>
                                             </f:facet>
@@ -257,10 +257,7 @@
                                 <div>
                                     <h:outputText value="#{f.item.name}" styleClass="fw-medium"/>
                                     <h:panelGroup layout="block" styleClass="mt-1" rendered="#{f.item.retired}">
-                                        <span class="badge bg-danger">
-                                            <i class="fa fa-trash me-1"></i>
-                                            Deleted
-                                        </span>
+                                        <p:badge value="Deleted" severity="danger"/>
                                         <small class="text-muted d-block">
                                             <i class="fa fa-calendar me-1"></i>
                                             <h:outputText value="#{f.item.retiredAt}">
@@ -290,10 +287,7 @@
                                     <h:outputText value="#{f.item.category.name}" styleClass="fw-medium" rendered="#{f.item.category ne null}"/>
                                     <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.item.category eq null}"/>
                                     <h:panelGroup layout="block" styleClass="mt-1" rendered="#{f.item.category.retired}">
-                                        <span class="badge bg-warning">
-                                            <i class="fa fa-exclamation-triangle me-1"></i>
-                                            Category Deleted
-                                        </span>
+                                        <p:badge value="Category Deleted" severity="warning"/>
                                         <small class="text-muted d-block">
                                             <i class="fa fa-calendar me-1"></i>
                                             <h:outputText value="#{f.item.category.retiredAt}">
@@ -334,7 +328,7 @@
                                         Fee Type
                                     </div>
                                 </f:facet>
-                                <span class="badge bg-secondary">#{f.feeType.label}</span>
+                                <p:badge value="#{f.feeType.label}" severity="secondary"/>
                             </p:column>
 
                             <!-- Fee Values Columns -->
@@ -385,10 +379,7 @@
                                         Discount
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.discountAllowed ? 'bg-success' : 'bg-secondary'}">
-                                    <i class="fa #{f.discountAllowed ? 'fa-check' : 'fa-times'} me-1"></i>
-                                    #{f.discountAllowed ? 'Yes' : 'No'}
-                                </span>
+                                <p:badge value="#{f.discountAllowed ? 'Yes' : 'No'}" severity="#{f.discountAllowed ? 'success' : 'secondary'}"/>
                             </p:column>
 
                             <p:column headerText="Status" 
@@ -403,10 +394,7 @@
                                         Status
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.retired ? 'bg-danger' : 'bg-success'}">
-                                    <i class="fa #{f.retired ? 'fa-times-circle' : 'fa-check-circle'} me-1"></i>
-                                    #{f.retired ? 'Retired' : 'Active'}
-                                </span>
+                                <p:badge value="#{f.retired ? 'Retired' : 'Active'}" severity="#{f.retired ? 'danger' : 'success'}"/>
                             </p:column>
 
                             <!-- Organizational Columns -->
