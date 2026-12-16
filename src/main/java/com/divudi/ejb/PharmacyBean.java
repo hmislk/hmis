@@ -457,10 +457,10 @@ public class PharmacyBean {
             newFinanceDetails.setUnitsPerPack(originalFinanceDetails.getUnitsPerPack());
 
             // Older originals can lack a purchase or retail valuation. Derive it from the rate and the
-            // cancellation quantity (same sign as the inverted quantity) so bill totals are not zero (#26965).
+            // absolute cancellation quantity (stock return, so positive) so bill totals are not zero (#26965).
             PharmaceuticalBillItem origPh = newBillItem.getPharmaceuticalBillItem();
             if (origPh != null && newBillItem.getQty() != null) {
-                BigDecimal cancelQty = BigDecimal.valueOf(newBillItem.getQty());
+                BigDecimal cancelQty = BigDecimal.valueOf(Math.abs(newBillItem.getQty()));
                 if (originalFinanceDetails.getValueAtPurchaseRate() == null && origPh.getPurchaseRate() > 0) {
                     BigDecimal rate = BigDecimal.valueOf(origPh.getPurchaseRate());
                     newFinanceDetails.setPurchaseRate(rate);
