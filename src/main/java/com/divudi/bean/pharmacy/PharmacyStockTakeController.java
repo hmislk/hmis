@@ -1603,6 +1603,10 @@ public class PharmacyStockTakeController implements Serializable {
      * Persists physicalCountBill (with all BillItems) then immediately runs stock adjustment.
      */
     public String confirmUploadAndApprove() {
+        if (physicalCountBill != null && physicalCountBill.getId() != null) {
+            JsfUtil.addErrorMessage("This count was already saved but not approved. Upload the count again to start a new approval.");
+            return null;
+        }
         if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
             return null;
