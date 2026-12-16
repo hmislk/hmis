@@ -314,8 +314,9 @@ public class TransferRequestController implements Serializable {
             ph.setPurchaseRate(currentItemRates.getPurchaseRate());
             ph.setRetailRateInUnit(currentItemRates.getRetailRate());
         } else {
-            ph.setPurchaseRate(getPharmacyBean().getLastPurchaseRate(item, getSessionController().getDepartment()));
-            ph.setRetailRateInUnit(getPharmacyBean().getLastRetailRate(item, getSessionController().getDepartment()));
+            ItemRatesDTO rates = getPharmacyBean().getLastUnitRatesIncludingPacks(item, getSessionController().getDepartment());
+            ph.setPurchaseRate(rates.getPurchaseRate());
+            ph.setRetailRateInUnit(rates.getRetailRate());
         }
 
         updateFinancials(fd);
@@ -1436,7 +1437,7 @@ public class TransferRequestController implements Serializable {
 
         // Line Gross Rate is expected to be entered manually or by caller
         BigDecimal grossRate = fd.getLineGrossRate();
-        if (grossRate == null || grossRate.equals(BigDecimal.ZERO)) {
+        if (grossRate == null || grossRate.compareTo(BigDecimal.ZERO) == 0) {
             BigDecimal tmpGrossRate = determineTransferRate(item);
             grossRate = tmpGrossRate.multiply(unitsPerPack);
             fd.setLineGrossRate(grossRate);
@@ -1457,8 +1458,11 @@ public class TransferRequestController implements Serializable {
         fd.setQuantityByUnits(qtyByUnits);
         fd.setTotalQuantityByUnits(qtyByUnits);
 
-        // Retail sale rate in unit is defined by the user via PBI
-        fd.setRetailSaleRate(BigDecimal.valueOf(ph.getRetailRateInUnit()));
+        // Retail sale rate in unit is defined by the user via PBI. The costing
+        // service reads an Ampp line's retail sale rate as per pack and divides
+        // it back, so give it the pack rate.
+        BigDecimal retailSaleRate = BigDecimal.valueOf(ph.getRetailRateInUnit());
+        fd.setRetailSaleRate(item instanceof Ampp ? retailSaleRate.multiply(unitsPerPack) : retailSaleRate);
 
         // Optional zero fields to avoid nulls
         fd.setLineDiscount(BigDecimal.ZERO);
@@ -1492,9 +1496,8 @@ public class TransferRequestController implements Serializable {
         }
         getCurrentBillItem().setItem(item);
 
-        // Fetch all three rates in a single DB query using the rate-lookup item
-        Item rateItem = itemFacade.getReference(currentItemDto.getRateItemId());
-        currentItemRates = pharmacyBean.getLastRatesForItem(rateItem, sessionController.getDepartment());
+        // Per-unit rates, all three from a single DB query (units and packs together)
+        currentItemRates = pharmacyBean.getLastUnitRatesIncludingPacks(item, sessionController.getDepartment());
 
         BillItem bi = getCurrentBillItem();
         PharmaceuticalBillItem ph = bi.getPharmaceuticalBillItem();
@@ -1810,17 +1813,8 @@ public class TransferRequestController implements Serializable {
     }
 
     private BigDecimal determineTransferRate(Item item) {
-        boolean byPurchase = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Purchase Rate", false);
-        boolean byCost = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Cost Rate", false);
-        boolean byRetail = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer is by Retail Rate", true);
-
-        if (byPurchase) {
-            return BigDecimal.valueOf(pharmacyBean.getLastPurchaseRate(item, sessionController.getDepartment()));
-        } else if (byCost) {
-            return BigDecimal.valueOf(pharmacyBean.getLastCostRate(item, sessionController.getDepartment()));
-        } else {
-            return BigDecimal.valueOf(pharmacyBean.getLastRetailRate(item, sessionController.getDepartment()));
-        }
+        return determineTransferRateFromRates(
+                pharmacyBean.getLastUnitRatesIncludingPacks(item, sessionController.getDepartment()));
     }
 
     public List<Department> getRecentToDepartments() {
