@@ -1468,6 +1468,12 @@ public class PharmacyBillSearch implements Serializable {
                 BillItem newBillItem = new BillItem();
                 newBillItem.copy(bItem);
                 newBillItem.invertValue(bItem);
+                // copy() clones the item finance details without changing signs; a cancellation
+                // reverses the original, so its stock quantities and values are the inverse, like
+                // the bill-level totals (#26965).
+                if (bItem.hasBillItemFinanceDetails() && newBillItem.hasBillItemFinanceDetails()) {
+                    newBillItem.getBillItemFinanceDetails().invertValue(bItem.getBillItemFinanceDetails());
+                }
                 newBillItem.setBill(cancelBill);
                 newBillItem.setReferanceBillItem(bItem);
                 newBillItem.setCreatedAt(new Date());
