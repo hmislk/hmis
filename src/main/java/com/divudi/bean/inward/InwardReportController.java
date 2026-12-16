@@ -1689,8 +1689,11 @@ public class InwardReportController implements Serializable {
                 .append(") ")
                 .append(" from BillFee b ")
                 .append(" Where b.retired = false ")
+                .append(" And b.bill.retired = false ")
                 .append(" And b.bill.billTypeAtomic = :bta ")
                 .append(" And b.bill.cancelled = false ")
+                // A cancelled professional fee bill must drop out even if its cancelled flag was not saved (#22090).
+                .append(" And not exists (select cb.id from CancelledBill cb where cb.retired = false and cb.billedBill = b.bill) ")
                 .append(" And (type(b.staff) = :doctorClass OR type(b.staff) = :consultantClass) ")
                 .append(" AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
