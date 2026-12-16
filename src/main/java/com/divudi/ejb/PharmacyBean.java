@@ -2490,17 +2490,24 @@ public class PharmacyBean {
             double costRate = getLastCostRate(rateItem, dept);
             return new ItemRatesDTO(purchaseRate, retailRate, costRate);
         }
+        // Load the pack ids first: an OR with a subquery on bill items cannot use the item index.
+        Map<String, Object> packParams = new HashMap<>();
+        packParams.put("id", rateItem.getId());
+        List<Long> itemIds = new ArrayList<>();
+        itemIds.add(rateItem.getId());
+        itemIds.addAll(getItemFacade().findLongValuesByJpql(
+                "SELECT p.id FROM Ampp p WHERE p.amp.id = :id", packParams));
         String jpql = "SELECT f.lineGrossRate, f.retailSaleRate, f.retailSaleRatePerUnit, f.totalCostRate, f.unitsPerPack "
                 + "FROM BillItem bi JOIN bi.billItemFinanceDetails f "
                 + "WHERE bi.retired = false "
                 + "AND bi.bill.retired = false "
                 + "AND bi.bill.cancelled = false "
                 + "AND TYPE(bi.bill) <> :cancellation "
-                + "AND (bi.item.id = :id OR bi.item.id IN (SELECT p.id FROM Ampp p WHERE p.amp.id = :id)) "
+                + "AND bi.item.id IN :itemIds "
                 + "AND (bi.bill.billType = :t OR bi.bill.billType = :t1) "
                 + "ORDER BY bi.id DESC";
         Map<String, Object> params = new HashMap<>();
-        params.put("id", rateItem.getId());
+        params.put("itemIds", itemIds);
         params.put("cancellation", CancelledBill.class);
         params.put("t", BillType.PharmacyGrnBill);
         params.put("t1", BillType.PharmacyPurchaseBill);
