@@ -24,6 +24,7 @@ import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
 import javax.inject.Inject;
 import javax.inject.Named;
+import org.primefaces.PrimeFaces;
 
 /**
  * Records the reagent quantities that LIMS analyzers use.
@@ -45,6 +46,7 @@ public class AnalyzerConsumptionController implements Serializable {
     private ItemController itemController;
 
     private AnalyzerConsumption current;
+    private AnalyzerConsumption editing;
     private List<AnalyzerConsumption> items;
 
     public AnalyzerConsumptionController() {
@@ -74,8 +76,62 @@ public class AnalyzerConsumptionController implements Serializable {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
         }
-        current = ac;
+        if (ac.getId() == null) {
+            JsfUtil.addErrorMessage("This record is not saved yet");
+            return;
+        }
+        editing = ejbFacade.find(ac.getId());
+        if (editing == null) {
+            JsfUtil.addErrorMessage("This record is not available");
+            return;
+        }
+        PrimeFaces.current().executeScript("PF('dlgEditConsumption').show()");
+    }
+
+    /**
+     * Saves the record that is open in the Edit popup.
+     */
+    public void saveEdit() {
+        if (editing == null || editing.getId() == null) {
+            JsfUtil.addErrorMessage("Nothing to update");
+            return;
+        }
+        if (!isValidRecord(editing)) {
+            return;
+        }
+        ejbFacade.edit(editing);
+        JsfUtil.addSuccessMessage("Updated");
+        editing = null;
         fillItems();
+        PrimeFaces.current().executeScript("PF('dlgEditConsumption').hide()");
+    }
+
+    public void cancelEdit() {
+        editing = null;
+    }
+
+    private boolean isValidRecord(AnalyzerConsumption ac) {
+        if (ac.getAnalyzer() == null) {
+            JsfUtil.addErrorMessage("Select an analyzer");
+            return false;
+        }
+        if (ac.getReagent() == null) {
+            JsfUtil.addErrorMessage("Select a reagent");
+            return false;
+        }
+        if (ac.getUsageType() == null) {
+            JsfUtil.addErrorMessage("Select a usage type");
+            return false;
+        }
+        if (ac.getQuantity() == null || ac.getQuantity() <= 0) {
+            JsfUtil.addErrorMessage("Enter a quantity more than zero");
+            return false;
+        }
+        if (ac.getUnit() == null) {
+            JsfUtil.addErrorMessage("Select a unit");
+            return false;
+        }
+        return true;
     }
 
     public void save() {
@@ -83,24 +139,7 @@ public class AnalyzerConsumptionController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
-        if (current.getAnalyzer() == null) {
-            JsfUtil.addErrorMessage("Select an analyzer");
-            return;
-        }
-        if (current.getReagent() == null) {
-            JsfUtil.addErrorMessage("Select a reagent");
-            return;
-        }
-        if (current.getUsageType() == null) {
-            JsfUtil.addErrorMessage("Select a usage type");
-            return;
-        }
-        if (current.getQuantity() == null || current.getQuantity() <= 0) {
-            JsfUtil.addErrorMessage("Enter a quantity more than zero");
-            return;
-        }
-        if (current.getUnit() == null) {
-            JsfUtil.addErrorMessage("Select a unit");
+        if (!isValidRecord(current)) {
             return;
         }
         if (current.getId() == null) {
@@ -130,6 +169,9 @@ public class AnalyzerConsumptionController implements Serializable {
         if (current != null && ac.equals(current)) {
             current = new AnalyzerConsumption();
             current.setAnalyzer(ac.getAnalyzer());
+        }
+        if (editing != null && ac.equals(editing)) {
+            editing = null;
         }
         JsfUtil.addSuccessMessage("Deleted");
         fillItems();
@@ -183,6 +225,14 @@ public class AnalyzerConsumptionController implements Serializable {
 
     public void setCurrent(AnalyzerConsumption current) {
         this.current = current;
+    }
+
+    public AnalyzerConsumption getEditing() {
+        return editing;
+    }
+
+    public void setEditing(AnalyzerConsumption editing) {
+        this.editing = editing;
     }
 
     public List<AnalyzerConsumption> getItems() {
