@@ -3512,30 +3512,38 @@ public class OpdBatchBillCancellationController implements Serializable, Control
      * p.setPaidValue(p.getBill().getNetTotal()); paymentFacade.create(p);
      * ps.add(p); } return ps;
      */
-    private List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
+    static BillItem buildNegatedBatchCancellationItem(BillItem originalBillItem, Bill cancellationBill, WebUser creater) {
+        BillItem newBillItem = new BillItem();
+        newBillItem.setBill(cancellationBill);
+        newBillItem.setItem(originalBillItem.getItem());
+        newBillItem.setNetValue(0 - originalBillItem.getNetValue());
+        newBillItem.setGrossValue(0 - originalBillItem.getGrossValue());
+        newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
+        newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
+        newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
+        newBillItem.setReagentFee(0 - originalBillItem.getReagentFee());
+        newBillItem.setOtherFee(0 - originalBillItem.getOtherFee());
+        newBillItem.setRate(0 - originalBillItem.getRate());
+        newBillItem.setVat(0 - originalBillItem.getVat());
+        newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
+        newBillItem.setCatId(originalBillItem.getCatId());
+        newBillItem.setDeptId(originalBillItem.getDeptId());
+        newBillItem.setInsId(originalBillItem.getInsId());
+        newBillItem.setDiscount(0 - originalBillItem.getDiscount());
+        newBillItem.setQty(0 - originalBillItem.getQty());
+        newBillItem.setRate(originalBillItem.getRate());
+        newBillItem.setCreatedAt(new Date());
+        newBillItem.setCreater(creater);
+        newBillItem.setPaidForBillFee(originalBillItem.getPaidForBillFee());
+        newBillItem.setReferanceBillItem(originalBillItem);
+        return newBillItem;
+    }
+
+    List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
         List<BillItem> list = new ArrayList<>();
         for (BillItem originalBillItem : originalBill.getBillItems()) {
-            BillItem newBillItem = new BillItem();
-            newBillItem.setBill(cancellationBill);
-            newBillItem.setItem(originalBillItem.getItem());
-            newBillItem.setNetValue(0 - originalBillItem.getNetValue());
-            newBillItem.setGrossValue(0 - originalBillItem.getGrossValue());
-            newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
-            newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
-            newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
-            newBillItem.setRate(0 - originalBillItem.getRate());
-            newBillItem.setVat(0 - originalBillItem.getVat());
-            newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
-            newBillItem.setCatId(originalBillItem.getCatId());
-            newBillItem.setDeptId(originalBillItem.getDeptId());
-            newBillItem.setInsId(originalBillItem.getInsId());
-            newBillItem.setDiscount(0 - originalBillItem.getDiscount());
-            newBillItem.setQty(0 - originalBillItem.getQty());
-            newBillItem.setRate(originalBillItem.getRate());
-            newBillItem.setCreatedAt(new Date());
-            newBillItem.setCreater(getSessionController().getLoggedUser());
-            newBillItem.setPaidForBillFee(originalBillItem.getPaidForBillFee());
-            newBillItem.setReferanceBillItem(originalBillItem);
+            BillItem newBillItem = buildNegatedBatchCancellationItem(
+                    originalBillItem, cancellationBill, getSessionController().getLoggedUser());
             billItemFacade.create(newBillItem);
 
             cancelBillComponents(originalBill, cancellationBill, originalBillItem, newBillItem);
