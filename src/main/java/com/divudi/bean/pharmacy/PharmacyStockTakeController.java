@@ -1676,9 +1676,11 @@ public class PharmacyStockTakeController implements Serializable {
 
         billFacade.create(physicalCountBill);
 
-        if (!doApprovalLogic()) {
-            // The count is saved but not approved; block a second Confirm on this page (#26990).
-            lateRefusedCountBill = physicalCountBill;
+        if (doApprovalLogic() != ApprovalResult.APPROVED) {
+            if (lastApprovalResult == ApprovalResult.STOCK_MOVED) {
+                // The count is saved but refused for moved stock; block a second Confirm on this page (#26990).
+                lateRefusedCountBill = physicalCountBill;
+            }
             return null;
         }
         return afterUploadApproval();
@@ -1686,15 +1688,18 @@ public class PharmacyStockTakeController implements Serializable {
 
     /**
      * Approves a saved count opened from the pending list (#26990). The moved-stock
-     * check in doApprovalLogic() runs before any stock reset or save.
+     * check in doApprovalLogic() runs before any stock reset or save. The page copy
+     * can be stale, so the approval uses a fresh copy of the bill; doApprovalLogic()
+     * then claims it with a row lock, so only one approver posts an adjustment.
      */
     private String approveSavedPendingCount() {
         Bill fresh = billFacade.findWithoutCache(physicalCountBill.getId());
         if (fresh == null || fresh.getApproveAt() != null || fresh.isCancelled() || fresh.isRetired()) {
-            JsfUtil.addErrorMessage("This count is no longer pending. It was approved, rejected or removed.");
+            JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
             return null;
         }
-        if (!doApprovalLogic()) {
+        physicalCountBill = fresh;
+        if (doApprovalLogic() != ApprovalResult.APPROVED) {
             return null;
         }
         return afterUploadApproval();
@@ -1916,8 +1921,8 @@ public class PharmacyStockTakeController implements Serializable {
                 continue;
             }
             Item found = itemFacade.find(r.getItemId());
-            if (!(found instanceof Amp)) {
-                continue; // reported later as no longer active
+            if (!(found instanceof Amp) || found.isRetired()) {
+                continue; // not added; reported later as no longer active
             }
             Object[] now = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
                     (Amp) found, r.getBatchNo(), r.getExpiryDate(), dept);
@@ -4298,12 +4303,27 @@ public class PharmacyStockTakeController implements Serializable {
         doApprovalLogic();
     }
 
+    /** Result of doApprovalLogic(); a refusal names its reason (#26990). */
+    private enum ApprovalResult {
+        APPROVED, NO_VARIANCE, STOCK_MOVED, NOT_PENDING
+    }
+
+    private static final String COUNT_NOT_PENDING_MESSAGE
+            = "This count is no longer pending. It was approved, rejected or removed.";
+
+    private ApprovalResult lastApprovalResult;
+
     /**
      * Core approval logic — no privilege check. Called from:
      * - approvePhysicalCount() (review page, after privilege check)
      * - parseAndPersistNavigateNativeSQL() (upload path, privilege already checked via Pharmacy)
      */
-    private boolean doApprovalLogic() {
+    private ApprovalResult doApprovalLogic() {
+        lastApprovalResult = runApprovalLogic();
+        return lastApprovalResult;
+    }
+
+    private ApprovalResult runApprovalLogic() {
         // Validate that there is at least one item with variance
         boolean hasVariance = false;
         if (physicalCountBill.getBillItems() != null && !physicalCountBill.getBillItems().isEmpty()) {
@@ -4316,15 +4336,27 @@ public class PharmacyStockTakeController implements Serializable {
         }
         if (!hasVariance) {
             JsfUtil.addErrorMessage("Cannot approve. No variance found in any item. Please review the physical count.");
-            return false;
+            return ApprovalResult.NO_VARIANCE;
         }
 
         String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems(),
                 physicalCountBill.getId() != null);
         if (movedMessage != null) {
             JsfUtil.addErrorMessage(movedMessage);
-            return false;
+            return ApprovalResult.STOCK_MOVED;
         }
+
+        // Claim the count with a row lock before any stock reset (#26990). A second
+        // approver waits for this claim, then sees the count as approved and stops,
+        // so the variance is not posted twice.
+        Date approvedAt = new Date();
+        if (stockTakeApprovalService.claimPendingCountForApproval(physicalCountBill.getId(),
+                sessionController.getLoggedUser(), approvedAt) == null) {
+            JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
+            return ApprovalResult.NOT_PENDING;
+        }
+        physicalCountBill.setApproveUser(sessionController.getLoggedUser());
+        physicalCountBill.setApproveAt(approvedAt);
 
         Department dept = physicalCountBill.getDepartment();
         this.adjustmentBill = new Bill();
@@ -4445,8 +4477,6 @@ public class PharmacyStockTakeController implements Serializable {
                         new Object[]{bi.getId(), bi.getItem() != null ? bi.getItem().getName() : "null"});
             }
         }
-        physicalCountBill.setApproveUser(sessionController.getLoggedUser());
-        physicalCountBill.setApproveAt(new Date());
         billFacade.edit(physicalCountBill);
         billFacade.edit(adjustmentBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
@@ -4462,7 +4492,7 @@ public class PharmacyStockTakeController implements Serializable {
         } else {
             JsfUtil.addSuccessMessage("Physical count approved. " + appliedLines + " stock line(s) updated.");
         }
-        return true;
+        return ApprovalResult.APPROVED;
     }
 
     public void rejectPhysicalCount() {

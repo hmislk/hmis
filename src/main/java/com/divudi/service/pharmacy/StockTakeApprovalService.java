@@ -198,6 +198,28 @@ public class StockTakeApprovalService {
         return com.divudi.core.util.CommonFunctions.round(v, 4);
     }
 
+    /**
+     * Claims a saved physical count for approval (#26990). Reads the bill with a
+     * row lock (SELECT ... FOR UPDATE), so a second approver waits until this
+     * claim commits and then sees the count as approved. Stamps the approver
+     * and the approval time in the same transaction.
+     *
+     * @return the claimed bill, read fresh from the database; null when the
+     * count is not pending any more (approved, cancelled or retired)
+     */
+    public Bill claimPendingCountForApproval(Long physicalCountBillId, WebUser approver, Date approvedAt) {
+        if (physicalCountBillId == null) {
+            return null;
+        }
+        Bill locked = billFacade.findWithLock(physicalCountBillId);
+        if (locked == null || locked.getApproveAt() != null || locked.isCancelled() || locked.isRetired()) {
+            return null;
+        }
+        locked.setApproveUser(approver);
+        locked.setApproveAt(approvedAt);
+        return locked;
+    }
+
     @Asynchronous
     public void approvePhysicalCountAsync(Long physicalCountBillId, Long approverUserId, String jobId) {
         LOGGER.log(Level.INFO, "[StockTake-Async] approvePhysicalCountAsync() called. pcBillId={0}, approverId={1}, jobId={2}",
