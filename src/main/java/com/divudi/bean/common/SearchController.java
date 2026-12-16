@@ -4562,6 +4562,13 @@ public class SearchController implements Serializable {
 
     }
 
+    // The transfer request search panel does not show the Net Total filter when
+    // the option hides request values, so a value left from another search is ignored.
+    private boolean isRequestNetTotalFilterHidden() {
+        return billType == BillType.PharmacyTransferRequest
+                && configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false);
+    }
+
     public void createTableByBillType() {
         System.out.println("=== DEBUG: createTableByBillType() called ===");
         if (billType == null) {
@@ -4615,7 +4622,7 @@ public class SearchController implements Serializable {
             params.put("requestNo", "%" + getSearchKeyword().getRequestNo().trim().toUpperCase() + "%");
         }
 
-        if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
+        if (!isRequestNetTotalFilterHidden() && getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
             jpql += " and  ((b.netTotal) = :netTotal )";
             params.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
         }
@@ -4803,7 +4810,7 @@ public class SearchController implements Serializable {
             temMap.put("requestNo", "%" + getSearchKeyword().getRequestNo().trim().toUpperCase() + "%");
         }
 
-        if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
+        if (!isRequestNetTotalFilterHidden() && getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
             sql += " and  ((b.netTotal) = :netTotal )";
             temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
         }
