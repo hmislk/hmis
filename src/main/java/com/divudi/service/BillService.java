@@ -5492,12 +5492,16 @@ public class BillService {
         double purchaseRate = 0.0;
         double retailRate = 0.0;
         double costRate = 0.0;
+        // An explicit batch cost rate of 0 (e.g. free-only stock) is kept, as the stock
+        // history keeps it; the purchase rate is used only when no cost rate is known.
+        boolean costRateKnown = false;
         if (batch != null) {
             purchaseRate = batch.getPurcahseRate();
             retailRate = batch.getRetailsaleRate();
             Double batchCost = batch.getCostRate();
-            if (batchCost != null && batchCost > 0) {
+            if (batchCost != null && batchCost >= 0) {
                 costRate = batchCost;
+                costRateKnown = true;
             }
         }
         if (purchaseRate <= 0) {
@@ -5506,7 +5510,7 @@ public class BillService {
         if (retailRate <= 0) {
             retailRate = pbi.getRetailRate();
         }
-        if (costRate <= 0) {
+        if (!costRateKnown) {
             costRate = purchaseRate;
         }
         BigDecimal qty = BigDecimal.valueOf(signedQty);

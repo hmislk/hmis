@@ -583,7 +583,7 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
             // quantity for the F15 reports (#26965).
             billService.applyWardReturnAcceptFinanceDetails(receivedBill, itemsToAccept);
             List<BillItem> persistedItems = receivedBill.getBillItems();
-            receivedBill.setBillItems(new ArrayList<>());
+            receivedBill.setBillItems(null);
             billFacade.edit(receivedBill);
             receivedBill.setBillItems(persistedItems);
         }
