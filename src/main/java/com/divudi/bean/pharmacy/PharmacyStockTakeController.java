@@ -135,6 +135,10 @@ public class PharmacyStockTakeController implements Serializable {
     private List<com.divudi.core.data.dto.SnapshotBillItemDTO> snapshotItems;
     private Long snapshotItemsLoadedForBillId;
     private Bill physicalCountBill;
+    // The count whose approval this page refused after the count was saved (late stock
+    // movement). Compared by instance: a new upload or a count opened from the pending
+    // list is a new instance and is not blocked (#26990).
+    private Bill lateRefusedCountBill;
     // Counted rows of the last upload that are not in the snapshot (#24337)
     private List<StockTakeUnmatchedRowDTO> unmatchedRows = new ArrayList<>();
     private int uploadSkippedNoQtyCount;
@@ -1530,7 +1534,7 @@ public class PharmacyStockTakeController implements Serializable {
                     Long snapBillItemId = getLongNullableOptimized(row, colBillItemId);
                     SnapBillItemData snap = snapBillItemId == null ? null : snapBillItemMap.get(snapBillItemId);
                     if (snap == null) {
-                        unmatchedRows.add(buildUnmatchedRow(row, i + 1, physicalQty, unmatchedColumns));
+                        unmatchedRows.add(buildUnmatchedRow(row, i + 1, physicalQty, unmatchedColumns, sessionController.getDepartment()));
                         continue;
                     }
 
@@ -1603,21 +1607,28 @@ public class PharmacyStockTakeController implements Serializable {
      * Persists physicalCountBill (with all BillItems) then immediately runs stock adjustment.
      */
     public String confirmUploadAndApprove() {
-        if (physicalCountBill != null && physicalCountBill.getId() != null) {
-            JsfUtil.addErrorMessage("This count was already saved but not approved. Upload the count again to start a new approval.");
-            return null;
-        }
         if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
+            return null;
+        }
+        if (physicalCountBill == lateRefusedCountBill) {
+            // A second Confirm on the page that refused this count after it was saved (#26990).
+            JsfUtil.addErrorMessage("This count was saved but not approved, because stock moved after the count. Recount the moved lines and upload again.");
             return null;
         }
         if (!webUserController.hasPrivilege(Privileges.PharmacyStockTakeApprove.toString())) {
             JsfUtil.addErrorMessage("Not authorized to approve stock adjustments");
             return null;
         }
+        if (physicalCountBill.getId() != null) {
+            // A saved, pending count opened from the pending list: approve the saved bill.
+            // No new bill number, no create(), and no rows from an upload of this session (#26990).
+            return approveSavedPendingCount();
+        }
         // Check moved stock first: a refusal must not use a bill number or create new batches.
-        // Ticked new-batch rows have no stock yet, so the check skips them.
-        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems());
+        // Ticked rows not in the snapshot are checked against their stock at upload (#26990).
+        String movedMessage = stockTakeApprovalService.describeMovedLines(physicalCountBill.getBillItems(),
+                false, describeMovedTickedUnmatchedRows());
         if (movedMessage != null) {
             JsfUtil.addErrorMessage(movedMessage);
             return null;
@@ -1666,9 +1677,30 @@ public class PharmacyStockTakeController implements Serializable {
         billFacade.create(physicalCountBill);
 
         if (!doApprovalLogic()) {
+            // The count is saved but not approved; block a second Confirm on this page (#26990).
+            lateRefusedCountBill = physicalCountBill;
             return null;
         }
+        return afterUploadApproval();
+    }
 
+    /**
+     * Approves a saved count opened from the pending list (#26990). The moved-stock
+     * check in doApprovalLogic() runs before any stock reset or save.
+     */
+    private String approveSavedPendingCount() {
+        Bill fresh = billFacade.findWithoutCache(physicalCountBill.getId());
+        if (fresh == null || fresh.getApproveAt() != null || fresh.isCancelled() || fresh.isRetired()) {
+            JsfUtil.addErrorMessage("This count is no longer pending. It was approved, rejected or removed.");
+            return null;
+        }
+        if (!doApprovalLogic()) {
+            return null;
+        }
+        return afterUploadApproval();
+    }
+
+    private String afterUploadApproval() {
         if (snapshotBillDisplay != null) {
             snapshotBillDisplay = new com.divudi.core.light.common.PharmacySnapshotBillLight(
                     snapshotBillDisplay.getId(), snapshotBillDisplay.getDeptId(),
@@ -1714,7 +1746,7 @@ public class PharmacyStockTakeController implements Serializable {
         }
     }
 
-    private StockTakeUnmatchedRowDTO buildUnmatchedRow(Row row, int sheetRowNo, Double qty, UnmatchedColumns c) {
+    private StockTakeUnmatchedRowDTO buildUnmatchedRow(Row row, int sheetRowNo, Double qty, UnmatchedColumns c, Department uploadDepartment) {
         StockTakeUnmatchedRowDTO r = new StockTakeUnmatchedRowDTO();
         r.setRowNo(sheetRowNo);
         r.setQuantity(qty);
@@ -1772,6 +1804,14 @@ public class PharmacyStockTakeController implements Serializable {
         }
         r.setResolvable(true);
         r.setReason("Can be added as a new batch");
+        // Stock at upload of an existing batch, so the variance and the moved-stock check
+        // use it as they use the snapshot stock of a matched row (#26990). No stock yet = 0.
+        Object[] uploadStock = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
+                amp, r.getBatchNo(), r.getExpiryDate(), uploadDepartment);
+        if (uploadStock != null) {
+            r.setUploadStockId((Long) uploadStock[0]);
+            r.setStockAtUpload(uploadStock[1] == null ? 0.0 : roundQty((Double) uploadStock[1]));
+        }
         return r;
     }
 
@@ -1816,11 +1856,13 @@ public class PharmacyStockTakeController implements Serializable {
                 duplicates.add("row " + r.getRowNo());
                 continue;
             }
-            double current = stock.getStock() == null ? 0.0 : stock.getStock();
+            // Variance from the stock at upload, as for a matched row, not from the stock now:
+            // a sale after the upload must show as moved stock, not be undone (#26990).
+            double atUpload = stockAtUploadOf(r, stock);
 
             BillItem bi = new BillItem();
             bi.setQty(roundQty(r.getQuantity()));
-            bi.setAdjustedValue(roundQty(r.getQuantity() - current));
+            bi.setAdjustedValue(roundQty(r.getQuantity() - atUpload));
             bi.setItem(amp);
             bi.setDescreption("Added from stock-take upload (sheet row " + r.getRowNo() + ", not in snapshot)");
             bi.setBill(physicalCountBill);
@@ -1845,6 +1887,55 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addSuccessMessage(added + " row(s) not in the snapshot were added as batches.");
         }
         return true;
+    }
+
+    /**
+     * Stock of the row's batch at upload: the quantity read at upload when the
+     * stock used now is the same stock row, else 0 (the department had no stock
+     * of this batch at upload) (#26990).
+     */
+    private static double stockAtUploadOf(StockTakeUnmatchedRowDTO r, Stock stockNow) {
+        if (r.getUploadStockId() != null && stockNow != null && r.getUploadStockId().equals(stockNow.getId())) {
+            return r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload();
+        }
+        return 0.0;
+    }
+
+    /**
+     * Lists the ticked rows not in the snapshot whose department stock moved after
+     * the upload. Reads only; creates no batch or stock (#26990).
+     */
+    private List<String> describeMovedTickedUnmatchedRows() {
+        List<String> moved = new ArrayList<>();
+        if (unmatchedRows == null || unmatchedRows.isEmpty() || physicalCountBill == null) {
+            return moved;
+        }
+        Department dept = physicalCountBill.getDepartment();
+        for (StockTakeUnmatchedRowDTO r : unmatchedRows) {
+            if (!r.isResolvable() || !r.isAddAsNewBatch()) {
+                continue;
+            }
+            Item found = itemFacade.find(r.getItemId());
+            if (!(found instanceof Amp)) {
+                continue; // reported later as no longer active
+            }
+            Object[] now = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
+                    (Amp) found, r.getBatchNo(), r.getExpiryDate(), dept);
+            Long idNow = now == null ? null : (Long) now[0];
+            double qtyNow = now == null || now[1] == null ? 0.0 : roundQty((Double) now[1]);
+            double atUpload = r.getUploadStockId() != null && r.getUploadStockId().equals(idNow)
+                    ? (r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload())
+                    : 0.0;
+            boolean sameStockRow = java.util.Objects.equals(r.getUploadStockId(), idNow) || r.getUploadStockId() == null;
+            if (!sameStockRow || Math.abs(qtyNow - atUpload) > 0.0005) {
+                String batch = r.getBatchNo() != null ? " (batch " + r.getBatchNo() + ")" : "";
+                String name = r.getItemName() != null ? r.getItemName() : "sheet row " + r.getRowNo();
+                double shownAtUpload = r.getUploadStockId() == null ? 0.0
+                        : (r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload());
+                moved.add(name + batch + ": stock at upload " + shownAtUpload + ", stock now " + qtyNow);
+            }
+        }
+        return moved;
     }
 
     private Amp findAmpByCode(String code) {

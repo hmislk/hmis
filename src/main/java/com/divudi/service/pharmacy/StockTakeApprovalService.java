@@ -66,8 +66,39 @@ public class StockTakeApprovalService {
      * message says the count bill was saved but not approved.
      */
     public String describeMovedLines(List<BillItem> items, boolean countAlreadySaved) {
-        if (items == null || items.isEmpty()) {
+        return describeMovedLines(items, countAlreadySaved, null);
+    }
+
+    /**
+     * Same as {@link #describeMovedLines(List, boolean)}. extraMoved lists more moved
+     * lines found by the caller (ticked rows not in the snapshot, not yet bill lines);
+     * they are added to the message (#26990).
+     */
+    public String describeMovedLines(List<BillItem> items, boolean countAlreadySaved, List<String> extraMoved) {
+        List<String> moved = new ArrayList<>();
+        if (extraMoved != null) {
+            moved.addAll(extraMoved);
+        }
+        collectMovedLines(items, moved);
+        if (moved.isEmpty()) {
             return null;
+        }
+        if (countAlreadySaved) {
+            return "Cannot approve. Stock moved after the count for " + moved.size()
+                    + " line(s). The count was saved but not approved. Recount these lines, then approve again: "
+                    + String.join("; ", moved);
+        }
+        return "Cannot approve. Stock moved after the count for " + moved.size()
+                + " line(s). Nothing was changed. Recount these lines, then approve again: "
+                + String.join("; ", moved);
+    }
+
+    /**
+     * Adds the moved count lines to the list.
+     */
+    private void collectMovedLines(List<BillItem> items, List<String> moved) {
+        if (items == null || items.isEmpty()) {
+            return;
         }
         Map<Long, List<BillItem>> linesByStockId = new java.util.LinkedHashMap<>();
         Map<Long, Integer> countedLinesByStockId = new java.util.LinkedHashMap<>();
@@ -92,7 +123,7 @@ public class StockTakeApprovalService {
             }
         }
         if (linesByStockId.isEmpty() && duplicateIds.isEmpty()) {
-            return null;
+            return;
         }
         java.util.Set<Long> idSet = new java.util.LinkedHashSet<>(linesByStockId.keySet());
         idSet.addAll(duplicateIds);
@@ -116,7 +147,6 @@ public class StockTakeApprovalService {
                 labelByStockId.put(id, name + batch);
             }
         }
-        List<String> moved = new ArrayList<>();
         for (Long id : duplicateIds) {
             String label = labelByStockId.getOrDefault(id, "stock id " + id);
             moved.add(label + ": counted on more than one line");
@@ -140,17 +170,6 @@ public class StockTakeApprovalService {
                 }
             }
         }
-        if (moved.isEmpty()) {
-            return null;
-        }
-        if (countAlreadySaved) {
-            return "Cannot approve. Stock moved after the count for " + moved.size()
-                    + " line(s). The count was saved but not approved. Recount these lines, then approve again: "
-                    + String.join("; ", moved);
-        }
-        return "Cannot approve. Stock moved after the count for " + moved.size()
-                + " line(s). Nothing was changed. Recount these lines, then approve again: "
-                + String.join("; ", moved);
     }
 
     /**
