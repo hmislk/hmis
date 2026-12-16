@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -158,5 +159,35 @@ class OnlineBookingReportAgentHeaderTest {
         controller.generateOnlineSessionBookingsReport();
         assertEquals("All agents", controller.getSelectedOnlineBookingAgentNamesText());
         assertEquals("All agents", controller.getOnlineBookingCountReport().getSearchCriteria().get("Agents"));
+    }
+
+    @Test
+    @DisplayName("Excludes whitespace-only agent names and falls back to 'All agents' when no non-blank names remain (#26941)")
+    void selectedAgentsHeader_whitespaceOnlyAndMixedNames_handlesBlankNamesCleanly() throws Exception {
+        Institution blankAgent = new Institution();
+        blankAgent.setId(30L);
+        blankAgent.setName("   ");
+
+        stubRows.add(sampleRow("eChannelling"));
+        controller.setSelectedOnlineBookingAgents(Collections.singletonList(blankAgent));
+        controller.generateOnlineSessionBookingsReport();
+
+        assertEquals("All agents", controller.getSelectedOnlineBookingAgentNamesText());
+        assertEquals("All agents", controller.getFiltersForOnlineBookingCountReports().get("Agents"));
+
+        Institution validAgent = new Institution();
+        validAgent.setId(40L);
+        validAgent.setName("eChannelling");
+
+        controller.setSelectedOnlineBookingAgents(Arrays.asList(blankAgent, validAgent));
+        controller.generateOnlineSessionBookingsReport();
+
+        assertEquals("eChannelling", controller.getSelectedOnlineBookingAgentNamesText());
+        assertEquals("eChannelling", controller.getFiltersForOnlineBookingCountReports().get("Agents"));
+
+        String pdfText = extractPdfText(controller.getOnlineBookingCountReport().createPdfBytes());
+        assertTrue(pdfText.contains("eChannelling"));
+        assertFalse(pdfText.contains(", eChannelling"),
+                "Blank agent name must not introduce a leading comma separator in PDF output");
     }
 }

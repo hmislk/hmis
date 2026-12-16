@@ -146,8 +146,8 @@ public class ChannelReportTemplateController implements Serializable {
         }
         List<String> names = new ArrayList<>();
         for (Institution a : selectedOnlineBookingAgents) {
-            if (a != null && a.getName() != null && !a.getName().isEmpty()) {
-                names.add(a.getName());
+            if (a != null && a.getName() != null && !a.getName().isBlank()) {
+                names.add(a.getName().trim());
             }
         }
         return names.isEmpty() ? ALL_ONLINE_BOOKING_AGENTS_LABEL : String.join(", ", names);
