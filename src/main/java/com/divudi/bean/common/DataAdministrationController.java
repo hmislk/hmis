@@ -49,6 +49,8 @@ import com.divudi.core.facade.PharmaceuticalItemCategoryFacade;
 import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.entity.WebUser;
+import com.divudi.service.pharmacy.PharmacyBfdBackfillService;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.core.entity.cashTransaction.CashBook;
 import com.divudi.core.entity.cashTransaction.CashBookEntry;
@@ -232,6 +234,8 @@ public class DataAdministrationController implements Serializable {
     com.divudi.service.CacheAdminService cacheAdminService;
     @Inject
     com.divudi.service.pharmacy.PharmacyCostingService pharmacyCostingService;
+    @EJB
+    com.divudi.service.pharmacy.PharmacyBfdBackfillService pharmacyBfdBackfillService;
 
     @EJB
     ItemFacade itemFacade;
@@ -1506,6 +1510,148 @@ public class DataAdministrationController implements Serializable {
         }
 
         executionFeedback = out.toString();
+    }
+
+    /**
+     * Reconstructs missing or zeroed BillFinanceDetails for pharmacy adjustment bills,
+     * so F15's Adjustment Transactions section - which reads BillFinanceDetails rather
+     * than bill.netTotal (#18774 / #17598 / #18767) - stops showing 0.00 for real stock
+     * and price movements.
+     *
+     * <p>The derivation lives in {@link com.divudi.service.pharmacy.PharmacyBfdBackfillService},
+     * shared with {@code POST /api/pharmacy/backfill_bfd} and the adjustment API's own
+     * backfill endpoint. It used to be duplicated here with a different candidate filter
+     * and a different rate fallback, so the button and the API produced different numbers
+     * for the same bills. Issue #23411, originally #22580.</p>
+     *
+     * <p>Preview first: {@link #previewBackfillBfdForStockAdjustmentBills()} and
+     * {@link #previewBackfillBfdForRetailRateAdjustmentBills()} run the identical
+     * computation without persisting anything.</p>
+     */
+    public void backfillBfdForStockAdjustmentBills() {
+        runBfdBackfill(Arrays.asList(BillTypeAtomic.PHARMACY_STOCK_ADJUSTMENT.name()),
+                "Stock Adjustment", true);
+    }
+
+    /** Dry run of {@link #backfillBfdForStockAdjustmentBills()} - computes, persists nothing. */
+    public void previewBackfillBfdForStockAdjustmentBills() {
+        runBfdBackfill(Arrays.asList(BillTypeAtomic.PHARMACY_STOCK_ADJUSTMENT.name()),
+                "Stock Adjustment", false);
+    }
+
+    /**
+     * Backfill for PHARMACY_RETAIL_RATE_ADJUSTMENT bills - the price-change counterpart
+     * of the stock-quantity backfill above. Until #23411 this was reachable only through
+     * an API call, so an admin had no way to repair these bills from the website.
+     */
+    public void backfillBfdForRetailRateAdjustmentBills() {
+        runBfdBackfill(Arrays.asList(BillTypeAtomic.PHARMACY_RETAIL_RATE_ADJUSTMENT.name()),
+                "Retail Rate Adjustment", true);
+    }
+
+    /** Dry run of {@link #backfillBfdForRetailRateAdjustmentBills()}. */
+    public void previewBackfillBfdForRetailRateAdjustmentBills() {
+        runBfdBackfill(Arrays.asList(BillTypeAtomic.PHARMACY_RETAIL_RATE_ADJUSTMENT.name()),
+                "Retail Rate Adjustment", false);
+    }
+
+    private void runBfdBackfill(List<String> billTypeAtomicNames, String label, boolean apply) {
+        executionFeedback = "";
+        StringBuilder out = new StringBuilder();
+
+        if (fromDate == null || toDate == null) {
+            executionFeedback = "Select both a From and a To date before running the backfill.";
+            return;
+        }
+
+        try {
+            WebUser user = sessionController.getLoggedUser();
+            PharmacyBfdBackfillService.BackfillReport report =
+                    pharmacyBfdBackfillService.backfillAdjustmentBfds(
+                            billTypeAtomicNames,
+                            null,
+                            fromDate,
+                            toDate,
+                            apply,
+                            label + " BFD backfill from the Admin Backfill page",
+                            user == null ? "Unknown" : user.getName(),
+                            user);
+
+            out.append(apply ? "=== " : "=== DRY RUN - nothing was saved - ")
+                    .append(label).append(" BFD Backfill ===\n");
+            out.append("Candidates in range: ").append(report.getCandidatesFound()).append("\n");
+            out.append(apply ? "Corrected:     " : "Would correct: ")
+                    .append(apply ? report.getBackfilled() : report.getWouldUpdate()).append("\n");
+            out.append("Skipped:       ").append(report.getSkipped()).append(" (nothing to correct)\n");
+            out.append("Unresolved:    ").append(report.getUnresolved())
+                    .append(" (stored values could not be interpreted - left untouched)\n");
+            out.append("Errors:        ").append(report.getErrors()).append("\n");
+            out.append("Net value ").append(apply ? "added to" : "that would be added to")
+                    .append(" F15: ")
+                    .append(report.getTotalNetChange().setScale(2, java.math.RoundingMode.HALF_UP))
+                    .append("\n");
+
+            appendBackfillDetail(out, report, apply);
+
+        } catch (Exception e) {
+            out.append("Error: ").append(getExceptionMessage(e));
+            JsfUtil.addErrorMessage("Error during " + label + " BFD backfill: " + getExceptionMessage(e));
+            e.printStackTrace();
+        }
+
+        executionFeedback = out.toString();
+    }
+
+    /**
+     * Per-bill breakdown. A dry run lists every bill it would touch so the figures can be
+     * checked before they are written; an applied run lists only what did not go through,
+     * since that is what still needs a human.
+     */
+    private void appendBackfillDetail(StringBuilder out,
+            PharmacyBfdBackfillService.BackfillReport report, boolean apply) {
+
+        List<PharmacyBfdBackfillService.BillBackfillResult> interesting = new ArrayList<>();
+        for (PharmacyBfdBackfillService.BillBackfillResult r : report.getResults()) {
+            boolean needsAttention = r.getStatus() == PharmacyBfdBackfillService.BackfillStatus.UNRESOLVED
+                    || r.getStatus() == PharmacyBfdBackfillService.BackfillStatus.ERROR;
+            if (needsAttention
+                    || (!apply && r.getStatus() == PharmacyBfdBackfillService.BackfillStatus.WOULD_UPDATE)) {
+                interesting.add(r);
+            }
+        }
+        if (interesting.isEmpty()) {
+            return;
+        }
+
+        SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+        out.append("\nBill No           | Date             | Status       | Reading  | Net value\n");
+        out.append("------------------|------------------|--------------|----------|-------------\n");
+        for (PharmacyBfdBackfillService.BillBackfillResult r : interesting) {
+            out.append(padRight(r.getDeptId(), 17)).append(" | ")
+                    .append(padRight(r.getBillDate() == null ? "" : df.format(r.getBillDate()), 16)).append(" | ")
+                    .append(padRight(String.valueOf(r.getStatus()), 12)).append(" | ")
+                    .append(padRight(r.getSemantics() == null ? "-" : r.getSemantics().name(), 8)).append(" | ")
+                    .append(r.getComputedNetTotal() == null
+                            ? "-"
+                            : r.getComputedNetTotal().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
+                    .append("\n");
+            if (r.getNote() != null
+                    && r.getStatus() != PharmacyBfdBackfillService.BackfillStatus.WOULD_UPDATE) {
+                out.append("    ").append(r.getNote()).append("\n");
+            }
+        }
+    }
+
+    private String padRight(String value, int width) {
+        String v = (value == null) ? "" : value;
+        if (v.length() >= width) {
+            return v.substring(0, width);
+        }
+        StringBuilder sb = new StringBuilder(v);
+        while (sb.length() < width) {
+            sb.append(' ');
+        }
+        return sb.toString();
     }
 
     private boolean isFinanceValueNegative(BillTypeAtomic bta) {
