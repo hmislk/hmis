@@ -13,6 +13,108 @@
         <ui:composition template="/resources/template/template.xhtml" >
 
             <ui:define name="content" rendered="#{webUserController.hasPrivilege('LabDataentry') eq true or webUserController.hasPrivilege('LabPrinting') eq true}" >
+                <!-- This page is only for tests marked "bypass sample workflow" (#26783).
+                     A session report of any other test (after a refresh, Back or another tab) is not shown here. -->
+                <ui:fragment rendered="#{not patientReportController.currentReportBypassSampleWorkflow}">
+                    <div class="row justify-content-center mt-4">
+                        <div class="col-12 col-md-10 col-lg-7">
+                            <p:panel id="pnlNotBypassReport" styleClass="shadow-sm border-0">
+                                <f:facet name="header">
+                                    <div class="d-flex align-items-center justify-content-between w-100">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="fa-solid fa-triangle-exclamation text-warning"></i>
+                                            <h:outputText value="Wrong Report Page" styleClass="fw-bold" />
+                                        </div>
+                                        <h:outputText value="Normal Test" styleClass="badge bg-secondary"
+                                                      rendered="#{patientReportController.currentPatientReport ne null}" />
+                                    </div>
+                                </f:facet>
+
+                                <!-- Message -->
+                                <div class="d-flex align-items-start gap-3 p-3 mb-3 rounded border-start border-4 border-warning bg-warning-subtle">
+                                    <i class="fa-solid fa-file-circle-exclamation fa-2x text-warning mt-1"></i>
+                                    <div>
+                                        <h:outputText value="This test does not use this page." styleClass="fw-bold fs-6 d-block mb-1" />
+                                        <h:outputText value="This page is only for tests that skip the sample process, such as glucometer tests. You cannot enter, approve or print this report here." styleClass="d-block" />
+                                    </div>
+                                </div>
+
+                                <!-- Report details -->
+                                <h:panelGroup layout="block" styleClass="border rounded mb-3"
+                                              rendered="#{patientReportController.currentPatientReport ne null}">
+                                    <div class="px-3 py-2 border-bottom bg-light d-flex align-items-center gap-2">
+                                        <i class="fa-solid fa-file-medical text-secondary"></i>
+                                        <h:outputText value="Report in this session" styleClass="fw-bold" />
+                                    </div>
+                                    <div class="row g-0 p-3">
+                                        <div class="col-12 col-sm-6 mb-2">
+                                            <h:outputText value="Patient" styleClass="d-block small text-muted" />
+                                            <h:outputText value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.patient.person.nameWithTitle}" styleClass="fw-bold" />
+                                        </div>
+                                        <div class="col-12 col-sm-6 mb-2">
+                                            <h:outputText value="Bill No" styleClass="d-block small text-muted" />
+                                            <h:outputText value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.deptId}" styleClass="fw-bold" />
+                                        </div>
+                                        <div class="col-12 col-sm-6 mb-2">
+                                            <h:outputText value="Test" styleClass="d-block small text-muted" />
+                                            <h:outputText value="#{patientReportController.currentPatientReport.patientInvestigation.investigation.name}" styleClass="fw-bold" />
+                                        </div>
+                                        <div class="col-12 col-sm-6 mb-2">
+                                            <h:outputText value="Report Status" styleClass="d-block small text-muted" />
+                                            <h:outputText value="Approved" styleClass="badge bg-success"
+                                                          rendered="#{patientReportController.currentPatientReport.approved eq true}" />
+                                            <h:outputText value="Results Entered" styleClass="badge bg-info text-dark"
+                                                          rendered="#{patientReportController.currentPatientReport.approved ne true and patientReportController.currentPatientReport.dataEntered eq true}" />
+                                            <h:outputText value="Pending" styleClass="badge bg-warning text-dark"
+                                                          rendered="#{patientReportController.currentPatientReport.approved ne true and patientReportController.currentPatientReport.dataEntered ne true}" />
+                                        </div>
+                                    </div>
+                                </h:panelGroup>
+
+                                <!-- What to do -->
+                                <h:panelGroup layout="block" styleClass="mb-3"
+                                              rendered="#{patientReportController.currentPatientReport ne null}">
+                                    <h:outputText value="What to do" styleClass="fw-bold d-block mb-2" />
+                                    <ol class="mb-0 ps-3">
+                                        <li>Check that the patient and the test above are the ones you want.</li>
+                                        <li>Click <strong>Open Report</strong> to open it on the Patient Report page.</li>
+                                        <li>If you wanted a glucometer report, go to <strong>Report Management</strong> and open it again.</li>
+                                    </ol>
+                                </h:panelGroup>
+
+                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-2 p-3 mb-3 rounded border bg-light text-muted"
+                                              rendered="#{patientReportController.currentPatientReport eq null}">
+                                    <i class="fa-solid fa-circle-info"></i>
+                                    <h:outputText value="No report is open. Go to Report Management and open the report again." />
+                                </h:panelGroup>
+
+                                <!-- Actions -->
+                                <h:form id="frmNotBypassReport">
+                                    <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                        <p:commandButton
+                                            id="btnReportManagement"
+                                            value="Report Management"
+                                            icon="fa-solid fa-magnifying-glass"
+                                            ajax="false"
+                                            action="#{searchController.navigateToLabReportSearch}"
+                                            title="Search lab reports"
+                                            rendered="#{webUserController.hasPrivilege('LabReportSearch')}"
+                                            styleClass="ui-button-secondary ui-button-outlined" />
+                                        <p:button
+                                            id="btnOpenNormalReport"
+                                            value="Open Report"
+                                            icon="fa-solid fa-file-medical"
+                                            outcome="/lab/patient_report"
+                                            title="Open this report on the Patient Report page"
+                                            rendered="#{patientReportController.currentPatientReport ne null}"
+                                            styleClass="ui-button-info" />
+                                    </div>
+                                </h:form>
+                            </p:panel>
+                        </div>
+                    </div>
+                </ui:fragment>
+                <ui:fragment rendered="#{patientReportController.currentReportBypassSampleWorkflow}">
                 <h:form>
                     <!-- Stale-tab guard: posts the id of the report this page shows (#26433) -->
                     <f:phaseListener type="com.divudi.bean.lab.PatientReportPageGuard"/>
@@ -1075,6 +1177,7 @@
                         </h:panelGrid>
                     </h:form>
                 </p:dialog>
+                </ui:fragment>
 
 
             </ui:define>
