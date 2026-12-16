@@ -10,6 +10,7 @@ package com.divudi.bean.common;
 
 import com.divudi.bean.cashTransaction.DrawerController;
 import com.divudi.bean.hr.StaffController;
+import com.divudi.core.data.AgencyDepartments;
 import com.divudi.core.data.Dashboard;
 import com.divudi.core.data.Privileges;
 import com.divudi.core.entity.Department;
@@ -94,6 +95,8 @@ public class WebUserController implements Serializable {
     private UserPaymentSchemeController userPaymentSchemeController;
     @Inject
     private UserDepartmentController userDepartmentController;
+    @Inject
+    private DepartmentController departmentController;
     @Inject
     private StaffController staffController;
     @Inject
@@ -778,6 +781,12 @@ public class WebUserController implements Serializable {
             getCurrent().setSite(sessionController.getLoggedSite());
         }
 
+        if (!createOnlyUserForExsistingUser && AgencyDepartments.appliesTo(getInstitution())
+                && !assignAgencyDepartment(getInstitution())) {
+            JsfUtil.addErrorMessage("Select Department");
+            return "";
+        }
+
         getPersonFacade().create(getCurrent().getWebUserPerson());
         if (createOnlyUserForExsistingUser) {
             getCurrent().getWebUserPerson().setName(getStaff().getPerson().getName());
@@ -864,6 +873,31 @@ public class WebUserController implements Serializable {
         recreateModel();
         selectText = "";
         return navigateToListUsers();
+    }
+
+    /**
+     * Sets the department of a new agency user, creating the agency's
+     * department if it has none (issue #26964).
+     *
+     * @return false when the administrator has to choose a department
+     */
+    private boolean assignAgencyDepartment(Institution agency) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("ins", agency);
+        List<Department> existing = getDepartmentFacade().findByJpql(
+                "select d from Department d where d.retired=false and d.institution=:ins "
+                + "and TYPE(d) <> Route order by d.id", params);
+        Department chosen = AgencyDepartments.choose(agency, getDepartment(), existing);
+        if (chosen == null) {
+            if (!existing.isEmpty()) {
+                return false;
+            }
+            chosen = AgencyDepartments.newFor(agency, sessionController.getLoggedUser());
+            getDepartmentFacade().create(chosen);
+            departmentController.refreshData();
+        }
+        department = chosen;
+        return true;
     }
 
     public void onlyAddStaffListner() {
