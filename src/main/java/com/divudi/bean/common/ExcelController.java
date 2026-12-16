@@ -1860,7 +1860,7 @@ public class ExcelController {
                 // Bill Type, only for sections that mix bill types
                 if (showBillType) {
                     if (row.getBill() != null && row.getBill().getBillTypeAtomic() != null) {
-                        excelRow.createCell(colIndex++).setCellValue(row.getBill().getBillTypeAtomic().toString());
+                        excelRow.createCell(colIndex++).setCellValue(row.getBill().getBillTypeAtomic().getLabel());
                     } else {
                         excelRow.createCell(colIndex++).setCellValue("");
                     }

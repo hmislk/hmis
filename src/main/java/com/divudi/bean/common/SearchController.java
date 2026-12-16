@@ -20313,8 +20313,9 @@ public class SearchController implements Serializable {
 
     /**
      * Sets the doctor on each row of a channel doctor payment bundle. The
-     * doctor is the bill's staff. A per-session payment bill can have no
-     * staff, so then the staff of the fee that the bill paid is used.
+     * doctor is the bill's staff, else the bill's toStaff. A per-session
+     * payment bill can have neither, so then the staff of the fee that the
+     * bill paid is used. The Cashier Detail report uses the same rule.
      */
     private void fillDoctorOfChannelDoctorPaymentRows(ReportTemplateRowBundle doctorPaymentBundle) {
         if (doctorPaymentBundle == null || doctorPaymentBundle.getReportTemplateRows() == null) {
@@ -20327,6 +20328,8 @@ public class SearchController implements Serializable {
             }
             if (row.getBill().getStaff() != null) {
                 row.setStaff(row.getBill().getStaff());
+            } else if (row.getBill().getToStaff() != null) {
+                row.setStaff(row.getBill().getToStaff());
             } else {
                 billIdsWithoutStaff.add(row.getBill().getId());
             }
