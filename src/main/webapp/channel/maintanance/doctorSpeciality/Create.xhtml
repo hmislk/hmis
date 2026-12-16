@@ -20,7 +20,7 @@
                         <p:inputText id="description" value="#{doctorSpecialityController.selected.description}" title="#{bundle.CreateDoctorSpecialityTitle_description}" />
                     </p:panelGrid>
                     <p:commandButton actionListener="#{doctorSpecialityController.updateSelected()}" value="Save" update="display,:DoctorSpecialityListForm:datalist" oncomplete="handleSubmit(args,'DoctorSpecialityCreateDialog');"/>
-                    <p:commandButton value="Cancel" onclick="DoctorSpecialityCreateDialog.hide()"/>
+                    <p:commandButton value="Cancel" type="button" onclick="PF('DoctorSpecialityCreateDialog').hide()"/>
                 </h:panelGroup>
             </h:form>
         </p:dialog>

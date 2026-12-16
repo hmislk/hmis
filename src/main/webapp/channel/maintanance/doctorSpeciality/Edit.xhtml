@@ -25,7 +25,7 @@
                     
                     </p:panelGrid>
                     <p:commandButton actionListener="#{doctorSpecialityController.updateSelected()}" value="Save" update="display,:DoctorSpecialityListForm:datalist" oncomplete="handleSubmit(args, 'DoctorSpecialityEditDialog');"/>
-                    <p:commandButton value="Cancel" onclick="DoctorSpecialityEditDialog.hide()"/>
+                    <p:commandButton value="Cancel" type="button" onclick="PF('DoctorSpecialityEditDialog').hide()"/>
                 </h:panelGroup>
             </h:form>
         </p:dialog>

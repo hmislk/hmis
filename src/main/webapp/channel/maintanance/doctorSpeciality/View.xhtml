@@ -21,7 +21,7 @@
                         <h:outputText value="#{doctorSpecialityController.selected.description}" />
                     </h:panelGrid>
 
-                    <p:commandButton value="Close" onclick="DoctorSpecialityViewDialog.hide()"/>
+                    <p:commandButton value="Close" type="button" onclick="PF('DoctorSpecialityViewDialog').hide()"/>
                 </h:panelGroup>
             </h:form>
         </p:dialog>
