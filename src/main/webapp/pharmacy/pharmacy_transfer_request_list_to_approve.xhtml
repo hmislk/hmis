@@ -63,7 +63,7 @@
                                                    value="#{b.cancelledBill.creater.webUserPerson.name}"/>
                                 </h:panelGroup>
                             </p:column>
-                            <p:column headerText="Requested Value" class="text-end">
+                            <p:column rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" headerText="Requested Value" class="text-end">
                                 <h:outputLabel value="#{b.netTotal}">
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputLabel>
