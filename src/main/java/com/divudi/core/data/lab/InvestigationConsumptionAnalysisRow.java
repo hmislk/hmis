@@ -33,9 +33,10 @@ public class InvestigationConsumptionAnalysisRow implements Serializable {
     private Long blankCount;
 
     /**
-     * Reagent id to (usage type to quantity set for that type).
+     * Reagent id and unit ("id|unit") to (usage type to quantity set for that type).
+     * Two setups for the same reagent, type and unit add together.
      */
-    private final Map<Long, Map<InvestigationConsumptionUsageType, ReagentQuantity>> reagentQuantities
+    private final Map<String, Map<InvestigationConsumptionUsageType, ReagentQuantity>> reagentQuantities
             = new LinkedHashMap<>();
 
     public InvestigationConsumptionAnalysisRow() {
@@ -50,10 +51,17 @@ public class InvestigationConsumptionAnalysisRow implements Serializable {
         if (type == null || quantity == null || quantity.getReagentId() == null) {
             return;
         }
+        String unit = quantity.getUnitName() == null ? "" : quantity.getUnitName().trim();
+        String key = quantity.getReagentId() + "|" + unit;
         Map<InvestigationConsumptionUsageType, ReagentQuantity> byType = reagentQuantities
-                .computeIfAbsent(quantity.getReagentId(), k -> new EnumMap<>(InvestigationConsumptionUsageType.class));
-        if (!byType.containsKey(type)) {
-            byType.put(type, quantity);
+                .computeIfAbsent(key, k -> new EnumMap<>(InvestigationConsumptionUsageType.class));
+        ReagentQuantity existing = byType.get(type);
+        if (existing == null) {
+            byType.put(type, new ReagentQuantity(quantity.getReagentId(), quantity.getReagentName(),
+                    quantity.getUnitName(), quantity.getQuantity()));
+        } else if (quantity.getQuantity() != null) {
+            existing.setQuantity(existing.getQuantity() == null ? quantity.getQuantity()
+                    : existing.getQuantity() + quantity.getQuantity());
         }
     }
 
