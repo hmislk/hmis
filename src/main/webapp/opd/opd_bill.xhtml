@@ -19,7 +19,7 @@
                 <h:form id="form" rendered="#{webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier')}" >
 
                     <p:growl id="msg"  />
-                    <p:messages id="messages" showDetail="true" closable="true" redisplay="true" >
+                    <p:messages id="messages" showDetail="false" closable="true" redisplay="true" >
                         <p:autoUpdate />
                     </p:messages>
                     <p:panel class="m-0 p-0" >

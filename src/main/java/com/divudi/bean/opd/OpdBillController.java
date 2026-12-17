@@ -4015,11 +4015,11 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (!sessionController.getDepartmentPreference().isOpdSettleWithoutCashTendered()) {
             if (getPaymentMethod() == PaymentMethod.Cash) {
                 if (getStrTenderedValue() == null) {
-                    JsfUtil.addErrorMessage("Please Enter Tenderd Amount");
+                    JsfUtil.addErrorMessage("Please Enter Tendered Amount");
                     return true;
                 }
                 if (cashPaid < (vat + netTotal)) {
-                    JsfUtil.addErrorMessage("Please Enter Correct Tenderd Amount");
+                    JsfUtil.addErrorMessage("Please Enter Correct Tendered Amount");
                     return true;
                 }
             }
