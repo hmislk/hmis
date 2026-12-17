@@ -1063,8 +1063,13 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
-        if (!selectedSessionInstance.getStartingTime().equals(selectedSessionInstance.getOriginatingSession().getStartingTime()) || !selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getOriginatingSession().getEndingTime())) {
-            sendSmsChannelSessionTImeChangeNotification();
+        // Start time before this edit, read from the stored row
+        Date oldStartingTime = null;
+        if (selectedSessionInstance.getId() != null) {
+            SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+            if (stored != null) {
+                oldStartingTime = stored.getStartingTime();
+            }
         }
 
         selectedSessionInstance.setEditedAt(new Date());
@@ -1081,6 +1086,23 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         JsfUtil.addSuccessMessage("Updated");
+
+        // Tell the patients only after a successful save, and only when this save changed the start time
+        if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
+            try {
+                sendSmsChannelSessionTImeChangeNotification();
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session instance is saved, but the SMS to the patients failed.");
+            }
+        }
+    }
+
+    // A stored time can be a java.sql.Timestamp, which is not equal to a Date in Date.equals, so compare the instants.
+    private static boolean sameInstant(Date a, Date b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.getTime() == b.getTime();
     }
 
     public String navigateToEditSessionInstance() {
