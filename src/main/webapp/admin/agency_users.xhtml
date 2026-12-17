@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html">
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+                <!-- Issue #26714: read-only list of the users of an agency that the admin picks -->
+                <h:panelGroup rendered="#{!agencyUserController.adminAllowed}">
+                    <p:outputLabel value="YOU ARE NOT AUTHORIZED." />
+                </h:panelGroup>
+
+                <h:panelGroup rendered="#{agencyUserController.adminAllowed}">
+                    <h:form id="frmAdminAgencyUsers">
+                        <p:panel class="m-2">
+                            <f:facet name="header">
+                                <div class="d-flex align-items-center justify-content-between w-100">
+                                    <div class="d-flex align-items-center">
+                                        <p:commandButton value="Home" icon="fa fa-home" ajax="false"
+                                                         action="/index?faces-redirect=true"
+                                                         title="Go to the home page"
+                                                         class="ui-button-info ui-button-outlined" />
+                                    </div>
+                                    <h:outputText value="Agency Users" class="font-weight-bold" />
+                                    <div class="d-flex align-items-center">
+                                        <p:commandButton id="btnList" value="List Users" icon="fa fa-search"
+                                                         action="#{agencyUserController.listForSelectedInstitution}"
+                                                         process="@form" update="@form :growl"
+                                                         title="List the users of the selected agency"
+                                                         class="ui-button-success mx-1" />
+                                        <p:commandButton value="Excel" icon="fa fa-file-excel" ajax="false"
+                                                         title="Download this list as an Excel file"
+                                                         class="ui-button-success">
+                                            <p:dataExporter target="tblAdminAgencyUsers" type="xlsx" fileName="agency_users" />
+                                        </p:commandButton>
+                                    </div>
+                                </div>
+                            </f:facet>
+
+                            <p:panelGrid columns="2" layout="tabular" class="w-100">
+                                <p:outputLabel for="selAgency" value="Agency" />
+                                <p:selectOneMenu id="selAgency" value="#{agencyUserController.selectedInstitutionId}"
+                                                 filter="true" filterMatchMode="contains">
+                                    <f:selectItem itemLabel="Select an agency" noSelectionOption="true" />
+                                    <f:selectItems value="#{agencyUserController.agencyInstitutions}" var="a"
+                                                   itemLabel="#{a.name}" itemValue="#{a.id}" />
+                                </p:selectOneMenu>
+                            </p:panelGrid>
+                            <p:defaultCommand target="btnList" />
+
+                            <h:panelGroup rendered="#{agencyUserController.adminInstitutionName ne null}">
+                                <h:outputText value="Users of #{agencyUserController.adminInstitutionName}"
+                                              class="font-weight-bold d-block mt-2" />
+                            </h:panelGroup>
+
+                            <p:dataTable id="tblAdminAgencyUsers" value="#{agencyUserController.adminUsers}" var="u"
+                                         styleClass="p-datatable-sm mt-2" stickyHeader="true"
+                                         emptyMessage="Select an agency and click List Users.">
+                                <p:column headerText="User Name" sortBy="#{u.userName}">
+                                    <h:outputText value="#{u.userName}" />
+                                </p:column>
+                                <p:column headerText="Display Name" sortBy="#{u.displayName}">
+                                    <h:outputText value="#{u.displayName}" />
+                                </p:column>
+                                <p:column headerText="State" sortBy="#{u.stateLabel}" width="8em">
+                                    <h:outputText value="#{u.stateLabel}"
+                                                  class="#{u.active ? 'text-success' : 'text-danger'}" />
+                                </p:column>
+                                <p:column headerText="Last Login" sortBy="#{u.lastLoginAt}" width="14em">
+                                    <h:outputText value="#{u.lastLoginAt}" rendered="#{u.lastLoginAt ne null}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                    <h:outputText value="Never" rendered="#{u.lastLoginAt eq null}" />
+                                </p:column>
+                            </p:dataTable>
+                        </p:panel>
+                    </h:form>
+                </h:panelGroup>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>
