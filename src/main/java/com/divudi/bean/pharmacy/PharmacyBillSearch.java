@@ -6662,7 +6662,10 @@ public class PharmacyBillSearch implements Serializable {
             sql += " AND b.toDepartment.name LIKE :toDep";
             m.put("toDep", "%" + searchController.getSearchKeyword().getDepartment().trim() + "%");
         }
-        if (searchController.getSearchKeyword().getNetTotal() != null
+        // The search panel does not show the Net Total filter when the option hides
+        // request values, so a value left from another search is ignored.
+        if (!configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false)
+                && searchController.getSearchKeyword().getNetTotal() != null
                 && !searchController.getSearchKeyword().getNetTotal().trim().isEmpty()) {
             sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", searchController.getSearchKeyword().getNetTotal(), "Net Total", m);
         }
