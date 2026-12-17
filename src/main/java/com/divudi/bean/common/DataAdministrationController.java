@@ -5167,16 +5167,13 @@ public class DataAdministrationController implements Serializable {
      * Hardening, tracked under #26862. Refuses unless the session has a normally
      * logged-in user holding the Admin privilege.
      */
-    protected boolean requireAdmin() {
-        boolean loggedIn = sessionController != null
-                && sessionController.isLogged()
-                && sessionController.getLoggedUser() != null
-                && sessionController.getLoggedUser().getId() != null;
-        if (loggedIn && webUserController.hasPrivilege("Admin")) {
-            return true;
+    private boolean requireAdmin() {
+        // Hardening, tracked under #26862.
+        if (sessionController.getLoggedUser() == null || sessionController.getLoggedUser().getId() == null || !sessionController.isLogged() || !webUserController.hasPrivilege("Admin")) {
+            JsfUtil.addErrorMessage("Only an administrator can do this.");
+            return false;
         }
-        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
-        return false;
+        return true;
     }
 
     /**
