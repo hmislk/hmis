@@ -2022,6 +2022,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     oldStartingTime = stored.getStartingTime();
                 }
             }
+            // No stored start means the template start was in effect; compare effective starts, as the service and the SMS text do
+            if (oldStartingTime == null && selectedSessionInstance.getOriginatingSession() != null) {
+                oldStartingTime = selectedSessionInstance.getOriginatingSession().getStartingTime();
+            }
             selectedSessionInstance.setEditedAt(new Date());
             selectedSessionInstance.setEditer(sessionController.getLoggedUser());
             try {
