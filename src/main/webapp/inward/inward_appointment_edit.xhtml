@@ -43,6 +43,7 @@
                                     class="ui-button-danger" 
                                     disabled="#{appointmentController.currentAppointment.status eq 'CANCEL' or appointmentController.currentAppointment.status eq 'COMPLETE'}"
                                     action="#{appointmentController.cancelAppointment()}">
+                                    <f:param name="appointmentId" value="#{appointmentController.currentAppointment.id}" />
                                 </p:commandButton>
 
                                 <p:commandButton
@@ -53,7 +54,8 @@
                                     rendered="#{webUserController.hasPrivilege('InwardBilling') and appointmentController.currentBill.billTypeAtomic eq 'INWARD_APPOINTMENT_BILL' and !appointmentController.currentBill.cancelled and !appointmentController.currentBill.refunded}"
                                     class="ui-button-warning"
                                     title="Refund this appointment deposit to the patient"
-                                    action="#{appointmentRefundController.navigateToRefundFromAppointmentBill(appointmentController.currentBill.id)}">
+                                    action="#{appointmentController.navigateToRefundFromManageAppointment()}">
+                                    <f:param name="appointmentId" value="#{appointmentController.currentAppointment.id}" />
                                 </p:commandButton>
 
                                 <p:commandButton
@@ -81,6 +83,7 @@
                                     title="Save the changes to this appointment"
                                     style="min-width:120px"
                                     class="ui-button-success">
+                                    <f:param name="appointmentId" value="#{appointmentController.currentAppointment.id}" />
                                 </p:commandButton>
                             </div>
                         </div>
@@ -125,7 +128,9 @@
 
 
                                                         </p:selectBooleanButton>
-                                                        <p:commandButton id="btnDone" alt="Save Patient Details" class="ui-button-success" icon="fas fa-check" action="#{patientController.saveSelected(appointmentController.patient)}" rendered="#{appointmentController.patientDetailsEditable}" />
+                                                        <p:commandButton id="btnDone" alt="Save Patient Details" class="ui-button-success" icon="fas fa-check" action="#{appointmentController.saveManagedAppointmentPatient()}" update="msg" rendered="#{appointmentController.patientDetailsEditable}" >
+                                                            <f:param name="appointmentId" value="#{appointmentController.currentAppointment.id}" />
+                                                        </p:commandButton>
                                                     </h:panelGroup>
 
                                                 </h:panelGroup>
