@@ -4326,6 +4326,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         if (tmp.getStartingTime() != null && si.getEndingTime() != null
                 && !si.getEndingTime().after(tmp.getStartingTime())) {
             JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            restoreSessionRow(tmp, si.getMaxNo(), si.getStartingNo(), si.getStartingTime(), si.isRetired());
             return;
         }
         if (!changed) {
@@ -4339,6 +4340,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             }
             return;
         }
+        int savedMaxNo = si.getMaxNo();
+        int savedStartingNo = si.getStartingNo();
+        Date savedStartingTime = si.getStartingTime();
+        boolean savedRetired = si.isRetired();
         si.setMaxNo(tmp.getMaxNo());
         si.setStartingNo(tmp.getStartingNo());
         si.setStartingTime(tmp.getStartingTime());
@@ -4350,13 +4355,23 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
         } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
             JsfUtil.addErrorMessage(e.getMessage());
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
             return;
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
             return;
         }
         tmp.setEditedAt(si.getEditedAt());
         tmp.setEditer(si.getEditer());
+    }
+
+    // Puts the saved values back on the row shown in the table, so a refused edit is not displayed as if it was saved
+    private void restoreSessionRow(SessionInstance row, int maxNo, int startingNo, Date startingTime, boolean retired) {
+        row.setMaxNo(maxNo);
+        row.setStartingNo(startingNo);
+        row.setStartingTime(startingTime);
+        row.setRetired(retired);
     }
 
     public void listnerStaffListForRowSelect() {
