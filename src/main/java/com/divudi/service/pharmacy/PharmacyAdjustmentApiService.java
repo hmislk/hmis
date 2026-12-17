@@ -473,7 +473,11 @@ public class PharmacyAdjustmentApiService implements Serializable {
         BillItem billItem = new BillItem();
         billItem.setItem(stock.getItemBatch().getItem());
         billItem.setQty(stock.getStock());
-        billItem.setGrossValue(changeValue);
+        // Rate, and gross as an absolute with net carrying the sign — matching the UI
+        // page. This path previously left rate unset (persisting 0) and put the signed
+        // change in both gross and net. Issue #23411.
+        billItem.setRate(newRetailRate);
+        billItem.setGrossValue(Math.abs(changeValue));
         billItem.setNetValue(changeValue);
         billItem.setInwardChargeType(InwardChargeType.Medicine);
         billItem.setBill(bill);
@@ -487,10 +491,17 @@ public class PharmacyAdjustmentApiService implements Serializable {
         pharmaceuticalBillItem.setItemBatch(stock.getItemBatch());
         pharmaceuticalBillItem.setQty(stock.getStock());
         pharmaceuticalBillItem.setRetailRate(oldRetailRate);
-        pharmaceuticalBillItem.setLastPurchaseRate(newRetailRate); // Store new rate in this field
-        pharmaceuticalBillItem.setFreeQty((float) rateChange); // Store rate change in this field
-        pharmaceuticalBillItem.setBeforeAdjustmentValue(stock.getStock() * oldRetailRate);
-        pharmaceuticalBillItem.setAfterAdjustmentValue(stock.getStock() * newRetailRate);
+        pharmaceuticalBillItem.setLastPurchaseRate(newRetailRate);
+        pharmaceuticalBillItem.setFreeQty((float) rateChange);
+        // beforeAdjustmentValue/afterAdjustmentValue hold the UNIT RATES, matching the UI
+        // page (PharmacyAdjustmentController.saveRsrAdjustmentBillItems). This service used
+        // to store the extended value (stockQty * rate) here instead, which made the same
+        // two columns mean different things depending on which path wrote the bill and left
+        // every backfill tool unable to value a mixed population correctly. The extended
+        // before/after totals still go on the BillFinanceDetails below, where that is the
+        // documented meaning. Issue #23411.
+        pharmaceuticalBillItem.setBeforeAdjustmentValue(oldRetailRate);
+        pharmaceuticalBillItem.setAfterAdjustmentValue(newRetailRate);
 
         billItem.setPharmaceuticalBillItem(pharmaceuticalBillItem);
         pharmaceuticalBillItem.setBillItem(billItem);
@@ -532,7 +543,11 @@ public class PharmacyAdjustmentApiService implements Serializable {
         BillItem billItem = new BillItem();
         billItem.setItem(stock.getItemBatch().getItem());
         billItem.setQty(stock.getStock());
-        billItem.setGrossValue(changeValue);
+        // Rate, and gross as an absolute with net carrying the sign — matching the UI page
+        // and the retail-rate path. This left rate unset (persisting 0) and put the signed
+        // change in both gross and net. Issue #23411.
+        billItem.setRate(newPurchaseRate);
+        billItem.setGrossValue(Math.abs(changeValue));
         billItem.setNetValue(changeValue);
         billItem.setInwardChargeType(InwardChargeType.Medicine);
         billItem.setBill(bill);
@@ -546,10 +561,11 @@ public class PharmacyAdjustmentApiService implements Serializable {
         pharmaceuticalBillItem.setItemBatch(stock.getItemBatch());
         pharmaceuticalBillItem.setQty(stock.getStock());
         pharmaceuticalBillItem.setPurchaseRate(oldPurchaseRate);
-        pharmaceuticalBillItem.setLastPurchaseRate(newPurchaseRate); // Store new rate
-        pharmaceuticalBillItem.setFreeQty((float) rateChange); // Store rate change
-        pharmaceuticalBillItem.setBeforeAdjustmentValue(stock.getStock() * oldPurchaseRate);
-        pharmaceuticalBillItem.setAfterAdjustmentValue(stock.getStock() * newPurchaseRate);
+        pharmaceuticalBillItem.setLastPurchaseRate(newPurchaseRate);
+        pharmaceuticalBillItem.setFreeQty((float) rateChange);
+        // Unit rates, matching the UI page and the retail-rate path above. See #23411.
+        pharmaceuticalBillItem.setBeforeAdjustmentValue(oldPurchaseRate);
+        pharmaceuticalBillItem.setAfterAdjustmentValue(newPurchaseRate);
 
         billItem.setPharmaceuticalBillItem(pharmaceuticalBillItem);
         pharmaceuticalBillItem.setBillItem(billItem);

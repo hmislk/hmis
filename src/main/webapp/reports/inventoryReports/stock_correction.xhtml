@@ -269,12 +269,14 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="Old Rate (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.beforeAdjustment}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.beforeAdjustment}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                             </p:column>
                             <p:column headerText="Old Value (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.preciseOldValue}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.preciseOldValue}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
@@ -284,12 +286,14 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="New Rate (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.afterAdjustment }" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.afterAdjustment }" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                             </p:column>
                             <p:column headerText="New Value (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.afterAdjustment * item.quantity}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.preciseNewValue}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
@@ -299,7 +303,8 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="Variance">
-                                <h:outputText value="#{(item.afterAdjustment  - item.beforeAdjustment) * item.quantity}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{(item.afterAdjustment  - item.beforeAdjustment) * item.quantity}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
