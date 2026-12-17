@@ -4327,10 +4327,18 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         si.setMaxNo(tmp.getMaxNo());
         si.setStartingNo(tmp.getStartingNo());
         si.setStartingTime(tmp.getStartingTime());
+        if (si.getStartingTime() != null) {
+            si.setSessionTime(si.getStartingTime());
+        }
         si.setRetired(tmp.isRetired());
         si.setEditedAt(new Date());
         si.setEditer(getSessionController().getLoggedUser());
         sessionInstanceFacade.edit(si);
+        try {
+            getBillSessionFacade().updateSessionTimeOfActiveBookings(si);
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session is saved, but the time of its bookings could not be updated. Please save again.");
+        }
         tmp.setEditedAt(si.getEditedAt());
         tmp.setEditer(si.getEditer());
     }
