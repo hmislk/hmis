@@ -18,7 +18,10 @@
 
                     <p:panel>
                         <f:facet name="header">
-                            <h:outputLabel value="Archive Expired Zero-Stock ItemBatch Records" />
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-archive" />
+                                <h:outputText value="Archive Expired Zero-Stock ItemBatch Records" />
+                            </div>
                         </f:facet>
 
                         <p:messages id="messages" showDetail="true" closable="true" />
@@ -47,17 +50,19 @@
                                     </p:panelGrid>
 
                                     <f:facet name="footer">
-                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
-                                                         class="ui-button-info m-1"
-                                                         action="#{itemBatchArchivalController.preview}"
-                                                         update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.tracker.running}" />
-                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
-                                                         class="ui-button-success m-1"
-                                                         action="#{itemBatchArchivalController.run}"
-                                                         update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.statusPollActive}"
-                                                         onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
+                                                             class="ui-button-secondary"
+                                                             action="#{itemBatchArchivalController.preview}"
+                                                             update="archiveForm"
+                                                             disabled="#{itemBatchArchivalController.tracker.running}" />
+                                            <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
+                                                             class="ui-button-success" style="min-width:120px"
+                                                             action="#{itemBatchArchivalController.run}"
+                                                             update="archiveForm"
+                                                             disabled="#{itemBatchArchivalController.statusPollActive}"
+                                                             onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                        </div>
                                     </f:facet>
                                 </p:panel>
 
