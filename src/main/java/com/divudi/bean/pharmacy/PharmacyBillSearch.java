@@ -263,6 +263,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
             return null;
         }
+        resetCancelPageState();
         return "/inward/pharmacy_cancel_bill_retail_bht?faces-redirect=true";
     }
 
@@ -389,6 +390,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
+        resetCancelPageState();
         paymentMethod = bill.getPaymentMethod();
         return "/pharmacy/pharmacy_cancel_bill_retail?faces-redirect=true";
     }
@@ -597,6 +599,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = billService.reloadBill(bill);
+        resetCancelPageState();
         return "/pharmacy/pharmacy_reprint_bill_sale?faces-redirect=true";
     }
     
@@ -1165,7 +1168,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
         }
-
+        resetCancelPageState();
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
 
@@ -2149,6 +2152,18 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    /**
+     * Clears the per-page state that a cancel page reads, so a page opened
+     * after an earlier cancel starts in edit mode and not as a print preview
+     * (#27030). This bean is session scoped. Does not clear the selected bill
+     * or the bill id: the page needs them, and the cancelled bill that the
+     * print preview shows comes from the selected bill.
+     */
+    private void resetCancelPageState() {
+        printPreview = false;
+        comment = null;
     }
 
     public void recreateModel() {
