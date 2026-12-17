@@ -125,7 +125,7 @@
                             <div class="row" >
                                 <div class="col-7" >
                                     <h:panelGroup id="groupFilteredSessions" >
-                                        <p:dataTable
+                                        <p:dataTable styleClass="p-datatable-sm"
                                             id="tblSessions"
                                             widgetVar="tblSessions"
                                             value="#{bookingControllerViewScope.sessionInstancesFiltered}"
@@ -427,7 +427,7 @@
                                                 </p:row>
 
                                                 <h:panelGroup id="lstAddedItems" >
-                                                    <p:dataTable
+                                                    <p:dataTable styleClass="p-datatable-sm"
                                                         class="w-100"
                                                         value="#{bookingControllerViewScope.itemsAddedToBooking}" var="item" rendered="#{not empty bookingControllerViewScope.itemsAddedToBooking}" >
                                                         <p:column headerText="Item">
@@ -723,7 +723,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScope.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -1055,7 +1055,7 @@
                                                 </h:panelGroup>
                                             </p:panelGrid>
 
-                                            <p:dataTable value="#{bookingControllerViewScope.selectedItemFeesWithouZeros}" var="i" >
+                                            <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScope.selectedItemFeesWithouZeros}" var="i" >
                                                 <p:column headerText="Name">
                                                     <h:outputLabel value="#{i.item.name}"/> 
                                                     <h:outputLabel class="mr-4" value="("/> 

@@ -123,7 +123,7 @@
                             <div class="row" >
                                 <div class="col-7" >
                                     <h:panelGroup id="groupFilteredSessions" >
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             value="#{bookingControllerViewScopeMonth.sessionInstancesFiltered}"
                                             var="s"
                                             selectionMode="single"
@@ -349,7 +349,7 @@
 
                                             <h:panelGroup id="selectPatient" >
                                                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.quickSearchPatientList ne null and not empty bookingControllerViewScopeMonth.quickSearchPatientList}">
-                                                    <p:dataTable id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
+                                                    <p:dataTable styleClass="p-datatable-sm" id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
                                                         <p:column headerText="Name">
                                                             #{ps.person.name}
                                                         </p:column>
@@ -896,7 +896,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScopeMonth.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -1225,7 +1225,7 @@
                                                         </p:outputLabel>
                                                     </h:panelGroup>
                                             </p:panelGrid>
-                                                <p:dataTable value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.item.name}"/> 
                                                         <h:outputLabel class="mr-4" value="("/> 

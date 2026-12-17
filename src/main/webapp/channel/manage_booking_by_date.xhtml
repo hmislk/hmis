@@ -780,7 +780,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScope.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -915,7 +915,7 @@
 
                                         </p:panel>
 
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             class="m-1"
                                             rendered="#{bookingControllerViewScope.selectedBillSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or bookingControllerViewScope.selectedBillSession.bill.cancelled eq true 
