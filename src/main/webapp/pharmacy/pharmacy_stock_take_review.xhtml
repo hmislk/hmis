@@ -50,6 +50,7 @@
                                             <div style="font-size: 0.9em; margin-top: 6px;">This may take several minutes for large files.</div>
                                         </div>
                                     </p:blockUI>
+                                    <h:inputHidden value="#{pharmacyStockTakeController.renderedCountToken}"/>
                                     <p:panelGrid columns="2" styleClass="ui-panelgrid-blank" columnClasses="text-right pr-3 font-weight-bold,text-left">
                                         <h:outputText value="Institution:"/>
                                         <h:outputText value="#{pharmacyStockTakeController.physicalCountBill.institution.name}"/>

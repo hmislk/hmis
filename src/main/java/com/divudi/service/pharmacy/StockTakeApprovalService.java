@@ -220,9 +220,57 @@ public class StockTakeApprovalService {
         if (locked == null || locked.getApproveAt() != null || locked.isCancelled() || locked.isRetired()) {
             return null;
         }
+        String superseded = describeSupersededLines(locked);
+        if (superseded != null) {
+            throw new StockTakeApprovalRefusedException(superseded);
+        }
         locked.setApproveUser(approver);
         locked.setApproveAt(approvedAt);
         return locked;
+    }
+
+    /**
+     * Finds the lines of a saved count whose stock row was adjusted by a stock-take
+     * approval after the count was saved (#26990). Such a count is superseded. It
+     * stays ineligible even if the stock quantity matches the count again. Reads only.
+     *
+     * @return null when no line was superseded; otherwise the refusal message
+     */
+    String describeSupersededLines(Bill count) {
+        if (count == null || count.getCreatedAt() == null || count.getBillItems() == null) {
+            return null;
+        }
+        java.util.Set<Long> idSet = new java.util.LinkedHashSet<>();
+        for (BillItem bi : count.getBillItems()) {
+            if (bi == null || round4(bi.getAdjustedValue()) == 0) {
+                continue;
+            }
+            Long stockId = stockIdOf(bi);
+            if (stockId != null) {
+                idSet.add(stockId);
+            }
+        }
+        if (idSet.isEmpty()) {
+            return null;
+        }
+        List<Long> ids = new ArrayList<>(idSet);
+        long superseded = 0;
+        for (int from = 0; from < ids.size(); from += 500) {
+            Map<String, Object> params = new HashMap<>();
+            params.put("bt", BillType.PharmacyStockAdjustmentBill);
+            params.put("since", count.getCreatedAt());
+            params.put("ids", ids.subList(from, Math.min(ids.size(), from + 500)));
+            Long n = billFacade.countByJpql("select count(pbi) from PharmaceuticalBillItem pbi"
+                    + " where pbi.billItem.bill.billType=:bt and pbi.billItem.bill.retired=false"
+                    + " and pbi.billItem.bill.cancelled=false and pbi.billItem.bill.createdAt>:since"
+                    + " and pbi.stock.id in :ids", params, javax.persistence.TemporalType.TIMESTAMP);
+            superseded += n == null ? 0 : n;
+        }
+        if (superseded == 0) {
+            return null;
+        }
+        return "Cannot approve. A stock adjustment was posted for this stock after this count was saved."
+                + " The count is out of date. Recount and upload again.";
     }
 
     @Asynchronous

@@ -33,6 +33,7 @@ import com.divudi.core.util.JsfUtil;
 import javax.faces.context.FacesContext;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import com.divudi.service.pharmacy.StockTakeApprovalRefusedException;
 import com.divudi.service.pharmacy.StockTakeApprovalService;
 import com.divudi.service.pharmacy.ApprovalProgressTracker;
 import com.divudi.service.pharmacy.StockCountGenerationService;
@@ -1613,7 +1614,11 @@ public class PharmacyStockTakeController implements Serializable {
      */
     public String confirmUploadAndApprove() {
         if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
+            submittedCountToken = null;
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
+            return null;
+        }
+        if (!renderedCountStillShown()) {
             return null;
         }
         if (physicalCountBill == lateRefusedCountBill) {
@@ -4225,12 +4230,65 @@ public class PharmacyStockTakeController implements Serializable {
         return count != null && count > 0;
     }
 
+    // Ids the page rendered, sent back by hidden fields. An action acts only when they
+    // still match the bean state, so a second tab of the same session cannot redirect
+    // an approve, Complete or Reverse to another count or snapshot (#26990).
+    private String submittedCountToken;
+    private String submittedSnapshotToken;
+
+    public String getRenderedCountToken() {
+        if (physicalCountBill == null) {
+            return "";
+        }
+        return physicalCountBill.getId() != null
+                ? "c" + physicalCountBill.getId()
+                : "n" + System.identityHashCode(physicalCountBill);
+    }
+
+    public void setRenderedCountToken(String token) {
+        this.submittedCountToken = token;
+    }
+
+    public String getRenderedSnapshotToken() {
+        return snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? "s" + snapshotBillDisplay.getId() : "";
+    }
+
+    public void setRenderedSnapshotToken(String token) {
+        this.submittedSnapshotToken = token;
+    }
+
+    /** True when the count the page showed is the count held now; the token is used once. */
+    private boolean renderedCountStillShown() {
+        String submitted = submittedCountToken;
+        submittedCountToken = null;
+        if (submitted == null || !submitted.equals(getRenderedCountToken())) {
+            JsfUtil.addErrorMessage("The count on this page is not the count now open. Nothing was changed. Open the count again.");
+            return false;
+        }
+        return true;
+    }
+
+    /** True when the snapshot the page showed is the snapshot held now; the token is used once. */
+    private boolean renderedSnapshotStillShown() {
+        String submitted = submittedSnapshotToken;
+        submittedSnapshotToken = null;
+        if (submitted == null || !submitted.equals(getRenderedSnapshotToken())) {
+            JsfUtil.addErrorMessage("The stock taking session on this page is not the session now open. Nothing was changed. Open the page again.");
+            return false;
+        }
+        return true;
+    }
+
     /**
      * Complete/close the current stock taking session. This marks the snapshot
      * bill as completed using a targeted JPQL UPDATE — no entity load, no flush
      * of the large billItems collection.
      */
     public void completeStockTaking() {
+        if (!renderedSnapshotStillShown()) {
+            return;
+        }
         // The print page shows snapshotBillDisplay, so complete that one.
         Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
                 ? snapshotBillDisplay.getId()
@@ -4253,9 +4311,16 @@ public class PharmacyStockTakeController implements Serializable {
         params.put("completedAt", new Date());
         params.put("completedBy", sessionController.getLoggedUser());
         params.put("id", billId);
-        billFacade.updateByJpql(
-                "update Bill b set b.completed=true, b.completedAt=:completedAt, b.completedBy=:completedBy where b.id=:id",
+        params.put("bt", BillType.PharmacySnapshotBill);
+        // Only an open snapshot is completed; the update is the write-time check (#26990).
+        int completedRows = billFacade.updateByJpql(
+                "update Bill b set b.completed=true, b.completedAt=:completedAt, b.completedBy=:completedBy"
+                + " where b.id=:id and b.billType=:bt and b.retired=false and (b.completed is null or b.completed=false)",
                 params);
+        if (completedRows != 1) {
+            JsfUtil.addErrorMessage("This stock taking session is already completed or is not open. Open the page again.");
+            return;
+        }
 
         // Keep in-memory state consistent without re-loading entity
         if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
@@ -4275,6 +4340,9 @@ public class PharmacyStockTakeController implements Serializable {
      * Uses a targeted JPQL UPDATE — no entity load, no flush of billItems.
      */
     public void reverseStockTakingCompletion() {
+        if (!renderedSnapshotStillShown()) {
+            return;
+        }
         // The print page shows snapshotBillDisplay, so reverse that one.
         Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
                 ? snapshotBillDisplay.getId()
@@ -4295,9 +4363,16 @@ public class PharmacyStockTakeController implements Serializable {
 
         HashMap<String, Object> params = new HashMap<>();
         params.put("id", billId);
-        billFacade.updateByJpql(
-                "update Bill b set b.completed=false, b.completedAt=null, b.completedBy=null where b.id=:id",
+        params.put("bt", BillType.PharmacySnapshotBill);
+        // Only a completed snapshot is reopened; the update is the write-time check (#26990).
+        int reopenedRows = billFacade.updateByJpql(
+                "update Bill b set b.completed=false, b.completedAt=null, b.completedBy=null"
+                + " where b.id=:id and b.billType=:bt and b.retired=false and b.completed=true",
                 params);
+        if (reopenedRows != 1) {
+            JsfUtil.addErrorMessage("This stock taking session is not completed. Open the page again.");
+            return;
+        }
 
         // Keep in-memory state consistent without re-loading entity
         if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
@@ -4438,10 +4513,16 @@ public class PharmacyStockTakeController implements Serializable {
         // approver waits for this claim, then sees the count as approved and stops,
         // so the variance is not posted twice.
         Date approvedAt = new Date();
-        if (stockTakeApprovalService.claimPendingCountForApproval(physicalCountBill.getId(),
-                sessionController.getLoggedUser(), approvedAt) == null) {
-            JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
-            return ApprovalResult.NOT_PENDING;
+        try {
+            if (stockTakeApprovalService.claimPendingCountForApproval(physicalCountBill.getId(),
+                    sessionController.getLoggedUser(), approvedAt) == null) {
+                JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
+                return ApprovalResult.NOT_PENDING;
+            }
+        } catch (StockTakeApprovalRefusedException e) {
+            // A stock adjustment was posted for these stock rows after the count was saved.
+            JsfUtil.addErrorMessage(e.getMessage());
+            return ApprovalResult.STOCK_MOVED;
         }
         physicalCountBill.setApproveUser(sessionController.getLoggedUser());
         physicalCountBill.setApproveAt(approvedAt);

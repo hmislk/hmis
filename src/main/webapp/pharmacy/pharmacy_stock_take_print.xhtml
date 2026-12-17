@@ -20,6 +20,7 @@
                         </div>
                         <div class="card-body">
                             <h:form>
+                                <h:inputHidden value="#{pharmacyStockTakeController.renderedSnapshotToken}"/>
                                 <!-- Display status badge -->
                                 <h:panelGroup rendered="#{pharmacyStockTakeController.snapshotBillDisplay != null}">
                                 <div class="row mb-3">
