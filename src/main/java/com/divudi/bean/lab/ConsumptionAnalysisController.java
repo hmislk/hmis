@@ -73,6 +73,8 @@ public class ConsumptionAnalysisController implements Serializable {
 
     private Date processedFromDate;
     private Date processedToDate;
+    private ConsumptionCountDateType processedDateType;
+    private Department processedItemDepartment;
     private boolean processed;
 
     private List<AnalyzerConsumptionAnalysisRow> analyzerRows = new ArrayList<>();
@@ -96,6 +98,8 @@ public class ConsumptionAnalysisController implements Serializable {
         processed = false;
         processedFromDate = null;
         processedToDate = null;
+        processedDateType = null;
+        processedItemDepartment = null;
         fromDate = CommonFunctions.getStartOfMonth();
         toDate = CommonFunctions.getEndOfDay();
         dateType = ConsumptionCountDateType.BILLED_DATE;
@@ -128,7 +132,15 @@ public class ConsumptionAnalysisController implements Serializable {
     }
 
     public String getItemDepartmentDisplay() {
-        return itemDepartment == null ? "All departments" : itemDepartment.getName();
+        return processedItemDepartment == null ? "All departments" : processedItemDepartment.getName();
+    }
+
+    /**
+     * The date type used for the generated counts. A change in the filter has no
+     * effect until Generate runs again.
+     */
+    public ConsumptionCountDateType getProcessedDateType() {
+        return processedDateType == null ? ConsumptionCountDateType.BILLED_DATE : processedDateType;
     }
 
     public String getAnalyzerFilterDisplay() {
@@ -147,6 +159,8 @@ public class ConsumptionAnalysisController implements Serializable {
 
         processedFromDate = fromDate;
         processedToDate = toDate;
+        processedDateType = dateType;
+        processedItemDepartment = itemDepartment;
         processed = true;
         rebuildReagentSummary();
     }
@@ -185,11 +199,12 @@ public class ConsumptionAnalysisController implements Serializable {
     public String getPatientCountRuleText() {
         String range = getProcessedRangeDisplay();
         String bills = "OPD, Lab, Inward and Collecting Centre bills. Retired items, retired or cancelled bills and refunded items are not counted.";
-        if (dateType == ConsumptionCountDateType.REPORT_CREATED_DATE) {
+        ConsumptionCountDateType type = getProcessedDateType();
+        if (type == ConsumptionCountDateType.REPORT_CREATED_DATE) {
             return "Number of tests of this investigation with a report created in " + range
                     + " (one per test, even if the report was made again). Retired or cancelled reports and tests are not counted. " + bills;
         }
-        if (dateType == ConsumptionCountDateType.REPORT_APPROVED_DATE) {
+        if (type == ConsumptionCountDateType.REPORT_APPROVED_DATE) {
             return "Number of tests of this investigation with a report approved in " + range
                     + " (one per test). Retired or cancelled reports and tests are not counted. " + bills;
         }
@@ -219,7 +234,7 @@ public class ConsumptionAnalysisController implements Serializable {
             PrintWriter w = new PrintWriter(new java.io.OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8));
             w.write('﻿');
             w.println("Consumption Analysis," + csv(getProcessedRangeDisplay()));
-            w.println("Item Department," + csv(itemDepartment == null ? "All" : itemDepartment.getName()));
+            w.println("Item Department," + csv(processedItemDepartment == null ? "All" : processedItemDepartment.getName()));
             w.println();
             w.println("Analyzer Consumption");
             w.println("Analyzer,Startup,Maintenance,Blank,Wash,Shutdown,Total Tasks,Total Consumption");
@@ -232,7 +247,7 @@ public class ConsumptionAnalysisController implements Serializable {
                     + "," + getTotalWash() + "," + getTotalShutdown() + "," + getTotalTasks()
                     + "," + csv(getAnalyzerConsumptionDisplay()));
             w.println();
-            w.println("Investigation Consumption (" + csv(dateType.getLabel()) + ")");
+            w.println("Investigation Consumption (" + csv(getProcessedDateType().getLabel()) + ")");
             w.println("Investigation,Analyzer,Per Test,Patient Test,QC,Repeat,Dilution,Calibration,Blank,Total Tests,Overhead %,Total Consumption");
             for (InvestigationConsumptionAnalysisRow r : getFilteredInvestigationRows()) {
                 w.println(csv(r.getInvestigationName()) + "," + csv(r.getAnalyzerName()) + "," + csv(r.getPerTestDisplay())
