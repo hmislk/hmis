@@ -104,6 +104,8 @@ public class ChannelScheduleController implements Serializable {
     @EJB
     private SmsManagerEjb smsManager;
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private ChannelBean channelBean;
     @EJB
     private ItemForItemFacade itemForItemFacade;
@@ -999,16 +1001,16 @@ public class ChannelScheduleController implements Serializable {
         }
         currentSessionInstance.setEditedAt(new Date());
         currentSessionInstance.setEditer(sessionController.getLoggedUser());
-        // The session time is the time copied into every new booking, the reminder SMS and reports.
-        // Keep it equal to the starting time of this session instance.
-        if (currentSessionInstance.getStartingTime() != null) {
-            currentSessionInstance.setSessionTime(currentSessionInstance.getStartingTime());
+        // The service sets the session time and saves the instance and the time of its bookings in one transaction.
+        if (currentSessionInstance.getId() == null) {
+            currentSessionInstance.setCreatedAt(new Date());
+            currentSessionInstance.setCreater(sessionController.getLoggedUser());
         }
-        sessionInstanceController.save(currentSessionInstance);
         try {
-            billSessionFacade.updateSessionTimeOfActiveBookings(currentSessionInstance);
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(currentSessionInstance);
         } catch (RuntimeException e) {
-            JsfUtil.addErrorMessage("The session is saved, but the time of its bookings could not be updated. Please save again.");
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            return;
         }
         updatedSessionInstance = currentSessionInstance;
         DateFormat df = new SimpleDateFormat("yyyy-MM-dd");

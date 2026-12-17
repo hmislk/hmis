@@ -119,6 +119,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private StaffFacade staffFacade;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
@@ -4321,23 +4323,32 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 || si.getStartingNo() != tmp.getStartingNo()
                 || !Objects.equals(si.getStartingTime(), tmp.getStartingTime())
                 || si.isRetired() != tmp.isRetired();
+        if (tmp.getStartingTime() != null && si.getEndingTime() != null
+                && !si.getEndingTime().after(tmp.getStartingTime())) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            return;
+        }
         if (!changed) {
+            // A retry after a failed save: make sure the bookings carry the session time
+            try {
+                sessionInstanceTimeService.syncBookingTimes(si);
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            }
             return;
         }
         si.setMaxNo(tmp.getMaxNo());
         si.setStartingNo(tmp.getStartingNo());
         si.setStartingTime(tmp.getStartingTime());
-        if (si.getStartingTime() != null) {
-            si.setSessionTime(si.getStartingTime());
-        }
         si.setRetired(tmp.isRetired());
         si.setEditedAt(new Date());
         si.setEditer(getSessionController().getLoggedUser());
-        sessionInstanceFacade.edit(si);
         try {
-            getBillSessionFacade().updateSessionTimeOfActiveBookings(si);
+            // Sets the session time, saves the session and updates the time of its bookings in one transaction
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
         } catch (RuntimeException e) {
-            JsfUtil.addErrorMessage("The session is saved, but the time of its bookings could not be updated. Please save again.");
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            return;
         }
         tmp.setEditedAt(si.getEditedAt());
         tmp.setEditer(si.getEditer());
