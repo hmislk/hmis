@@ -1250,7 +1250,26 @@ public class TransferRequestController implements Serializable {
         }
 
         BillItemFinanceDetails fd = bi.getBillItemFinanceDetails();
+        // A Transfer Rate edit must not change the retail values. A line saved
+        // before the pack fix may hold a unit rate where the code expects a pack rate.
+        BigDecimal retailSaleRate = fd.getRetailSaleRate();
+        BigDecimal retailSaleRatePerUnit = fd.getRetailSaleRatePerUnit();
+        PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
+        double retailRate = pbi.getRetailRate();
+        double retailRateInUnit = pbi.getRetailRateInUnit();
+        double retailRatePack = pbi.getRetailRatePack();
+        double retailValue = pbi.getRetailValue();
+        double retailPackValue = pbi.getRetailPackValue();
+
         recalculateRequestLine(fd);
+
+        fd.setRetailSaleRate(retailSaleRate);
+        fd.setRetailSaleRatePerUnit(retailSaleRatePerUnit);
+        pbi.setRetailRate(retailRate);
+        pbi.setRetailRateInUnit(retailRateInUnit);
+        pbi.setRetailRatePack(retailRatePack);
+        pbi.setRetailValue(retailValue);
+        pbi.setRetailPackValue(retailPackValue);
         recalculateTransferRequestBillTotals();
     }
 

@@ -5,6 +5,8 @@ import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillItemFinanceDetails;
 import com.divudi.core.entity.pharmacy.Amp;
+import com.divudi.core.entity.pharmacy.Ampp;
+import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.service.pharmacy.PharmacyCostingService;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
@@ -97,5 +99,38 @@ public class TransferRequestTotalsTest {
         controller.onEdit(second);
 
         assertTotals(400);
+    }
+
+    @Test
+    public void rateEditOnOldPackLine_keepsSavedRetailValues() {
+        Ampp pack = new Ampp();
+        pack.setDblValue(10);
+        BillItem old = new BillItem();
+        old.setItem(pack);
+        PharmaceuticalBillItem pbi = old.getPharmaceuticalBillItem();
+        BillItemFinanceDetails fd = old.getBillItemFinanceDetails();
+        fd.setQuantity(new BigDecimal("3"));
+        fd.setLineGrossRate(new BigDecimal("40"));
+        // A line saved before the pack fix: retail sale rate is a unit rate.
+        fd.setRetailSaleRate(new BigDecimal("5"));
+        fd.setRetailSaleRatePerUnit(new BigDecimal("5"));
+        pbi.setRetailRate(5);
+        pbi.setRetailRateInUnit(5);
+        pbi.setRetailRatePack(50);
+        pbi.setRetailValue(150);
+        pbi.setRetailPackValue(150);
+        controller.getBillItems().add(old);
+
+        old.getBillItemFinanceDetails().setLineGrossRate(new BigDecimal("60"));
+        controller.onLineGrossRateChange(old);
+
+        assertEquals(5, fd.getRetailSaleRate().doubleValue(), DELTA);
+        assertEquals(5, fd.getRetailSaleRatePerUnit().doubleValue(), DELTA);
+        assertEquals(5, pbi.getRetailRate(), DELTA);
+        assertEquals(5, pbi.getRetailRateInUnit(), DELTA);
+        assertEquals(50, pbi.getRetailRatePack(), DELTA);
+        assertEquals(150, pbi.getRetailValue(), DELTA);
+        assertEquals(150, pbi.getRetailPackValue(), DELTA);
+        assertEquals(180, fd.getLineNetTotal().doubleValue(), DELTA);
     }
 }
