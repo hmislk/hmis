@@ -13,13 +13,14 @@
     <h:body>
         <ui:composition template="/pharmacy/adjustments/pharmacy_adjustment_index.xhtml">
             <ui:define name="subcontent">
-                <div class="container-fluid">
-                    <div class="card">
-                        <div class="card-header">
-                            <h:outputText value="Pharmacy Stock Count Bill" style="font-size: 1.5rem; font-weight: bold; color: #495057;"/>
-                        </div>
-                        <div class="card-body">
                             <h:form>
+                              <p:panel>
+                                <f:facet name="header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fa fa-clipboard-list"/>
+                                        <h:outputText value="Pharmacy Stock Count Bill"/>
+                                    </div>
+                                </f:facet>
                                 <h:inputHidden value="#{pharmacyStockTakeController.renderedSnapshotToken}"/>
                                 <!-- Display status badge -->
                                 <h:panelGroup rendered="#{pharmacyStockTakeController.snapshotBillDisplay != null}">
@@ -58,30 +59,30 @@
 
                                 <div class="row mb-4">
                                     <div class="col-lg-8">
-                                        <div class="btn-toolbar" role="toolbar">
+                                        <div class="btn-toolbar gap-2" role="toolbar">
                                             <div class="btn-group mr-3" role="group" aria-label="Print Actions">
                                                 <p:commandButton
                                                     value="Print Report"
                                                     icon="fa fa-print"
                                                     ajax="false"
-                                                    styleClass="ui-button-info mx-1">
+                                                    styleClass="ui-button-info">
                                                     <p:printer target="reportView" />
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Export PDF"
                                                     icon="fa fa-file-pdf"
                                                     ajax="false"
-                                                    styleClass="ui-button-secondary mx-1">
+                                                    styleClass="ui-button-secondary">
                                                     <p:dataExporter type="pdf" target=":#{p:resolveFirstComponentWithId('tbl',view).clientId}" fileName="pharmacy_stock_count_#{pharmacyStockTakeController.snapshotBillDisplay.deptId}" />
                                                 </p:commandButton>
                                             </div>
                                             <div class="btn-group mr-3" role="group" aria-label="Download Sheets">
                                                 <p:commandButton value="Download Guided Sheet for All" ajax="false"
-                                                                 styleClass="ui-button-success mx-1" icon="fa fa-download">
+                                                                 styleClass="ui-button-success" icon="fa fa-download">
                                                     <p:fileDownload value="#{pharmacyStockTakeController.downloadGuidedSheet}" />
                                                 </p:commandButton>
                                                 <p:commandButton value="Download Blind Sheet for All" ajax="false"
-                                                                 styleClass="ui-button-warning mx-1" icon="fa fa-download">
+                                                                 styleClass="ui-button-warning" icon="fa fa-download">
                                                     <p:fileDownload value="#{pharmacyStockTakeController.downloadBlindSheet}" />
                                                 </p:commandButton>
                                             </div>
@@ -89,7 +90,7 @@
                                     </div>
                                     <div class="col-lg-4 text-right">
                                         <p:commandButton value="Back to Stock Take" ajax="false"
-                                                         styleClass="ui-button-secondary" icon="fa fa-arrow-left"
+                                                         styleClass="ui-button-info ui-button-outlined" icon="fa fa-arrow-left"
                                                          action="pharmacy_stock_take?faces-redirect=true"/>
                                     </div>
                                 </div>
@@ -256,7 +257,7 @@
                                                  paginatorPosition="both"
                                                  paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                                  rowsPerPageTemplate="10,25,50,100"
-                                                 styleClass="ui-datatable-striped ui-datatable-gridlines"
+                                                 styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm"
                                                  emptyMessage="No stock items found for this bill.">
 
                                         <p:column headerText="Bill Item ID"
@@ -437,10 +438,8 @@
                                     }
                                 </style>
 
+                              </p:panel>
                             </h:form>
-                        </div>
-                    </div>
-                </div>
             </ui:define>
         </ui:composition>
     </h:body>
