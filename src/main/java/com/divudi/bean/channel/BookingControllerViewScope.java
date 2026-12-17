@@ -295,6 +295,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     private List<SessionInstance> sortedSessionInstances;
     private List<SessionInstance> oldSessionInstancesFiltered;
     private String sessionInstanceFilter;
+    private Date smsPreviousStartingTime;
     private List<BillSession> billSessions;
     private List<BillSession> temporaryBillSessions;
     private List<BillSession> allBillSessionsWithTemporaryBookings;
@@ -2030,15 +2031,24 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
                 return;
             }
+            // The bulk update changed the stored booking times. Reload the list so a later completion or edit does not write the old time back.
+            try {
+                fillBillSessions();
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session instance is saved, but the booking list could not be refreshed. Please open the session again.");
+            }
             JsfUtil.addSuccessMessage("Updated");
 
             // Tell the patients only when this save changed the time. The earlier check compared with the
             // session template, so every save of an instance that differed from it sent the SMS again.
             if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
                 try {
+                    smsPreviousStartingTime = oldStartingTime;
                     sendSmsChannelSessionTImeChangeNotification();
                 } catch (RuntimeException e) {
                     JsfUtil.addErrorMessage("The session instance is saved, but the SMS to the patients failed.");
+                } finally {
+                    smsPreviousStartingTime = null;
                 }
             }
         } finally {
@@ -5438,7 +5448,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         String sessionTime = CommonFunctions.getDateFormat(selectedSessionInstance.getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String sessionDate = CommonFunctions.getDateFormat(selectedSessionInstance.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
-        String oldSessionTime = CommonFunctions.getDateFormat(selectedSessionInstance.getOriginatingSession().getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
+        // The start time before this save, kept by saveSessionInstanceDetails; the template time when the builder runs without it
+        Date previousStartingTime = smsPreviousStartingTime != null ? smsPreviousStartingTime : selectedSessionInstance.getOriginatingSession().getStartingTime();
+        String oldSessionTime = CommonFunctions.getDateFormat(previousStartingTime, sessionController.getApplicationPreference().getShortTimeFormat());
         String oldSessionDate = CommonFunctions.getDateFormat(selectedSessionInstance.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
         String doc = bs.getStaff().getPerson().getNameWithTitle();
         String patientName = ChannelRescheduleRules.patientName(ChannelRescheduleRules.contactBill(b.getSingleBillSession()));
