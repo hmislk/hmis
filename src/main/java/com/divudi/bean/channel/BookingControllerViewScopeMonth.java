@@ -1059,6 +1059,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             JsfUtil.addErrorMessage("No Session Instance is Selected");
             return;
         }
+        if (selectedSessionInstance.getStartingTime() == null || selectedSessionInstance.getEndingTime() == null) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime must be filled");
+            restoreSelectedSessionInstanceFromStore();
+            return;
+        }
         if (selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getStartingTime()) || selectedSessionInstance.getEndingTime().before(selectedSessionInstance.getStartingTime())) {
             JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
             restoreSelectedSessionInstanceFromStore();
@@ -1124,6 +1129,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             }
             selectedSessionInstance.setName(stored.getName());
             selectedSessionInstance.setStartingTime(stored.getStartingTime());
+            // The service sets the session time before the write, so a failed write leaves the refused value here
+            selectedSessionInstance.setSessionTime(stored.getSessionTime());
             selectedSessionInstance.setEndingTime(stored.getEndingTime());
             selectedSessionInstance.setMaxNo(stored.getMaxNo());
             selectedSessionInstance.setDuration(stored.getDuration());
@@ -1142,6 +1149,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             selectedSessionInstance.setAfterSession(stored.getAfterSession());
             selectedSessionInstance.setEditedAt(stored.getEditedAt());
             selectedSessionInstance.setEditer(stored.getEditer());
+            // The form also binds these two flags onto the session template row; put the stored values back
+            ServiceSession template = selectedSessionInstance.getOriginatingSession();
+            if (template != null && template.getId() != null) {
+                ServiceSession storedTemplate = serviceSessionFacade.findWithoutCache(template.getId());
+                if (storedTemplate != null) {
+                    template.setPaidAppointmentsOnly(storedTemplate.isPaidAppointmentsOnly());
+                    template.setExcludeFromPatientPortal(storedTemplate.isExcludeFromPatientPortal());
+                }
+            }
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The stored session values could not be reloaded. Please open the session again.");
         }
