@@ -2217,6 +2217,10 @@ public class PharmacyStockTakeController implements Serializable {
         // Rows not in the snapshot belong to an upload of this session, not to the saved
         // count; a saved count never uses them, so do not show them on its review page (#26990).
         this.unmatchedRows = new ArrayList<>();
+        // An earlier approval in this session leaves its print view and adjustment bill; clear them (#26990).
+        this.printPreview = false;
+        this.adjustmentBill = null;
+        this.comments = null;
         return "/pharmacy/pharmacy_stock_take_review?faces-redirect=true";
     }
 
