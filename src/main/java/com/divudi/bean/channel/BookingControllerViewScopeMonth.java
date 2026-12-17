@@ -130,6 +130,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private OnlineBookingFacade onlineBookingFacade;
     @EJB
     private StaffFacade staffFacade;
@@ -253,6 +255,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private List<SessionInstance> sortedSessionInstances;
     private List<SessionInstance> oldSessionInstancesFiltered;
     private String sessionInstanceFilter;
+    private Date smsPreviousStartingTime;
     private List<BillSession> billSessions;
     private List<Staff> consultants;
     private List<BillSession> getSelectedBillSession;
@@ -995,6 +998,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             if (bs.getBill() == null) {
                 continue;
             }
+            // Same audience as the bulk time update: active bookings only
+            if (bs.getBill().isCancelled() || bs.getBill().isRefunded()) {
+                continue;
+            }
             if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
                 continue;
             }
@@ -1056,20 +1063,137 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             JsfUtil.addErrorMessage("No Session Instance is Selected");
             return;
         }
+        if (selectedSessionInstance.getStartingTime() == null || !selectedSessionInstance.hasEndingTime() || selectedSessionInstance.getEndingTime() == null) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime must be filled");
+            restoreSelectedSessionInstanceFromStore();
+            return;
+        }
         if (selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getStartingTime()) || selectedSessionInstance.getEndingTime().before(selectedSessionInstance.getStartingTime())) {
             JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            restoreSelectedSessionInstanceFromStore();
             return;
         }
 
-        if (!selectedSessionInstance.getStartingTime().equals(selectedSessionInstance.getOriginatingSession().getStartingTime()) || !selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getOriginatingSession().getEndingTime())) {
-            sendSmsChannelSessionTImeChangeNotification();
+        // Start time before this edit, read from the stored row
+        Date oldStartingTime = null;
+        try {
+            if (selectedSessionInstance.getId() != null) {
+                SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+                if (stored != null) {
+                    oldStartingTime = stored.getStartingTime();
+                }
+            }
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSelectedSessionInstanceFromStore();
+            return;
+        }
+        // No stored start means the template start was in effect; compare effective starts, as the service and the SMS text do
+        if (oldStartingTime == null && selectedSessionInstance.getOriginatingSession() != null) {
+            oldStartingTime = selectedSessionInstance.getOriginatingSession().getStartingTime();
         }
 
         selectedSessionInstance.setEditedAt(new Date());
         selectedSessionInstance.setEditer(sessionController.getLoggedUser());
-        sessionInstanceFacade.edit(selectedSessionInstance);
+        try {
+            // Sets the session time, saves the session and updates the time of its bookings in one transaction
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(selectedSessionInstance);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            restoreSelectedSessionInstanceFromStore();
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSelectedSessionInstanceFromStore();
+            return;
+        }
 
+        // The bulk update changed the stored booking times. Reload the list so a later completion or edit does not write the old time back.
+        boolean bookingsReloaded = true;
+        try {
+            reloadBillSessionsWithoutSaving();
+        } catch (RuntimeException e) {
+            bookingsReloaded = false;
+            billSessions = new ArrayList<>();
+            JsfUtil.addErrorMessage("The session instance is saved, but the booking list could not be refreshed. Please open the session again.");
+        }
         JsfUtil.addSuccessMessage("Updated");
+
+        // Tell the patients only after a successful save, and only when this save changed the start time
+        if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
+            if (!bookingsReloaded) {
+                // The patient list is empty, so the SMS loop would send nothing and still report success
+                JsfUtil.addErrorMessage("The new time is saved, but the bookings could not be reloaded, so no time-change SMS was sent. Open the session again and inform the patients.");
+                return;
+            }
+            try {
+                smsPreviousStartingTime = oldStartingTime;
+                sendSmsChannelSessionTImeChangeNotification();
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session instance is saved, but the SMS to the patients failed.");
+            } finally {
+                smsPreviousStartingTime = null;
+            }
+        }
+    }
+
+    // The Session Details form writes straight into the page-held session. After a refused save, put the stored
+    // values back, or a later list reload (which saves the session) would write the refused values to the database.
+    // findWithoutCache reads the row from the database, not from the shared cache, and returns a copy that is not the page object.
+    private void restoreSelectedSessionInstanceFromStore() {
+        try {
+            if (selectedSessionInstance == null || selectedSessionInstance.getId() == null) {
+                return;
+            }
+            SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+            if (stored == null) {
+                return;
+            }
+            selectedSessionInstance.setName(stored.getName());
+            selectedSessionInstance.setStartingTime(stored.getStartingTime());
+            // The service sets the session time before the write, so a failed write leaves the refused value here
+            selectedSessionInstance.setSessionTime(stored.getSessionTime());
+            selectedSessionInstance.setEndingTime(stored.getEndingTime());
+            selectedSessionInstance.setMaxNo(stored.getMaxNo());
+            selectedSessionInstance.setDuration(stored.getDuration());
+            selectedSessionInstance.setRoomNo(stored.getRoomNo());
+            selectedSessionInstance.setRefundable(stored.isRefundable());
+            selectedSessionInstance.setAcceptOnlineBookings(stored.isAcceptOnlineBookings());
+            selectedSessionInstance.setDoctorHoliday(stored.isDoctorHoliday());
+            selectedSessionInstance.setReserveNumbers(stored.getReserveNumbers());
+            selectedSessionInstance.setDisplayCount(stored.getDisplayCount());
+            selectedSessionInstance.setDisplayPercent(stored.getDisplayPercent());
+            selectedSessionInstance.setCreditNumbers(stored.getCreditNumbers());
+            selectedSessionInstance.setCashNumbers(stored.getCashNumbers());
+            selectedSessionInstance.setAgencyNumbers(stored.getAgencyNumbers());
+            selectedSessionInstance.setReserveName(stored.getReserveName());
+            selectedSessionInstance.setSessionNumberGenerator(stored.getSessionNumberGenerator());
+            selectedSessionInstance.setAfterSession(stored.getAfterSession());
+            selectedSessionInstance.setSpecialNoticeSessionInstance(stored.getSpecialNoticeSessionInstance());
+            selectedSessionInstance.setEditedAt(stored.getEditedAt());
+            selectedSessionInstance.setEditer(stored.getEditer());
+            // The form also binds these two flags onto the session template row; put the stored values back
+            ServiceSession template = selectedSessionInstance.getOriginatingSession();
+            if (template != null && template.getId() != null) {
+                ServiceSession storedTemplate = serviceSessionFacade.findWithoutCache(template.getId());
+                if (storedTemplate != null) {
+                    template.setPaidAppointmentsOnly(storedTemplate.isPaidAppointmentsOnly());
+                    template.setExcludeFromPatientPortal(storedTemplate.isExcludeFromPatientPortal());
+                }
+            }
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The stored session values could not be reloaded. Please open the session again.");
+            // The refused values may still be on the page object. Drop the selection so no later action (for example Cancel Session) can save them.
+            selectedSessionInstance = null;
+        }
+    }
+
+    // A stored time can be a java.sql.Timestamp, which is not equal to a Date in Date.equals, so compare the instants.
+    private static boolean sameInstant(Date a, Date b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.getTime() == b.getTime();
     }
 
     public String navigateToEditSessionInstance() {
@@ -3459,7 +3583,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         String sessionTime = CommonFunctions.getDateFormat(selectedSessionInstance.getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String sessionDate = CommonFunctions.getDateFormat(selectedSessionInstance.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
-        String oldSessionTime = CommonFunctions.getDateFormat(selectedSessionInstance.getOriginatingSession().getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
+        // The start time before this save, kept by saveSessionInstanceDetails; the template time when the builder runs without it
+        Date previousStartingTime = smsPreviousStartingTime != null ? smsPreviousStartingTime : selectedSessionInstance.getOriginatingSession().getStartingTime();
+        String oldSessionTime = CommonFunctions.getDateFormat(previousStartingTime, sessionController.getApplicationPreference().getShortTimeFormat());
         String oldSessionDate = CommonFunctions.getDateFormat(selectedSessionInstance.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
         String doc = bs.getStaff().getPerson().getNameWithTitle();
         String patientName = ChannelRescheduleRules.patientName(ChannelRescheduleRules.contactBill(b.getSingleBillSession()));
@@ -4600,8 +4726,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 && bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
     }
 
-    public void fillBillSessions() {
-        selectedBillSession = null;
+    // Reads the bookings of the selected session from the database. Saves nothing.
+    private List<BillSession> findBillSessionsOfSelectedSession() {
         BillType[] billTypes = {
             BillType.ChannelAgent,
             BillType.ChannelCash,
@@ -4625,7 +4751,19 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         hh.put("class", BilledBill.class);
         hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hh.put("ss", getSelectedSessionInstance());
-        billSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.DATE);
+        return getBillSessionFacade().findByJpql(sql, hh, TemporalType.DATE);
+    }
+
+    // After a session time save: reload the bookings only. It does not recount or save the session instance again,
+    // so a newer edit by another user is not overwritten.
+    private void reloadBillSessionsWithoutSaving() {
+        selectedBillSession = null;
+        billSessions = findBillSessionsOfSelectedSession();
+    }
+
+    public void fillBillSessions() {
+        selectedBillSession = null;
+        billSessions = findBillSessionsOfSelectedSession();
 
         // Initialize counts
         long bookedPatientCount = 0;
