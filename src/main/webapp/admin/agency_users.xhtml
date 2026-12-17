@@ -17,25 +17,32 @@
                     <h:form id="frmAdminAgencyUsers">
                         <p:panel class="m-2">
                             <f:facet name="header">
-                                <div class="d-flex align-items-center justify-content-between w-100">
-                                    <div class="d-flex align-items-center">
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <!-- LEFT: title -->
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fa fa-users" />
+                                        <h:outputText value="Agency Users" />
+                                    </div>
+                                    <!-- CENTER: navigation -->
+                                    <div class="d-flex gap-2">
                                         <p:commandButton value="Home" icon="fa fa-home" ajax="false"
                                                          action="/index?faces-redirect=true"
                                                          title="Go to the home page"
-                                                         class="ui-button-info ui-button-outlined" />
+                                                         styleClass="ui-button-info ui-button-outlined" />
                                     </div>
-                                    <h:outputText value="Agency Users" class="font-weight-bold" />
-                                    <div class="d-flex align-items-center">
+                                    <!-- RIGHT: actions, primary last -->
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <p:commandButton value="Excel" icon="fa fa-file-excel" ajax="false"
+                                                         title="Download this list as an Excel file"
+                                                         styleClass="ui-button-secondary">
+                                            <p:dataExporter target="tblAdminAgencyUsers" type="xlsx" fileName="agency_users" />
+                                        </p:commandButton>
                                         <p:commandButton id="btnList" value="List Users" icon="fa fa-search"
                                                          action="#{agencyUserController.listForSelectedInstitution}"
                                                          process="@form" update="@form :growl"
                                                          title="List the users of the selected agency"
-                                                         class="ui-button-success mx-1" />
-                                        <p:commandButton value="Excel" icon="fa fa-file-excel" ajax="false"
-                                                         title="Download this list as an Excel file"
-                                                         class="ui-button-success">
-                                            <p:dataExporter target="tblAdminAgencyUsers" type="xlsx" fileName="agency_users" />
-                                        </p:commandButton>
+                                                         style="min-width:120px"
+                                                         styleClass="ui-button-success" />
                                     </div>
                                 </div>
                             </f:facet>
