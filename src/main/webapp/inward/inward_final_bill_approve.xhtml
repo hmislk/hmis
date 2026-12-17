@@ -14,50 +14,47 @@
             <ui:define name="content">
                 <h:form id="formApproveFinalBill">
 
-                    <p:panel rendered="#{webUserController.hasPrivilege('InwardFinalBillApprove') and inwardSearch.bill ne null}">
+                    <p:panel styleClass="sticky-panel-header" rendered="#{webUserController.hasPrivilege('InwardFinalBillApprove') and inwardSearch.bill ne null}">
 
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between">
-                                <div class="d-flex">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+
+                                <!-- LEFT: title -->
+                                <div class="d-flex align-items-center gap-2">
                                     <h:outputText styleClass="fas fa-gavel"></h:outputText>
-                                    <h:outputLabel value="Approve Final Bill (Read Only)" class="mx-4"></h:outputLabel>
+                                    <h:outputLabel value="Approve Final Bill (Read Only)"></h:outputLabel>
                                     <h:outputLabel value="#{inwardSearch.bill.deptId}" styleClass="text-muted"></h:outputLabel>
                                 </div>
+
+                                <!-- CENTER: navigation -->
                                 <div class="d-flex gap-2">
                                     <p:commandButton
                                         ajax="false"
                                         icon="fas fa-list"
-                                        class="ui-button-secondary"
+                                        styleClass="ui-button-info ui-button-outlined"
                                         value="Back to Final Bills"
                                         action="/inward/inward_final_bill_list?faces-redirect=true"
                                         title="Back to Final Bills">
                                     </p:commandButton>
                                 </div>
+
+                                <!-- RIGHT: primary action -->
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        ajax="false"
+                                        icon="fa fa-gavel"
+                                        styleClass="ui-button-success"
+                                        style="min-width:120px"
+                                        value="Approve"
+                                        title="Approve #{inwardSearch.bill.deptId}"
+                                        actionListener="#{inwardSearch.approveFinalBillVersion(inwardSearch.bill)}"
+                                        action="/inward/inward_final_bill_list?faces-redirect=true"
+                                        rendered="#{inwardSearch.bill.approveAt eq null}">
+                                        <p:confirm header="Confirm Approval" message="Approve final bill #{inwardSearch.bill.deptId}? Once approved it can be viewed, printed, emailed, and confirmed." icon="pi pi-exclamation-triangle" />
+                                    </p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
-                        
-                        <div class="d-flex  justify-content-end gap-2 mt-3">
-                            <p:commandButton
-                                ajax="false"
-                                icon="fa fa-gavel"
-                                class="ui-button-warning"
-                                value="Approve"
-                                title="Approve #{inwardSearch.bill.deptId}"
-                                actionListener="#{inwardSearch.approveFinalBillVersion(inwardSearch.bill)}"
-                                action="/inward/inward_final_bill_list?faces-redirect=true"
-                                rendered="#{inwardSearch.bill.approveAt eq null}">
-                                <p:confirm header="Confirm Approval" message="Approve final bill #{inwardSearch.bill.deptId}? Once approved it can be viewed, printed, emailed, and confirmed." icon="pi pi-exclamation-triangle" />
-                            </p:commandButton>
-
-                            <p:commandButton
-                                ajax="false"
-                                icon="fa fa-arrow-left"
-                                class="ui-button-secondary"
-                                value="Back to Final Bills"
-                                action="/inward/inward_final_bill_list?faces-redirect=true"
-                                title="Back to Final Bills">
-                            </p:commandButton>
-                        </div>
 
                         <p:panel rendered="#{inwardSearch.bill.approveAt ne null}" class="mb-3">
                             <h:outputText value="This bill has already been approved." styleClass="text-success" />
