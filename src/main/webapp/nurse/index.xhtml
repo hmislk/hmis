@@ -42,6 +42,18 @@
                                         title="Home">
                                     </p:commandButton>
                                 </div>
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        id="btnAcceptPatientsHeaderNurse"
+                                        rendered="#{webUserController.hasPrivilege('InwardRoomPatientAccept')}"
+                                        ajax="false"
+                                        action="#{patientTransferController.navigateToPatientAccept()}"
+                                        value="Accept Patients (#{nursingWorkBenchController.incomingCount})"
+                                        icon="fa fa-check-circle"
+                                        class="ui-button-success"
+                                        title="Open Accept Patients for this ward">
+                                    </p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
 
@@ -84,6 +96,48 @@
                                                         update=":nurseForm:patientPanel"
                                                         process="@this">
                                                     </p:commandButton>
+                                                </ui:repeat>
+                                            </p:tab>
+                                            <!-- Patients that wait for acceptance into this ward (#26799) -->
+                                            <p:tab rendered="#{nursingWorkBenchController.incomingCount gt 0}">
+                                                <f:facet name="title">
+                                                    <h:outputText value="Incoming (#{nursingWorkBenchController.incomingCount})"/>
+                                                </f:facet>
+                                                <ui:repeat value="#{nursingWorkBenchController.incomingList}" var="inc">
+                                                    <div class="border rounded p-2 mt-2 small">
+                                                        <p:commandButton
+                                                            value="#{inc.bhtNo}"
+                                                            rendered="#{webUserController.hasPrivilege('InwardRoomPatientAccept')}"
+                                                            icon="fa fa-sign-in"
+                                                            class="ui-button-success w-100"
+                                                            title="Open the accept page for this patient"
+                                                            ajax="false"
+                                                            action="#{nursingWorkBenchController.navigateToAcceptIncomingPatient()}">
+                                                            <f:param name="incomingAdmissionId" value="#{inc.admissionId}"/>
+                                                        </p:commandButton>
+                                                        <h:outputText
+                                                            value="#{inc.bhtNo}"
+                                                            rendered="#{not webUserController.hasPrivilege('InwardRoomPatientAccept')}"
+                                                            styleClass="d-block fw-bold"/>
+                                                        <h:panelGroup layout="block" styleClass="mt-1">
+                                                            <h:outputText value="To: " styleClass="text-muted"/>
+                                                            <h:outputText value="#{inc.toRoomName}"/>
+                                                        </h:panelGroup>
+                                                        <h:panelGroup layout="block">
+                                                            <h:outputText value="From: " styleClass="text-muted"/>
+                                                            <h:outputText value="#{inc.sendingWard}"/>
+                                                        </h:panelGroup>
+                                                        <h:panelGroup layout="block">
+                                                            <h:outputText value="Sent: " styleClass="text-muted"/>
+                                                            <h:outputText value="#{inc.initiatedAt}">
+                                                                <f:convertDateTime pattern="dd MMM yyyy HH:mm"/>
+                                                            </h:outputText>
+                                                        </h:panelGroup>
+                                                        <h:panelGroup layout="block">
+                                                            <h:outputText value="Type: " styleClass="text-muted"/>
+                                                            <h:outputText value="#{inc.typeLabel}"/>
+                                                        </h:panelGroup>
+                                                    </div>
                                                 </ui:repeat>
                                             </p:tab>
                                         </p:tabView>
@@ -380,7 +434,7 @@
                                                                 rendered="#{webUserController.hasPrivilege('InwardRoomPatientAccept')}"
                                                                 value="Accept Patients"
                                                                 ajax="false"
-                                                                disabled="#{not patientTransferController.hasPendingRequestsForDepartment}"
+                                                                disabled="#{nursingWorkBenchController.incomingCount eq 0}"
                                                                 action="#{patientTransferController.navigateToPatientAccept()}"
                                                                 icon="fa fa-check-circle"
                                                                 class="w-100 ui-button-success">
