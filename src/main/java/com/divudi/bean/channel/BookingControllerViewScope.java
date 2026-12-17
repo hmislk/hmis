@@ -162,6 +162,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private StaffFacade staffFacade;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
@@ -2018,7 +2020,16 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
             selectedSessionInstance.setEditedAt(new Date());
             selectedSessionInstance.setEditer(sessionController.getLoggedUser());
-            sessionInstanceFacade.edit(selectedSessionInstance);
+            try {
+                // Sets the session time, saves the session and updates the time of its bookings in one transaction
+                sessionInstanceTimeService.saveSessionAndSyncBookingTimes(selectedSessionInstance);
+            } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return;
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+                return;
+            }
             JsfUtil.addSuccessMessage("Updated");
 
             // Tell the patients only when this save changed the time. The earlier check compared with the

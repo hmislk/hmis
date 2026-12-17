@@ -130,6 +130,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private OnlineBookingFacade onlineBookingFacade;
     @EJB
     private StaffFacade staffFacade;
@@ -1067,7 +1069,16 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         selectedSessionInstance.setEditedAt(new Date());
         selectedSessionInstance.setEditer(sessionController.getLoggedUser());
-        sessionInstanceFacade.edit(selectedSessionInstance);
+        try {
+            // Sets the session time, saves the session and updates the time of its bookings in one transaction
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(selectedSessionInstance);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            return;
+        }
 
         JsfUtil.addSuccessMessage("Updated");
     }
