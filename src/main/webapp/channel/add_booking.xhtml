@@ -410,7 +410,7 @@
                                 <div class="d-flex mt-3 ">
                                     <p:outputLabel value="Time" style="width: 150px;"/>
                                     <p:outputLabel style="width: 50px;"/>
-                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.originatingSession.startingTime}">
+                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.startingTime ne null ? bookingController.selectedSessionInstance.startingTime : bookingController.selectedSessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                     </p:outputLabel>
                                 </div>

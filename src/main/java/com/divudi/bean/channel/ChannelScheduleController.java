@@ -999,7 +999,17 @@ public class ChannelScheduleController implements Serializable {
         }
         currentSessionInstance.setEditedAt(new Date());
         currentSessionInstance.setEditer(sessionController.getLoggedUser());
+        // The session time is the time copied into every new booking, the reminder SMS and reports.
+        // Keep it equal to the starting time of this session instance.
+        boolean startTimeChanged = currentSessionInstance.getStartingTime() != null
+                && !currentSessionInstance.getStartingTime().equals(oldTime);
+        if (currentSessionInstance.getStartingTime() != null) {
+            currentSessionInstance.setSessionTime(currentSessionInstance.getStartingTime());
+        }
         sessionInstanceController.save(currentSessionInstance);
+        if (startTimeChanged) {
+            updateSessionTimeOfActiveBookings(currentSessionInstance);
+        }
         updatedSessionInstance = currentSessionInstance;
         DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
         DateFormat tf = new SimpleDateFormat("HH:mm");
@@ -1023,6 +1033,32 @@ public class ChannelScheduleController implements Serializable {
         }
         sessionInstanceOldTime = updatedSessionInstance.getStartingTime();
         sessionInstanceOldDayMonth = updatedSessionInstance.getSessionDate();
+    }
+
+    /**
+     * Copies the session time of a session instance to its active (not cancelled, not refunded) bookings.
+     * Bookings of other session instances are not touched.
+     */
+    private void updateSessionTimeOfActiveBookings(SessionInstance si) {
+        if (si == null || si.getId() == null || si.getSessionTime() == null) {
+            return;
+        }
+        String jpql = "select bs from BillSession bs where bs.sessionInstance.id=:siId"
+                + " and bs.retired=false"
+                + " and type(bs.bill)=:class"
+                + " and bs.bill.cancelled=false"
+                + " and bs.bill.refunded=false";
+        HashMap<String, Object> params = new HashMap<>();
+        params.put("siId", si.getId());
+        params.put("class", BilledBill.class);
+        List<BillSession> list = billSessionFacade.findByJpql(jpql, params);
+        if (list == null) {
+            return;
+        }
+        for (BillSession bs : list) {
+            bs.setSessionTime(si.getSessionTime());
+            billSessionFacade.edit(bs);
+        }
     }
 
     public void prepareAddFeeChange() {

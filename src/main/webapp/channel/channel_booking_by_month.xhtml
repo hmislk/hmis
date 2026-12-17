@@ -1199,7 +1199,7 @@
 
                                                     <p:outputLabel value="Time" />
 
-                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
+                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedSessionInstance.startingTime : bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
                                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                                     </p:outputLabel>
 

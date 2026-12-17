@@ -1043,7 +1043,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScope.selectedBillSession.sessionInstance.startingTime : bookingControllerViewScope.selectedBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1122,7 +1122,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime : bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1182,7 +1182,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime : bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
 
