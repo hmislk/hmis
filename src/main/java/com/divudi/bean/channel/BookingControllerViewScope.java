@@ -1931,6 +1931,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             if (bs.getBill() == null) {
                 continue;
             }
+            // Same audience as the bulk time update: active bookings only
+            if (bs.getBill().isCancelled() || bs.getBill().isRefunded()) {
+                continue;
+            }
             if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
                 continue;
             }
@@ -1999,7 +2003,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 JsfUtil.addErrorMessage("No Session Instance is Selected");
                 return;
             }
-            if (selectedSessionInstance.getStartingTime() == null || selectedSessionInstance.getEndingTime() == null) {
+            if (selectedSessionInstance.getStartingTime() == null || !selectedSessionInstance.hasEndingTime() || selectedSessionInstance.getEndingTime() == null) {
                 JsfUtil.addErrorMessage("Starting Time and Endtime must be filled");
                 restoreSelectedSessionInstanceFromStore();
                 return;
@@ -2016,11 +2020,17 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
             // Times before this edit, read from the stored row
             Date oldStartingTime = null;
-            if (selectedSessionInstance.getId() != null) {
-                SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
-                if (stored != null) {
-                    oldStartingTime = stored.getStartingTime();
+            try {
+                if (selectedSessionInstance.getId() != null) {
+                    SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+                    if (stored != null) {
+                        oldStartingTime = stored.getStartingTime();
+                    }
                 }
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+                restoreSelectedSessionInstanceFromStore();
+                return;
             }
             // No stored start means the template start was in effect; compare effective starts, as the service and the SMS text do
             if (oldStartingTime == null && selectedSessionInstance.getOriginatingSession() != null) {
@@ -2044,6 +2054,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             try {
                 reloadBillSessionsWithoutSaving();
             } catch (RuntimeException e) {
+                billSessions = new ArrayList<>();
                 JsfUtil.addErrorMessage("The session instance is saved, but the booking list could not be refreshed. Please open the session again.");
             }
             JsfUtil.addSuccessMessage("Updated");
@@ -2110,6 +2121,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The stored session values could not be reloaded. Please open the session again.");
+            // The refused values may still be on the page object. Drop the selection so no later action (for example Cancel Session) can save them.
+            selectedSessionInstance = null;
         }
     }
 
