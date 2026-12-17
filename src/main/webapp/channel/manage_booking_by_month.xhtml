@@ -52,6 +52,13 @@
                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.printPreviewForSettle}">
                     <div cladd="row" >
                         <div class="col-12" >
+                            <p:commandButton 
+                                value="Close Print"
+                                ajax="false"
+                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                class="ui-button-info ui-button-outlined m-2"
+                                icon="fa fa-close">
+                            </p:commandButton>
                             <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
                             <p:selectOneMenu
                                 class="m-2"
@@ -64,7 +71,7 @@
                                 id="btnRefreshAD"
                                 ajax="false"
                                 icon="fa fa-sync-alt"
-                                class="ui-button m-2"
+                                class="ui-button-secondary m-2"
                                 title="Redraw Bill">
                             </p:commandButton>
 
@@ -75,14 +82,6 @@
                                 icon="fa fa-print"
                                 disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                 <p:printer target="printAfterChannelBillSettling" ></p:printer>
-                            </p:commandButton>
-
-                            <p:commandButton 
-                                value="Close Print"
-                                ajax="false"
-                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                class="ui-button-warning m-2"
-                                icon="fa fa-close">
                             </p:commandButton>
                         </div>
                     </div>
@@ -124,13 +123,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Print Online Bill" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Print Online Bill" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -138,24 +146,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupOnlineChannelBillPrint" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-2"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
                                             </div>
                                         </div>
@@ -200,13 +201,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Reprint(Duplicate)" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Reprint(Duplicate)" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton 
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -214,24 +224,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print as Duplicate"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsDuplicate" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton 
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-1"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -277,13 +280,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Reprint(Original)" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Reprint(Original)" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -291,24 +303,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print as Original"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-1"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -1261,14 +1266,22 @@
                                             <p:panel>
                                                 <div class="row">
                                                     <f:facet name="header">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <h:outputLabel value="Reprint(Original)" />
-
-                                                            <div>
-                                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <h:outputText styleClass="fa fa-receipt" />
+                                                                <h:outputText value="Reprint(Original)" />
+                                                            </div>
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <p:commandButton 
+                                                                    value="Close Print"
+                                                                    ajax="false"
+                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                                    class="ui-button-info ui-button-outlined"
+                                                                    icon="fa fa-close">
+                                                                </p:commandButton>
+                                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                                 <p:selectOneMenu
                                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                                    class="m-1"
                                                                     style="width: 13em;">
                                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -1276,25 +1289,17 @@
                                                                 <p:commandButton
                                                                     ajax="false"
                                                                     icon="fa fa-sync-alt"
-                                                                    class="ui-button-primary m-1"
+                                                                    class="ui-button-secondary"
                                                                     title="Redraw Bill">
                                                                 </p:commandButton>
                                                                 <p:commandButton
                                                                     value="Print"
                                                                     ajax="false"
-                                                                    class="ui-button-info  m-1"
+                                                                    class="ui-button-success"
                                                                     icon="fa fa-print"
                                                                     action="#"
                                                                     >
                                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                                </p:commandButton>
-
-                                                                <p:commandButton 
-                                                                    value="Close Print"
-                                                                    ajax="false"
-                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                                    class="ui-button-warning m-2"
-                                                                    icon="fa fa-close">
                                                                 </p:commandButton>
 
                                                             </div>
@@ -1377,14 +1382,14 @@
                                             process="@this"
                                             update="gpCancelBillPreview"
                                             icon="fa fa-sync-alt"
-                                            class="ui-button"
+                                            class="ui-button-secondary"
                                             title="Redraw Bill">
                                         </p:commandButton>
                                         <p:commandButton
                                             value="Print"
                                             ajax="false"
                                             action="#"
-                                            class="ui-button-info"
+                                            class="ui-button-success"
                                             icon="fa fa-print"
                                             >
                                             <p:printer target="gpCancelBillPreview" ></p:printer>
@@ -1529,7 +1534,7 @@
                             <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.refunded}">
                                 <div>
                                     <p:commandButton
-                                        class="mx-2 ui-button-info"
+                                        class="ui-button-success mx-2"
                                         icon="fas fa-print"
                                         ajax="false"
                                         value="Print">
