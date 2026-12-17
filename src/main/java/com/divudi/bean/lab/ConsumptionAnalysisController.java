@@ -115,6 +115,7 @@ public class ConsumptionAnalysisController implements Serializable {
             JsfUtil.addErrorMessage("Click Generate first");
             return null;
         }
+        rebuildReagentSummary();
         printedAt = new Date();
         return "/reportLab/consumption_analysis_print?faces-redirect=true";
     }
@@ -224,6 +225,7 @@ public class ConsumptionAnalysisController implements Serializable {
             JsfUtil.addErrorMessage("Process the report first");
             return;
         }
+        rebuildReagentSummary();
         FacesContext fc = FacesContext.getCurrentInstance();
         HttpServletResponse response = (HttpServletResponse) fc.getExternalContext().getResponse();
         try {
