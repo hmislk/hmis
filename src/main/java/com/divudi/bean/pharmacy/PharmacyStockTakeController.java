@@ -1711,6 +1711,13 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     private String afterUploadApproval() {
+        if (showSnapshotOfApprovedCount()) {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null) {
+                fc.getExternalContext().getFlash().setKeepMessages(true);
+            }
+            return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true";
+        }
         if (snapshotBillDisplay != null) {
             snapshotBillDisplay = new com.divudi.core.light.common.PharmacySnapshotBillLight(
                     snapshotBillDisplay.getId(), snapshotBillDisplay.getDeptId(),
@@ -1729,6 +1736,42 @@ public class PharmacyStockTakeController implements Serializable {
             fc.getExternalContext().getFlash().setKeepMessages(true);
         }
         return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true";
+    }
+
+    /**
+     * Points the print page at the snapshot of the count that was approved (#26990).
+     * The session can still show an earlier snapshot (for example a count opened
+     * from the pending list), and Complete Stock Taking acts on the shown snapshot.
+     *
+     * @return false if the count has no reference snapshot (the caller keeps the old display)
+     */
+    private boolean showSnapshotOfApprovedCount() {
+        Long snapshotId = physicalCountBill != null && physicalCountBill.getReferenceBill() != null
+                ? physicalCountBill.getReferenceBill().getId() : null;
+        if (snapshotId == null) {
+            return false;
+        }
+        String jpql = "select new com.divudi.core.light.common.PharmacySnapshotBillLight("
+                + "b.id, b.deptId, b.createdAt, ins.name, dept.name, "
+                + "(select count(bi) from BillItem bi where bi.bill = b), b.netTotal, b.completed, b.departmentType) "
+                + "from Bill b "
+                + "left join b.institution ins "
+                + "left join b.department dept "
+                + "where b.id = :billId";
+        HashMap<String, Object> params = new HashMap<>();
+        params.put("billId", snapshotId);
+        @SuppressWarnings("unchecked")
+        List<PharmacySnapshotBillLight> results
+                = (List<PharmacySnapshotBillLight>) billFacade.findLightsByJpql(jpql, params);
+        if (results == null || results.isEmpty()) {
+            return false;
+        }
+        snapshotBillDisplay = results.get(0);
+        selectedDepartmentType = snapshotBillDisplay.getDepartmentType();
+        viewBillId = snapshotId;
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        return true;
     }
 
     /**
@@ -1900,6 +1943,24 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     /**
+     * Stock ids of the count lines, as addTickedUnmatchedRowsAsNewBatches() collects
+     * them, but read only: creates no PharmaceuticalBillItem (#26990).
+     */
+    private java.util.Set<Long> stockIdsOfCountLines() {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
+            return ids;
+        }
+        for (BillItem bi : physicalCountBill.getBillItems()) {
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItemIfPresent();
+            if (pbi != null && pbi.getStock() != null) {
+                ids.add(pbi.getStock().getId());
+            }
+        }
+        return ids;
+    }
+
+    /**
      * Stock of the row's batch at upload: the quantity read at upload when the
      * stock used now is the same stock row, else 0 (the department had no stock
      * of this batch at upload) (#26990).
@@ -1921,6 +1982,11 @@ public class PharmacyStockTakeController implements Serializable {
             return moved;
         }
         Department dept = physicalCountBill.getDepartment();
+        // Same rows as addTickedUnmatchedRowsAsNewBatches() posts: a row whose stock is
+        // already a line of the count (or of an earlier ticked row) is dropped there as a
+        // duplicate, so it must not refuse the count here (#26990).
+        java.util.Set<Long> stockIdsInBill = stockIdsOfCountLines();
+        java.util.Set<String> newBatchKeys = new java.util.HashSet<>();
         for (StockTakeUnmatchedRowDTO r : unmatchedRows) {
             if (!r.isResolvable() || !r.isAddAsNewBatch()) {
                 continue;
@@ -1932,10 +1998,20 @@ public class PharmacyStockTakeController implements Serializable {
             Object[] now = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
                     (Amp) found, r.getBatchNo(), r.getExpiryDate(), dept);
             Long idNow = now == null ? null : (Long) now[0];
+            boolean duplicate = idNow != null
+                    ? !stockIdsInBill.add(idNow)
+                    : !newBatchKeys.add(r.getItemId() + "|" + r.getBatchNo() + "|"
+                            + (r.getExpiryDate() == null ? "" : r.getExpiryDate().getTime()));
+            if (duplicate) {
+                continue; // dropped as a duplicate line when posting
+            }
             double qtyNow = now == null || now[1] == null ? 0.0 : roundQty((Double) now[1]);
             double atUpload = r.getUploadStockId() != null && r.getUploadStockId().equals(idNow)
                     ? (r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload())
                     : 0.0;
+            if (roundQty(r.getQuantity() - atUpload) == 0) {
+                continue; // zero variance posts nothing, as for a matched line
+            }
             boolean sameStockRow = java.util.Objects.equals(r.getUploadStockId(), idNow) || r.getUploadStockId() == null;
             if (!sameStockRow || Math.abs(qtyNow - atUpload) > 0.0005) {
                 String batch = r.getBatchNo() != null ? " (batch " + r.getBatchNo() + ")" : "";
@@ -2138,6 +2214,9 @@ public class PharmacyStockTakeController implements Serializable {
         this.snapshotBill = b.getReferenceBill();
         this.institution = b.getInstitution();
         this.department = b.getDepartment();
+        // Rows not in the snapshot belong to an upload of this session, not to the saved
+        // count; a saved count never uses them, so do not show them on its review page (#26990).
+        this.unmatchedRows = new ArrayList<>();
         return "/pharmacy/pharmacy_stock_take_review?faces-redirect=true";
     }
 
