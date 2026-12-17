@@ -17,13 +17,15 @@
                         <na:not_authorize />
                     </h:panelGroup>
 
-                    <p:panel header="Online Booking Agent Management" rendered="#{webUserController.hasPrivilege('NursingWorkBench')}">
+                    <p:panel header="Nursing Work Bench" rendered="#{webUserController.hasPrivilege('NursingWorkBench')}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100">
+                                <!-- LEFT: title -->
                                 <div class="d-flex align-items-center gap-2">
                                     <i class="fa fa-id-card-o"></i>
-                                    <h:outputLabel value="Nursing Work Bench" class="mx-2"/>
+                                    <h:outputText value="Nursing Work Bench"/>
                                 </div>
+                                <!-- CENTER: navigation -->
                                 <div class="d-flex gap-2">
                                     <p:commandButton
                                         ajax="false"
@@ -42,6 +44,7 @@
                                         title="Home">
                                     </p:commandButton>
                                 </div>
+                                <!-- RIGHT: page actions -->
                                 <div class="d-flex gap-2 align-items-center">
                                     <p:commandButton
                                         id="btnAcceptPatientsHeaderNurse"
@@ -51,6 +54,7 @@
                                         value="Accept Patients (#{nursingWorkBenchController.incomingCount})"
                                         icon="fa fa-check-circle"
                                         class="ui-button-success"
+                                        style="min-width:120px"
                                         title="Open Accept Patients for this ward">
                                     </p:commandButton>
                                 </div>
@@ -65,16 +69,17 @@
                                         <div class="text-center p-2 fw-bold border-bottom">
                                             <i class="fa fa-building-o me-1"/>
                                             <h:outputText value="#{sessionController.department.name}" rendered="#{sessionController.department ne null}"/>
-                                            <h:outputText value="No Department" rendered="#{sessionController.department eq null}" style="color: red;"/>
+                                            <h:outputText value="No Department" rendered="#{sessionController.department eq null}" styleClass="text-danger"/>
                                         </div>
                                         <p:tabView class="m-2">
                                             <p:tab>
                                                 <f:facet name="title">
-                                                    <span style="width: 80px;">Rooms</span>
+                                                    <span>Rooms</span>
                                                 </f:facet>
                                                 <ui:repeat value="#{nursingWorkBenchController.roomList}" var="room">
                                                     <p:commandButton
                                                         value="#{room.currentRoomNo}"
+                                                        icon="fa fa-bed"
                                                         class="ui-button-warning w-100 mt-2"
                                                         title="BHT: #{room.bhtNo}"
                                                         action="#{nursingWorkBenchController.selectAdmission(room.admissionId)}"
@@ -90,6 +95,7 @@
                                                 <ui:repeat value="#{nursingWorkBenchController.bhtList}" var="bht">
                                                     <p:commandButton
                                                         value="#{bht.bhtNo}"
+                                                        icon="fa fa-user"
                                                         class="ui-button-primary w-100 mt-2"
                                                         title="Room: #{bht.currentRoomNo}"
                                                         action="#{nursingWorkBenchController.selectAdmission(bht.admissionId)}"
