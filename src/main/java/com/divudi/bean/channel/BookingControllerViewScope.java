@@ -2033,7 +2033,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
             // The bulk update changed the stored booking times. Reload the list so a later completion or edit does not write the old time back.
             try {
-                fillBillSessions();
+                reloadBillSessionsWithoutSaving();
             } catch (RuntimeException e) {
                 JsfUtil.addErrorMessage("The session instance is saved, but the booking list could not be refreshed. Please open the session again.");
             }
@@ -6619,8 +6619,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return "/channel/channel_session_activities?faces-redirect=true";
     }
 
-    public void fillBillSessions() {
-        selectedBillSession = null;
+    // Reads the bookings of the selected session from the database. Saves nothing.
+    private List<BillSession> findBillSessionsOfSelectedSession() {
         BillType[] billTypes = {
             BillType.ChannelAgent,
             BillType.ChannelCash,
@@ -6648,7 +6648,19 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         hh.put("class", BilledBill.class);
         hh.put("ss", getSelectedSessionInstance());
 
-        billSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.DATE);
+        return getBillSessionFacade().findByJpql(sql, hh, TemporalType.DATE);
+    }
+
+    // After a session time save: reload the bookings only. It does not recount or save the session instance again,
+    // so a newer edit by another user is not overwritten.
+    private void reloadBillSessionsWithoutSaving() {
+        selectedBillSession = null;
+        billSessions = findBillSessionsOfSelectedSession();
+    }
+
+    public void fillBillSessions() {
+        selectedBillSession = null;
+        billSessions = findBillSessionsOfSelectedSession();
 
         // Initialize counts
         long bookedPatientCount = 0;
