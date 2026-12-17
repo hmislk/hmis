@@ -1061,6 +1061,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
         if (selectedSessionInstance.getEndingTime().equals(selectedSessionInstance.getStartingTime()) || selectedSessionInstance.getEndingTime().before(selectedSessionInstance.getStartingTime())) {
             JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            restoreSelectedSessionInstanceFromStore();
             return;
         }
 
@@ -1080,9 +1081,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             sessionInstanceTimeService.saveSessionAndSyncBookingTimes(selectedSessionInstance);
         } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
             JsfUtil.addErrorMessage(e.getMessage());
+            restoreSelectedSessionInstanceFromStore();
             return;
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSelectedSessionInstanceFromStore();
             return;
         }
 
@@ -1104,6 +1107,43 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             } finally {
                 smsPreviousStartingTime = null;
             }
+        }
+    }
+
+    // The Session Details form writes straight into the page-held session. After a refused save, put the stored
+    // values back, or a later list reload (which saves the session) would write the refused values to the database.
+    // findWithoutCache reads the row from the database, not from the shared cache, and returns a copy that is not the page object.
+    private void restoreSelectedSessionInstanceFromStore() {
+        try {
+            if (selectedSessionInstance == null || selectedSessionInstance.getId() == null) {
+                return;
+            }
+            SessionInstance stored = sessionInstanceFacade.findWithoutCache(selectedSessionInstance.getId());
+            if (stored == null) {
+                return;
+            }
+            selectedSessionInstance.setName(stored.getName());
+            selectedSessionInstance.setStartingTime(stored.getStartingTime());
+            selectedSessionInstance.setEndingTime(stored.getEndingTime());
+            selectedSessionInstance.setMaxNo(stored.getMaxNo());
+            selectedSessionInstance.setDuration(stored.getDuration());
+            selectedSessionInstance.setRoomNo(stored.getRoomNo());
+            selectedSessionInstance.setRefundable(stored.isRefundable());
+            selectedSessionInstance.setAcceptOnlineBookings(stored.isAcceptOnlineBookings());
+            selectedSessionInstance.setDoctorHoliday(stored.isDoctorHoliday());
+            selectedSessionInstance.setReserveNumbers(stored.getReserveNumbers());
+            selectedSessionInstance.setDisplayCount(stored.getDisplayCount());
+            selectedSessionInstance.setDisplayPercent(stored.getDisplayPercent());
+            selectedSessionInstance.setCreditNumbers(stored.getCreditNumbers());
+            selectedSessionInstance.setCashNumbers(stored.getCashNumbers());
+            selectedSessionInstance.setAgencyNumbers(stored.getAgencyNumbers());
+            selectedSessionInstance.setReserveName(stored.getReserveName());
+            selectedSessionInstance.setSessionNumberGenerator(stored.getSessionNumberGenerator());
+            selectedSessionInstance.setAfterSession(stored.getAfterSession());
+            selectedSessionInstance.setEditedAt(stored.getEditedAt());
+            selectedSessionInstance.setEditer(stored.getEditer());
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The stored session values could not be reloaded. Please open the session again.");
         }
     }
 
