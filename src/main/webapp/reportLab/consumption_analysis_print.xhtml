@@ -89,7 +89,7 @@
                                 <td class="cap-k"><h:outputText value="Period" /></td>
                                 <td><h:outputText value=": #{consumptionAnalysisController.processedRangeDisplay}" /></td>
                                 <td class="cap-k"><h:outputText value="Patient Test Date" /></td>
-                                <td><h:outputText value=": #{consumptionAnalysisController.dateType.label}" /></td>
+                                <td><h:outputText value=": #{consumptionAnalysisController.processedDateType.label}" /></td>
                             </tr>
                             <tr>
                                 <td class="cap-k"><h:outputText value="Item Department" /></td>
@@ -178,7 +178,7 @@
                         <!-- Investigation consumption -->
                         <div class="cap-sec"><h:outputText value="2. Investigation Consumption" /></div>
                         <div class="cap-note">
-                            <h:outputText value="Patient Test = system count (#{consumptionAnalysisController.dateType.label}; retired, cancelled and refunded not counted). Other counts are entered by the user. Patient Test reagents are used for Patient Test + Repeat runs; other types use their own reagents." />
+                            <h:outputText value="Patient Test = system count (#{consumptionAnalysisController.processedDateType.label}; retired, cancelled and refunded not counted). Other counts are entered by the user. Patient Test reagents are used for Patient Test + Repeat runs; other types use their own reagents." />
                         </div>
                         <h:dataTable value="#{consumptionAnalysisController.filteredInvestigationRows}" var="ir" styleClass="cap-t">
                             <h:column>
