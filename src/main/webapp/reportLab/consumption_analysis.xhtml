@@ -1,0 +1,738 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/resources/template/template.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+
+    <ui:define name="content">
+        <style type="text/css">
+            /* Section cards */
+            .cons-section { background: #fff; border: 1px solid #e3e7ee; border-radius: 0.5rem; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+            .cons-section-title { font-weight: 600; font-size: 1.05rem; color: #212529; }
+            .cons-hint { font-size: 0.78rem; color: #6c757d; }
+
+            /* Summary cards */
+            .cons-card { background: #fff; border: 1px solid #e3e7ee; border-left: 4px solid #6c757d; border-radius: 0.5rem; padding: 0.85rem 1rem; height: 100%; }
+            .cons-card-analyzer { border-left-color: #0d6efd; }
+            .cons-card-investigation { border-left-color: #6f42c1; }
+            .cons-card-grand { border-left-color: #198754; }
+            .cons-card-patient { border-left-color: #fd7e14; }
+            .cons-card-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6c757d; font-weight: 600; }
+            .cons-card-value { display: block; font-size: 1.6rem; font-weight: 700; line-height: 1.25; margin: 0.15rem 0; color: #212529; }
+
+            /* Column tags and cells */
+            .cons-tag-manual { font-size: 0.62rem; color: #8a6d00; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
+            .cons-tag-system { font-size: 0.62rem; color: #0d6efd; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
+            .cons-system-col { background: #eef4fd !important; font-weight: 600; }
+            .cons-count input { width: 5rem; text-align: right; background: #fffbea; border-color: #ecdfa8; }
+            .cons-count input:focus { background: #fff; }
+            .cons-cell-hint { display: block; font-size: 0.72rem; color: #6c757d; margin-top: 0.2rem; white-space: nowrap; }
+            .cons-num { font-variant-numeric: tabular-nums; }
+            .cons-strong { font-weight: 600; }
+            .cons-table .ui-datatable-tfoot td { font-weight: 700; background: #f1f3f6; }
+            .cons-table .ui-datatable-data td { vertical-align: top; }
+
+            /* Calculation popup */
+            .cons-dialog .ui-dialog-content { background: #f6f8fb; max-height: 75vh; overflow-y: auto; }
+            .cons-dlg-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem; margin-bottom: 0.75rem; }
+            .cons-chip { display: inline-flex; align-items: center; background: #fff; border: 1px solid #e3e7ee; border-radius: 1rem; padding: 0.2rem 0.7rem; font-size: 0.8rem; color: #495057; }
+            .cons-dlg-result { display: flex; justify-content: space-between; align-items: center; background: #fff; border: 1px solid #e3e7ee; border-left: 4px solid #198754; border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+            .cons-step { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.35rem; }
+            .cons-step-no { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #0d6efd; color: #fff; font-size: 0.8rem; font-weight: 700; }
+            .cons-count-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem; }
+            .cons-count-box { background: #fff; border: 1px solid #e3e7ee; border-radius: 0.5rem; padding: 0.5rem 0.75rem; }
+            .cons-count-system { background: #eef4fd; border-color: #c9dbf7; }
+            .cons-count-value { display: block; font-size: 1.25rem; font-weight: 700; }
+            .cons-note { background: #fff; border: 1px solid #d6e4fa; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.8rem; color: #33475b; margin-bottom: 0.35rem; }
+            .cons-calc-table tr.cons-group-start td { border-top: 2px solid #c9d3e0 !important; }
+
+            @media print {
+                body * { visibility: hidden; }
+                .cons-print-area, .cons-print-area * { visibility: visible; }
+                .cons-print-area { position: absolute; left: 0; top: 0; width: 100%; }
+                .cons-noprint { display: none !important; }
+                .cons-section, .cons-card { break-inside: avoid; }
+            }
+        </style>
+
+        <h:form id="frm">
+            <p:defaultCommand target="btnProcess" />
+
+            <p:panel styleClass="mb-3 cons-print-area">
+                <!-- Header: title left; actions and Back on the right -->
+                <f:facet name="header">
+                    <div class="d-flex align-items-center justify-content-between w-100 gap-3">
+                        <div class="d-flex align-items-center gap-2">
+                            <h:outputText styleClass="fa-solid fa-flask-vial fa-lg text-primary" />
+                            <div>
+                                <div><h:outputText value="Consumption Analysis" style="font-weight: 600; font-size: 1.1rem;" /></div>
+                                <div class="cons-noprint">
+                                    <h:outputText value="Analyzer and investigation-wise reagent consumption for the selected period"
+                                                  styleClass="cons-hint" style="font-weight: normal;" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2 cons-noprint">
+                            <p:commandButton id="btnExportCsv" disabled="#{not consumptionAnalysisController.processed}"
+                                             value="Export CSV"
+                                             icon="fa-solid fa-file-csv"
+                                             styleClass="ui-button-secondary"
+                                             ajax="false"
+                                             title="Download both tables and the reagent summary as CSV"
+                                             action="#{consumptionAnalysisController.exportCsv()}" />
+                            <p:commandButton id="btnPrint" disabled="#{not consumptionAnalysisController.processed}"
+                                             value="Print"
+                                             icon="fa-solid fa-print"
+                                             styleClass="ui-button-warning"
+                                             ajax="false"
+                                             title="Open the A4 portrait print view"
+                                             action="#{consumptionAnalysisController.navigateToPrint()}" />
+                            <p:commandButton id="btnBack"
+                                             value="Back"
+                                             icon="fa-solid fa-arrow-left"
+                                             styleClass="ui-button-info ui-button-outlined"
+                                             ajax="false"
+                                             immediate="true"
+                                             title="Go back to the Home page"
+                                             action="/home?faces-redirect=true" />
+                        </div>
+                    </div>
+                </f:facet>
+
+                <!-- Filters -->
+                <div class="cons-section bg-body-tertiary cons-noprint">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-sm-6 col-lg-2">
+                            <p:outputLabel for="fromDate" value="From Date" styleClass="form-label fw-semibold mb-1" />
+                            <p:calendar id="fromDate" styleClass="w-100" inputStyleClass="w-100" navigator="true"
+                                        pattern="dd/MM/yyyy"
+                                        value="#{consumptionAnalysisController.fromDate}" />
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-2">
+                            <p:outputLabel for="toDate" value="To Date" styleClass="form-label fw-semibold mb-1" />
+                            <p:calendar id="toDate" styleClass="w-100" inputStyleClass="w-100" navigator="true"
+                                        pattern="dd/MM/yyyy"
+                                        value="#{consumptionAnalysisController.toDate}" />
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-3">
+                            <p:outputLabel for="itemDepartment" value="Item Department" styleClass="form-label fw-semibold mb-1" />
+                            <p:autoComplete id="itemDepartment" styleClass="w-100" inputStyleClass="w-100"
+                                            value="#{consumptionAnalysisController.itemDepartment}"
+                                            completeMethod="#{departmentController.completeDept}"
+                                            var="dep" itemValue="#{dep}" itemLabel="#{dep.name}"
+                                            forceSelection="true" placeholder="All departments"
+                                            title="Show only investigations of this department" />
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-3">
+                            <p:outputLabel for="dateType" value="Patient Test Date" styleClass="form-label fw-semibold mb-1" />
+                            <p:selectOneMenu id="dateType" styleClass="w-100"
+                                             value="#{consumptionAnalysisController.dateType}">
+                                <f:selectItems value="#{consumptionAnalysisController.dateTypes}"
+                                               var="dt" itemLabel="#{dt.label}" itemValue="#{dt}" />
+                            </p:selectOneMenu>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-2">
+                            <p:commandButton id="btnProcess"
+                                             value="Generate"
+                                             icon="fa-solid fa-magnifying-glass"
+                                             styleClass="ui-button-success w-100"
+                                             style="min-width: 120px;"
+                                             title="Generate the report for the selected date range"
+                                             process="@form"
+                                             action="#{consumptionAnalysisController.process()}"
+                                             update="reportPanel rangeInfo btnExportCsv btnPrint :growl" />
+                        </div>
+                        <div class="col-12">
+                            <h:panelGroup id="rangeInfo" layout="block" styleClass="text-lg-end cons-hint">
+                                <h:panelGroup rendered="#{consumptionAnalysisController.processed}">
+                                    <h:outputText styleClass="fa-regular fa-calendar me-1" />
+                                    <h:outputText value="Showing #{consumptionAnalysisController.processedRangeDisplay}" />
+                                </h:panelGroup>
+                            </h:panelGroup>
+                        </div>
+                    </div>
+                </div>
+
+                <h:panelGroup id="reportPanel" layout="block">
+                    <h:panelGroup layout="block" rendered="#{not consumptionAnalysisController.processed}"
+                                  styleClass="text-center text-muted py-5">
+                        <div class="mb-2"><h:outputText styleClass="fa-solid fa-chart-column fa-2x" /></div>
+                        <h:outputText value="Select the filters and click Generate to see the report." />
+                    </h:panelGroup>
+
+                    <h:panelGroup layout="block" rendered="#{consumptionAnalysisController.processed}">
+
+                        <!-- Summary cards -->
+                        <h:panelGroup id="cardsPanel" layout="block" styleClass="row g-3 mb-3">
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="cons-card cons-card-analyzer">
+                                    <div class="cons-card-label"><h:outputText value="Analyzer Consumption" /></div>
+                                    <h:outputText id="cardAnalyzer" styleClass="cons-card-value cons-num"
+                                                  value="#{consumptionAnalysisController.analyzerConsumptionDisplay}" />
+                                    <div class="cons-hint"><h:outputText value="Startup, maintenance, blank, wash, shutdown" /></div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="cons-card cons-card-investigation">
+                                    <div class="cons-card-label"><h:outputText value="Investigation Consumption" /></div>
+                                    <h:outputText id="cardInvestigation" styleClass="cons-card-value cons-num"
+                                                  value="#{consumptionAnalysisController.investigationConsumptionDisplay}" />
+                                    <div class="cons-hint">
+                                        <h:outputText id="cardTestRuns" styleClass="cons-num"
+                                                      value="#{consumptionAnalysisController.totalTestRuns}">
+                                            <f:convertNumber integerOnly="true" />
+                                        </h:outputText>
+                                        <h:outputText value=" total test runs" />
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="cons-card cons-card-grand">
+                                    <div class="cons-card-label"><h:outputText value="Grand Total" /></div>
+                                    <h:outputText id="cardGrand" styleClass="cons-card-value cons-num"
+                                                  value="#{consumptionAnalysisController.grandTotalDisplay}" />
+                                    <div class="cons-hint"><h:outputText value="Analyzer + investigation" /></div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="cons-card cons-card-patient">
+                                    <div class="cons-card-label"><h:outputText value="Patient Tests" /></div>
+                                    <h:outputText id="cardPatientTests" styleClass="cons-card-value cons-num"
+                                                  value="#{consumptionAnalysisController.totalPatientTests}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
+                                    <div class="cons-hint">
+                                        <h:outputText value="Non-patient overhead " />
+                                        <h:outputText id="cardOverhead" styleClass="cons-num"
+                                                      value="#{consumptionAnalysisController.nonPatientOverheadPercent}">
+                                            <f:convertNumber pattern="0.00" />
+                                        </h:outputText>
+                                        <h:outputText value="%" />
+                                    </div>
+                                </div>
+                            </div>
+                        </h:panelGroup>
+
+                        <!-- Analyzer table -->
+                        <div class="cons-section">
+                            <div class="cons-section-title">
+                                <h:outputText styleClass="fa-solid fa-microscope me-2 text-primary" />
+                                <h:outputText value="Analyzer Consumption Analysis" />
+                            </div>
+                            <div class="cons-hint mb-2">
+                                <h:outputText value="Enter task counts per analyzer. Consumption per task comes from Analyzer Consumption admin." />
+                            </div>
+
+                            <p:dataTable id="analyzerTable" widgetVar="analyzerTableWv"
+                                         value="#{consumptionAnalysisController.analyzerRows}" var="ar"
+                                         rowKey="#{ar.analyzer.id}"
+                                         styleClass="p-datatable-sm p-datatable-gridlines cons-table"
+                                         emptyMessage="No analyzers with consumption records found">
+                                <p:column headerText="Analyzer" style="min-width: 10rem;">
+                                    <h:outputText value="#{ar.analyzerName}" styleClass="cons-strong" />
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 8rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Startup" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="startup" title="Startup count - #{ar.analyzerName}" value="#{ar.startupCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="startupHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftStartup',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                    <h:outputText id="startupHint" styleClass="cons-cell-hint" value="#{ar.startupHint}" />
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 8rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Maintenance" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="maintenance" title="Maintenance count - #{ar.analyzerName}" value="#{ar.maintenanceCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="maintenanceHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftMaintenance',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                    <h:outputText id="maintenanceHint" styleClass="cons-cell-hint" value="#{ar.maintenanceHint}" />
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 8rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Blank" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="blank" title="Blank count - #{ar.analyzerName}" value="#{ar.blankCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="blankHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftBlank',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                    <h:outputText id="blankHint" styleClass="cons-cell-hint" value="#{ar.blankHint}" />
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 8rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Wash" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="wash" title="Wash count - #{ar.analyzerName}" value="#{ar.washCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="washHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftWash',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                    <h:outputText id="washHint" styleClass="cons-cell-hint" value="#{ar.washHint}" />
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 8rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Shutdown" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="shutdown" title="Shutdown count - #{ar.analyzerName}" value="#{ar.shutdownCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="shutdownHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftShutdown',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                    <h:outputText id="shutdownHint" styleClass="cons-cell-hint" value="#{ar.shutdownHint}" />
+                                </p:column>
+
+                                <p:column headerText="Total Tasks" style="text-align: right;">
+                                    <h:outputText id="rowTasks" styleClass="cons-num" value="#{ar.totalTasks}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
+                                </p:column>
+
+                                <p:column headerText="Total Consumption" style="text-align: right;">
+                                    <h:outputText id="rowConsumption" styleClass="cons-num cons-strong"
+                                                  value="#{ar.totalConsumptionDisplay}" />
+                                </p:column>
+
+                                <p:columnGroup type="footer">
+                                    <p:row>
+                                        <p:column footerText="Total" />
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftStartup" styleClass="cons-num" value="#{consumptionAnalysisController.totalStartup}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftMaintenance" styleClass="cons-num" value="#{consumptionAnalysisController.totalMaintenance}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftBlank" styleClass="cons-num" value="#{consumptionAnalysisController.totalAnalyzerBlank}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftWash" styleClass="cons-num" value="#{consumptionAnalysisController.totalWash}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftShutdown" styleClass="cons-num" value="#{consumptionAnalysisController.totalShutdown}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: right;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftTasks" styleClass="cons-num" value="#{consumptionAnalysisController.totalTasks}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: right;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftAnalyzerConsumption" styleClass="cons-num"
+                                                              value="#{consumptionAnalysisController.analyzerConsumptionDisplay}" />
+                                            </f:facet>
+                                        </p:column>
+                                    </p:row>
+                                </p:columnGroup>
+                            </p:dataTable>
+                        </div>
+
+                        <!-- Investigation table -->
+                        <div class="cons-section">
+                            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                                <div>
+                                    <div class="cons-section-title">
+                                        <h:outputText styleClass="fa-solid fa-vials me-2 text-primary" />
+                                        <h:outputText value="Investigation Consumption Analysis" />
+                                    </div>
+                                    <div class="cons-hint">
+                                        <h:outputText value="Patient Test = system report count (excludes retired, cancelled and refunded). Other run types are entered manually." />
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 cons-noprint">
+                                    <p:outputLabel for="analyzerFilter" value="Analyzer" styleClass="fw-semibold mb-0" />
+                                    <p:selectOneMenu id="analyzerFilter" value="#{consumptionAnalysisController.analyzerFilter}"
+                                                     style="min-width: 12rem;">
+                                        <f:selectItem itemLabel="All analyzers" itemValue="#{null}" noSelectionOption="true" />
+                                        <f:selectItems value="#{consumptionAnalysisController.investigationAnalyzers}"
+                                                       var="mac" itemLabel="#{mac.name}" itemValue="#{mac}" />
+                                        <p:ajax event="change" process="@this" update="invTable" />
+                                    </p:selectOneMenu>
+                                    <p:outputLabel for="investigationSearch" value="Investigation" styleClass="fw-semibold mb-0" />
+                                    <p:inputText id="investigationSearch" placeholder="Search investigation..."
+                                                 value="#{consumptionAnalysisController.investigationSearch}"
+                                                 style="min-width: 16rem;">
+                                        <p:ajax event="keyup" delay="400" process="@this" update="invTable" />
+                                    </p:inputText>
+                                </div>
+                            </div>
+
+                            <p:dataTable id="invTable" widgetVar="invTableWv"
+                                         value="#{consumptionAnalysisController.filteredInvestigationRows}" var="ir"
+                                         rowKey="#{ir.investigation.id}"
+                                         stickyHeader="true"
+                                         styleClass="p-datatable-sm p-datatable-gridlines cons-table"
+                                         emptyMessage="No investigations with consumption records found">
+                                <p:column headerText="Investigation" style="min-width: 10rem;">
+                                    <h:outputText value="#{ir.investigationName}" styleClass="cons-strong" />
+                                </p:column>
+                                <p:column headerText="Analyzer">
+                                    <h:outputText value="#{ir.analyzerName}" styleClass="text-muted" />
+                                </p:column>
+
+                                <p:column style="text-align: right;" styleClass="cons-system-col">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Patient Test" /></div>
+                                        <div><h:outputText value="System" styleClass="cons-tag-system" /></div>
+                                    </f:facet>
+                                    <h:outputText value="#{ir.patientTestCount}" styleClass="cons-num"><f:convertNumber integerOnly="true" /></h:outputText>
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 7rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="QC" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="qc" title="QC count - #{ir.investigationName}" value="#{ir.qcCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="rowTotalTests rowOverhead rowInvConsumption :#{p:resolveFirstComponentWithId('ftQc',view).clientId} :#{p:resolveFirstComponentWithId('ftTotalTests',view).clientId} :#{p:resolveFirstComponentWithId('ftInvConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 7rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Repeat" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="repeat" title="Repeat count - #{ir.investigationName}" value="#{ir.repeatCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="rowTotalTests rowOverhead rowInvConsumption :#{p:resolveFirstComponentWithId('ftRepeat',view).clientId} :#{p:resolveFirstComponentWithId('ftTotalTests',view).clientId} :#{p:resolveFirstComponentWithId('ftInvConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 7rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Dilution" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="dilution" title="Dilution count - #{ir.investigationName}" value="#{ir.dilutionCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="rowTotalTests rowOverhead rowInvConsumption :#{p:resolveFirstComponentWithId('ftDilution',view).clientId} :#{p:resolveFirstComponentWithId('ftTotalTests',view).clientId} :#{p:resolveFirstComponentWithId('ftInvConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 7rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Calibration" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="calibration" title="Calibration count - #{ir.investigationName}" value="#{ir.calibrationCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="rowTotalTests rowOverhead rowInvConsumption :#{p:resolveFirstComponentWithId('ftCalibration',view).clientId} :#{p:resolveFirstComponentWithId('ftTotalTests',view).clientId} :#{p:resolveFirstComponentWithId('ftInvConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                </p:column>
+
+                                <p:column style="text-align: center; min-width: 7rem;">
+                                    <f:facet name="header">
+                                        <div><h:outputText value="Blank" /></div>
+                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                    </f:facet>
+                                    <p:inputNumber id="invBlank" title="Blank count - #{ir.investigationName}" value="#{ir.blankCount}" decimalPlaces="0" minValue="0"
+                                                   emptyValue="zero" styleClass="cons-count">
+                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
+                                                update="rowTotalTests rowOverhead rowInvConsumption :#{p:resolveFirstComponentWithId('ftInvBlank',view).clientId} :#{p:resolveFirstComponentWithId('ftTotalTests',view).clientId} :#{p:resolveFirstComponentWithId('ftInvConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
+                                    </p:inputNumber>
+                                </p:column>
+
+                                <p:column headerText="Total Tests" style="text-align: right;">
+                                    <h:outputText id="rowTotalTests" styleClass="cons-num cons-strong" value="#{ir.totalTests}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                    <h:outputText id="rowOverhead" styleClass="cons-cell-hint" value="#{ir.overheadDisplay}" />
+                                </p:column>
+
+                                <p:column headerText="Per Test" style="text-align: right;">
+                                    <h:outputText value="#{ir.perTestDisplay}" styleClass="cons-num text-muted" />
+                                </p:column>
+
+                                <p:column headerText="Consumption" style="text-align: right; white-space: nowrap;">
+                                    <h:outputText id="rowInvConsumption" styleClass="cons-num cons-strong"
+                                                  value="#{ir.consumptionDisplay}" />
+                                    <p:commandButton id="btnCalcDetails"
+                                                     icon="fa-solid fa-circle-info"
+                                                     styleClass="ui-button-info ui-button-flat ms-1 cons-noprint"
+                                                     title="How this consumption is calculated"
+                                                     process="@this"
+                                                     action="#{consumptionAnalysisController.showCalculation()}"
+                                                     update=":#{p:resolveFirstComponentWithId('calcPanel',view).clientId} :growl"
+                                                     oncomplete="PF('dlgCalcWv').show();">
+                                        <f:param name="ixId" value="#{ir.investigation.id}" />
+                                    </p:commandButton>
+                                </p:column>
+
+                                <p:columnGroup type="footer">
+                                    <p:row>
+                                        <p:column footerText="Total" colspan="2" />
+                                        <p:column style="text-align: right;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftPatient" styleClass="cons-num" value="#{consumptionAnalysisController.totalPatientTestFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftQc" styleClass="cons-num" value="#{consumptionAnalysisController.totalQcFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftRepeat" styleClass="cons-num" value="#{consumptionAnalysisController.totalRepeatFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftDilution" styleClass="cons-num" value="#{consumptionAnalysisController.totalDilutionFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftCalibration" styleClass="cons-num" value="#{consumptionAnalysisController.totalCalibrationFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: center;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftInvBlank" styleClass="cons-num" value="#{consumptionAnalysisController.totalInvestigationBlankFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column style="text-align: right;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftTotalTests" styleClass="cons-num" value="#{consumptionAnalysisController.totalTestsFiltered}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                            </f:facet>
+                                        </p:column>
+                                        <p:column />
+                                        <p:column style="text-align: right;">
+                                            <f:facet name="footer">
+                                                <h:outputText id="ftInvConsumption" styleClass="cons-num"
+                                                              value="#{consumptionAnalysisController.investigationConsumptionFilteredDisplay}" />
+                                            </f:facet>
+                                        </p:column>
+                                    </p:row>
+                                </p:columnGroup>
+                            </p:dataTable>
+                        </div>
+
+                        <!-- Reagent summary -->
+                        <div class="cons-section">
+                            <div class="cons-section-title">
+                                <h:outputText styleClass="fa-solid fa-flask me-2 text-primary" />
+                                <h:outputText value="Reagent Summary" />
+                            </div>
+                            <div class="cons-hint mb-2">
+                                <h:outputText value="Total consumption per reagent and unit (analyzer plus investigation)." />
+                            </div>
+                            <p:dataTable id="reagentTable" widgetVar="reagentTableWv"
+                                         value="#{consumptionAnalysisController.reagentSummaryRows}" var="rr"
+                                         rowKey="#{rr.reagentName}-#{rr.unitName}"
+                                         styleClass="p-datatable-sm p-datatable-gridlines cons-table"
+                                         emptyMessage="No reagent consumption found">
+                                <p:column headerText="Reagent">
+                                    <h:outputText value="#{rr.reagentName}" styleClass="cons-strong" />
+                                </p:column>
+                                <p:column headerText="Unit">
+                                    <h:outputText value="#{rr.unitName}" />
+                                </p:column>
+                                <p:column headerText="Analyzer" style="text-align: right;">
+                                    <h:outputText id="rsAnalyzer" styleClass="cons-num" value="#{rr.analyzerQuantityDisplay}" />
+                                </p:column>
+                                <p:column headerText="Investigation" style="text-align: right;">
+                                    <h:outputText id="rsInvestigation" styleClass="cons-num" value="#{rr.investigationQuantityDisplay}" />
+                                </p:column>
+                                <p:column headerText="Total" style="text-align: right;">
+                                    <h:outputText id="rsTotal" styleClass="cons-num cons-strong" value="#{rr.totalQuantityDisplay}" />
+                                </p:column>
+                            </p:dataTable>
+                        </div>
+
+                    </h:panelGroup>
+                </h:panelGroup>
+            </p:panel>
+
+            <!-- Calculation details popup -->
+            <p:dialog id="dlgCalc" widgetVar="dlgCalcWv" header="How the consumption is calculated"
+                      modal="true" responsive="true" width="1000" closeOnEscape="true" maximizable="true"
+                      styleClass="cons-noprint cons-dialog">
+                <h:panelGroup id="calcPanel" layout="block">
+                    <h:panelGroup layout="block" rendered="#{consumptionAnalysisController.selectedInvestigationRow eq null}"
+                                  styleClass="text-muted p-3">
+                        <h:outputText value="No investigation selected." />
+                    </h:panelGroup>
+
+                    <h:panelGroup layout="block" rendered="#{consumptionAnalysisController.selectedInvestigationRow ne null}"
+                                  styleClass="cons-dialog-body">
+                        <!-- Title strip -->
+                        <div class="cons-dlg-title">
+                            <div>
+                                <div class="cons-card-label"><h:outputText value="Investigation" /></div>
+                                <h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.investigationName}"
+                                              style="font-size: 1.2rem; font-weight: 700;" />
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <span class="cons-chip"><h:outputText styleClass="fa-solid fa-microscope me-1" /><h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.analyzerName}" /></span>
+                                <span class="cons-chip"><h:outputText styleClass="fa-solid fa-building me-1" /><h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.itemDepartmentName}" /></span>
+                                <span class="cons-chip"><h:outputText styleClass="fa-regular fa-calendar me-1" /><h:outputText value="#{consumptionAnalysisController.processedRangeDisplay}" /></span>
+                            </div>
+                        </div>
+
+                        <!-- Result first -->
+                        <div class="cons-dlg-result">
+                            <div>
+                                <div class="cons-card-label"><h:outputText value="Investigation consumption" /></div>
+                                <h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.consumptionDisplay}"
+                                              styleClass="cons-num" style="font-size: 1.6rem; font-weight: 700;" />
+                            </div>
+                            <div class="text-end">
+                                <div class="cons-card-label"><h:outputText value="Total tests" /></div>
+                                <h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.totalTests}"
+                                              styleClass="cons-num" style="font-size: 1.3rem; font-weight: 700;">
+                                    <f:convertNumber integerOnly="true" />
+                                </h:outputText>
+                                <div class="cons-hint"><h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.overheadDisplay}" /></div>
+                            </div>
+                        </div>
+
+                        <!-- Step 1 -->
+                        <div class="cons-step">
+                            <span class="cons-step-no">1</span>
+                            <h:outputText value="Test counts" styleClass="cons-section-title" />
+                        </div>
+                        <div class="cons-count-grid">
+                            <h:panelGroup layout="block" styleClass="cons-count-box cons-count-system" rendered="#{consumptionAnalysisController.selectedInvestigationRow.patientTestUsed}">
+                                <div class="cons-card-label"><h:outputText value="Patient Test" /> <h:outputText value="System" styleClass="cons-tag-system" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.patientTestCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="cons-count-box" rendered="#{consumptionAnalysisController.selectedInvestigationRow.qcUsed}">
+                                <div class="cons-card-label"><h:outputText value="QC" /> <h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.qcCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="cons-count-box" rendered="#{consumptionAnalysisController.selectedInvestigationRow.repeatUsed or consumptionAnalysisController.selectedInvestigationRow.patientTestUsed}">
+                                <div class="cons-card-label"><h:outputText value="Repeat" /> <h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.repeatCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="cons-count-box" rendered="#{consumptionAnalysisController.selectedInvestigationRow.dilutionUsed}">
+                                <div class="cons-card-label"><h:outputText value="Dilution" /> <h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.dilutionCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="cons-count-box" rendered="#{consumptionAnalysisController.selectedInvestigationRow.calibrationUsed}">
+                                <div class="cons-card-label"><h:outputText value="Calibration" /> <h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.calibrationCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="cons-count-box" rendered="#{consumptionAnalysisController.selectedInvestigationRow.blankUsed}">
+                                <div class="cons-card-label"><h:outputText value="Blank" /> <h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                <h:outputText styleClass="cons-num cons-count-value" value="#{consumptionAnalysisController.selectedInvestigationRow.blankCount}"><f:convertNumber integerOnly="true" /></h:outputText>
+                            </h:panelGroup>
+                        </div>
+                        <div class="cons-note">
+                            <h:outputText styleClass="fa-solid fa-circle-info me-2" />
+                            <h:outputText value="Patient Test: #{consumptionAnalysisController.patientCountRuleText} Other counts are the numbers entered in the table. Only test types that have a reagent set are shown." />
+                        </div>
+                        <div class="cons-hint mb-3">
+                            <h:outputText value="Overhead = (Total Tests &#8722; Patient Test) &#247; Total Tests &#215; 100 = #{consumptionAnalysisController.selectedInvestigationRow.overheadFormulaDisplay}" />
+                        </div>
+
+                        <!-- Step 2 -->
+                        <div class="cons-step">
+                            <span class="cons-step-no">2</span>
+                            <h:outputText value="Reagent used by each test type" styleClass="cons-section-title" />
+                        </div>
+                        <div class="cons-hint mb-2">
+                            <h:outputText value="Patient Test reagents &#215; (Patient Test count + Repeat count), because a repeat runs the patient test again. Other test types use only their own reagents: QC count &#215; QC reagents, and so on. Quantities come from the investigation's Consumption setup in admin." />
+                        </div>
+                        <p:dataTable id="calcLines" value="#{consumptionAnalysisController.selectedInvestigationRow.calculationLines}" var="cl"
+                                     rowStyleClass="#{cl.firstOfType ? 'cons-group-start' : ''}"
+                                     styleClass="p-datatable-sm cons-table cons-calc-table mb-3"
+                                     emptyMessage="No reagent is set for any test type of this investigation">
+                            <p:column headerText="Test Type" style="width: 11rem;">
+                                <h:panelGroup rendered="#{cl.firstOfType}">
+                                    <div class="cons-strong"><h:outputText value="#{cl.usageLabel}" /></div>
+                                    <div class="cons-hint">
+                                        <h:outputText value="#{cl.countBreakdown} = " rendered="#{cl.countBreakdown ne null}" />
+                                        <h:outputText value="#{cl.count}"><f:convertNumber integerOnly="true" /></h:outputText>
+                                        <h:outputText value=" runs" />
+                                        <h:outputText value=" · System" styleClass="cons-tag-system" rendered="#{cl.systemCount}" />
+                                        <h:outputText value=" · Manual" styleClass="cons-tag-manual" rendered="#{not cl.systemCount}" />
+                                    </div>
+                                </h:panelGroup>
+                            </p:column>
+                            <p:column headerText="Reagent">
+                                <h:outputText value="#{cl.reagentName}" />
+                            </p:column>
+                            <p:column headerText="Qty per Run" style="text-align: right; width: 8rem;">
+                                <h:outputText value="#{cl.quantityPerRunDisplay}" styleClass="cons-num" />
+                            </p:column>
+                            <p:column headerText="Calculation" style="text-align: right; width: 11rem;">
+                                <h:outputText value="#{cl.formulaDisplay}" styleClass="cons-num text-muted" />
+                            </p:column>
+                            <p:column headerText="Amount" style="text-align: right; width: 8rem;">
+                                <h:outputText value="#{cl.amountDisplay}" styleClass="cons-num cons-strong" />
+                            </p:column>
+                        </p:dataTable>
+
+                        <!-- Step 3 -->
+                        <div class="cons-step">
+                            <span class="cons-step-no">3</span>
+                            <h:outputText value="Total per reagent" styleClass="cons-section-title" />
+                        </div>
+                        <div class="cons-hint mb-2">
+                            <h:outputText value="The amounts of each reagent are added. Amounts add only when the unit is the same." />
+                        </div>
+                        <p:dataTable id="calcReagents" value="#{consumptionAnalysisController.selectedInvestigationRow.reagentTotals}" var="rt"
+                                     styleClass="p-datatable-sm cons-table mb-2"
+                                     emptyMessage="No consumption">
+                            <p:column headerText="Reagent">
+                                <h:outputText value="#{rt.reagentName}" />
+                            </p:column>
+                            <p:column headerText="Total" style="text-align: right; width: 10rem;">
+                                <h:outputText value="#{rt.quantityDisplay}" styleClass="cons-num cons-strong" />
+                            </p:column>
+                            <p:columnGroup type="footer">
+                                <p:row>
+                                    <p:column footerText="Investigation consumption" style="text-align: right;" />
+                                    <p:column style="text-align: right;">
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{consumptionAnalysisController.selectedInvestigationRow.consumptionDisplay}" styleClass="cons-num" />
+                                        </f:facet>
+                                    </p:column>
+                                </p:row>
+                            </p:columnGroup>
+                        </p:dataTable>
+                    </h:panelGroup>
+                </h:panelGroup>
+                <f:facet name="footer">
+                    <div class="text-end">
+                        <p:commandButton value="Close" icon="fa-solid fa-xmark" type="button"
+                                         styleClass="ui-button-secondary" onclick="PF('dlgCalcWv').hide();" />
+                    </div>
+                </f:facet>
+            </p:dialog>
+        </h:form>
+    </ui:define>
+</ui:composition>
