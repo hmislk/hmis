@@ -16,7 +16,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.InvestigationConsumption;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.facade.AnalyzerConsumptionFacade;
-import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.InvestigationConsumptionFacade;
 import com.divudi.core.facade.PatientReportFacade;
 import com.divudi.core.util.CommonFunctions;
@@ -60,7 +60,7 @@ public class ConsumptionAnalysisController implements Serializable {
     @EJB
     private InvestigationConsumptionFacade investigationConsumptionFacade;
     @EJB
-    private BillItemFacade billItemFacade;
+    private PatientInvestigationFacade patientInvestigationFacade;
     @EJB
     private PatientReportFacade patientReportFacade;
 
@@ -209,7 +209,8 @@ public class ConsumptionAnalysisController implements Serializable {
             return "Number of tests of this investigation with a report approved in " + range
                     + " (one per test). Retired or cancelled reports and tests are not counted. " + bills;
         }
-        return "Number of bill items of this investigation billed in " + range + ". " + bills;
+        return "Number of tests of this investigation billed in " + range
+                + " (tests billed in a package are counted too). Retired or cancelled tests are not counted. " + bills;
     }
 
     public InvestigationConsumptionAnalysisRow getSelectedInvestigationRow() {
@@ -389,13 +390,16 @@ public class ConsumptionAnalysisController implements Serializable {
                     + "group by pi.investigation.id";
             result = patientReportFacade.findObjectsArrayByJpql(jpql, m, TemporalType.TIMESTAMP);
         } else {
-            String jpql = "select bi.item.id, count(bi) "
-                    + "from BillItem bi "
-                    + "where bi.item.id in :ixIds "
+            // Count patient investigations, not bill items: a test billed in a package
+            // has the package as its bill item, but its own investigation here.
+            String jpql = "select pi.investigation.id, count(distinct pi.id) "
+                    + "from PatientInvestigation pi join pi.billItem bi "
+                    + "where pi.investigation.id in :ixIds "
+                    + "and pi.retired = false and (pi.cancelled is null or pi.cancelled = false) "
                     + billRules
                     + "and bi.bill.createdAt between :fd and :td "
-                    + "group by bi.item.id";
-            result = billItemFacade.findObjectsArrayByJpql(jpql, m, TemporalType.TIMESTAMP);
+                    + "group by pi.investigation.id";
+            result = patientInvestigationFacade.findObjectsArrayByJpql(jpql, m, TemporalType.TIMESTAMP);
         }
         for (Object[] o : result) {
             InvestigationConsumptionAnalysisRow r = byId.get((Long) o[0]);
