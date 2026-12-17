@@ -85,6 +85,11 @@ public class PatientTransferController implements Serializable {
     private List<PatientTransferRequest> inTheatreRequests;
     private List<PatientTransferRequest> pendingReturnRequests;
 
+    // Search text for the ward Accept Patients page. Filters both the pending
+    // transfers and the theatre returns by part of the patient name or the
+    // BHT number (#26800).
+    private String searchText;
+
     // Focused single-admission theatre status view — the active theatre
     // transfer and any pending return-to-ward request for one admission,
     // used by the per-patient Theatre Status page (#23166)
@@ -132,9 +137,43 @@ public class PatientTransferController implements Serializable {
     }
 
     public String navigateToPatientAccept() {
+        searchText = null;
         loadPendingForDepartment();
         loadPendingReturnsForWard();
         return "/inward/inward_patient_accept?faces-redirect=true";
+    }
+
+    /**
+     * Search button on the Accept Patients page — reloads both lists with the
+     * current search text (#26800).
+     */
+    public void searchPatientsToAccept() {
+        loadPendingForDepartment();
+        loadPendingReturnsForWard();
+    }
+
+    /**
+     * Clear button on the Accept Patients page — removes the search text and
+     * shows all rows again (#26800).
+     */
+    public void clearSearchPatientsToAccept() {
+        searchText = null;
+        loadPendingForDepartment();
+        loadPendingReturnsForWard();
+    }
+
+    /**
+     * Adds the patient name / BHT number filter to a PatientTransferRequest
+     * query when the user typed a search text. Uses the stored Person.name
+     * field (nameWithTitle is computed and cannot be used in JPQL).
+     */
+    String searchTextFilter(HashMap<String, Object> params) {
+        if (searchText == null || searchText.trim().isEmpty()) {
+            return "";
+        }
+        params.put("q", "%" + searchText.trim().toLowerCase() + "%");
+        return "AND (LOWER(r.admission.bhtNo) LIKE :q "
+                + "OR LOWER(r.admission.patient.person.name) LIKE :q) ";
     }
 
     /**
@@ -570,6 +609,7 @@ public class PatientTransferController implements Serializable {
                 + "AND r.toRoomFacilityCharge.department = :department "
                 + "AND r.theatreTransferType IS NULL "
                 + "AND r.retired = false "
+                + searchTextFilter(params)
                 + "ORDER BY r.initiatedAt";
         pendingRequests = patientTransferRequestFacade.findByJpql(jpql, params);
         if (pendingRequests == null) {
@@ -1030,6 +1070,7 @@ public class PatientTransferController implements Serializable {
                 + "AND r.theatreTransferType = :type "
                 + "AND r.toRoomFacilityCharge.department = :department "
                 + "AND r.retired = false "
+                + searchTextFilter(params)
                 + "ORDER BY r.initiatedAt";
         pendingReturnRequests = patientTransferRequestFacade.findByJpql(jpql, params);
         if (pendingReturnRequests == null) {
@@ -1485,6 +1526,14 @@ public class PatientTransferController implements Serializable {
             pendingReturnRequests = new ArrayList<>();
         }
         return pendingReturnRequests;
+    }
+
+    public String getSearchText() {
+        return searchText;
+    }
+
+    public void setSearchText(String searchText) {
+        this.searchText = searchText;
     }
 
     public List<PatientTransferRequest> getInTheatreRequests() {
