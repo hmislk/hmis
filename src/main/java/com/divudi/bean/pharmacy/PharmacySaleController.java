@@ -175,6 +175,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
+    private com.divudi.core.facade.BillFinanceDetailsFacade billFinanceDetailsFacade;
+    @EJB
+    private com.divudi.core.facade.BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
+    @EJB
     private ItemFacade itemFacade;
     @EJB
     private StockFacade stockFacade;
@@ -4057,6 +4061,14 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         tokenController.save(t);
     }
 
+    public com.divudi.core.facade.BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
+    public com.divudi.core.facade.BillItemFinanceDetailsFacade getBillItemFinanceDetailsFacade() {
+        return billItemFinanceDetailsFacade;
+    }
+
     /**
      * Writes BillFinanceDetails and BillItemFinanceDetails on the PRE_TO_SETTLE_AT_CASHIER pre-bill,
      * with the same values and signs as the sale bill (stock out = negative), so F-15 can count the
@@ -4068,15 +4080,25 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
         updateRetailSaleFinanceDetails(pb);
+        // A new finance details row is saved with create() before it is linked; edit() would save a
+        // copy and leave the original without an id, so a later edit saved one more copy (#26965).
+        // The link is set after create(), so the persist does not cascade to the detached bill.
         for (BillItem bi : pb.getBillItems()) {
+            if (bi.hasBillItemFinanceDetails() && bi.getBillItemFinanceDetails().getId() == null) {
+                BillItemFinanceDetails newBifd = bi.getBillItemFinanceDetails();
+                newBifd.setBillItem(null);
+                getBillItemFinanceDetailsFacade().create(newBifd);
+                bi.setBillItemFinanceDetails(newBifd);
+            }
             getBillItemFacade().edit(bi);
         }
-        getBillFacade().edit(pb);
-        // edit() merges a copy; link the saved finance rows back so a later merge does not add a second row.
-        Bill savedPb = getBillFacade().find(pb.getId());
-        if (savedPb != null && savedPb.getBillFinanceDetails() != null && savedPb.getBillFinanceDetails().getId() != null) {
-            pb.setBillFinanceDetails(savedPb.getBillFinanceDetails());
+        BillFinanceDetails newBfd = pb.getBillFinanceDetails();
+        if (newBfd != null && newBfd.getId() == null) {
+            newBfd.setBill(null);
+            getBillFinanceDetailsFacade().create(newBfd);
+            pb.setBillFinanceDetails(newBfd);
         }
+        getBillFacade().edit(pb);
     }
 
 
