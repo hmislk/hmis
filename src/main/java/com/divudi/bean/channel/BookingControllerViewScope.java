@@ -2051,9 +2051,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 return;
             }
             // The bulk update changed the stored booking times. Reload the list so a later completion or edit does not write the old time back.
+            boolean bookingsReloaded = true;
             try {
                 reloadBillSessionsWithoutSaving();
             } catch (RuntimeException e) {
+                bookingsReloaded = false;
                 billSessions = new ArrayList<>();
                 JsfUtil.addErrorMessage("The session instance is saved, but the booking list could not be refreshed. Please open the session again.");
             }
@@ -2062,6 +2064,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             // Tell the patients only when this save changed the time. The earlier check compared with the
             // session template, so every save of an instance that differed from it sent the SMS again.
             if (!sameInstant(oldStartingTime, selectedSessionInstance.getStartingTime())) {
+                if (!bookingsReloaded) {
+                    // The patient list is empty, so the SMS loop would send nothing and still report success
+                    JsfUtil.addErrorMessage("The new time is saved, but the bookings could not be reloaded, so no time-change SMS was sent. Open the session again and inform the patients.");
+                    return;
+                }
                 try {
                     smsPreviousStartingTime = oldStartingTime;
                     sendSmsChannelSessionTImeChangeNotification();
@@ -2108,6 +2115,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             selectedSessionInstance.setReserveName(stored.getReserveName());
             selectedSessionInstance.setSessionNumberGenerator(stored.getSessionNumberGenerator());
             selectedSessionInstance.setAfterSession(stored.getAfterSession());
+            selectedSessionInstance.setSpecialNoticeSessionInstance(stored.getSpecialNoticeSessionInstance());
             selectedSessionInstance.setEditedAt(stored.getEditedAt());
             selectedSessionInstance.setEditer(stored.getEditer());
             // The form also binds these two flags onto the session template row; put the stored values back
