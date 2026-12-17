@@ -545,7 +545,7 @@ public class ChannelApi {
             doctorDetails.put("DocName", si.getOriginatingSession().getStaff().getPerson().getNameWithTitle());
             doctorDetails.put("DoctorNotes", si.getOriginatingSession().getSpecialNotice() == null ? "" : si.getOriginatingSession().getSpecialNotice());
             doctorDetails.put("DoctorNo", si.getStaff().getId().toString());
-            doctorDetails.put("SessionStart", timeFormat.format(si.getOriginatingSession().getStartingTime()));
+            doctorDetails.put("SessionStart", timeFormat.format(si.getStartingTime() != null ? si.getStartingTime() : si.getOriginatingSession().getStartingTime()));
             resultMap.add(doctorDetails);
         }
 

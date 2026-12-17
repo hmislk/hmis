@@ -119,6 +119,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private StaffFacade staffFacade;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
@@ -4321,18 +4323,55 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 || si.getStartingNo() != tmp.getStartingNo()
                 || !Objects.equals(si.getStartingTime(), tmp.getStartingTime())
                 || si.isRetired() != tmp.isRetired();
-        if (!changed) {
+        if (tmp.getStartingTime() != null && si.getEndingTime() != null
+                && !si.getEndingTime().after(tmp.getStartingTime())) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            restoreSessionRow(tmp, si.getMaxNo(), si.getStartingNo(), si.getStartingTime(), si.isRetired());
             return;
         }
+        if (!changed) {
+            // A retry after a failed save: set the session time from the effective start and sync the bookings
+            try {
+                sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+            } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            }
+            return;
+        }
+        int savedMaxNo = si.getMaxNo();
+        int savedStartingNo = si.getStartingNo();
+        Date savedStartingTime = si.getStartingTime();
+        boolean savedRetired = si.isRetired();
         si.setMaxNo(tmp.getMaxNo());
         si.setStartingNo(tmp.getStartingNo());
         si.setStartingTime(tmp.getStartingTime());
         si.setRetired(tmp.isRetired());
         si.setEditedAt(new Date());
         si.setEditer(getSessionController().getLoggedUser());
-        sessionInstanceFacade.edit(si);
+        try {
+            // Sets the session time, saves the session and updates the time of its bookings in one transaction
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
+            return;
+        }
         tmp.setEditedAt(si.getEditedAt());
         tmp.setEditer(si.getEditer());
+    }
+
+    // Puts the saved values back on the row shown in the table, so a refused edit is not displayed as if it was saved
+    private void restoreSessionRow(SessionInstance row, int maxNo, int startingNo, Date startingTime, boolean retired) {
+        row.setMaxNo(maxNo);
+        row.setStartingNo(startingNo);
+        row.setStartingTime(startingTime);
+        row.setRetired(retired);
     }
 
     public void listnerStaffListForRowSelect() {

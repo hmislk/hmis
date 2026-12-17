@@ -291,7 +291,7 @@
                                     <p:outputLabel value="#{bookingController.selectedBillSession.rescheduledFromBillSession.serialNo}"/>
 
                                     <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
+                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime ne null ? bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime : bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="HH:mm a"/>
                                     </h:outputText>
 
@@ -353,7 +353,7 @@
                                     <p:outputLabel value="#{bookingController.selectedBillSession.rescheduledToBillSession.serialNo}"/>
 
                                     <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
+                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime ne null ? bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime : bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="HH:mm a"/>
                                     </h:outputText>
 
