@@ -24,25 +24,28 @@
                     </p:messages>
                     <p:panel class="m-0 p-0" >
                         <f:facet name="header" >
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
                                     <h:outputText styleClass="fa-solid fa-circle-plus" />
-                                    <h:outputLabel value="OPD Billing" class="mx-4"></h:outputLabel>
+                                    <h:outputLabel value="OPD Billing"></h:outputLabel>
                                 </div>
-                                <div>
-                                    <p:commandButton 
-                                        id="btnNavigateToChannelBookingByDates" 
-                                        title="Channel Booking - By Dates" 
-                                        icon="fa fa-fw fa-calendar-check" 
-                                        styleClass="ui-button-warning mx-2" 
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        id="btnNavigateToChannelBookingByDates"
+                                        title="Channel Booking - By Dates"
+                                        icon="fa fa-fw fa-calendar-check"
+                                        styleClass="ui-button-info ui-button-outlined"
                                         process="btnNavigateToChannelBookingByDates"
                                         update="@all"
                                         action="#{bookingControllerViewScope.navigateToChannelBookingFromMenuByDate()}"
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Enable Navigation Button To Channel Booking By Date From OPD Billing')}"/>
+                                </div>
+                                <div class="d-flex gap-2 align-items-center">
                                     <p:commandButton
                                         id="btnNewOpdBill"
                                         value="New OPD Bill"
-                                        class="ui-button-primary m-1"
+                                        title="Start a new OPD bill"
+                                        styleClass="ui-button-primary"
                                         icon="fa fa-plus"
                                         action="#{opdBillController.navigateToNewOpdBill()}"
                                         ajax="false">
@@ -1631,8 +1634,10 @@
 
                                 <p:panel id="panelBillReferrals" class="mt-2">
                                     <f:facet name="header" >
-                                        <h:outputText styleClass="fa fa-stethoscope" /> 
-                                        <h:outputText value="Referral Details" class="mx-4"></h:outputText>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <h:outputText styleClass="fa fa-stethoscope" />
+                                            <h:outputText value="Referral Details"></h:outputText>
+                                        </div>
                                     </f:facet>
 
                                     <h:panelGrid 
@@ -1699,10 +1704,12 @@
 
                                                     <p:commandButton 
                                                         id="btnDocSave" 
-                                                        value="Add New" 
+                                                        value="Add New"
+                                                        icon="fa fa-save"
+                                                        title="Save the new doctor"
                                                         ajax="false"
                                                         process="btnDocSave panDoc" 
-                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="ui-button-success" oncomplete="dlg.hide();">
                                                     </p:commandButton>
                                                 </h:panelGrid>  
                                             </p:dialog> 
@@ -1728,8 +1735,9 @@
                                                 id="btnChangeDocByReferral"
                                                 process="btnChangeDocByReferral  cmbDoc"
                                                 update=":#{p:resolveFirstComponentWithId('panelWorkingStaff',view).clientId}"
-                                                title="Set Referral Doctor to Bill Doctor"  
-                                                icon="fa fa-user-md" 
+                                                title="Set Referral Doctor to Bill Doctor"
+                                                icon="fa fa-user-md"
+                                                styleClass="ui-button-secondary"
                                                 action="#{opdBillController.changeBillDoctorByReferral}">
                                             </p:commandButton>  
                                         </h:panelGroup>
