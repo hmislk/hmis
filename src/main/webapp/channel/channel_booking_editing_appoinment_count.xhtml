@@ -87,7 +87,7 @@
                                 <td>
                                     <p:dataTable value="#{bookingController.serviceSessions}" rowKey="#{ses.id}"
                                                  id="tblSessionsOfSelectedConsultant" var="ses" editable="true"
-                                                 scrollable="true" scrollHeight="275">
+                                                 scrollable="true" scrollHeight="275" styleClass="p-datatable-sm">
 
                                         <p:ajax event="rowEdit" listener="#{bookingController.onEditItem}" update=":#{p:resolveFirstComponentWithId('msg',view).clientId}" />  
 
