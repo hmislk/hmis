@@ -107,5 +107,18 @@ class UserRoleBulkFiltersTest {
         int autoWidthCount = page.split("autoWidth=\"false\"", -1).length - 1;
         assertTrue(autoWidthCount >= 4, "Expected autoWidth=false on all 4 selectOneMenu filters, found " + autoWidthCount);
         assertTrue(page.contains("<p:defaultCommand target=\"btnFilterUsers\" />"));
+        assertTrue(page.contains("id=\"chkBulkDepartments\""));
+        assertTrue(page.contains("#{userRoleManagementController.allDepartments}"));
+        assertTrue(page.contains("#{userRoleManagementController.institutions}"));
+
+        String deptJpql = UserRoleManagementController.ALL_DEPARTMENTS_JPQL;
+        assertTrue(deptJpql.contains("d.name is not null"), deptJpql);
+        assertTrue(deptJpql.contains("wd.department is not null"), deptJpql);
+        assertTrue(deptJpql.contains("wd.webUser is not null"), deptJpql);
+
+        String instJpql = UserRoleManagementController.INSTITUTIONS_JPQL;
+        assertTrue(instJpql.contains("i.name is not null"), instJpql);
+        assertTrue(instJpql.contains("u.institution is not null"), instJpql);
+        assertTrue(instJpql.contains("d.institution is not null"), instJpql);
     }
 }
