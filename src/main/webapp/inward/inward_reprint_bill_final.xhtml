@@ -70,7 +70,8 @@
                                             value="To Cancel Bill"
                                             title="Go to cancel this final bill"
                                             action="inward_cancel_bill_final?faces-redirect=true"
-                                            disabled="#{inwardSearch.bill.cancelled or inwardSearch.billACancellationBill}"  />
+                                            rendered="#{not inwardSearch.bill.cancelled}"
+                                            disabled="#{inwardSearch.billACancellationBill}"  />
                                         <p:commandButton
                                             ajax="false"
                                             icon="fa fa-plus"
@@ -85,7 +86,8 @@
                                             value="Process Bill"
                                             title="Reload the bill"
                                             action="#"
-                                            ajax="false" />
+                                            ajax="false"
+                                            rendered="#{not inwardSearch.bill.cancelled}" />
                                     </div>
                                 </div>
 
@@ -111,7 +113,9 @@
 
                             </f:facet>
 
-
+                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
+                                <h:outputText value="This final bill is cancelled. It cannot be printed."/>
+                            </h:panelGroup>
 
                             <!-- <div class="row" >
                                                             <div class="col-md-6">
@@ -349,9 +353,6 @@
                                 </div>
                             </div>
 
-                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
-                                <h:outputText value="This final bill is cancelled. It cannot be printed."/>
-                            </h:panelGroup>
                             <p:tabView rendered="#{inwardSearch.bill.approveAt eq null and not inwardSearch.bill.cancelled}">
                                 <p:tab title="Final Bill"  >
 
