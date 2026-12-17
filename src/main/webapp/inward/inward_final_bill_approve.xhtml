@@ -32,9 +32,9 @@
                                         ajax="false"
                                         icon="fas fa-list"
                                         styleClass="ui-button-info ui-button-outlined"
-                                        value="Back to Final Bills"
-                                        action="/inward/inward_final_bill_list?faces-redirect=true"
-                                        title="Back to Final Bills">
+                                        value="#{inwardSearch.finalBillApproveFromPendingList ? 'Back to Pending Approval' : 'Back to Final Bills'}"
+                                        action="#{inwardSearch.navigateBackFromApproveFinalBill()}"
+                                        title="#{inwardSearch.finalBillApproveFromPendingList ? 'Back to Final Bills Pending Approval' : 'Back to Final Bills'}">
                                     </p:commandButton>
                                 </div>
 
@@ -48,7 +48,7 @@
                                         value="Approve"
                                         title="Approve #{inwardSearch.bill.deptId}"
                                         actionListener="#{inwardSearch.approveFinalBillVersion(inwardSearch.bill)}"
-                                        action="/inward/inward_final_bill_list?faces-redirect=true"
+                                        action="#{inwardSearch.navigateBackFromApproveFinalBill()}"
                                         rendered="#{inwardSearch.bill.approveAt eq null}">
                                         <p:confirm header="Confirm Approval" message="Approve final bill #{inwardSearch.bill.deptId}? Once approved it can be viewed, printed, emailed, and confirmed." icon="pi pi-exclamation-triangle" />
                                     </p:commandButton>
