@@ -440,7 +440,7 @@
                                                                 rendered="#{webUserController.hasPrivilege('InwardRoomPatientAccept')}"
                                                                 value="Accept Patients"
                                                                 ajax="false"
-                                                                disabled="#{nursingWorkBenchController.incomingCount eq 0}"
+                                                                disabled="#{not patientTransferController.hasPendingRequestsForDepartment}"
                                                                 action="#{patientTransferController.navigateToPatientAccept()}"
                                                                 icon="fa fa-check-circle"
                                                                 class="w-100 ui-button-success">
