@@ -29,13 +29,17 @@ public class SessionInstanceTimeService {
         if (si == null) {
             return;
         }
+        Date effectiveStart = si.getStartingTime();
+        if (effectiveStart == null && si.getOriginatingSession() != null) {
+            effectiveStart = si.getOriginatingSession().getStartingTime();
+        }
+        // Same rule as the page check: the end must be after the start. Checked before any write.
+        if (effectiveStart != null && si.getEndingTime() != null
+                && !si.getEndingTime().after(effectiveStart)) {
+            throw new SessionInstanceTimeException("Starting Time and Endtime are the same or Endtime is before Starting Time", null);
+        }
         try {
-            if (si.getStartingTime() != null) {
-                si.setSessionTime(si.getStartingTime());
-            } else {
-                Date templateStart = si.getOriginatingSession() == null ? null : si.getOriginatingSession().getStartingTime();
-                si.setSessionTime(templateStart);
-            }
+            si.setSessionTime(effectiveStart);
             boolean isNew = si.getId() == null;
             if (isNew) {
                 sessionInstanceFacade.create(si);
@@ -43,20 +47,6 @@ public class SessionInstanceTimeService {
                 sessionInstanceFacade.edit(si);
                 billSessionFacade.updateSessionTimeOfActiveBookings(si);
             }
-        } catch (RuntimeException e) {
-            throw new SessionInstanceTimeException("The session time could not be saved.", e);
-        }
-    }
-
-    /**
-     * Sets the time of the active bookings only, for a retry when nothing else changed.
-     */
-    public void syncBookingTimes(SessionInstance si) {
-        if (si == null) {
-            return;
-        }
-        try {
-            billSessionFacade.updateSessionTimeOfActiveBookings(si);
         } catch (RuntimeException e) {
             throw new SessionInstanceTimeException("The session time could not be saved.", e);
         }

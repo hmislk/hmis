@@ -4329,9 +4329,9 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return;
         }
         if (!changed) {
-            // A retry after a failed save: make sure the bookings carry the session time
+            // A retry after a failed save: set the session time from the effective start and sync the bookings
             try {
-                sessionInstanceTimeService.syncBookingTimes(si);
+                sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
             } catch (RuntimeException e) {
                 JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
             }
