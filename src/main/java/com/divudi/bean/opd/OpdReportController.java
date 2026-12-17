@@ -817,8 +817,10 @@ public class OpdReportController implements Serializable {
             billTypeAtomics.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
             billTypeAtomics.add(BillTypeAtomic.INWARD_SERVICE_BILL_REFUND);
 
+            // Use the getters: on the first open in a session the dates are still null,
+            // and the getters set them to today.
             billItemReportDtos = billService.fetchBillItemReportDTOs(
-                    fromDate, toDate, institution, site, department, webUser,
+                    getFromDate(), getToDate(), institution, site, department, webUser,
                     billTypeAtomics, admissionType, paymentScheme);
 
             billItemReportBundle = new BillItemReportBundle(billItemReportDtos);
