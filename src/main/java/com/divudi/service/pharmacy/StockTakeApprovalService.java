@@ -13,10 +13,12 @@ import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.WebUserFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.Asynchronous;
@@ -34,6 +36,8 @@ public class StockTakeApprovalService {
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
+    @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
     private StockFacade stockFacade;
@@ -43,6 +47,8 @@ public class StockTakeApprovalService {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private com.divudi.service.BillService billService;
     @EJB
     private ApprovalProgressTracker progressTracker;
 
@@ -123,6 +129,15 @@ public class StockTakeApprovalService {
                 if (stock != null && dept != null) {
                     double targetQty = apbi.getAfterAdjustmentValue();
                     boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
+                    if (ok) {
+                        // Signed like the stock movement (#26965); saved only after the stock moved,
+                        // so a line whose reset failed has no finance details for the F15 reports.
+                        java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                        abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                        abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                        billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
+                        billItemFacade.edit(abi);
+                    }
                     LOGGER.log(Level.INFO, "[StockTake-Async] Posted adjustment line. adjItemId={0}, refItemId={1}, stockId={2}, before={3}, after={4}, variance={5}, resetOk={6}",
                             new Object[]{abi.getId(), bi.getId(), stock.getId(), apbi.getBeforeAdjustmentValue(), apbi.getAfterAdjustmentValue(), variance, ok});
                 } else {
@@ -131,10 +146,20 @@ public class StockTakeApprovalService {
             }
         }
 
+        // Signed stock values and quantity for the F15 reports (#26965)
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
+
         physicalCountBill.setApproveUser(approver);
         physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // Save the adjustment header with its finance totals before marking the count approved, so a stop between the two saves leaves the count unapproved (#26965).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(physicalCountBill);
         progressTracker.complete(jobId);
         LOGGER.log(Level.INFO, "[StockTake-Async] Approval completed. pcBillId={0}, adjBillId={1}", new Object[]{physicalCountBill.getId(), adjustmentBill.getId()});
     }
