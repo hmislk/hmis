@@ -4332,6 +4332,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             // A retry after a failed save: set the session time from the effective start and sync the bookings
             try {
                 sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+            } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
             } catch (RuntimeException e) {
                 JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
             }
@@ -4346,6 +4348,9 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         try {
             // Sets the session time, saves the session and updates the time of its bookings in one transaction
             sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
             return;

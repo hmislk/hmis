@@ -36,7 +36,7 @@ public class SessionInstanceTimeService {
         // Same rule as the page check: the end must be after the start. Checked before any write.
         if (effectiveStart != null && si.getEndingTime() != null
                 && !si.getEndingTime().after(effectiveStart)) {
-            throw new SessionInstanceTimeException("Starting Time and Endtime are the same or Endtime is before Starting Time", null);
+            throw new SessionInstanceTimeException("The session start time must be before the end time.", null);
         }
         try {
             si.setSessionTime(effectiveStart);
@@ -48,7 +48,7 @@ public class SessionInstanceTimeService {
                 billSessionFacade.updateSessionTimeOfActiveBookings(si);
             }
         } catch (RuntimeException e) {
-            throw new SessionInstanceTimeException("The session time could not be saved.", e);
+            throw new SessionInstanceTimeException("The session time could not be saved. Please try again.", e);
         }
     }
 }

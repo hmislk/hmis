@@ -1008,6 +1008,9 @@ public class ChannelScheduleController implements Serializable {
         }
         try {
             sessionInstanceTimeService.saveSessionAndSyncBookingTimes(currentSessionInstance);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
         } catch (RuntimeException e) {
             JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
             return;
