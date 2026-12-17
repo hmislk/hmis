@@ -5,6 +5,7 @@
  */
 package com.divudi.ejb;
 
+import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.CountedServiceType;
@@ -723,14 +724,22 @@ public class CreditBean {
         hm.put("btas", btas);
         double itemSum = runSum(getBillItemFacade(), sql, hm, strict);
         // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
+        // Include both #26340 tagged receipts (verified by a non-retired Payment) and pre-#26340
+        // legacy CashRecieveBill receipts (billTypeAtomic is null), excluding CancelledBill/RefundBill.
         String receiptJpql = "select sum(r.netTotal) from Bill r"
                 + " where r.retired=false and r.cancelled=false"
                 + " and r.referenceBill.id=:bid"
-                + " and r.billTypeAtomic=:bta"
-                + " and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false)";
+                + " and ("
+                + "   (r.billTypeAtomic=:bta and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false))"
+                + "   or (r.billTypeAtomic is null and r.billType=:legacyBt"
+                + "       and TYPE(r) <> CancelledBill and TYPE(r) <> RefundBill"
+                + "       and (r.billClassType is null or r.billClassType not in :excludedClassTypes))"
+                + " )";
         HashMap<String, Object> rp = new HashMap<>();
         rp.put("bid", b.getId());
         rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        rp.put("legacyBt", BillType.CashRecieveBill);
+        rp.put("excludedClassTypes", Arrays.asList(BillClassType.CancelledBill, BillClassType.RefundBill));
         double receiptSum = runSum(getBillFacade(), receiptJpql, rp, strict);
         return combineSettledAmounts(itemSum, receiptSum);
     }
@@ -786,6 +795,23 @@ public class CreditBean {
      */
     public double calculateUnclampedOutstandingBalance(Bill b) {
         return rawOutstandingBalance(b, true);
+    }
+
+    /**
+     * Unclamped live balance recovery for receipt reprints (#26762). Guards against
+     * historical bills whose {@code paidAmount} was reduced by pre-fix individual
+     * return paths by taking the maximum of stored {@code paidAmount} and the
+     * live DB settlement sum so refunds are not counted twice.
+     */
+    public double calculateUnclampedOutstandingBalanceForReprint(Bill b) {
+        if (b == null) {
+            return 0.0;
+        }
+        double billTotal = Math.abs(b.getNetTotal() + b.getVat());
+        double settledFromDb = settledAmountByCompany(b, true) + settledAmountByPatient(b, true);
+        double effectivePaid = Math.max(b.getPaidAmount(), settledFromDb);
+        double refund = Math.abs(getRefundAmount(b, true));
+        return billTotal - (effectivePaid + refund + b.getWrittenOffAmount());
     }
 
     private double calculateOutstandingBalance(Bill b, boolean strict) {

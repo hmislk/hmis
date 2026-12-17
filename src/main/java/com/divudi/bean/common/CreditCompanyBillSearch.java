@@ -10,6 +10,7 @@ import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.ServiceType;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.util.JsfUtil;
@@ -465,9 +466,35 @@ public class CreditCompanyBillSearch implements Serializable {
      * whose settled bill is stored on {@code referenceBill} with no bill items) unless
      * {@code cancelBillItems} already recounted it via item references (#26762).
      */
+    static boolean isRecountablePatientReceipt(Bill receipt) {
+        if (receipt == null) {
+            return false;
+        }
+        if (receipt.getBillTypeAtomic() == BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT) {
+            return true;
+        }
+        // Legacy pre-#26340 OPD patient receipts used BillType.CashRecieveBill with null billTypeAtomic.
+        return receipt.getBillTypeAtomic() == null
+                && receipt.getBillType() == BillType.CashRecieveBill
+                && isOpdBill(receipt.getReferenceBill());
+    }
+
+    private static boolean isOpdBill(Bill ref) {
+        if (ref == null) {
+            return false;
+        }
+        if (ref.getBillTypeAtomic() != null) {
+            return ref.getBillTypeAtomic().getServiceType() == ServiceType.OPD;
+        }
+        BillType bt = ref.getBillType();
+        return bt == BillType.OpdBathcBill
+                || bt == BillType.OpdBathcBillPre
+                || bt == BillType.OpdBill
+                || bt == BillType.OpdPreBill;
+    }
+
     void recountDirectReferenceBillIfUnvisited(Bill cancelledReceipt, List<BillItem> sourceItems) {
-        if (cancelledReceipt == null
-                || cancelledReceipt.getBillTypeAtomic() != BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT
+        if (!isRecountablePatientReceipt(cancelledReceipt)
                 || cancelledReceipt.getReferenceBill() == null
                 || cancelledReceipt.getReferenceBill().getId() == null || getCreditBean() == null) {
             return;

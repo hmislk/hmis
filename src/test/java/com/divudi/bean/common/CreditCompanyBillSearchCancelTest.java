@@ -64,6 +64,7 @@ class CreditCompanyBillSearchCancelTest {
 
         final List<Bill> bills = new ArrayList<>();
         final List<BillItem> items = new ArrayList<>();
+        final List<Payment> payments = new ArrayList<>();
         long nextId = 100L;
         int recountCalls;
     }
@@ -97,18 +98,30 @@ class CreditCompanyBillSearchCancelTest {
         }
 
         @Override
+        @SuppressWarnings("unchecked")
         public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
-            if (jpql.contains("BillTypeAtomic") || jpql.contains("billTypeAtomic=:bta")) {
+            if (jpql.contains("select sum(r.netTotal) from Bill r")) {
                 Long bid = (Long) parameters.get("bid");
                 BillTypeAtomic bta = (BillTypeAtomic) parameters.get("bta");
+                BillType legacyBt = (BillType) parameters.get("legacyBt");
+                List<BillClassType> excludedClassTypes = (List<BillClassType>) parameters.get("excludedClassTypes");
                 double sum = 0.0;
                 boolean any = false;
                 for (Bill r : store.bills) {
-                    if (!r.isRetired()
-                            && !r.isCancelled()
-                            && r.getBillTypeAtomic() == bta
-                            && r.getReferenceBill() != null
-                            && bid.equals(r.getReferenceBill().getId())) {
+                    if (r.isRetired() || r.isCancelled() || r.getReferenceBill() == null
+                            || !bid.equals(r.getReferenceBill().getId())) {
+                        continue;
+                    }
+                    boolean modernMatch = bta != null && r.getBillTypeAtomic() == bta
+                            && store.payments.stream().anyMatch(p -> !p.isRetired()
+                            && p.getBill() != null && r.getId() != null && r.getId().equals(p.getBill().getId()));
+                    boolean legacyMatch = r.getBillTypeAtomic() == null
+                            && r.getBillType() == legacyBt
+                            && !(r instanceof CancelledBill)
+                            && !(r instanceof RefundBill)
+                            && (r.getBillClassType() == null
+                            || (excludedClassTypes != null && !excludedClassTypes.contains(r.getBillClassType())));
+                    if (modernMatch || legacyMatch) {
                         sum += r.getNetTotal();
                         any = true;
                     }
@@ -396,6 +409,12 @@ class CreditCompanyBillSearchCancelTest {
         return search;
     }
 
+    private static void registerPatientReceiptPayment(SharedStore store, BilledBill receipt) {
+        Payment p = new Payment();
+        p.setBill(receipt);
+        store.payments.add(p);
+    }
+
     private static BilledBill patientReceipt(long id, Bill opd, double amount, Date at) {
         BilledBill r = new BilledBill();
         r.setId(id);
@@ -446,6 +465,8 @@ class CreditCompanyBillSearchCancelTest {
         store.bills.add(opd);
         store.bills.add(r1);
         store.bills.add(r2);
+        registerPatientReceiptPayment(store, r1);
+        registerPatientReceiptPayment(store, r2);
 
         // Step 1: initial recount after R1 (100) + R2 (200) -> paid=300, balance=700, R2 reprint=700.
         creditBean.recountCreditSettlementsOfBill(opd.getId(), null);
@@ -565,14 +586,69 @@ class CreditCompanyBillSearchCancelTest {
             }
         };
         CreditCompanyBillSearch search = createSearchBean(store, billedFacade, creditBean, bf, bif);
-        Bill opd = new BilledBill();
-        opd.setId(1L);
+        Bill pharmacyBill = new BilledBill();
+        pharmacyBill.setId(1L);
+        pharmacyBill.setBillType(BillType.PharmacySale);
         BilledBill pharmacyCreditReceipt = new BilledBill();
         pharmacyCreditReceipt.setId(20L);
         pharmacyCreditReceipt.setBillType(BillType.CashRecieveBill);
-        pharmacyCreditReceipt.setReferenceBill(opd);
+        pharmacyCreditReceipt.setReferenceBill(pharmacyBill);
 
         search.recountDirectReferenceBillIfUnvisited(pharmacyCreditReceipt, Collections.emptyList());
         assertEquals(0, store.recountCalls);
+    }
+
+    @Test
+    void cancellingLegacyOpdCashRecieveBillWithNullBillTypeAtomicTriggersRecount() {
+        SharedStore store = new SharedStore();
+        InMemoryBillFacade bf = new InMemoryBillFacade(store);
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade(store);
+        StubBilledBillFacade billedFacade = new StubBilledBillFacade();
+
+        CreditBean creditBean = new CreditBean() {
+            @Override
+            public Bill recountCreditSettlementsOfBill(Long billId, Double cashPaid) {
+                store.recountCalls++;
+                return super.recountCreditSettlementsOfBill(billId, cashPaid);
+            }
+        };
+        creditBean.setBillFacade(bf);
+        creditBean.setBillItemFacade(bif);
+
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setBillType(BillType.OpdBathcBill);
+        opd.setTotal(1000.0);
+        opd.setNetTotal(1000.0);
+
+        // Pre-#26340 legacy OPD patient receipt: CashRecieveBill with null billTypeAtomic and no Payment row.
+        BilledBill legacyReceipt = new BilledBill();
+        legacyReceipt.setId(30L);
+        legacyReceipt.setBillType(BillType.CashRecieveBill);
+        legacyReceipt.setPaymentMethod(PaymentMethod.Cash);
+        legacyReceipt.setReferenceBill(opd);
+        legacyReceipt.setTotal(250.0);
+        legacyReceipt.setNetTotal(250.0);
+        legacyReceipt.setPaidAmount(250.0);
+        legacyReceipt.setCreatedAt(new Date(1000L));
+
+        store.bills.add(opd);
+        store.bills.add(legacyReceipt);
+
+        creditBean.recountCreditSettlementsOfBill(opd.getId(), null);
+        assertEquals(250.0, opd.getPaidAmount(), 0.0001);
+        assertEquals(750.0, opd.getBalance(), 0.0001);
+        int recountsBeforeCancel = store.recountCalls;
+
+        CreditCompanyBillSearch search = createSearchBean(store, billedFacade, creditBean, bf, bif);
+        search.setBill(legacyReceipt);
+        search.setComment("cancel legacy opd receipt");
+        search.cancelBill();
+
+        assertEquals(recountsBeforeCancel + 1, store.recountCalls);
+        assertTrue(legacyReceipt.isCancelled());
+        assertEquals(0.0, opd.getPaidAmount(), 0.0001);
+        assertEquals(0.0, opd.getSettledAmountByPatient(), 0.0001);
+        assertEquals(1000.0, opd.getBalance(), 0.0001);
     }
 }

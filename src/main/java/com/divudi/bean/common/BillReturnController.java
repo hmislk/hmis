@@ -1436,7 +1436,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
      * @see <a href="https://github.com/hmislk/hmis/issues/17138">GitHub Issue
      * #17138</a>
      */
-    private void updateBatchBillFinancialFieldsForIndividualReturn(Bill originalBillToReturn, Bill newlyReturnedBill) {
+    void updateBatchBillFinancialFieldsForIndividualReturn(Bill originalBillToReturn, Bill newlyReturnedBill) {
         // Validate inputs
         if (originalBillToReturn == null) {
             throw new IllegalArgumentException("Original bill to return cannot be null");
@@ -1488,13 +1488,9 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         double oldPaidAmount = batchBill.getPaidAmount();
         double oldRefundAmount = batchBill.getRefundAmount();
 
-        // Update refundAmount - add the return amount
+        // Update refundAmount - add the return amount; paidAmount stays untouched
+        // so it reflects settled receipts only (#16982 / #26762).
         batchBill.setRefundAmount(batchBill.getRefundAmount() + refundAmount);
-
-        // Update paidAmount - deduct the return amount (only if payment exists)
-        if (batchBill.getPaidAmount() > 0) {
-            batchBill.setPaidAmount(Math.max(0d, batchBill.getPaidAmount() - refundAmount));
-        }
 
         // Update balance (due amount) - deduct the return amount (only if balance > 0)
         if (batchBill.getBalance() > 0) {
