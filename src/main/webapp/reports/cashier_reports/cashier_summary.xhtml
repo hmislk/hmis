@@ -393,6 +393,12 @@
                                     <ez:professionalPaymentsInwardCancel id="professionalPaymentsInwardCancel" bundle="#{myBundle}"
                                                                          rendered="#{myBundle.bundleType eq 'ProfessionalPaymentsInwardCancel'}"/>
 
+                                    <!-- Channel Doctor Payments -->
+                                    <ez:channelDoctorPayments id="channelDoctorPayments" bundle="#{myBundle}"
+                                                              rendered="#{myBundle.bundleType eq 'CashierSummaryChannelDoctorPayments'}"/>
+                                    <ez:channelDoctorPayments id="channelDoctorPaymentsCancel" bundle="#{myBundle}"
+                                                              rendered="#{myBundle.bundleType eq 'CashierSummaryChannelDoctorPaymentsCancel'}"/>
+
                                     <!-- Petty Cash Payments -->
                                     <ez:pettyCashPayment id="pettyCashPayment" bundle="#{myBundle}"
                                                          rendered="#{myBundle.bundleType eq 'PettyCashPayment'}"/>

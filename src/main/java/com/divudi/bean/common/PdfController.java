@@ -1240,6 +1240,10 @@ public class PdfController {
             case "PharmacyCreditRefund":
                 populateTableForopdServiceBilled(document, addingBundle);
                 break;
+            case "CashierSummaryChannelDoctorPayments":
+            case "CashierSummaryChannelDoctorPaymentsCancel":
+                populateTableForChannelDoctorPayments(document, addingBundle);
+                break;
             case "patientDepositReceiptsSummary":
             case "carriedOutPatientDeposit":
                 populateSummaryOnlyBundleForPdf(document, addingBundle);
@@ -1415,6 +1419,127 @@ public class PdfController {
                 .setBackgroundColor(ColorConstants.LIGHT_GRAY)
                 .setBold()
                 .setPadding(4));
+
+        document.add(table);
+    }
+
+    /**
+     * Channel doctor payments and their cancellations for the Cashier
+     * Summary. Shows the bill type label and the doctor, with relative column
+     * widths and a smaller font, so that the table fits the page width.
+     */
+    private void populateTableForChannelDoctorPayments(Document document, ReportTemplateRowBundle addingBundle) {
+        if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
+            Table noDataTable = new Table(1);
+            noDataTable.setWidth(UnitValue.createPercentValue(100));
+            noDataTable.addHeaderCell(new Cell()
+                    .add(new Paragraph("No Data for " + addingBundle.getName()))
+                    .setBackgroundColor(ColorConstants.DARK_GRAY)
+                    .setFontColor(ColorConstants.WHITE)
+                    .setPadding(8));
+            document.add(noDataTable);
+            return;
+        }
+
+        String[] methodLabels = {"Cash", "Card", "Credit", "Staff Welfare", "Voucher", "IOU", "Agent", "Cheque",
+            "Slip", "eWallet", "Patient Deposit", "Patient Points", "Online Settlement"};
+        boolean[] flags = {addingBundle.isHasCashTransaction(), addingBundle.isHasCardTransaction(),
+            addingBundle.isHasCreditTransaction(), addingBundle.isHasStaffWelfareTransaction(),
+            addingBundle.isHasVoucherTransaction(), addingBundle.isHasIouTransaction(),
+            addingBundle.isHasAgentTransaction(), addingBundle.isHasChequeTransaction(),
+            addingBundle.isHasSlipTransaction(), addingBundle.isHasEWalletTransaction(),
+            addingBundle.isHasPatientDepositTransaction(), addingBundle.isHasPatientPointsTransaction(),
+            addingBundle.isHasOnlineSettlementTransaction()};
+        double[] totals = {addingBundle.getCashValue(), addingBundle.getCardValue(), addingBundle.getCreditValue(),
+            addingBundle.getStaffWelfareValue(), addingBundle.getVoucherValue(), addingBundle.getIouValue(),
+            addingBundle.getAgentValue(), addingBundle.getChequeValue(), addingBundle.getSlipValue(),
+            addingBundle.getEwalletValue(), addingBundle.getPatientDepositValue(),
+            addingBundle.getPatientPointsValue(), addingBundle.getOnlineSettlementValue()};
+
+        List<String> baseColumns = Arrays.asList("Serial", "Date & Time", "Bill No", "Bill Type", "Doctor", "Net Total");
+        List<String> methodColumns = new ArrayList<>();
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                methodColumns.add(methodLabels[i]);
+            }
+        }
+        int totalColumns = baseColumns.size() + methodColumns.size();
+        float[] baseWidths = {5, 12, 12, 17, 18, 10};
+        float[] columnWidths = new float[totalColumns];
+        float widthSum = 0;
+        for (int i = 0; i < totalColumns; i++) {
+            columnWidths[i] = i < baseWidths.length ? baseWidths[i] : 9;
+            widthSum += columnWidths[i];
+        }
+        // Scale the relative widths so that they add up to 100%
+        for (int i = 0; i < totalColumns; i++) {
+            columnWidths[i] = columnWidths[i] * 100 / widthSum;
+        }
+
+        // A smaller font when many payment methods are used, so that the
+        // amounts still fit on an A4 page
+        float fontSize = totalColumns > 12 ? 6 : (totalColumns > 9 ? 7 : 8);
+        float cellPadding = totalColumns > 12 ? 1.5f : 3;
+        Table table = new Table(UnitValue.createPercentArray(columnWidths));
+        table.setWidth(UnitValue.createPercentValue(100));
+        table.setFontSize(fontSize);
+        table.addHeaderCell(new Cell(1, totalColumns)
+                .add(new Paragraph(addingBundle.getName()))
+                .setFontSize(10)
+                .setBackgroundColor(ColorConstants.DARK_GRAY)
+                .setFontColor(ColorConstants.WHITE)
+                .setPadding(6)
+                .setTextAlignment(TextAlignment.LEFT));
+        for (String header : baseColumns) {
+            table.addHeaderCell(new Cell()
+                    .add(new Paragraph(header))
+                    .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+                    .setPadding(cellPadding)
+                    .setTextAlignment(header.equals("Net Total") ? TextAlignment.RIGHT : TextAlignment.LEFT));
+        }
+        for (String header : methodColumns) {
+            table.addHeaderCell(new Cell()
+                    .add(new Paragraph(header))
+                    .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+                    .setPadding(cellPadding)
+                    .setTextAlignment(TextAlignment.RIGHT));
+        }
+
+        SimpleDateFormat dateTimeFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+        int serialNumber = 1;
+        for (ReportTemplateRow row : addingBundle.getReportTemplateRows()) {
+            Bill bill = row.getBill();
+            table.addCell(new Cell().add(new Paragraph(String.valueOf(serialNumber++))).setPadding(cellPadding));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getCreatedAt() != null
+                    ? dateTimeFormat.format(bill.getCreatedAt()) : "")).setPadding(cellPadding));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getDeptId() != null ? bill.getDeptId() : "")).setPadding(cellPadding));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getBillTypeAtomic() != null
+                    ? bill.getBillTypeAtomic().getLabel() : "")).setPadding(cellPadding));
+            table.addCell(new Cell().add(new Paragraph(row.getStaff() != null && row.getStaff().getPerson() != null
+                    ? row.getStaff().getPerson().getNameWithTitle() : "")).setPadding(cellPadding));
+            table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", bill != null ? bill.getNetTotal() : 0.0)))
+                    .setTextAlignment(TextAlignment.RIGHT).setPadding(cellPadding));
+            double[] values = {row.getCashValue(), row.getCardValue(), row.getCreditValue(), row.getStaffWelfareValue(),
+                row.getVoucherValue(), row.getIouValue(), row.getAgentValue(), row.getChequeValue(), row.getSlipValue(),
+                row.getEwalletValue(), row.getPatientDepositValue(), row.getPatientPointsValue(),
+                row.getOnlineSettlementValue()};
+            for (int i = 0; i < flags.length; i++) {
+                if (flags[i]) {
+                    table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", values[i])))
+                            .setTextAlignment(TextAlignment.RIGHT).setPadding(cellPadding));
+                }
+            }
+        }
+
+        table.addCell(new Cell(1, 5).add(new Paragraph("Total")).setBackgroundColor(ColorConstants.LIGHT_GRAY).setPadding(cellPadding));
+        table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", addingBundle.getTotal() != null ? addingBundle.getTotal() : 0.0)))
+                .setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.RIGHT).setPadding(cellPadding));
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", totals[i])))
+                        .setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.RIGHT).setPadding(cellPadding));
+            }
+        }
 
         document.add(table);
     }
