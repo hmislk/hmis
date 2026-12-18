@@ -596,6 +596,8 @@ Booking `status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Compl
 
 Cancels a confirmed (paid) booking. Only active bookings can be cancelled; temporary/pending bookings expire automatically.
 
+`refNo` is trimmed: leading and trailing spaces are ignored.
+
 ### Request Body
 ```json
 {
