@@ -142,7 +142,7 @@
                                             <p:column 
                                                 filterPlaceholder="Patient's Name"
                                                 filterMatchMode="contains"
-                                                filterBy="#{bs.bill.patient.person.name ne null ? bs.bill.patient.person.name : bs.onlineBookingOfBillSession.patientName}"
+                                                filterBy="#{bs.onlineBookingOfBillSession ne null ? bs.onlineBookingOfBillSession.patientName : bs.bill.patient.person.name}"
                                                 width="25em">
 
                                                 <p:panel header="(#{bs.bill.patient.person.smsNumber})" collapsed="true" 

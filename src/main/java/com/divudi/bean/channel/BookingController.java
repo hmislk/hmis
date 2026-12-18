@@ -832,6 +832,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         newBillSession.setBillItem(bs.getBillItem());
         newBillSession.setReferenceBillSession(bs);
         newBillSession.setRescheduledFromBillSession(bs);
+        // the paid link moves with the booking, as on By Dates and By Month (#27090)
+        newBillSession.setPaidBillSession(bs.getPaidBillSession());
         newBillSession.setCreatedAt(new Date());
         newBillSession.setCreater(getSessionController().getLoggedUser());
         newBillSession.setSessionInstance(getSelectedSessionInstanceForRechedule());
