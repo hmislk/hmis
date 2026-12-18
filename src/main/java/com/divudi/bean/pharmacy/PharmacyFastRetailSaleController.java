@@ -181,6 +181,10 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
+    private com.divudi.core.facade.BillFinanceDetailsFacade billFinanceDetailsFacade;
+    @EJB
+    private com.divudi.core.facade.BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
+    @EJB
     ItemFacade itemFacade;
     @EJB
     StockFacade stockFacade;
@@ -2815,6 +2819,47 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
      *
      * @param bill The retail sale bill to calculate financial details for
      */
+    public com.divudi.core.facade.BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
+    public com.divudi.core.facade.BillItemFinanceDetailsFacade getBillItemFinanceDetailsFacade() {
+        return billItemFinanceDetailsFacade;
+    }
+
+    /**
+     * Writes BillFinanceDetails and BillItemFinanceDetails on the PRE_TO_SETTLE_AT_CASHIER pre-bill,
+     * with the same values and signs as the sale bill (stock out = negative), so F-15 can count the
+     * sale stock value on the pre-bill day (#26965). Uses updateRetailSaleFinanceDetails.
+     */
+    protected void recordPreBillFinanceDetails() {
+        Bill pb = getPreBill();
+        if (pb == null || pb.getBillItems() == null || pb.getBillItems().isEmpty()) {
+            return;
+        }
+        updateRetailSaleFinanceDetails(pb);
+        // A new finance details row is saved with create() before it is linked; edit() would save a
+        // copy and leave the original without an id, so a later edit saved one more copy (#26965).
+        // The link is set after create(), so the persist does not cascade to the detached bill.
+        for (BillItem bi : pb.getBillItems()) {
+            if (bi.hasBillItemFinanceDetails() && bi.getBillItemFinanceDetails().getId() == null) {
+                BillItemFinanceDetails newBifd = bi.getBillItemFinanceDetails();
+                newBifd.setBillItem(null);
+                getBillItemFinanceDetailsFacade().create(newBifd);
+                bi.setBillItemFinanceDetails(newBifd);
+            }
+            billItemFacade.edit(bi);
+        }
+        BillFinanceDetails newBfd = pb.getBillFinanceDetails();
+        if (newBfd != null && newBfd.getId() == null) {
+            newBfd.setBill(null);
+            getBillFinanceDetailsFacade().create(newBfd);
+            pb.setBillFinanceDetails(newBfd);
+        }
+        getBillFacade().edit(pb);
+    }
+
+
     /**
      * Comprehensive method to update retail sale finance details for bill and bill items.
      * Combines functionality from updateBillFinanceDetailsForRetailSale and calculateAndRecordCostingValues
@@ -2942,12 +2987,14 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         bfd.setNetTotal(BigDecimal.valueOf(bill.getNetTotal()));
         bfd.setGrossTotal(BigDecimal.valueOf(bill.getTotal()));
 
-        // Set calculated totals
-        bfd.setTotalCostValue(totalCostValue);
-        bfd.setTotalPurchaseValue(totalPurchaseValue);
-        bfd.setTotalRetailSaleValue(totalRetailSaleValue);
-        bfd.setTotalQuantity(totalQuantity);
-        bfd.setTotalFreeQuantity(totalFreeQuantity);
+        // Set calculated totals (negative for retail sales - stock goes out).
+        // Same signs as PharmacySaleController.updateRetailSaleFinanceDetails, so F-15
+        // and the other stock reports add fast and normal retail sales the same way (#26965).
+        bfd.setTotalCostValue(totalCostValue.negate());
+        bfd.setTotalPurchaseValue(totalPurchaseValue.negate());
+        bfd.setTotalRetailSaleValue(totalRetailSaleValue.negate());
+        bfd.setTotalQuantity(totalQuantity.negate());
+        bfd.setTotalFreeQuantity(totalFreeQuantity.negate());
 
 
     }
