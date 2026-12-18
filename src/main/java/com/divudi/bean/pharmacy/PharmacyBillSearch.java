@@ -3589,7 +3589,12 @@ public class PharmacyBillSearch implements Serializable {
             if (checkDepartment(getBill())) {
                 return;
             }
-            getPharmacyBean().reAddToStock(getBill(), getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
+            Bill stockBackBill = getPharmacyBean().reAddToStock(getBill(), getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
+            if (stockBackBill != null) {
+                // Same type as the pre-bill "add to stock" path in SearchController; without it the bill is invisible to type-based reports.
+                stockBackBill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
+                getBillFacade().edit(stockBackBill);
+            }
             getBill().setCancelled(true);
             getBill().setCancelledBill(null);
             getBillFacade().edit(getBill());
