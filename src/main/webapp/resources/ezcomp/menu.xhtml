@@ -627,7 +627,7 @@
                         </p:menuitem>
                     </p:submenu> 
 
-                    <p:submenu label="Billing" icon="fa fa-file-invoice-dollar" rendered="#{webUserController.hasPrivilege('InwardBilling')}">
+                    <p:submenu label="Billing" icon="fa fa-file-invoice-dollar" rendered="#{webUserController.hasPrivilege('InwardBilling') or webUserController.hasPrivilege('InwardFinalBillApprove') or webUserController.hasPrivilege('InwardFinalBillViewUnapproved')}">
                         <p:menuitem
                             ajax="false"
                             action="#{bhtSummeryController.navigateToIntrimBill()}"
@@ -649,6 +649,13 @@
                             value="Interim Bill Search" icon="fas fa-search-dollar" 
                             actionListener="#{searchController.makeNull()}" 
                             rendered="#{webUserController.hasPrivilege('InwardBillingInterimBillSearch')}" >
+                        </p:menuitem>
+                        <p:menuitem
+                            ajax="false"
+                            action="#{inwardFinalBillPendingApprovalController.navigateToPendingApprovalList()}"
+                            value="Final Bills Pending Approval"
+                            icon="fas fa-tasks"
+                            rendered="#{webUserController.hasPrivilege('InwardFinalBillApprove') or webUserController.hasPrivilege('InwardFinalBillViewUnapproved')}" >
                         </p:menuitem>
                     </p:submenu>
 
