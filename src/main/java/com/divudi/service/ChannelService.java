@@ -1941,10 +1941,7 @@ public class ChannelService {
             if (completed) {
                 completedPatientCount++;
             }
-            if (billTypeAtomic == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-                paidPatientCount++;
-            }
-            if (hasPaidBillSession) {
+            if (com.divudi.bean.channel.ChannelBookingCountRules.isPaid(hasPaidBillSession, billTypeAtomic)) {
                 paidPatientCount++;
             }
             if (cancelled) {

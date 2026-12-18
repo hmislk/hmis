@@ -3476,7 +3476,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         e.setSentSuccessfully(sent);
         getSmsFacade().edit(e);
 
-        JsfUtil.addSuccessMessage("SMS Sent Patient.");
+        if (sent) {
+            JsfUtil.addSuccessMessage("SMS Sent Patient.");
+        } else {
+            JsfUtil.addErrorMessage("SMS was not sent to the patient. It is saved as not sent.");
+        }
     }
 
     private String createChanellBookingDoctorArrivalSms(Bill b) {

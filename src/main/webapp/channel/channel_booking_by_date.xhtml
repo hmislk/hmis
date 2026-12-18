@@ -253,15 +253,15 @@
                                                         <span class="mx-4">
                                                             <div class="d-flex align-items-center">
                                                                 <span class="text-center mx-1">
-                                                                    <h:outputText value="P" style="font-weight: bolder"/><br/>
+                                                                    <h:outputText value="P" style="font-weight: bolder" title="Paid bookings"/><br/>
                                                                     <p:badge id="paidCount" value="#{s.paidPatientCount != null ? s.paidPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1"> 
-                                                                    <h:outputText style="font-weight: bolder" value="B"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="B" title="All bookings (booked)"/><br/>
                                                                     <p:badge value="#{s.bookedPatientCount != null ? s.bookedPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
-                                                                    <h:outputText style="font-weight: bolder" value="C"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="C" title="Completed bookings (consultation done)"/><br/>
                                                                     <p:badge id="completecount" value="#{s.completedPatientCount != null ? s.completedPatientCount : ' '}" severity="success" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
 
