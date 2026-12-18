@@ -1381,7 +1381,37 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 //            bi.setBillSession(newBillSession);
 //            billItemFacade.edit(bi);
 //        }
+        recountSessionsAfterMove(bs.getSessionInstance(), si);
         return true;
+    }
+
+    // After a move the list must show the right P and B at once, with no open of the session (#27090).
+    // Each session has its own try, so a failed recount never undoes or hides the completed move.
+    private void recountSessionsAfterMove(SessionInstance oldSession, SessionInstance newSession) {
+        for (SessionInstance copy : ChannelBookingCountRules.sessionsToRecount(oldSession, newSession)) {
+            try {
+                SessionInstance fresh = channelService.recountSessionAfterMove(copy);
+                ChannelBookingCountRules.copyCounts(fresh, copy);
+                // every copy of this session that the page holds gets the new counts, so no stale copy is saved later
+                List<List<SessionInstance>> pageLists = Arrays.asList(sessionInstances, sessionInstancesFiltered,
+                        sortedSessionInstances, oldSessionInstancesFiltered, sessionInstanceByDoctor);
+                List<SessionInstance> pageCopies = new ArrayList<>();
+                pageCopies.add(selectedSessionInstance);
+                for (List<SessionInstance> l : pageLists) {
+                    if (l != null) {
+                        pageCopies.addAll(l);
+                    }
+                }
+                for (SessionInstance other : pageCopies) {
+                    if (other != null && copy.getId() != null && copy.getId().equals(other.getId())) {
+                        ChannelBookingCountRules.copyCounts(fresh, other);
+                    }
+                }
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                        "Recount of a session after a reschedule failed; the reschedule is complete (#27090)", e);
+            }
+        }
     }
 
     private Bill createBillForChannelReshedule(BillSession bs) {

@@ -123,6 +123,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     @EJB
     private StaffFacade staffFacade;
     @EJB
+    private com.divudi.service.ChannelService channelService;
+    @EJB
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
     private BillSessionFacade billSessionFacade;
@@ -873,7 +875,34 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
         recheduledBillSession = newBillSession;
+        recountSessionsAfterMove(bs.getSessionInstance(), si);
+    }
 
+    // After a move the list must show the right P and B at once (#27090). A failed recount is logged and never undoes the move.
+    private void recountSessionsAfterMove(SessionInstance oldSession, SessionInstance newSession) {
+        for (SessionInstance copy : ChannelBookingCountRules.sessionsToRecount(oldSession, newSession)) {
+            try {
+                SessionInstance fresh = channelService.recountSessionAfterMove(copy);
+                List<List<SessionInstance>> pageLists = Arrays.asList(sessionInstances, sessionInstancesFiltered,
+                        sortedSessionInstances, sessionInstanceByDoctor, sessionInstancesToday);
+                List<SessionInstance> pageCopies = new ArrayList<>();
+                pageCopies.add(copy);
+                pageCopies.add(selectedSessionInstance);
+                for (List<SessionInstance> l : pageLists) {
+                    if (l != null) {
+                        pageCopies.addAll(l);
+                    }
+                }
+                for (SessionInstance other : pageCopies) {
+                    if (other != null && copy.getId() != null && copy.getId().equals(other.getId())) {
+                        ChannelBookingCountRules.copyCounts(fresh, other);
+                    }
+                }
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                        "Recount of a session after a reschedule failed; the reschedule is complete (#27090)", e);
+            }
+        }
     }
 
     public void sendSmsOnChannelBookingReschedule() {

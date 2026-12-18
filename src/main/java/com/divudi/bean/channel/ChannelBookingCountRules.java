@@ -2,6 +2,7 @@ package com.divudi.bean.channel;
 
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.BillSession;
+import com.divudi.core.entity.channel.SessionInstance;
 
 /**
  * Counting rules for the session list counts (P, B, C). Pure logic, no container needed.
@@ -75,5 +76,41 @@ public final class ChannelBookingCountRules {
         }
         return isOnCall(bs.getPaidBillSession() != null, bs.getBill().isCancelled(),
                 bs.getBill().getBillTypeAtomic(), onlineOrigin(bs));
+    }
+
+    /**
+     * Copies the stored counts of a freshly recounted session instance to a copy that a page
+     * holds, so the page copy is not stale and a later save of it does not write old counts.
+     */
+    public static void copyCounts(SessionInstance from, SessionInstance to) {
+        if (from == null || to == null || from == to) {
+            return;
+        }
+        to.setBookedPatientCount(from.getBookedPatientCount());
+        to.setPaidPatientCount(from.getPaidPatientCount());
+        to.setCompletedPatientCount(from.getCompletedPatientCount());
+        to.setCancelPatientCount(from.getCancelPatientCount());
+        to.setRefundedPatientCount(from.getRefundedPatientCount());
+        to.setOnCallPatientCount(from.getOnCallPatientCount());
+        to.setReservedBookingCount(from.getReservedBookingCount());
+        to.setNextAvailableAppointmentNumber(from.getNextAvailableAppointmentNumber());
+        to.setRemainingPatientCount(from.getRemainingPatientCount());
+    }
+
+    /**
+     * The distinct sessions to recount after a move: the old and the new one, each once.
+     */
+    public static java.util.List<SessionInstance> sessionsToRecount(SessionInstance oldSession, SessionInstance newSession) {
+        java.util.List<SessionInstance> list = new java.util.ArrayList<>();
+        if (oldSession != null) {
+            list.add(oldSession);
+        }
+        boolean same = newSession == oldSession
+                || (oldSession != null && newSession != null && oldSession.getId() != null
+                && oldSession.getId().equals(newSession.getId()));
+        if (newSession != null && !same) {
+            list.add(newSession);
+        }
+        return list;
     }
 }

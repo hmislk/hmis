@@ -3,8 +3,10 @@ package com.divudi.bean.channel;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillSession;
+import com.divudi.core.entity.channel.SessionInstance;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -118,5 +120,42 @@ class ChannelBookingCountRulesTest {
         old.setRescheduledToBillSession(moved);
         assertFalse(ChannelBookingCountRules.isPaid(old));
         assertTrue(ChannelBookingCountRules.isPaid(moved));
+    }
+
+    private static SessionInstance si(Long id) {
+        SessionInstance s = new SessionInstance();
+        s.setId(id);
+        return s;
+    }
+
+    @Test
+    void oldAndNewSessionAreRecountedOnceEach() {
+        SessionInstance a = si(1L);
+        SessionInstance b = si(2L);
+        assertEquals(2, ChannelBookingCountRules.sessionsToRecount(a, b).size());
+        // same session id, or the same object: recount once
+        assertEquals(1, ChannelBookingCountRules.sessionsToRecount(a, si(1L)).size());
+        assertEquals(1, ChannelBookingCountRules.sessionsToRecount(a, a).size());
+        assertEquals(1, ChannelBookingCountRules.sessionsToRecount(null, b).size());
+        assertEquals(0, ChannelBookingCountRules.sessionsToRecount(null, null).size());
+    }
+
+    @Test
+    void recountedCountsReachThePageCopy() {
+        SessionInstance fresh = si(1L);
+        fresh.setBookedPatientCount(3L);
+        fresh.setPaidPatientCount(2L);
+        fresh.setOnCallPatientCount(1L);
+        fresh.setNextAvailableAppointmentNumber(4L);
+        SessionInstance page = si(1L);
+        page.setBookedPatientCount(9L);
+        ChannelBookingCountRules.copyCounts(fresh, page);
+        assertEquals(3L, page.getBookedPatientCount());
+        assertEquals(2L, page.getPaidPatientCount());
+        assertEquals(1L, page.getOnCallPatientCount());
+        assertEquals(4L, page.getNextAvailableAppointmentNumber());
+        ChannelBookingCountRules.copyCounts(null, page);
+        ChannelBookingCountRules.copyCounts(page, page);
+        assertEquals(3L, page.getBookedPatientCount());
     }
 }

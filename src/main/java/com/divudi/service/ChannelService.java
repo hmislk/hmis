@@ -1853,6 +1853,23 @@ public class ChannelService {
         return releasedNumberList;
     }
 
+    /**
+     * Recounts one session after staff moved a booking. Works on a fresh read of the session, so
+     * no stale copy is saved over its other fields. Returns the recounted session, or null when
+     * it cannot be read. The caller copies the counts to its own copy.
+     */
+    public SessionInstance recountSessionAfterMove(SessionInstance pageCopy) {
+        if (pageCopy == null || pageCopy.getId() == null) {
+            return null;
+        }
+        SessionInstance fresh = sessionInstanceFacade.findWithoutCache(pageCopy.getId());
+        if (fresh == null) {
+            return null;
+        }
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(fresh);
+        return fresh;
+    }
+
     public void fillBillSessionsAndUpdateBookingsCountInSessionInstance(SessionInstance session) {
 
         if (session == null) {
