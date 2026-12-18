@@ -303,6 +303,12 @@
                                     <ez:professionalPaymentsInwardCancel id="professionalPaymentsInwardCancel" bundle="#{myBundle}"
                                                                          rendered="#{myBundle.bundleType eq 'ProfessionalPaymentsInwardCancel'}"/>
 
+                                    <!-- Channel Doctor Payments, with every paid booking line -->
+                                    <ez:channelDoctorPaymentsDetailed id="channelDoctorPaymentsDetailed" bundle="#{myBundle}"
+                                                                      rendered="#{myBundle.bundleType eq 'CashierDetailChannelDoctorPayments'}"/>
+                                    <ez:channelDoctorPaymentsDetailed id="channelDoctorPaymentsDetailedCancel" bundle="#{myBundle}"
+                                                                      rendered="#{myBundle.bundleType eq 'CashierDetailChannelDoctorPaymentsCancel'}"/>
+
                                     <!-- Petty Cash Payments -->
                                     <ez:pettyCashPayment id="pettyCashPayment" bundle="#{myBundle}"
                                                          rendered="#{myBundle.bundleType eq 'PettyCashPayment'}"/>

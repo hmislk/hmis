@@ -107,6 +107,8 @@ public class ReportTemplateRow implements Serializable {
     private SessionInstance sessionInstance;
     private Speciality speciality;
     private Staff staff;
+    // Lines of a channel doctor payment bill (Cashier Detail report)
+    private List<ChannelDoctorPaymentLine> channelDoctorPaymentLines;
     private Institution referringInstitution;
     private Staff referringStaff;
 
@@ -851,6 +853,17 @@ public class ReportTemplateRow implements Serializable {
 
     public void setStaff(Staff staff) {
         this.staff = staff;
+    }
+
+    public List<ChannelDoctorPaymentLine> getChannelDoctorPaymentLines() {
+        if (channelDoctorPaymentLines == null) {
+            channelDoctorPaymentLines = new ArrayList<>();
+        }
+        return channelDoctorPaymentLines;
+    }
+
+    public void setChannelDoctorPaymentLines(List<ChannelDoctorPaymentLine> channelDoctorPaymentLines) {
+        this.channelDoctorPaymentLines = channelDoctorPaymentLines;
     }
 
     public ReportTemplateRow(Staff staff, Long long1, Long long2, Long long3, Long long4, Long long5, Long long6, Long long7) {

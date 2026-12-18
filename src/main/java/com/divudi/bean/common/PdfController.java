@@ -31,6 +31,7 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.InvestigationItemType;
 import com.divudi.core.data.InvestigationItemValueType;
 import com.divudi.core.data.ReportItemType;
+import com.divudi.core.data.ChannelDoctorPaymentLine;
 import com.divudi.core.data.ReportTemplateRow;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFee;
@@ -1230,6 +1231,10 @@ public class PdfController {
             case "ChannelBookingsRefunds":
                 populateTableForopdServiceBilled(document, addingBundle);
                 break;
+            case "CashierDetailChannelDoctorPayments":
+            case "CashierDetailChannelDoctorPaymentsCancel":
+                populateTableForChannelDoctorPaymentsDetailed(document, addingBundle);
+                break;
             case "pharmacyServiceCancellations":
             case "pharmacyServiceRefunds":
                 populateTableForpharmacyServiceCancellations(document, addingBundle);
@@ -1267,6 +1272,139 @@ public class PdfController {
         document.add(new Paragraph("\n"));
     }
 
+
+    /**
+     * Channel doctor payments for the Cashier Detail report: one row for each
+     * payment bill, then a table of the booking lines that the bill paid.
+     * The totals come from the payment bill rows only.
+     */
+    private void populateTableForChannelDoctorPaymentsDetailed(Document document, ReportTemplateRowBundle addingBundle) {
+        if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
+            Table noDataTable = new Table(1);
+            noDataTable.setWidth(UnitValue.createPercentValue(100));
+            noDataTable.addHeaderCell(new Cell()
+                    .add(new Paragraph("No Data for " + addingBundle.getName()))
+                    .setBackgroundColor(ColorConstants.DARK_GRAY)
+                    .setFontColor(ColorConstants.WHITE)
+                    .setPadding(8));
+            document.add(noDataTable);
+            return;
+        }
+
+        String[] methodLabels = {"Cash", "Card", "Credit", "Staff Welfare", "Voucher", "IOU", "Agent", "Cheque",
+            "Slip", "eWallet", "Patient Deposit", "Patient Points", "Online Settlement"};
+        boolean[] flags = {addingBundle.isHasCashTransaction(), addingBundle.isHasCardTransaction(),
+            addingBundle.isHasCreditTransaction(), addingBundle.isHasStaffWelfareTransaction(),
+            addingBundle.isHasVoucherTransaction(), addingBundle.isHasIouTransaction(),
+            addingBundle.isHasAgentTransaction(), addingBundle.isHasChequeTransaction(),
+            addingBundle.isHasSlipTransaction(), addingBundle.isHasEWalletTransaction(),
+            addingBundle.isHasPatientDepositTransaction(), addingBundle.isHasPatientPointsTransaction(),
+            addingBundle.isHasOnlineSettlementTransaction()};
+        double[] totals = {addingBundle.getCashValue(), addingBundle.getCardValue(), addingBundle.getCreditValue(),
+            addingBundle.getStaffWelfareValue(), addingBundle.getVoucherValue(), addingBundle.getIouValue(),
+            addingBundle.getAgentValue(), addingBundle.getChequeValue(), addingBundle.getSlipValue(),
+            addingBundle.getEwalletValue(), addingBundle.getPatientDepositValue(),
+            addingBundle.getPatientPointsValue(), addingBundle.getOnlineSettlementValue()};
+
+        List<String> baseColumns = Arrays.asList("Serial", "Date & Time", "Bill No", "Bill Type", "Doctor", "Net Total");
+        List<String> methodColumns = new ArrayList<>();
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                methodColumns.add(methodLabels[i]);
+            }
+        }
+        int totalColumns = baseColumns.size() + methodColumns.size();
+        float[] columnWidths = new float[totalColumns];
+        float[] baseWidths = {6, 13, 12, 16, 18, 11};
+        for (int i = 0; i < totalColumns; i++) {
+            columnWidths[i] = i < baseWidths.length ? baseWidths[i] : 10;
+        }
+
+        Table table = new Table(columnWidths);
+        table.setWidth(UnitValue.createPercentValue(100));
+        table.addHeaderCell(new Cell(1, totalColumns)
+                .add(new Paragraph(addingBundle.getName()))
+                .setBackgroundColor(ColorConstants.DARK_GRAY)
+                .setFontColor(ColorConstants.WHITE)
+                .setPadding(8)
+                .setTextAlignment(TextAlignment.LEFT));
+        for (String header : baseColumns) {
+            table.addHeaderCell(new Cell()
+                    .add(new Paragraph(header))
+                    .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+                    .setPadding(5)
+                    .setTextAlignment(header.equals("Net Total") ? TextAlignment.RIGHT : TextAlignment.LEFT));
+        }
+        for (String header : methodColumns) {
+            table.addHeaderCell(new Cell()
+                    .add(new Paragraph(header))
+                    .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+                    .setPadding(5)
+                    .setTextAlignment(TextAlignment.RIGHT));
+        }
+
+        SimpleDateFormat dateTimeFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+        SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd");
+        int serialNumber = 1;
+        for (ReportTemplateRow row : addingBundle.getReportTemplateRows()) {
+            Bill bill = row.getBill();
+            table.addCell(new Cell().add(new Paragraph(String.valueOf(serialNumber++))).setPadding(4));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getCreatedAt() != null
+                    ? dateTimeFormat.format(bill.getCreatedAt()) : "")).setPadding(4));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getDeptId() != null ? bill.getDeptId() : "")).setPadding(4));
+            table.addCell(new Cell().add(new Paragraph(bill != null && bill.getBillTypeAtomic() != null
+                    ? bill.getBillTypeAtomic().getLabel() : "")).setPadding(4));
+            table.addCell(new Cell().add(new Paragraph(row.getStaff() != null && row.getStaff().getPerson() != null
+                    ? row.getStaff().getPerson().getNameWithTitle() : "")).setPadding(4));
+            table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", bill != null ? bill.getNetTotal() : 0.0)))
+                    .setTextAlignment(TextAlignment.RIGHT).setPadding(4));
+            double[] values = {row.getCashValue(), row.getCardValue(), row.getCreditValue(), row.getStaffWelfareValue(),
+                row.getVoucherValue(), row.getIouValue(), row.getAgentValue(), row.getChequeValue(), row.getSlipValue(),
+                row.getEwalletValue(), row.getPatientDepositValue(), row.getPatientPointsValue(),
+                row.getOnlineSettlementValue()};
+            for (int i = 0; i < flags.length; i++) {
+                if (flags[i]) {
+                    table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", values[i])))
+                            .setTextAlignment(TextAlignment.RIGHT).setPadding(4));
+                }
+            }
+
+            if (!row.getChannelDoctorPaymentLines().isEmpty()) {
+                Table lineTable = new Table(new float[]{14, 16, 11, 7, 26, 14, 12});
+                lineTable.setWidth(UnitValue.createPercentValue(100));
+                for (String header : new String[]{"Booking Bill No", "Session", "Session Date", "App No", "Patient", "Fee", "Paid"}) {
+                    lineTable.addHeaderCell(new Cell()
+                            .add(new Paragraph(header))
+                            .setFontSize(8)
+                            .setPadding(2)
+                            .setTextAlignment(header.equals("Paid") ? TextAlignment.RIGHT : TextAlignment.LEFT));
+                }
+                for (ChannelDoctorPaymentLine line : row.getChannelDoctorPaymentLines()) {
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getBookingBillNo() != null ? line.getBookingBillNo() : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getSessionName() != null ? line.getSessionName() : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getSessionDate() != null ? dateFormat.format(line.getSessionDate()) : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getAppointmentNo() != null ? String.valueOf(line.getAppointmentNo()) : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getPatientName() != null ? line.getPatientName() : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(line.getFeeName() != null ? line.getFeeName() : "")).setFontSize(8).setPadding(2));
+                    lineTable.addCell(new Cell().add(new Paragraph(String.format("%,.2f", line.getPaidValue())))
+                            .setFontSize(8).setPadding(2).setTextAlignment(TextAlignment.RIGHT));
+                }
+                table.addCell(new Cell(1, totalColumns).add(lineTable).setPaddingLeft(20).setPaddingTop(2).setPaddingBottom(4));
+            }
+        }
+
+        table.addCell(new Cell(1, 5).add(new Paragraph("Total")).setBackgroundColor(ColorConstants.LIGHT_GRAY).setPadding(4));
+        table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", addingBundle.getTotal() != null ? addingBundle.getTotal() : 0.0)))
+                .setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.RIGHT).setPadding(4));
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                table.addCell(new Cell().add(new Paragraph(String.format("%,.2f", totals[i])))
+                        .setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.RIGHT).setPadding(4));
+            }
+        }
+
+        document.add(table);
+    }
 
     private void populateTableForpharmacyServiceCancellations(Document document, ReportTemplateRowBundle addingBundle) {
         if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
