@@ -432,12 +432,12 @@ public class PharmacySummaryReportController implements Serializable {
 
         // Calculate Opening Stock Value at Retail Rate
         System.out.println("OLD REPORT - Calculating opening stock...");
-        double openingStockValueAtRetailRate = calculateStockValueAtRetailRate(fromDate, department);
+        double openingStockValueAtRetailRate = calculateStockValueAtRetailRate(CommonFunctions.getStartOfDay(fromDate), department);
         dailyStockBalanceReport.setOpeningStockValue(openingStockValueAtRetailRate);
 
         // Calculate toDate as fromDate + 1 day
         Calendar cal = Calendar.getInstance();
-        cal.setTime(fromDate);
+        cal.setTime(CommonFunctions.getStartOfDay(fromDate));
         cal.add(Calendar.DATE, 1);
         toDate = cal.getTime();
 
