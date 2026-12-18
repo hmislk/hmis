@@ -497,7 +497,7 @@ Finalizes a temporary booking, converting it to a paid confirmed appointment.
 
 **POST** `/api/channel/channelHistoryList`
 
-Returns all bookings for a booking agent within a date range.
+Returns all bookings for a booking agent within a date range. The range is inclusive: `toDate` covers the whole day, so `fromDate` = `toDate` returns that day's bookings.
 
 ### Request Body
 ```json
@@ -512,7 +512,7 @@ Returns all bookings for a booking agent within a date range.
 | Field          | Type   | Required | Notes                           |
 |----------------|--------|----------|---------------------------------|
 | fromDate       | String | Yes      | Start date in `dd-MM-yyyy`      |
-| toDate         | String | Yes      | End date in `dd-MM-yyyy`        |
+| toDate         | String | Yes      | End date in `dd-MM-yyyy` (whole day included) |
 | paymentChannel | String | Yes      | Booking agent code              |
 | paymentMode    | String | No       | Booking agent name              |
 
@@ -530,12 +530,15 @@ Returns all bookings for a booking agent within a date range.
       "DoctorName": "Dr. A. Perera",
       "HosName": "City Hospital",
       "HosLocation": "Colombo",
-      "HosTelephone": "0112345678"
+      "HosTelephone": "0112345678",
+      "Status": "Active"
     }
   ],
   "detailMessage": "All the appoinment details listed within 01-12-2025 to 31-12-2025"
 }
 ```
+
+`Status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Completed`. `channelHistoryList` does not return Absent bookings. A booking with missing bill or session data is still listed; `PatientName`, `NicNumber` and `AppointmentNumber` can be null; a key with a null value can be absent from the response. Other missing text fields are `""`.
 
 ---
 
