@@ -238,10 +238,8 @@ Returns upcoming session instances for a specific doctor and hospital.
 | Field          | Type   | Required | Notes                  |
 |----------------|--------|----------|------------------------|
 | hosID          | String | Yes      | Hospital ID            |
-| docNo          | String | Yes      | Doctor ID              |
+| docNo          | String | No       | Doctor ID              |
 | bookingChannel | String | Yes      | Booking agent code     |
-
-A missing, empty or blank `docNo` gives HTTP 406 with `"code": 406` and the message "Doctor No (docNo) is required.".
 
 ### Response
 ```json

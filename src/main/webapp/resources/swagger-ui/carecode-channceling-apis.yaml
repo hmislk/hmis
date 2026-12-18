@@ -460,7 +460,6 @@ components:
       required:
       - bookingChannel
       - hosID
-      - docNo
       type: object
       properties:
         hosID:
@@ -468,13 +467,13 @@ components:
           description: Hospital ID
         page:
           type: integer
-          description: "Not used. The endpoint ignores it."
+          description: "Page number, required if docNo is not given"
         offset:
           type: integer
-          description: "Not used. The endpoint ignores it."
+          description: "Offset, required if docNo is not given"
         docNo:
           type: string
-          description: "Doctor number, required. A missing value gives HTTP 406."
+          description: "Doctor number, optional"
         bookingChannel:
           type: string
           description: Code of the Third Party registered in CareCode System.
