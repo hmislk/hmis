@@ -538,7 +538,7 @@ Returns all bookings for a booking agent within a date range. The range is inclu
 }
 ```
 
-`Status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Completed`, `Absent` (same as `status` in `channelHistoryByRef`). A booking with missing bill or session data is still listed; the missing text fields are `""` and `AppointmentNumber` is `null`.
+`Status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Completed`. `channelHistoryList` does not return Absent bookings. A booking with missing bill or session data is still listed; the missing text fields are `""` and `AppointmentNumber` is `null`.
 
 ---
 
