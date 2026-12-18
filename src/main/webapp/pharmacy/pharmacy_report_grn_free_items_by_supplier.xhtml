@@ -196,7 +196,7 @@
                         <p:autoComplete
                             id="acItem"
                             value="#{pharmacyProcurementReportController.item}"
-                            completeMethod="#{itemController.completeAmpItem}"
+                            completeMethod="#{itemController.completeAmpItemForReport}"
                             forceSelection="true"
                             minQueryLength="3" queryDelay="300"
                             inputStyleClass="w-100 form-control"
@@ -207,6 +207,9 @@
                             </p:column>
                             <p:column headerText="Code">
                                 <h:outputText value="#{it.code}"/>
+                            </p:column>
+                            <p:column headerText="Status">
+                                <p:badge value="#{it.inactive ? 'Inactive' : 'Active'}" severity="#{it.inactive ? 'danger' : 'success'}" style="font-size: 0.65em;"/>
                             </p:column>
                         </p:autoComplete>
 
