@@ -76,6 +76,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -1350,6 +1351,12 @@ public class PharmacyBillSearch implements Serializable {
         c.copy(b);
         c.copyValue(b);
         c.invertQty();
+        // copy()/copyValue() clone the original BillFinanceDetails without changing signs.
+        // A cancellation moves the stock back, so its stock values and quantities must be
+        // the inverse of the original (same as the retail sale cancellation) (#26965).
+        if (c.hasBillFinanceDetails()) {
+            invertStockTotalsForCancellation(c.getBillFinanceDetails());
+        }
         c.setBilledBill(getBill());
         // Handle Department ID generation (independent)
         String deptId;
@@ -1394,12 +1401,54 @@ public class PharmacyBillSearch implements Serializable {
         c.setReferenceBill(b);
         c.setBillClassType(BillClassType.CancelledBill);
         c.setBillType(BillType.PharmacyIssue);
-        c.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        c.setBillTypeAtomic(cancellationAtomicFor(b));
 
         if (c.getId() == null) {
             getBillFacade().create(c);
         }
         return c;
+    }
+
+    /**
+     * The cancellation type that matches the original bill. A disposal issue
+     * cancel is PHARMACY_DISPOSAL_ISSUE_CANCELLED, so that reports put it in the
+     * disposal rows. All other bills keep PHARMACY_ISSUE_CANCELLED (#26965).
+     */
+    private BillTypeAtomic cancellationAtomicFor(Bill original) {
+        if (original != null && original.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE) {
+            return BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED;
+        }
+        return BillTypeAtomic.PHARMACY_ISSUE_CANCELLED;
+    }
+
+    /**
+     * Inverts the stock valuation totals and quantities of a cancellation bill's
+     * cloned finance details. Money totals are not changed here.
+     */
+    private void invertStockTotalsForCancellation(BillFinanceDetails bfd) {
+        if (bfd == null) {
+            return;
+        }
+        bfd.setTotalCostValue(negateOrNull(bfd.getTotalCostValue()));
+        bfd.setTotalCostValueFree(negateOrNull(bfd.getTotalCostValueFree()));
+        bfd.setTotalCostValueNonFree(negateOrNull(bfd.getTotalCostValueNonFree()));
+        bfd.setTotalPurchaseValue(negateOrNull(bfd.getTotalPurchaseValue()));
+        bfd.setTotalPurchaseValueFree(negateOrNull(bfd.getTotalPurchaseValueFree()));
+        bfd.setTotalPurchaseValueNonFree(negateOrNull(bfd.getTotalPurchaseValueNonFree()));
+        bfd.setTotalRetailSaleValue(negateOrNull(bfd.getTotalRetailSaleValue()));
+        bfd.setTotalRetailSaleValueFree(negateOrNull(bfd.getTotalRetailSaleValueFree()));
+        bfd.setTotalRetailSaleValueNonFree(negateOrNull(bfd.getTotalRetailSaleValueNonFree()));
+        bfd.setTotalWholesaleValue(negateOrNull(bfd.getTotalWholesaleValue()));
+        bfd.setTotalWholesaleValueFree(negateOrNull(bfd.getTotalWholesaleValueFree()));
+        bfd.setTotalWholesaleValueNonFree(negateOrNull(bfd.getTotalWholesaleValueNonFree()));
+        bfd.setTotalQuantity(negateOrNull(bfd.getTotalQuantity()));
+        bfd.setTotalFreeQuantity(negateOrNull(bfd.getTotalFreeQuantity()));
+        bfd.setTotalQuantityInAtomicUnitOfMeasurement(negateOrNull(bfd.getTotalQuantityInAtomicUnitOfMeasurement()));
+        bfd.setTotalFreeQuantityInAtomicUnitOfMeasurement(negateOrNull(bfd.getTotalFreeQuantityInAtomicUnitOfMeasurement()));
+    }
+
+    private BigDecimal negateOrNull(BigDecimal value) {
+        return value == null ? null : value.negate();
     }
 
     private List<BillItem> savePreBillItems(CancelledBill cancelBill, WebUser user, Department department) {
@@ -1422,6 +1471,12 @@ public class PharmacyBillSearch implements Serializable {
                 BillItem newBillItem = new BillItem();
                 newBillItem.copy(bItem);
                 newBillItem.invertValue(bItem);
+                // copy() clones the item finance details without changing signs; a cancellation
+                // reverses the original, so its stock quantities and values are the inverse, like
+                // the bill-level totals (#26965).
+                if (bItem.hasBillItemFinanceDetails() && newBillItem.hasBillItemFinanceDetails()) {
+                    newBillItem.getBillItemFinanceDetails().invertValue(bItem.getBillItemFinanceDetails());
+                }
                 newBillItem.setBill(cancelBill);
                 newBillItem.setReferanceBillItem(bItem);
                 newBillItem.setCreatedAt(new Date());
@@ -3948,7 +4003,9 @@ public class PharmacyBillSearch implements Serializable {
         newlyCreatedCancellationBill.setDeptId(deptId);
         newlyCreatedCancellationBill.setReferenceBill(getBill());
         getBillFacade().edit(newlyCreatedCancellationBill);
-        billService.createBillFinancialDetailsForPharmacyBill(newlyCreatedCancellationBill);
+        // No createBillFinancialDetailsForPharmacyBill call here: reAddToStock() already wrote the
+        // inverted (positive) finance details, and that call rewrote the purchase and retail values
+        // negative on a CANCELLATION. The direct-issue cancel removed the same call for #18144 (#26965).
 
         getBill().setCancelled(true);
         getBill().setCancelledBill(newlyCreatedCancellationBill);
