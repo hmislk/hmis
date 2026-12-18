@@ -1710,6 +1710,50 @@ public class ChannelStaffPaymentBillController implements Serializable {
     }
 
     /**
+     * Opens the doctor payment page for a due selected on the Payment Due
+     * Search page. Clears the state of an earlier payment first, so the page
+     * shows the payment form and not the last paid bill (#26988).
+     */
+    public String navigateToPayDueBillFee(BillFee dueBillFee) {
+        if (dueBillFee == null) {
+            JsfUtil.addErrorMessage("Select a due to pay");
+            return null;
+        }
+        makenull();
+        selectedServiceSession = null;
+        considerDate = false;
+        setBillFee(dueBillFee);
+        if (currentStaff != null) {
+            fillSessions();
+        }
+        // Keep any message from loading the dues across the redirect
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        return "/channel/channel_payment_staff_bill?faces-redirect=true";
+    }
+
+    /**
+     * Prepares the session payment page for the Pay Session button. Clears the
+     * state of an earlier payment first, so the page shows the payment form
+     * for this session and not the last paid bill (#26988).
+     */
+    public void prepareSessionPayment(SessionInstance sessionInstanceToPay) {
+        makenull();
+        setSessionInstance(sessionInstanceToPay);
+        // The payment bill and the payment SMS go to this doctor. Same order as
+        // createPaymentBillForSession: the session's doctor first, then the
+        // doctor of the session setup.
+        if (sessionInstanceToPay != null) {
+            if (sessionInstanceToPay.getStaff() != null) {
+                currentStaff = sessionInstanceToPay.getStaff();
+            } else if (sessionInstanceToPay.getOriginatingSession() != null) {
+                currentStaff = sessionInstanceToPay.getOriginatingSession().getStaff();
+            }
+        }
+        calculateSessionDueFees();
+        calculateTotalDue();
+    }
+
+    /**
      *
      */
     @FacesConverter(forClass = BilledBill.class)
