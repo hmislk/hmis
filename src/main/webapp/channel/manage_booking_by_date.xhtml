@@ -1079,13 +1079,13 @@
                                                         <p:separator rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Payment" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}" />
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.billedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.bill.cancelledBill.paymentMethod : bookingControllerViewScope.selectedBillSession.bill.refundedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Cancel/Refund User" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.billedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.bill.cancelledBill.creater.webUserPerson.nameWithTitle : bookingControllerViewScope.selectedBillSession.bill.refundedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Cancel/Refund At" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.billedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}">
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.bill.cancelledBill.createdAt : bookingControllerViewScope.selectedBillSession.bill.refundedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}">
                                                             <f:convertDateTime pattern="dd/MMM/yyyy - hh:mm a" />
                                                         </p:outputLabel>
                                                     </h:panelGrid>
@@ -1158,13 +1158,13 @@
                                                         <p:separator rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Payment" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.billedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelledBill.paymentMethod : bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refundedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
 
-                                                        <p:outputLabel style="color: red" value="Cancel/Refund User" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.billedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="Cancel/Refund User" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelledBill.creater.webUserPerson.nameWithTitle : bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refundedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Cancel/Refund At" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.billedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}">
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelledBill.createdAt : bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refundedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledFromBillSession.bill.refunded == true}">
                                                             <f:convertDateTime pattern="dd/MMM/yyyy - hh:mm a" />
                                                         </p:outputLabel>
                                                     </h:panelGrid>
@@ -1220,13 +1220,13 @@
                                                         <p:separator rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Payment" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.billedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelledBill.paymentMethod : bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refundedBill.paymentMethod}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
 
-                                                        <p:outputLabel style="color: red" value="Cancel/Refund User" rendered="#{bookingControllerViewScope.selectedBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.billedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="Cancel/Refund User" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelledBill.creater.webUserPerson.nameWithTitle : bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refundedBill.creater.webUserPerson.nameWithTitle}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
 
                                                         <p:outputLabel style="color: red" value="Cancel/Refund At" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}"/>
-                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.billedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}">
+                                                        <p:outputLabel style="color: red" value="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled ? bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelledBill.createdAt : bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refundedBill.createdAt}" rendered="#{bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.cancelled == true or bookingControllerViewScope.selectedBillSession.rescheduledToBillSession.bill.refunded == true}">
                                                             <f:convertDateTime pattern="dd/MMM/yyyy - hh:mm a" />
                                                         </p:outputLabel>
                                                     </h:panelGrid>
@@ -1243,6 +1243,8 @@
                                         value="To Print as Original"
                                         ajax="false"
                                         immediate="true"
+                                        icon="fas fa-print"
+                                        title="Reprint the original bill of booking #{bookingControllerViewScope.selectedBillSession.bill.deptId}"
                                         class="ui-button-danger m-1"
                                         disabled="#{!webUserController.hasPrivilege('ChannellingReprintOriginalBill')}"
                                         action="#{bookingControllerViewScope.toReprintAsOriginal()}"
@@ -1252,6 +1254,8 @@
                                         value="To Print Online Booking"
                                         ajax="false"
                                         immediate="true"
+                                        icon="fas fa-print"
+                                        title="Print the online booking bill of booking #{bookingControllerViewScope.selectedBillSession.bill.deptId}"
                                         class="ui-button-warning m-1"
                                         action="#{bookingControllerViewScope.toPrintOnlineBill()}"
                                         rendered="#{bookingControllerViewScope.selectedBillSession.bill.paymentMethod eq 'OnlineSettlement' and !bookingControllerViewScope.selectedBillSession.bill.printed}"
@@ -1260,6 +1264,8 @@
                                     <p:commandButton 
                                         value="To Print as Duplicate"
                                         ajax="false"
+                                        icon="fas fa-copy"
+                                        title="Print a duplicate bill of booking #{bookingControllerViewScope.selectedBillSession.bill.deptId}"
                                         class="ui-button-warning m-1"
                                         action="#{bookingControllerViewScope.toReprintAsDuplicate()}"
                                         >
