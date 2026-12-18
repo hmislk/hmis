@@ -955,13 +955,13 @@ public class ChannelApi {
         return session;
     }
 
-    private boolean strictKeyChecked = false;
+    private final java.util.Set<Long> strictKeyCheckedAgencies = new java.util.HashSet<>();
 
     private boolean strictKeyRefused(Long agencyId, String endpoint, boolean linked, ApiKey k) {
-        if (strictKeyChecked) {
+        Long checkId = agencyId == null ? Long.valueOf(-1L) : agencyId;
+        if (!strictKeyCheckedAgencies.add(checkId)) {
             return false;
         }
-        strictKeyChecked = true;
         if (linked) {
             return false;
         }
