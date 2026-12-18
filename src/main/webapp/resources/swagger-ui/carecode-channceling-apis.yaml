@@ -468,10 +468,10 @@ components:
           description: Hospital ID
         page:
           type: integer
-          description: "Page number"
+          description: "Not used. The endpoint ignores it."
         offset:
           type: integer
-          description: "Offset"
+          description: "Not used. The endpoint ignores it."
         docNo:
           type: string
           description: "Doctor number, required. A missing value gives HTTP 406."

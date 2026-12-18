@@ -252,7 +252,12 @@ public class BillSession implements Serializable, RetirableEntity  {
      * called from EL, so pages read this as bs.onlineBookingOfBillSession.
      */
     public OnlineBooking getOnlineBookingOfBillSession() {
-        return onlineBookingOfSession(this, getBill());
+        Bill b = getBill();
+        // A moved booking whose bill has a patient: staff replaced the patient (Change Patient), so the pages show that patient.
+        if (b != null && getRescheduledFromBillSession() != null && b.getPatient() != null) {
+            return null;
+        }
+        return onlineBookingOfSession(this, b);
     }
 
     public void copy(BillSession billSession) {

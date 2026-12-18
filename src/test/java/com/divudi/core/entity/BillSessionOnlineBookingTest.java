@@ -73,4 +73,19 @@ class BillSessionOnlineBookingTest {
         assertSame(booking, cancel.getOnlineBookingForPrint());
         assertNull(new Bill().getOnlineBookingForPrint());
     }
+
+    @Test
+    void movedBookingWithAReplacedPatientShowsThePatientNotTheOnlineBooking() {
+        BillSession moved = rescheduledFrom(onlineSession());
+        assertSame(booking, moved.getOnlineBookingOfBillSession());
+        moved.getBill().setPatient(new Patient());
+        assertNull(moved.getOnlineBookingOfBillSession());
+    }
+
+    @Test
+    void unmovedBookingWithAPatientKeepsTheOnlineBooking() {
+        BillSession bs = onlineSession();
+        bs.getBill().setPatient(new Patient());
+        assertSame(booking, bs.getOnlineBookingOfBillSession());
+    }
 }

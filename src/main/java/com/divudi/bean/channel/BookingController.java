@@ -2859,10 +2859,19 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return;
         }
         selectedBillSession.setCompleted(true);
-        selectedBillSession.getPaidBillSession().setCompleted(true);
+        // After a move, the paid link points to the row of the old session. Do not complete that row: the patient came to the new session (#27090).
+        BillSession paidSession = selectedBillSession.getPaidBillSession();
+        boolean paidInOtherSession = paidSession != null && paidSession.getSessionInstance() != null
+                && selectedBillSession.getSessionInstance() != null
+                && !paidSession.getSessionInstance().equals(selectedBillSession.getSessionInstance());
+        if (paidSession != null && !paidInOtherSession) {
+            paidSession.setCompleted(true);
+        }
         selectedBillSession.setCurrentlyConsulted(false);
         billSessionFacade.edit(selectedBillSession);
-        billSessionFacade.edit(selectedBillSession.getPaidBillSession());
+        if (paidSession != null && !paidInOtherSession) {
+            billSessionFacade.edit(paidSession);
+        }
         selectedSessionInstance.setLastCompletedBillSession(selectedBillSession);
         sessionInstanceFacade.edit(selectedSessionInstance);
         sendSmsOnChannelBookedCompleted();
