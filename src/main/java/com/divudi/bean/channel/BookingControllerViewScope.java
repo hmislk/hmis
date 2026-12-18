@@ -6803,9 +6803,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 // Additional check for paid status
                 try {
                     // Same rule as the session list and ChannelService (#27090)
-                    if (ChannelBookingCountRules.isPaid(bs.getPaidBillSession() != null, bs.getBill().getBillTypeAtomic(),
-                            bs.getRescheduledFromBillSession() != null && BillSession.onlineOriginBill(bs) != null,
-                            bs.getRescheduledToBillSession() != null)) {
+                    if (ChannelBookingCountRules.isPaid(bs)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -6834,9 +6832,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
                 // Additional check for Oncall status
                 try {
-                    if (ChannelBookingCountRules.isOnCall(bs.getPaidBillSession() != null, bs.getBill().isCancelled(),
-                            bs.getBill().getBillTypeAtomic(),
-                            bs.getRescheduledFromBillSession() != null && BillSession.onlineOriginBill(bs) != null)) {
+                    if (ChannelBookingCountRules.isOnCall(bs)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {

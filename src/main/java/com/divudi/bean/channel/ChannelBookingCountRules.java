@@ -1,6 +1,7 @@
 package com.divudi.bean.channel;
 
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.entity.BillSession;
 
 /**
  * Counting rules for the session list counts (P, B, C). Pure logic, no container needed.
@@ -43,5 +44,36 @@ public final class ChannelBookingCountRules {
             BillTypeAtomic billTypeAtomic, boolean onlineOrigin) {
         return !hasPaidBillSession && !cancelled && !onlineOrigin
                 && billTypeAtomic != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
+    }
+
+    /**
+     * True when the booking came from a completed online payment, also after staff moved it.
+     * Only a session with a rescheduledFrom walks the chain.
+     */
+    private static boolean onlineOrigin(BillSession bs) {
+        return bs.getRescheduledFromBillSession() != null && BillSession.onlineOriginBill(bs) != null;
+    }
+
+    /**
+     * The one paid rule for a loaded bill session. Every loop that counts P calls this.
+     * Null safe: a session without a bill is not paid.
+     */
+    public static boolean isPaid(BillSession bs) {
+        if (bs == null || bs.getBill() == null) {
+            return false;
+        }
+        return isPaid(bs.getPaidBillSession() != null, bs.getBill().getBillTypeAtomic(),
+                onlineOrigin(bs), bs.getRescheduledToBillSession() != null);
+    }
+
+    /**
+     * The one on-call rule for a loaded bill session. Null safe.
+     */
+    public static boolean isOnCall(BillSession bs) {
+        if (bs == null || bs.getBill() == null) {
+            return false;
+        }
+        return isOnCall(bs.getPaidBillSession() != null, bs.getBill().isCancelled(),
+                bs.getBill().getBillTypeAtomic(), onlineOrigin(bs));
     }
 }
