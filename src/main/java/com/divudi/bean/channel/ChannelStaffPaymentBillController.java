@@ -1723,6 +1723,9 @@ public class ChannelStaffPaymentBillController implements Serializable {
         selectedServiceSession = null;
         considerDate = false;
         setBillFee(dueBillFee);
+        if (currentStaff != null) {
+            fillSessions();
+        }
         // Keep any message from loading the dues across the redirect
         FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
         return "/channel/channel_payment_staff_bill?faces-redirect=true";
@@ -1736,7 +1739,12 @@ public class ChannelStaffPaymentBillController implements Serializable {
     public void prepareSessionPayment(SessionInstance sessionInstanceToPay) {
         makenull();
         setSessionInstance(sessionInstanceToPay);
+        // The payment bill is made out to this doctor
+        if (sessionInstanceToPay != null && sessionInstanceToPay.getOriginatingSession() != null) {
+            currentStaff = sessionInstanceToPay.getOriginatingSession().getStaff();
+        }
         calculateSessionDueFees();
+        calculateTotalDue();
     }
 
     /**
