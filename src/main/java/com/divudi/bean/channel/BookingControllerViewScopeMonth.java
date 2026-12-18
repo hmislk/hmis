@@ -591,7 +591,37 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             bi.setBillSession(newBillSession);
             billItemFacade.edit(bi);
         }
+        recountSessionsAfterMove(bs.getSessionInstance(), si);
         return true;
+    }
+
+    // After a move the list must show the right P and B at once, with no open of the session (#27090).
+    // Each session has its own try, so a failed recount never undoes or hides the completed move.
+    private void recountSessionsAfterMove(SessionInstance oldSession, SessionInstance newSession) {
+        for (SessionInstance copy : ChannelBookingCountRules.sessionsToRecount(oldSession, newSession)) {
+            try {
+                SessionInstance fresh = channelService.recountSessionAfterMove(copy);
+                ChannelBookingCountRules.copyCounts(fresh, copy);
+                // every copy of this session that the page holds gets the new counts, so no stale copy is saved later
+                List<List<SessionInstance>> pageLists = Arrays.asList(sessionInstances, sessionInstancesFiltered,
+                        sortedSessionInstances, oldSessionInstancesFiltered, sessionInstanceByDoctor);
+                List<SessionInstance> pageCopies = new ArrayList<>();
+                pageCopies.add(selectedSessionInstance);
+                for (List<SessionInstance> l : pageLists) {
+                    if (l != null) {
+                        pageCopies.addAll(l);
+                    }
+                }
+                for (SessionInstance other : pageCopies) {
+                    if (other != null && copy.getId() != null && copy.getId().equals(other.getId())) {
+                        ChannelBookingCountRules.copyCounts(fresh, other);
+                    }
+                }
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                        "Recount of a session after a reschedule failed; the reschedule is complete (#27090)", e);
+            }
+        }
     }
 
     private Bill createBillForChannelReshedule(BillSession bs) {
@@ -4724,12 +4754,6 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         return "/channel/channel_session_activities?faces-redirect=true";
     }
 
-    // An API booking is counted by its completed bill, which has no paidBillSession of its own (#24927)
-    private boolean isApiCompletedBooking(BillSession bs) {
-        return bs.getBill() != null
-                && bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
-    }
-
     // Reads the bookings of the selected session from the database. Saves nothing.
     private List<BillSession> findBillSessionsOfSelectedSession() {
         BillType[] billTypes = {
@@ -4814,7 +4838,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
                 // Additional check for paid status
                 try {
-                    if (bs.getPaidBillSession() != null || isApiCompletedBooking(bs)) {
+                    if (ChannelBookingCountRules.isPaid(bs)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -4843,7 +4867,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
                 // Additional check for Oncall status
                 try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled() && !isApiCompletedBooking(bs)) {
+                    if (ChannelBookingCountRules.isOnCall(bs)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -4939,7 +4963,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
                 // Additional check for paid status
                 try {
-                    if (bs.getPaidBillSession() != null || isApiCompletedBooking(bs)) {
+                    if (ChannelBookingCountRules.isPaid(bs)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -4968,7 +4992,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
                 // Additional check for Oncall status
                 try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled() && !isApiCompletedBooking(bs)) {
+                    if (ChannelBookingCountRules.isOnCall(bs)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {
