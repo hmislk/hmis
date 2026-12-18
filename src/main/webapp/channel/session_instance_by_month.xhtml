@@ -96,13 +96,13 @@
                             <p:panel class="my-2">
                                 
                                 <h:outputText id="test" value="#{bookingControllerViewScopeMonth.selectedBillSession}" rendered="false"></h:outputText>
-                                <p:dataTable id="acBookings" 
+                                <p:dataTable id="acBookings"
                                              rowKey="#{bs.id}"
                                              value="#{bookingControllerViewScopeMonth.billSessions}" 
                                              var="bs" 
                                              selection="#{bookingControllerViewScopeMonth.selectedBillSession}" 
                                              selectionMode="single"
-                                             styleClass="w-100 fullHeightListbox">
+                                             styleClass="p-datatable-sm w-100 fullHeightListbox">
 
                                     <p:column headerText="Serial No" width="3em">
                                         <h:outputText value="#{bs.serialNo}" />
@@ -381,7 +381,7 @@
 
 
                                             <h:panelGrid columns="1">
-                                                <p:dataTable value="#{bookingControllerViewScopeMonth.selectedItemFees}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.selectedItemFees}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.name}"/> 
                                                     </p:column>
