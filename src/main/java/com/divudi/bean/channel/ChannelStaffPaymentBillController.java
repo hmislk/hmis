@@ -1739,9 +1739,15 @@ public class ChannelStaffPaymentBillController implements Serializable {
     public void prepareSessionPayment(SessionInstance sessionInstanceToPay) {
         makenull();
         setSessionInstance(sessionInstanceToPay);
-        // The payment bill is made out to this doctor
-        if (sessionInstanceToPay != null && sessionInstanceToPay.getOriginatingSession() != null) {
-            currentStaff = sessionInstanceToPay.getOriginatingSession().getStaff();
+        // The payment bill and the payment SMS go to this doctor. Same order as
+        // createPaymentBillForSession: the session's doctor first, then the
+        // doctor of the session setup.
+        if (sessionInstanceToPay != null) {
+            if (sessionInstanceToPay.getStaff() != null) {
+                currentStaff = sessionInstanceToPay.getStaff();
+            } else if (sessionInstanceToPay.getOriginatingSession() != null) {
+                currentStaff = sessionInstanceToPay.getOriginatingSession().getStaff();
+            }
         }
         calculateSessionDueFees();
         calculateTotalDue();
