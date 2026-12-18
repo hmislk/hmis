@@ -839,6 +839,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         netTotal = 0;
         balance = 0;
         editingQty = null;
+        refundComment = null;
 
     }
 
@@ -2389,6 +2390,12 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
     public void settleRefundForReturnItems() {
         editingQty = null;
+
+        // (?U) makes \s match all Unicode whitespace (e.g. U+0085); \p{Z} adds the separators (e.g. non-breaking space).
+        if (refundComment == null || refundComment.replaceAll("(?U)[\\s\\p{Z}]", "").isEmpty()) {
+            JsfUtil.addErrorMessage("Enter Refund Comment");
+            return;
+        }
 
         // Also the original bill: its sale and pre-bill are the bills updateOriginalBillForRefund() changes.
         String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getItemReturnBill(),

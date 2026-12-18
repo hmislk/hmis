@@ -17,21 +17,32 @@
                 <h:form>
                     <p:panel rendered="#{!pharmacyRefundForItemReturnsController.printPreview}">
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between">
-                                <div>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
                                     <h:outputText styleClass="fas fa-pills"></h:outputText>
-                                    <h:outputLabel value="Pharmacy Bill Refund" class="mx-3"></h:outputLabel>
+                                    <h:outputText value="Pharmacy Bill Refund"></h:outputText>
                                 </div>
-                                <div>
-                                    <h:outputLabel value="Refunding Total " class="mx-3"></h:outputLabel>
-                                    <h:outputLabel value=" : "></h:outputLabel>
-                                    <h:outputLabel id="refundingAmount" value="#{pharmacyRefundForItemReturnsController.refundBill.netTotal}"  class="mx-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText value="Refunding Total :"></h:outputText>
+                                    <h:outputLabel id="refundingAmount" value="#{pharmacyRefundForItemReturnsController.refundBill.netTotal}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputLabel>
+                                    <p:commandButton
+                                        id="btnSave"
+                                        value="Refund"
+                                        ajax="false"
+                                        onclick="if (this.getAttribute('data-busy')) { return false; } this.setAttribute('data-busy', '1');"
+                                        icon="fa fa-money-bill-wave"
+                                        style="min-width:120px"
+                                        styleClass="ui-button-success"
+                                        title="Settle the refund for the returned items"
+                                        action="#{pharmacyRefundForItemReturnsController.settleRefundForReturnItems()}">
+                                    </p:commandButton>
                                 </div>
                             </div>
                         </f:facet>
 
+                        <p:defaultCommand target="btnSave"/>
                         <p:growl ></p:growl>
 
                         <div class="row" >
@@ -80,7 +91,7 @@
                                     <p:dataTable
                                         value="#{pharmacyRefundForItemReturnsController.originalBillPayments}"
                                         var="op"
-                                        styleClass="table table-sm"
+                                        styleClass="p-datatable-sm"
                                         emptyMessage="No original payments found">
 
                                         <p:column headerText="Method" width="120">
@@ -138,22 +149,13 @@
                             <div class="col-md-3">
                                 <p:panel >
                                     <f:facet name="header" >
-                                        <h:outputText value="Return Details" class="mt-2" ></h:outputText>
-                                        <p:commandButton
-                                            id="btnSave"
-                                            value="Refund"
-                                            ajax="false"
-                                            onclick="if (this.getAttribute('data-busy')) { return false; } this.setAttribute('data-busy', '1');"
-                                            icon="fa fa-money-bill-wave"
-                                            style="float:right; width: 8em;"
-                                            class="ui-button-warning"
-                                            action="#{pharmacyRefundForItemReturnsController.settleRefundForReturnItems()}">
-                                        </p:commandButton>
+                                        <h:outputText styleClass="fas fa-undo-alt"></h:outputText>
+                                        <h:outputLabel value="Return Details" class="mx-2"></h:outputLabel>
                                     </f:facet>
 
                                     <p:panelGrid columns="2" >
-                                        <p:outputLabel value="Return Comments" ></p:outputLabel>
-                                        <p:inputText value="#{pharmacyRefundForItemReturnsController.refundComment}"  class="w-100"></p:inputText>
+                                        <p:outputLabel for="txtRefundComment" value="Return Comments *" ></p:outputLabel>
+                                        <p:inputText id="txtRefundComment" value="#{pharmacyRefundForItemReturnsController.refundComment}" class="w-100" placeholder="Required"></p:inputText>
                                         <p:outputLabel value="Payment Method" ></p:outputLabel>
                                         <h:panelGroup>
                                             <!-- Show warning message if original bill was Credit -->
@@ -254,7 +256,7 @@
                                         value="#{pharmacyRefundForItemReturnsController.itemReturnBill.billItems}" 
                                         var="bip"
                                         rowKey="#{bip.id}"
-                                        styleClass="table table-sm">
+                                        styleClass="p-datatable-sm">
 
                                         <p:column headerText="No" styleClass="text-center" width="50">
                                             #{bip.id}
