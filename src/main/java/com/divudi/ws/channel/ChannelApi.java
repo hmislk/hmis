@@ -1703,7 +1703,14 @@ public class ChannelApi {
         List<Map<String, Object>> result = new ArrayList<>();
 
         List<Long> bookingIds = bookingList.stream().map(OnlineBooking::getId).collect(Collectors.toList());
-        Map<Long, Bill> billsByBookingId = channelService.findBillsByOnlineBookingIds(bookingIds);
+        Map<Long, Bill> billsByBookingId;
+        try {
+            billsByBookingId = channelService.findBillsByOnlineBookingIds(bookingIds);
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "channelHistoryList could not load the bills of the bookings: {0}", e.getClass().getName());
+            JSONObject response = commonFunctionToErrorResponse("Could not load the booking list. Please try again.");
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(response.toString()).build();
+        }
 
         for (OnlineBooking ob : bookingList) {
             Bill bill = billsByBookingId.get(ob.getId());

@@ -1677,7 +1677,6 @@ public class ChannelService {
 
         bill.setPaymentMethod(PaymentMethod.OnCall);
         bill.setOnlineBooking(newBooking);
-        newBooking.setBill(bill);
         bill.setPaid(false);
         bill.setPaidAmount(0.0);
         bill.setPaidBill(null);
@@ -1701,6 +1700,7 @@ public class ChannelService {
         bill.setInstitution(session.getInstitution());
 
         getBillFacade().create(bill);
+        newBooking.setBill(bill);
 
         if (bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent || bill.getBillType() == BillType.ChannelStaff) {
             bill.setPaidBill(bill);
@@ -2100,12 +2100,19 @@ public class ChannelService {
                 + " where b.onlineBooking.id in :obIds"
                 + " and b.retired = false"
                 + " order by b.id";
-        Map params = new HashMap();
-        params.put("obIds", bookingIds);
-        List<Bill> bills = getBillFacade().findByJpql(sql, params);
-        if (bills != null) {
-            for (Bill b : bills) {
-                billMap.putIfAbsent(b.getOnlineBooking().getId(), b);
+        // Large id lists make MySQL skip the index, so query in groups.
+        // A booking id is in one group only, so the first bill per booking is unchanged.
+        final int chunkSize = 500;
+        for (int from = 0; from < bookingIds.size(); from += chunkSize) {
+            List<Long> chunk = bookingIds.subList(from, Math.min(from + chunkSize, bookingIds.size()));
+            Map params = new HashMap();
+            params.put("obIds", chunk);
+            // This overload throws on a query error; the caller reports it.
+            List<Bill> bills = getBillFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
+            if (bills != null) {
+                for (Bill b : bills) {
+                    billMap.putIfAbsent(b.getOnlineBooking().getId(), b);
+                }
             }
         }
         return billMap;
