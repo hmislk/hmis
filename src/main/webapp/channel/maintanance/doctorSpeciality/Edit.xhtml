@@ -8,24 +8,38 @@
 
     <ui:composition>
 
-        <p:dialog id="DoctorSpecialityEditDlg" widgetVar="DoctorSpecialityEditDialog" modal="true" resizable="false" appendTo="@(body)" header="Edit Speciality">
+        <p:dialog id="DoctorSpecialityEditDlg" widgetVar="DoctorSpecialityEditDialog"
+                  modal="true" resizable="false" appendTo="@(body)"
+                  header="Edit Speciality"
+                  width="500" responsive="true" style="max-width: 95vw;">
             <h:form id="DoctorSpecialityEditForm">
-                <h:panelGroup id="display">
-                    <p:panelGrid columns="2" rendered="#{doctorSpecialityController.selected != null}">
-                        
-                        <p:outputLabel value="Name"  />
-                        <p:inputText id="name" value="#{doctorSpecialityController.selected.name}"/>
-                        
+                <h:panelGroup id="display" layout="block">
+                    <p:panelGrid columns="2" styleClass="w-100"
+                                 columnClasses="w-25, w-75"
+                                 rendered="#{doctorSpecialityController.selected != null}">
+                        <p:outputLabel value="Name" for="name"/>
+                        <p:inputText id="name" value="#{doctorSpecialityController.selected.name}"
+                                     styleClass="w-100" title="Name of the speciality"/>
 
-                        <p:outputLabel value="Code" for="code" />
-                        <p:inputText id="code" value="#{doctorSpecialityController.selected.code}" />
-                    
-                        <p:outputLabel value="Description" for="description" />
-                        <p:inputText id="description" value="#{doctorSpecialityController.selected.description}"/>
-                    
+                        <p:outputLabel value="Code" for="code"/>
+                        <p:inputText id="code" value="#{doctorSpecialityController.selected.code}"
+                                     styleClass="w-100" title="Short code of the speciality"/>
+
+                        <p:outputLabel value="Description" for="description"/>
+                        <p:inputText id="description" value="#{doctorSpecialityController.selected.description}"
+                                     styleClass="w-100" title="Description of the speciality"/>
                     </p:panelGrid>
-                    <p:commandButton actionListener="#{doctorSpecialityController.updateSelected()}" value="Save" update="display,:DoctorSpecialityListForm:datalist" oncomplete="handleSubmit(args, 'DoctorSpecialityEditDialog');"/>
-                    <p:commandButton value="Cancel" onclick="DoctorSpecialityEditDialog.hide()"/>
+
+                    <div class="d-flex justify-content-end gap-2 mt-3">
+                        <p:commandButton value="Save" icon="fa fa-save" styleClass="ui-button-success"
+                                         title="Save the changes"
+                                         actionListener="#{doctorSpecialityController.updateSelected()}"
+                                         update="display,:DoctorSpecialityListForm:datalist"
+                                         oncomplete="handleSubmit(args, 'DoctorSpecialityEditDialog');"/>
+                        <p:commandButton value="Cancel" icon="fa fa-times" styleClass="ui-button-secondary"
+                                         type="button" title="Close without saving"
+                                         onclick="PF('DoctorSpecialityEditDialog').hide();"/>
+                    </div>
                 </h:panelGroup>
             </h:form>
         </p:dialog>

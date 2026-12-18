@@ -8,20 +8,26 @@
 
     <ui:composition>
 
-        <p:dialog id="DoctorSpecialityViewDlg" widgetVar="DoctorSpecialityViewDialog" modal="true" resizable="false" appendTo="@(body)" 
-                  header="View Speciality">
+        <p:dialog id="DoctorSpecialityViewDlg" widgetVar="DoctorSpecialityViewDialog"
+                  modal="true" resizable="false" appendTo="@(body)"
+                  header="View Speciality"
+                  width="500" responsive="true" style="max-width: 95vw;">
             <h:form id="DoctorSpecialityViewForm">
-                <h:panelGroup id="display">
-                    <h:panelGrid columns="2" >
-                        <h:outputText value="Name"/>
-                        <h:outputText value="#{doctorSpecialityController.selected.name}" />
-                        <h:outputText value="Code"/>
-                        <h:outputText value="#{doctorSpecialityController.selected.code}" />
-                        <h:outputText value="Description"/>
-                        <h:outputText value="#{doctorSpecialityController.selected.description}" />
-                    </h:panelGrid>
+                <h:panelGroup id="display" layout="block">
+                    <p:panelGrid columns="2" styleClass="w-100" columnClasses="w-25, w-75">
+                        <p:outputLabel value="Name"/>
+                        <h:outputText value="#{doctorSpecialityController.selected.name}"/>
+                        <p:outputLabel value="Code"/>
+                        <h:outputText value="#{doctorSpecialityController.selected.code}"/>
+                        <p:outputLabel value="Description"/>
+                        <h:outputText value="#{doctorSpecialityController.selected.description}"/>
+                    </p:panelGrid>
 
-                    <p:commandButton value="Close" onclick="DoctorSpecialityViewDialog.hide()"/>
+                    <div class="d-flex justify-content-end mt-3">
+                        <p:commandButton value="Close" icon="fa fa-times" styleClass="ui-button-secondary"
+                                         type="button" title="Close this window"
+                                         onclick="PF('DoctorSpecialityViewDialog').hide();"/>
+                    </div>
                 </h:panelGroup>
             </h:form>
         </p:dialog>
