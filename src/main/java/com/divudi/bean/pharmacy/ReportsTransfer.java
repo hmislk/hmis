@@ -1357,6 +1357,131 @@ public class ReportsTransfer implements Serializable {
         this.transferList = transferList;
     }
 
+    private static final String DISPOSAL_JOIN_AND_FILTER =
+            " left join b.billedBill bb "
+            + " left join b.referenceBill rb "
+            + " where (b.billTypeAtomic in :bts "
+            + " or (b.billTypeAtomic = :issueCancelBta "
+            + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta))) ";
+
+    private static void addDisposalTypeParams(Map<String, Object> m) {
+        List<BillTypeAtomic> bts = new ArrayList<>();
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        m.put("bts", bts);
+        m.put("issueCancelBta", BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        m.put("disposalBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+    }
+
+    static double disposalIssueSign(BillTypeAtomic billTypeAtomic) {
+        if (billTypeAtomic == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN
+                || billTypeAtomic == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED
+                || billTypeAtomic == BillTypeAtomic.PHARMACY_ISSUE_CANCELLED) {
+            return -1.0;
+        }
+        return 1.0;
+    }
+
+    static double signedDisposalAmount(BillTypeAtomic billTypeAtomic, Double rawAmount) {
+        if (rawAmount == null || rawAmount == 0.0) {
+            return 0.0;
+        }
+        return disposalIssueSign(billTypeAtomic) * Math.abs(rawAmount);
+    }
+
+    static String buildDepartmentIssueSummaryJpql(boolean hasFromDepartment) {
+        StringBuilder jpql = new StringBuilder();
+        jpql.append("select b.toDepartment, b.billTypeAtomic, sum(abs(b.netTotal)) ")
+                .append(" from Bill b ")
+                .append(DISPOSAL_JOIN_AND_FILTER)
+                .append(" and b.createdAt between :fromDate and :toDate")
+                .append(" and b.retired = false");
+        if (hasFromDepartment) {
+            jpql.append(" and b.fromDepartment = :fromDept");
+        }
+        jpql.append(" group by b.toDepartment, b.billTypeAtomic order by b.toDepartment.name");
+        return jpql.toString();
+    }
+
+    static String buildDepartmentUnitIssueByBillJpql(boolean hasFromDepartment, boolean hasToDepartment) {
+        StringBuilder jpql = new StringBuilder();
+        jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(")
+                .append("b.id, b.deptId, b.createdAt, ")
+                .append("b.institution.name, b.department.name, b.fromDepartment.name, ")
+                .append("b.billType, b.billTypeAtomic, b.cancelled, b.refunded, ")
+                .append("b.total, b.netTotal, b.discount) ")
+                .append(" from Bill b")
+                .append(DISPOSAL_JOIN_AND_FILTER)
+                .append(" and b.createdAt between :fd and :td")
+                .append(" and b.retired = false");
+        if (hasFromDepartment) {
+            jpql.append(" and b.fromDepartment=:fdept");
+        }
+        if (hasToDepartment) {
+            jpql.append(" and b.toDepartment=:tdept");
+        }
+        jpql.append(" order by b.id");
+        return jpql.toString();
+    }
+
+    void summarizeDisposalByDepartment(List<Object[]> rows) {
+        listz = new ArrayList<>();
+        netTotalValues = 0;
+        if (rows == null) {
+            return;
+        }
+        Map<Object, String1Value3> byDepartment = new java.util.LinkedHashMap<>();
+        for (Object[] obj : rows) {
+            Department dept = (Department) obj[0];
+            BillTypeAtomic bta = (BillTypeAtomic) obj[1];
+            Number sumAbs = (Number) obj[2];
+            if (dept == null) {
+                continue;
+            }
+            double signed = signedDisposalAmount(bta, sumAbs == null ? null : sumAbs.doubleValue());
+            Object key = dept.getId() != null ? dept.getId() : dept.getName();
+            String1Value3 row = byDepartment.get(key);
+            if (row == null) {
+                row = new String1Value3();
+                row.setString(dept.getName());
+                row.setValue1(0.0);
+                row.setSummery(false);
+                byDepartment.put(key, row);
+                listz.add(row);
+            }
+            row.setValue1(row.getValue1() + signed);
+            netTotalValues += signed;
+        }
+    }
+
+    void applyDisposalSignsAndSummarize(List<PharmacyItemPurchaseDTO> dtos) {
+        totalsValue = 0.0;
+        discountsValue = 0.0;
+        netTotalValues = 0.0;
+        if (dtos == null) {
+            return;
+        }
+        for (PharmacyItemPurchaseDTO dto : dtos) {
+            if (dto == null) {
+                continue;
+            }
+            BillTypeAtomic bta = dto.getBillTypeAtomic();
+            if (dto.getBillTotal() != null) {
+                dto.setBillTotal(signedDisposalAmount(bta, dto.getBillTotal()));
+                totalsValue += dto.getBillTotal();
+            }
+            if (dto.getBillDiscount() != null) {
+                dto.setBillDiscount(signedDisposalAmount(bta, dto.getBillDiscount()));
+                discountsValue += dto.getBillDiscount();
+            }
+            if (dto.getBillNetTotal() != null) {
+                dto.setBillNetTotal(signedDisposalAmount(bta, dto.getBillNetTotal()));
+                netTotalValues += dto.getBillNetTotal();
+            }
+        }
+    }
+
     public void createDepartmentIssue() {
         FacesContext context = FacesContext.getCurrentInstance();
         HttpServletRequest request = (HttpServletRequest) context.getExternalContext().getRequest();
@@ -1388,47 +1513,23 @@ public class ReportsTransfer implements Serializable {
 
         listz = new ArrayList<>();
 
-        // Create custom DTO-based query for disposal bill types
+        // Create custom DTO-based query for disposal bill types (and legacy disposal cancellations)
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        addDisposalTypeParams(m);
 
-                String jpql = "select b.toDepartment, sum(b.netTotal) "
-                + " from Bill b "
-                + " where b.billTypeAtomic in :bts "
-                + " and b.createdAt between :fromDate and :toDate"
-                + " and b.retired = false";
+        String jpql = buildDepartmentIssueSummaryJpql(getFromDepartment() != null);
 
-        m.put("bts", bts);
         m.put("fromDate", getFromDate());
         m.put("toDate", getToDate());
 
         if (getFromDepartment() != null) {
-            jpql += " and b.fromDepartment = :fromDept";
             m.put("fromDept", getFromDepartment());
         }
 
-        jpql += " group by b.toDepartment order by b.toDepartment.name";
-
         List<Object[]> list = getBillFacade().findAggregates(jpql, m, TemporalType.TIMESTAMP);
+        summarizeDisposalByDepartment(list);
         if (list == null) {
             return;
-        }
-
-        netTotalValues = 0;
-        for (Object[] obj : list) {
-            Department item = (Department) obj[0];
-            Double dbl = (Double) obj[1];
-
-            String1Value3 newD = new String1Value3();
-            newD.setString(item.getName());
-            newD.setValue1(dbl);
-            newD.setSummery(false);
-            listz.add(newD);
-
-            netTotalValues += dbl;
         }
         
         Date endTime = new Date();
@@ -1777,50 +1878,24 @@ public class ReportsTransfer implements Serializable {
         auditEventApplicationController.logAuditEvent(auditEvent);
 
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        addDisposalTypeParams(m);
 
-        StringBuilder jpql = new StringBuilder();
-        jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
-        jpql.append("b.id, b.deptId, b.createdAt, ");
-        jpql.append("b.institution.name, b.department.name, b.fromDepartment.name, ");
-        jpql.append("b.billType, b.total, b.netTotal, b.discount) ");
-        jpql.append(" from Bill b");
-        jpql.append(" where b.billTypeAtomic in :bts");
-        jpql.append(" and b.createdAt between :fd and :td");
-        jpql.append(" and b.retired = false");
+        String jpql = buildDepartmentUnitIssueByBillJpql(fromDepartment != null, toDepartment != null);
 
-        m.put("bts", bts);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
         if (fromDepartment != null) {
-            jpql.append(" and b.fromDepartment=:fdept");
             m.put("fdept", fromDepartment);
         }
 
         if (toDepartment != null) {
-            jpql.append(" and b.toDepartment=:tdept");
             m.put("tdept", toDepartment);
         }
 
-        jpql.append(" order by b.id");
+        disposalIssueBillDtos = (List<PharmacyItemPurchaseDTO>) getBillFacade().findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
 
-        disposalIssueBillDtos = (List<PharmacyItemPurchaseDTO>) getBillFacade().findLightsByJpql(jpql.toString(), m, TemporalType.TIMESTAMP);
-        
-        // Calculate totals from DTO list
-        totalsValue = 0.0;
-        discountsValue = 0.0;
-        netTotalValues = 0.0;
-        if (disposalIssueBillDtos != null) {
-            for (PharmacyItemPurchaseDTO dto : disposalIssueBillDtos) {
-                totalsValue += dto.getBillTotal() != null ? dto.getBillTotal() : 0.0;
-                discountsValue += dto.getBillDiscount() != null ? dto.getBillDiscount() : 0.0;
-                netTotalValues += dto.getBillNetTotal() != null ? dto.getBillNetTotal() : 0.0;
-            }
-        }
+        applyDisposalSignsAndSummarize(disposalIssueBillDtos);
         
         Date endTime = new Date();
         duration = endTime.getTime() - startTime.getTime();
