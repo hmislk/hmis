@@ -614,6 +614,7 @@
                                             scrollable="true"
                                             value="#{billPackageController.lstBillEntries}" 
                                             var="bi" class="w-100" 
+                                            styleClass="p-datatable-sm"
                                             >
 
                                             <p:column  style="width: 30px;">
@@ -656,7 +657,7 @@
                                         </p:dataTable>
                                     </p:tab>
                                     <p:tab id="tabBillIx" title="Tests" >
-                                        <p:dataTable rowIndexVar="rowIndex" value="#{billPackageController.lstBillComponents}" var="bix" >
+                                        <p:dataTable rowIndexVar="rowIndex" value="#{billPackageController.lstBillComponents}" var="bix" styleClass="p-datatable-sm" >
                                             <p:column  style="width: 30px;">
                                                 <f:facet name="header">No</f:facet>
                                                     #{rowIndex+1}
@@ -669,7 +670,7 @@
                                         </p:dataTable>
                                     </p:tab>
                                     <p:tab id="tabBillFee" title="Fees" >
-                                        <p:dataTable rowIndexVar="rowIndex" value="#{billPackageController.lstBillFees}" var="bif" >
+                                        <p:dataTable rowIndexVar="rowIndex" value="#{billPackageController.lstBillFees}" var="bif" styleClass="p-datatable-sm" >
                                             <p:column style="width: 30px;">
                                                 <f:facet name="header">No</f:facet>
                                                     #{rowIndex+1}
@@ -700,13 +701,34 @@
                                             </p:column>
                                             <p:column style="width: 200px;">
                                                 <f:facet name="header">Payee</f:facet>
-                                                <h:outputLabel value="#{bif.department.name}" rendered="#{bif.department!=null}" ></h:outputLabel>
-                                                <h:outputLabel value="#{bif.staff.person.name}" rendered="#{bif.staff!=null and bif.fee.speciality==null}" ></h:outputLabel>
+                                                <h:outputLabel value="#{bif.department.name}" rendered="#{bif.department!=null and bif.fee.feeType ne 'Staff'}" ></h:outputLabel>
+                                                <h:outputLabel value="#{bif.staff.person.name}" rendered="#{bif.staff!=null and bif.fee.speciality==null and not (bif.fee.feeType eq 'Staff' and bif.fee.staff eq null)}" ></h:outputLabel>
 
                                                 <p:selectOneMenu value="#{bif.staff}" rendered="#{bif.fee.speciality!=null}" >
                                                     <f:selectItem itemLabel="Select Staff" />
                                                     <f:selectItems  value="#{staffController.getSpecialityStaff(bif.fee.speciality) }" var="bifs" itemLabel="#{bifs.person.name}" itemValue="#{bifs}" />
+                                                    <p:ajax process="@this"/>
                                                 </p:selectOneMenu>
+
+                                                <p:autoComplete
+                                                    rendered="#{bif.fee.feeType eq 'Staff' and bif.fee.speciality eq null and bif.fee.staff eq null}"
+                                                    value="#{bif.staff}"
+                                                    forceSelection="true"
+                                                    minQueryLength="2"
+                                                    placeholder="Search doctor"
+                                                    inputStyleClass="w-100"
+                                                    completeMethod="#{doctorController.completeDoctor}"
+                                                    var="mys"
+                                                    itemLabel="#{mys.person.name}"
+                                                    itemValue="#{mys}">
+                                                    <p:column headerText="Speciality">
+                                                        <h:outputText value="#{mys.speciality.name}" ></h:outputText>
+                                                    </p:column>
+                                                    <p:column headerText="Doctor">
+                                                        <h:outputText value="#{mys.person.nameWithTitle}" ></h:outputText>
+                                                    </p:column>
+                                                    <p:ajax event="itemSelect" process="@this"/>
+                                                </p:autoComplete>
                                             </p:column>
                                         </p:dataTable>
                                     </p:tab>

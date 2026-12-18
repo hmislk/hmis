@@ -1779,6 +1779,18 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         if (checkPatientDetails()) {
             return true;
         }
+        for (BillFee bf : getLstBillFees()) {
+            if (bf == null || bf.getFee() == null) {
+                continue;
+            }
+            if (bf.getFee().getFeeType() == FeeType.Staff && bf.getStaff() == null) {
+                String itemName = (bf.getBillItem() != null && bf.getBillItem().getItem() != null)
+                        ? bf.getBillItem().getItem().getName()
+                        : "";
+                JsfUtil.addErrorMessage("Select a doctor for " + itemName);
+                return true;
+            }
+        }
         String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
@@ -2463,7 +2475,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         bi.setNetValue(bi.getRate() * bi.getQty()); // Price == Rate as Qty is 1 here
 
         calTotals();
-        if (bi.getNetValue() == 0.0) {
+        if (addingEntry.getLstBillFees() == null || addingEntry.getLstBillFees().isEmpty()) {
+            // A free item with fee rows (total 0) is valid; warn only when the item has no fees at all.
             JsfUtil.addErrorMessage("Please enter the rate");
             return;
         }
