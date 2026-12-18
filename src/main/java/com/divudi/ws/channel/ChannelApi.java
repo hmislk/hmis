@@ -1883,8 +1883,21 @@ public class ChannelApi {
         return "Active";
     }
 
-    private static void logCancelRefused(String reason, Object refNo, String agencyCode) {
-        LOGGER.log(Level.INFO, "Channel cancel refused. reason={0}, refNo={1}, agencyCode={2}", new Object[]{reason, refNo, agencyCode});
+    private static String cleanForLog(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length() && sb.length() < maxLength; i++) {
+            char c = value.charAt(i);
+            sb.append(Character.isISOControl(c) ? '_' : c);
+        }
+        return sb.toString();
+    }
+
+    private static void logCancelRefused(String reason, String refNo, String agencyCode) {
+        LOGGER.log(Level.INFO, "Channel cancel refused. reason={0}, refNo={1}, agencyCode={2}",
+                new Object[]{cleanForLog(reason, 200), cleanForLog(refNo, 64), cleanForLog(agencyCode, 64)});
     }
 
     @POST
@@ -1902,12 +1915,22 @@ public class ChannelApi {
 
         String requestError = cancelRequestError(requestBody);
         if (requestError != null) {
-            logCancelRefused("invalid request: " + requestError, requestBody == null ? null : requestBody.get("refNo"), null);
+            String logRefNo = null;
+            String logAgency = null;
+            if (requestBody != null) {
+                Object rawRefNo = requestBody.get("refNo");
+                logRefNo = rawRefNo instanceof String ? (String) rawRefNo : "<non-string>";
+                Object rawPayment = requestBody.get("payment");
+                if (rawPayment instanceof Map && ((Map) rawPayment).get("paymentChannel") instanceof String) {
+                    logAgency = (String) ((Map) rawPayment).get("paymentChannel");
+                }
+            }
+            logCancelRefused("invalid request: " + requestError, logRefNo, logAgency);
             JSONObject response = commonFunctionToErrorResponse(requestError);
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
-        String refNo = ((String) requestBody.get("refNo")).trim();
+        String refNo = (String) requestBody.get("refNo");
         Map paymentDetails = (Map) requestBody.get("payment");
 
         String agencyCode = paymentDetails.get("paymentChannel") instanceof String ? (String) paymentDetails.get("paymentChannel") : null;
@@ -1923,7 +1946,12 @@ public class ChannelApi {
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
+        // Look up the refNo exactly as sent first, because a stored refNo may itself hold spaces.
+        // Only if nothing is found, try the trimmed value.
         OnlineBooking bookingData = channelService.findOnlineBookingFromRefNo(refNo, false, agency);
+        if (bookingData == null && !refNo.trim().equals(refNo)) {
+            bookingData = channelService.findOnlineBookingFromRefNo(refNo.trim(), false, agency);
+        }
 
         if (bookingData == null) {
             logCancelRefused("booking not found for refNo", refNo, agencyCode);
