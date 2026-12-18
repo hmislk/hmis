@@ -325,17 +325,10 @@ public class InwardServiceBillWriter {
             InwardServiceBillSums.appendOnce(billItem.getBillFees(), bf);
         }
 
-        // The item's gross, net, margin, discount and vat are the sums of its fees as
-        // they were when saved, before the margin below is applied; the settle always
-        // took them at that point, so they are taken here, from the fees in memory.
+        // The item's gross, net, margin, discount and vat are the sums of its fees,
+        // from the fees in memory. They are set here before the price matrix runs
+        // again below, and set again after it, from the settled fees (#26899).
         BillBeanController.applyBillFeeSumsToBillItem(billItem, InwardServiceBillSums.itemSums(billItem.getBillFees()));
-
-        double staffFee = 0.0;
-        double collectingCentreFee = 0.0;
-        double hospitalFee = 0.0;
-        double reagentFee = 0.0;
-        double otherFee = 0.0;
-        double marginFee = 0.0;
 
         AdmissionType typeAtBill = ctx.timeline.typeAt(bill.getCreatedAt());
 
@@ -359,28 +352,9 @@ public class InwardServiceBillWriter {
                 inwardBean.setBillFeeMargin(bf, bf.getBillItem().getItem(), priceMatrix, encounter,
                         typeAtBill, ctx.cache, false);
             }
-
-            if (bf.getFee().getFeeType() == FeeType.CollectingCentre) {
-                collectingCentreFee += bf.getFeeValue();
-            } else if (bf.getFee().getFeeType() == FeeType.Staff) {
-                staffFee += bf.getFeeValue();
-            } else if (bf.getFee().getFeeType() == FeeType.Chemical) {
-                reagentFee += bf.getFeeValue();
-            } else if (bf.getFee().getFeeType() == FeeType.Additional) {
-                otherFee += bf.getFeeValue();
-            } else {
-                hospitalFee += bf.getFeeValue();
-            }
-
-            marginFee += bf.getFeeMargin();
         }
 
-        billItem.setHospitalFee(hospitalFee);
-        billItem.setCollectingCentreFee(collectingCentreFee);
-        billItem.setReagentFee(reagentFee);
-        billItem.setOtherFee(otherFee);
-        billItem.setStaffFee(staffFee);
-        billItem.setMarginValue(marginFee);
+        applySettledFeeFigures(billItem);
 
         if (billItem.getId() == null) {
             // Cascades to the fees in its list.
@@ -406,6 +380,47 @@ public class InwardServiceBillWriter {
         billBean.saveBillComponent(billEntry, bill, wu);
 
         return billItem;
+    }
+
+    /**
+     * Sets the bill item's figures from its fees, after the price matrix was
+     * applied to the fees at settle time: gross, net, discount, vat and vat plus
+     * net (the fee sums), then the fee-type split (hospital, collecting centre,
+     * reagent, other and staff fee) and the margin. The line so keeps the same
+     * discount as its fees and the bill total (#26899).
+     */
+    static void applySettledFeeFigures(BillItem billItem) {
+        BillBeanController.applyBillFeeSumsToBillItem(billItem, InwardServiceBillSums.itemSums(billItem.getBillFees()));
+
+        double staffFee = 0.0;
+        double collectingCentreFee = 0.0;
+        double hospitalFee = 0.0;
+        double reagentFee = 0.0;
+        double otherFee = 0.0;
+        double marginFee = 0.0;
+
+        for (BillFee bf : billItem.getBillFees()) {
+            if (bf.getFee().getFeeType() == FeeType.CollectingCentre) {
+                collectingCentreFee += bf.getFeeValue();
+            } else if (bf.getFee().getFeeType() == FeeType.Staff) {
+                staffFee += bf.getFeeValue();
+            } else if (bf.getFee().getFeeType() == FeeType.Chemical) {
+                reagentFee += bf.getFeeValue();
+            } else if (bf.getFee().getFeeType() == FeeType.Additional) {
+                otherFee += bf.getFeeValue();
+            } else {
+                hospitalFee += bf.getFeeValue();
+            }
+
+            marginFee += bf.getFeeMargin();
+        }
+
+        billItem.setHospitalFee(hospitalFee);
+        billItem.setCollectingCentreFee(collectingCentreFee);
+        billItem.setReagentFee(reagentFee);
+        billItem.setOtherFee(otherFee);
+        billItem.setStaffFee(staffFee);
+        billItem.setMarginValue(marginFee);
     }
 
     private List<BillItem> saveBillItems(Bill bill, List<BillEntry> billEntries, WebUser webUser,
