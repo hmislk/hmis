@@ -1903,6 +1903,23 @@ public class ChannelApi {
         return "Active";
     }
 
+    private static String cleanForLog(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length() && sb.length() < maxLength; i++) {
+            char c = value.charAt(i);
+            sb.append(Character.isISOControl(c) ? '_' : c);
+        }
+        return sb.toString();
+    }
+
+    private static void logCancelRefused(String reason, String refNo, String agencyCode) {
+        LOGGER.log(Level.INFO, "Channel cancel refused. reason={0}, refNo={1}, agencyCode={2}",
+                new Object[]{cleanForLog(reason, 200), cleanForLog(refNo, 64), cleanForLog(agencyCode, 64)});
+    }
+
     @POST
     @Path("/cancellation")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -1918,6 +1935,17 @@ public class ChannelApi {
 
         String requestError = cancelRequestError(requestBody);
         if (requestError != null) {
+            String logRefNo = null;
+            String logAgency = null;
+            if (requestBody != null) {
+                Object rawRefNo = requestBody.get("refNo");
+                logRefNo = rawRefNo instanceof String ? (String) rawRefNo : "<non-string>";
+                Object rawPayment = requestBody.get("payment");
+                if (rawPayment instanceof Map && ((Map) rawPayment).get("paymentChannel") instanceof String) {
+                    logAgency = (String) ((Map) rawPayment).get("paymentChannel");
+                }
+            }
+            logCancelRefused("invalid request: " + requestError, logRefNo, logAgency);
             JSONObject response = commonFunctionToErrorResponse(requestError);
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
@@ -1933,23 +1961,33 @@ public class ChannelApi {
         try {
             agency = validateAndFetchAgency(agencyName, agencyCode);
         } catch (ValidationException e) {
+            logCancelRefused("agency validation failed: " + e.getField() + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
+        // Look up the refNo exactly as sent first, because a stored refNo may itself hold spaces.
+        // Only if nothing is found, try the trimmed value.
         OnlineBooking bookingData = channelService.findOnlineBookingFromRefNo(refNo, false, agency);
+        if (bookingData == null && !refNo.trim().equals(refNo)) {
+            bookingData = channelService.findOnlineBookingFromRefNo(refNo.trim(), false, agency);
+        }
 
         if (bookingData == null) {
+            logCancelRefused("booking not found for refNo", refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse("No Appoinment available for the RefNo : " + refNo);
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         } else {
             if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.PENDING) {
+                logCancelRefused("temporary booking", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Temporary Bookings no need to cancel. They are cancelled automatically if not completed.");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             } else if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.PATIENT_CANCELED || bookingData.getOnlineBookingStatus() == OnlineBookingStatus.DOCTOR_CANCELED) {
+                logCancelRefused("already cancelled", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Appoinment available for : " + refNo + " is already cancelled");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             } else if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.COMPLETED) {
+                logCancelRefused("already completed", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Appoinment available for : " + refNo + " patient alredy visited and completed the appoinment");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
@@ -1962,12 +2000,14 @@ public class ChannelApi {
         try {
             validateChannelingSession(currentBillSession.getSessionInstance());
         } catch (ValidationException e) {
+            logCancelRefused("session not valid: " + e.getField() + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         if (!configOptionApplicationController.getBooleanValueByKey("Enable Online Bookings cancellation after session is started.", true)) {
             if (completedSaveBill != null && currentBillSession.getSessionInstance().isStarted()) {
+                logCancelRefused("hospital setting blocks cancel after session start", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Can't cancel the appoinment due to hospital restriction. Please contact hospital.");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
@@ -1975,6 +2015,7 @@ public class ChannelApi {
         }
 
         if (channelService.isStaffFeePaidForCurrentBooking(completedSaveBill)) {
+            logCancelRefused("doctor already paid", refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
@@ -1984,6 +2025,7 @@ public class ChannelApi {
         try {
             bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
         } catch (com.divudi.service.ChannelBookingChangedException e) {
+            logCancelRefused("booking changed: " + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
