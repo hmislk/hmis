@@ -195,7 +195,8 @@ public class ChannelApi {
         }
 
         try {
-            validateAndFetchAgency(null, bookingChannel);
+            Institution keyAgency = validateAndFetchAgency(null, bookingChannel);
+            checkKeyAgency(keyAgency, "/specializations"); // API key must belong to the agency
         } catch (ValidationException e) {
             response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -333,7 +334,8 @@ public class ChannelApi {
         }
 
         try {
-            validateAndFetchAgency(null, bookingChannel);
+            Institution keyAgency = validateAndFetchAgency(null, bookingChannel);
+            checkKeyAgency(keyAgency, "/hospitals"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -468,7 +470,8 @@ public class ChannelApi {
         String name = (String) requestBody.get("name");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorAvailability"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -648,7 +651,8 @@ public class ChannelApi {
         String agencyCode = (String) requestBody.get("bookingChannel");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorSessions"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -813,7 +817,8 @@ public class ChannelApi {
         String agencyCode = requestBody.get("bookingChannel");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorSession"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject responseError = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(responseError.toString()).build();
@@ -988,6 +993,46 @@ public class ChannelApi {
         return session;
     }
 
+    private final java.util.Set<Long> strictKeyCheckedAgencies = new java.util.HashSet<>();
+
+    private boolean strictKeyRefused(Long agencyId, String endpoint, boolean linked, ApiKey k) {
+        Long checkId = agencyId == null ? Long.valueOf(-1L) : agencyId;
+        if (!strictKeyCheckedAgencies.add(checkId)) {
+            return false;
+        }
+        if (linked) {
+            return false;
+        }
+        LOGGER.log(Level.WARNING, "Channel API strict key check. keyId={0}, keyInstitutionId={1}, agencyId={2}, endpoint={3}",
+                new Object[]{k == null ? null : k.getId(), k == null || k.getInstitution() == null ? null : k.getInstitution().getId(), agencyId, endpoint});
+        return configOptionApplicationController.getBooleanValueByKey("Channel API - Strict key check", false);
+    }
+
+    private void checkKeyAgency(Institution agency, String endpoint) {
+        if (agency == null) {
+            return;
+        }
+        String key = servletRequest == null ? null : servletRequest.getHeader("Token");
+        ApiKey k = key == null ? null : apiKeyController.findApiKey(key);
+        boolean linked = k != null && k.getInstitution() != null && k.getInstitution().getId().equals(agency.getId());
+        if (strictKeyRefused(agency.getId(), endpoint, linked, k)) {
+            throw new ValidationException("Agency : ", "This API key cannot be used for this request.");
+        }
+    }
+
+    // Returns a JSON error string when refused, otherwise null.
+    private String strictLegacyCheck(String endpoint) {
+        String key = servletRequest == null ? null : servletRequest.getHeader("Token");
+        ApiKey k = key == null ? null : apiKeyController.findApiKey(key);
+        if (strictKeyRefused(null, endpoint, false, k)) {
+            JSONObject o = new JSONObject();
+            o.put("error", "1");
+            o.put("error_description", "This API key cannot be used for this request.");
+            return o.toString();
+        }
+        return null;
+    }
+
     private Institution validateAndFetchAgency(String agencyName, String agencyCode) {
         if ((agencyName == null || agencyName.isEmpty()) && (agencyCode == null || agencyCode.isEmpty())) {
             throw new ValidationException("Agency attributes : ", "Missing agency code and name. Check fields");
@@ -1029,7 +1074,8 @@ public class ChannelApi {
 
         String agencyCode = payment.get("paymentChannel");
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/save"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1103,6 +1149,7 @@ public class ChannelApi {
         Institution bookingAgency;
         try {
             bookingAgency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(bookingAgency, "/save"); // API key must belong to the agency
             validateReferenceNumber(clientsReferanceNo, bookingAgency);
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
@@ -1278,6 +1325,7 @@ public class ChannelApi {
         try {
             validatePhoneNumber(patientPhoneNo);
             creditCompany = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(creditCompany, "/edit"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1487,6 +1535,7 @@ public class ChannelApi {
         Institution creditCompany = null;
         try {
             creditCompany = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(creditCompany, "/complete"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1674,6 +1723,7 @@ public class ChannelApi {
 
         try {
             agency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(agency, "/channelHistoryList"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1756,6 +1806,7 @@ public class ChannelApi {
 
         try {
             creditCompany = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(creditCompany, "/channelHistoryByRef"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1960,6 +2011,7 @@ public class ChannelApi {
 
         try {
             agency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(agency, "/cancellation"); // API key must belong to the agency
         } catch (ValidationException e) {
             logCancelRefused("agency validation failed: " + e.getField() + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
@@ -2530,6 +2582,10 @@ public class ChannelApi {
             @PathParam("hospital_id") String hospital_id, @PathParam("session_id") String session_id, @PathParam("doc_code") String doc_code,
             @PathParam("agent_id") String agent_id, @PathParam("agent_reference_no") String agent_reference_no) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/makeBooking/{name}/{phone}/{hospital_id}/{session_id}/{doc_code}/{agent_id}/{agent_reference_no}");
+        if (strictError != null) {
+            return strictError;
+        }
         JSONArray bill = new JSONArray();
         String json = new String();
         List<Object[]> list = new ArrayList<>();
@@ -2597,6 +2653,10 @@ public class ChannelApi {
             @PathParam("agent_id") String agent_id, @PathParam("agent_reference_no") String agent_reference_no,
             @PathParam("foriegn") String st_foriegn) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/makeBooking/{name}/{phone}/{hospital_id}/{session_id}/{doc_code}/{agent_id}/{agent_reference_no}/{foriegn}");
+        if (strictError != null) {
+            return strictError;
+        }
         JSONArray bill = new JSONArray();
         String json = new String();
         List<Object[]> list = new ArrayList<>();
@@ -2674,6 +2734,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getBookings(@PathParam("bill_id") String bill_id) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/bookings/{bill_id}");
+        if (strictError != null) {
+            return strictError;
+        }
 //        /bookings/20058204
         //        /bookings/20058204
         JSONObject jSONObjectOut = new JSONObject();
@@ -2706,6 +2770,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getAllBookings(@PathParam("agent_id") String agent_id, @PathParam("from_date") String from_date, @PathParam("to_date") String to_date) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/bookings/{agent_id}/{from_date}/{to_date}");
+        if (strictError != null) {
+            return strictError;
+        }
 //        /bookings/20058554/2016-08-01/2016-08-15
         //        /bookings/20058554/2016-08-01/2016-08-15
         JSONObject jSONObjectOut = new JSONObject();
@@ -2876,6 +2944,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getBillSessions(@PathParam("ses_id") String ses_id) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/apps/{ses_id}/");
+        if (strictError != null) {
+            return strictError;
+        }
         long sp_id = Long.parseLong(ses_id);
         List<BillSession> billSessions = fillBillSessions(sp_id);
         JSONArray array = new JSONArray();
