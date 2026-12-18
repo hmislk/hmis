@@ -1702,8 +1702,11 @@ public class ChannelApi {
 
         List<Map<String, Object>> result = new ArrayList<>();
 
+        List<Long> bookingIds = bookingList.stream().map(OnlineBooking::getId).collect(Collectors.toList());
+        Map<Long, Bill> billsByBookingId = channelService.findBillsByOnlineBookingIds(bookingIds);
+
         for (OnlineBooking ob : bookingList) {
-            Bill bill = ob.getBill();
+            Bill bill = billsByBookingId.get(ob.getId());
 
             BillSession currentBillSession = bill != null ? BillSession.currentOfBooking(bill) : null;
             com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : (bill != null ? bill.getStaff() : null);
@@ -1715,7 +1718,8 @@ public class ChannelApi {
             mapDetail.put("HosTelephone", hospital != null && hospital.getPhone() != null ? hospital.getPhone() : "");
             mapDetail.put("NicNumber", ob.getNic());
             mapDetail.put("HosName", hospital != null && hospital.getName() != null ? hospital.getName() : "");
-            mapDetail.put("RefNo", bill != null && bill.getAgentRefNo() != null ? bill.getAgentRefNo() : "");
+            String refNo = ob.getReferenceNo() != null ? ob.getReferenceNo() : (bill != null && bill.getAgentRefNo() != null ? bill.getAgentRefNo() : "");
+            mapDetail.put("RefNo", refNo);
             mapDetail.put("HosLocation", hospital != null && hospital.getAddress() != null ? hospital.getAddress() : "");
             mapDetail.put("AppointmentNumber", appointmentNumberOrNull(currentBillSession));
             mapDetail.put("Status", bookingStatusText(ob));

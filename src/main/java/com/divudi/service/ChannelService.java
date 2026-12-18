@@ -1677,6 +1677,7 @@ public class ChannelService {
 
         bill.setPaymentMethod(PaymentMethod.OnCall);
         bill.setOnlineBooking(newBooking);
+        newBooking.setBill(bill);
         bill.setPaid(false);
         bill.setPaidAmount(0.0);
         bill.setPaidBill(null);
@@ -2084,6 +2085,30 @@ public class ChannelService {
 
         return getBillFacade().findFirstByJpql(sql, params);
 
+    }
+
+    /**
+     * Loads the first non-retired bill of each booking in one query. The key
+     * is the booking id.
+     */
+    public Map<Long, Bill> findBillsByOnlineBookingIds(List<Long> bookingIds) {
+        Map<Long, Bill> billMap = new HashMap<>();
+        if (bookingIds == null || bookingIds.isEmpty()) {
+            return billMap;
+        }
+        String sql = "select b from Bill b"
+                + " where b.onlineBooking.id in :obIds"
+                + " and b.retired = false"
+                + " order by b.id";
+        Map params = new HashMap();
+        params.put("obIds", bookingIds);
+        List<Bill> bills = getBillFacade().findByJpql(sql, params);
+        if (bills != null) {
+            for (Bill b : bills) {
+                billMap.putIfAbsent(b.getOnlineBooking().getId(), b);
+            }
+        }
+        return billMap;
     }
 
     public OnlineBooking findOnlineBookingFromRefNo(String refNo, boolean retiredStatus, Institution agency) {
