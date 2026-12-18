@@ -132,7 +132,7 @@
                                                      selectionMode="single"
                                                      scrollable="true"
                                                      scrollWidth="100%"
-                                                     styleClass="w-100 fullHeightListbox">
+                                                     styleClass="p-datatable-sm w-100 fullHeightListbox">
 
 
                                             <p:column headerText="Serial No" width="5em">
@@ -322,7 +322,7 @@
                                                      rowKey="#{bs.id}"
                                                      value="#{bookingControllerViewScope.temporaryBillSessions}" 
                                                      var="bs" 
-                                                     styleClass="w-100 fullHeightListbox">
+                                                     styleClass="p-datatable-sm w-100 fullHeightListbox">
 
                                             <p:column headerText="Temporary Serial No" width="5em">
                                                 <h:outputLabel value="#{bs.serialNoStr}" ></h:outputLabel>
@@ -1081,7 +1081,7 @@
 
 
                                             <h:panelGrid columns="1">
-                                                <p:dataTable value="#{bookingControllerViewScope.selectedItemFees}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScope.selectedItemFees}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.name}"/> 
                                                     </p:column>
@@ -1175,7 +1175,7 @@
                                                     id="tblAdditionalItems"
                                                     value="#{channelScheduleController.additionalItemsAddedForCurrentSession}" 
                                                     var="ii" 
-                                                    class="my-3"
+                                                    styleClass="p-datatable-sm my-3"
                                                     rowKey="#{ii.id}">
                                                     <p:column headerText="Item">
                                                         <p:outputLabel value="#{ii.childItem.name}" ></p:outputLabel>>
