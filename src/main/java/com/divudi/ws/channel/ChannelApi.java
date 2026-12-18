@@ -1627,6 +1627,31 @@ public class ChannelApi {
         return Response.status(Response.Status.ACCEPTED).entity(response).build();
     }
 
+    private static String bookingStatusText(OnlineBooking booking) {
+        OnlineBookingStatus s = booking != null ? booking.getOnlineBookingStatus() : null;
+        if (s == OnlineBookingStatus.PATIENT_CANCELED) {
+            return "Patient Canceled";
+        } else if (s == OnlineBookingStatus.DOCTOR_CANCELED) {
+            return "Doctor Canceled";
+        } else if (s == OnlineBookingStatus.COMPLETED) {
+            return "Completed";
+        } else if (s == OnlineBookingStatus.ABSENT) {
+            return "Absent";
+        }
+        return "Active";
+    }
+
+    private static Integer appointmentNumberOrNull(BillSession billSession) {
+        if (billSession == null || billSession.getSerialNoStr() == null) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(billSession.getSerialNoStr().trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     @POST
     @Path("/channelHistoryList")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -1661,6 +1686,8 @@ public class ChannelApi {
             SimpleDateFormat formatter = new SimpleDateFormat("dd-MM-yyyy");
             startDate = formatter.parse(fromDate);
             endDate = formatter.parse(toDate);
+            // toDate is the whole day, so a one-day range (fromDate = toDate) returns that day's bookings.
+            endDate = CommonFunctions.getEndOfDay(endDate);
         } catch (Exception e) {
             JSONObject response = commonFunctionToErrorResponse("Check date format again.");
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1678,18 +1705,20 @@ public class ChannelApi {
         for (OnlineBooking ob : bookingList) {
             Bill bill = ob.getBill();
 
-            BillSession currentBillSession = BillSession.currentOfBooking(bill);
-            com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : bill.getStaff();
+            BillSession currentBillSession = bill != null ? BillSession.currentOfBooking(bill) : null;
+            com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : (bill != null ? bill.getStaff() : null);
+            Institution hospital = bill != null ? bill.getToInstitution() : null;
 
             Map<String, Object> mapDetail = new HashMap<>();
             mapDetail.put("DoctorName", doctor != null ? doctor.getPerson() != null ? doctor.getPerson().getNameWithTitle() : doctor.getName() : "");
             mapDetail.put("PatientName", ob.getPatientName());
-            mapDetail.put("HosTelephone", bill.getToInstitution().getPhone());
+            mapDetail.put("HosTelephone", hospital != null && hospital.getPhone() != null ? hospital.getPhone() : "");
             mapDetail.put("NicNumber", ob.getNic());
-            mapDetail.put("HosName", bill.getToInstitution().getName());
-            mapDetail.put("RefNo", bill.getAgentRefNo());
-            mapDetail.put("HosLocation", bill.getToInstitution().getAddress());
-            mapDetail.put("AppointmentNumber", Integer.parseInt(currentBillSession.getSerialNoStr()));
+            mapDetail.put("HosName", hospital != null && hospital.getName() != null ? hospital.getName() : "");
+            mapDetail.put("RefNo", bill != null && bill.getAgentRefNo() != null ? bill.getAgentRefNo() : "");
+            mapDetail.put("HosLocation", hospital != null && hospital.getAddress() != null ? hospital.getAddress() : "");
+            mapDetail.put("AppointmentNumber", appointmentNumberOrNull(currentBillSession));
+            mapDetail.put("Status", bookingStatusText(ob));
             result.add(mapDetail);
         }
 
@@ -1747,16 +1776,7 @@ public class ChannelApi {
         SimpleDateFormat forTime = new SimpleDateFormat("HH:mm:ss");
         SimpleDateFormat forDay = new SimpleDateFormat("E");
 
-        String bookingStatus = "Active";
-        if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.PATIENT_CANCELED) {
-            bookingStatus = "Patient Canceled";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.DOCTOR_CANCELED) {
-            bookingStatus = "Doctor Canceled";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.COMPLETED) {
-            bookingStatus = "Completed";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.ABSENT) {
-            bookingStatus = "Absent";
-        }
+        String bookingStatus = bookingStatusText(bookingDetails);
 
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingBill.getAgentRefNo());

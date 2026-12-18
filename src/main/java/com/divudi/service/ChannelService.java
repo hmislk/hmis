@@ -2760,7 +2760,7 @@ public class ChannelService {
             params.put("agency", agency);
         }
 
-        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.DATE);
+        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
 
     }
 
