@@ -661,6 +661,12 @@ public class ChannelApi {
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
+        // A request without docNo used to fail later with HTTP 500 (#27090)
+        if (doctorId == null || doctorId.trim().isEmpty()) {
+            JSONObject json = commonFunctionToErrorResponse("Doctor No (docNo) is required.");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(json.toString()).build();
+        }
+
         Long doctorIdLong = null;
         if (doctorId != null && !doctorId.isEmpty()) {
             try {

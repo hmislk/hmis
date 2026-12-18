@@ -111,6 +111,7 @@
                     </td>
                     <td>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill ne null ? (cc.attrs.bill.referenceBill.onlineBooking ne null ? true : false) : false }" value="#{cc.attrs.bill.referenceBill.onlineBooking.title}. #{cc.attrs.bill.referenceBill.onlineBooking.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
 
@@ -127,6 +128,7 @@
                     </td>
                     <td>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null}" value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill ne null ? (cc.attrs.bill.referenceBill.onlineBooking ne null ? true : false) : false }" value="#{cc.attrs.bill.referenceBill.onlineBooking.phoneNo}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
                 </tr>

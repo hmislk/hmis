@@ -6802,7 +6802,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
                 // Additional check for paid status
                 try {
-                    if (ChannelBookingCountRules.isPaid(bs.getPaidBillSession() != null, bs.getBill().getBillTypeAtomic())) {
+                    // Same rule as the session list and ChannelService (#27090)
+                    if (ChannelBookingCountRules.isPaid(bs.getPaidBillSession() != null, bs.getBill().getBillTypeAtomic(),
+                            bs.getRescheduledFromBillSession() != null && BillSession.onlineOriginBill(bs) != null,
+                            bs.getRescheduledToBillSession() != null)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -6831,7 +6834,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
                 // Additional check for Oncall status
                 try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled() && bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+                    if (ChannelBookingCountRules.isOnCall(bs.getPaidBillSession() != null, bs.getBill().isCancelled(),
+                            bs.getBill().getBillTypeAtomic(),
+                            bs.getRescheduledFromBillSession() != null && BillSession.onlineOriginBill(bs) != null)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -6900,13 +6905,21 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         // JPQL, not native SQL: native table names break on case-sensitive MySQL (#25001)
         String jpql = "select bs.sessionInstance.id, "
                 + " count(bs), "
-                + " sum(case when ((bs.paidBillSession is not null or b.billTypeAtomic = :apiCompleted) and bs.rescheduledToBillSession is null) then 1 else 0 end), "
+                + " sum(case when bs.rescheduledToBillSession is null and (bs.paidBillSession is not null or b.billTypeAtomic = :apiCompleted"
+                + "   or fb1.billTypeAtomic = :apiCompleted or fb2.billTypeAtomic = :apiCompleted or fb3.billTypeAtomic = :apiCompleted) then 1 else 0 end), "
                 + " sum(case when bs.completed = true then 1 else 0 end), "
                 + " sum(case when b.cancelled = true then 1 else 0 end), "
                 + " sum(case when b.refunded = true then 1 else 0 end), "
-                + " sum(case when bs.paidBillSession is null and b.cancelled = false and (b.billTypeAtomic is null or b.billTypeAtomic <> :apiCompleted) then 1 else 0 end), "
+                + " sum(case when bs.paidBillSession is null and b.cancelled = false and (b.billTypeAtomic is null or b.billTypeAtomic <> :apiCompleted)"
+                + "   and (fb1.billTypeAtomic is null or fb1.billTypeAtomic <> :apiCompleted)"
+                + "   and (fb2.billTypeAtomic is null or fb2.billTypeAtomic <> :apiCompleted)"
+                + "   and (fb3.billTypeAtomic is null or fb3.billTypeAtomic <> :apiCompleted) then 1 else 0 end), "
                 + " sum(case when bs.reservedBooking = true then 1 else 0 end) "
                 + " from BillSession bs join bs.bill b "
+                // the first bills of a reschedule chain (three steps back), to find an online origin
+                + " left join bs.rescheduledFromBillSession f1 left join f1.bill fb1 "
+                + " left join f1.rescheduledFromBillSession f2 left join f2.bill fb2 "
+                + " left join f2.rescheduledFromBillSession f3 left join f3.bill fb3 "
                 + " where bs.retired = false "
                 + " and b.billType in :bts "
                 + " and type(b) = :class "

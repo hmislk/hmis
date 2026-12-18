@@ -109,11 +109,11 @@
                                     </p:column>
 
                                     <p:column headerText="Name" >
-                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking eq null}" value="#{bs.bill.patient.person.nameWithTitle}" />
-                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking ne null}" value="#{bs.bill.referenceBill.onlineBooking.title}. #{bs.bill.referenceBill.onlineBooking.patientName}" />
-                                        <p:tag class="mx-2" style="font-size: 0.8rem" severity="warning" value="OB" rendered="#{bs.bill.referenceBill.onlineBooking ne null}"/> <br/>
-                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking eq null}" style="font-size: 0.9em" value="(#{bs.bill.patient.person.smsNumber})" />
-                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking ne null}" style="font-size: 0.9em" value="(#{bs.bill.referenceBill.onlineBooking.phoneNo})" />
+                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.nameWithTitle}" />
+                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.title}. #{bs.onlineBookingOfBillSession.patientName}" />
+                                        <p:tag class="mx-2" style="font-size: 0.8rem" severity="warning" value="OB" rendered="#{bs.onlineBookingOfBillSession ne null}"/> <br/>
+                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession eq null}" style="font-size: 0.9em" value="(#{bs.bill.patient.person.smsNumber})" />
+                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession ne null}" style="font-size: 0.9em" value="(#{bs.onlineBookingOfBillSession.phoneNo})" />
                                     </p:column>
 
                                     <p:column rendered="true" headerText="Status">
