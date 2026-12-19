@@ -3632,7 +3632,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         }
         String cancelSmsNumber = bs.getBill().getPatient().getPerson().getSmsNumber();
         if (cancelSmsNumber == null || cancelSmsNumber.trim().isEmpty()) {
-            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number. The cancel is done.");
+            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number.");
             return;
         }
         if (bs.isCompleted()) {

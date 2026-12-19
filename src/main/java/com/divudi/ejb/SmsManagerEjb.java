@@ -343,44 +343,14 @@ public class SmsManagerEjb {
         getSmsFacade().edit(e);
     }
 
-    /** A failed doctor reminder is sent again at most this many times in all (#27089). */
-    static final int DOCTOR_REMINDER_MAX_FAILED_ATTEMPTS = 3;
-    /** A failed doctor reminder is not sent again before this time has passed (#27089). */
-    static final long DOCTOR_REMINDER_RETRY_WAIT_MILLIS = 5L * 60L * 1000L;
-
     /**
-     * Decides from the earlier reminder SMS of one session whether the reminder is due.
-     * A sent reminder, or one still being sent, blocks a new one. A failed reminder is
-     * tried again after a wait, and only up to a fixed number of failed attempts, so a
-     * dead gateway never causes an endless resend on every timer run (#27089).
-     */
-    static boolean isDoctorReminderDue(List<Sms> earlier, Date now) {
-        if (earlier == null || earlier.isEmpty()) {
-            return true;
-        }
-        int failed = 0;
-        Date lastAttempt = null;
-        for (Sms s : earlier) {
-            if (!Boolean.FALSE.equals(s.getSentSuccessfully())) {
-                return false;
-            }
-            failed++;
-            Date created = s.getCreatedAt();
-            if (created != null && (lastAttempt == null || created.after(lastAttempt))) {
-                lastAttempt = created;
-            }
-        }
-        if (failed >= DOCTOR_REMINDER_MAX_FAILED_ATTEMPTS) {
-            return false;
-        }
-        return lastAttempt == null || now.getTime() - lastAttempt.getTime() >= DOCTOR_REMINDER_RETRY_WAIT_MILLIS;
-    }
-
-    /**
-     * True when the reminder for this session must not be sent now. The earlier SMS is
-     * found by session and message type, not by text: the text holds booked and paid
-     * counts that change between timer runs (#27089). A reminder saved before the session
-     * link existed has no session, so it is still found by text and number.
+     * True when the reminder for this session must not be sent now: any earlier reminder
+     * row for the session (sent, failed or still being sent) blocks a new one. A failed
+     * reminder is not sent again, because "no answer" after a read timeout can mean that
+     * the SMS did go out. The earlier SMS is found by session and message type, not by
+     * text: the text holds booked and paid counts that change between timer runs (#27089).
+     * A reminder saved before the session link existed has no session, so a second query
+     * finds it by text and number. Two plain queries, so no join can drop the old rows.
      */
     boolean checkSmsToDoctors(SessionInstance session) {
         if (doNotSendAnySms) {
@@ -391,22 +361,34 @@ public class SmsManagerEjb {
             number = session.getStaff().getPerson().getPhone();
         }
 
-        String jpql = "select s "
+        String bySession = "select s "
                 + "from Sms s "
                 + "where s.retired = :ret "
                 + "and s.smsType = :st "
-                + "and (s.sessionInstance.id = :sid "
-                + "or (s.sessionInstance is null and s.sendingMessage = :sm and s.receipientNumber = :rn)) "
-                + "order by s.id";
+                + "and s.sessionInstance.id = :sid";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("st", MessageType.ChannelDoctorReminder);
         params.put("sid", session.getId());
-        params.put("sm", createDoctorRemiderSms(session));
-        params.put("rn", number);
+        List<Sms> earlier = smsFacade.findByJpql(bySession, params, TemporalType.TIMESTAMP);
+        if (earlier != null && !earlier.isEmpty()) {
+            return true;
+        }
 
-        List<Sms> earlier = smsFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
-        return !isDoctorReminderDue(earlier, new Date());
+        String legacy = "select s "
+                + "from Sms s "
+                + "where s.retired = :ret "
+                + "and s.smsType = :st "
+                + "and s.sessionInstance is null "
+                + "and s.sendingMessage = :sm "
+                + "and s.receipientNumber = :rn";
+        Map<String, Object> legacyParams = new HashMap<>();
+        legacyParams.put("ret", false);
+        legacyParams.put("st", MessageType.ChannelDoctorReminder);
+        legacyParams.put("sm", createDoctorRemiderSms(session));
+        legacyParams.put("rn", number);
+        List<Sms> old = smsFacade.findByJpql(legacy, legacyParams, TemporalType.TIMESTAMP);
+        return old != null && !old.isEmpty();
     }
 
     private String createDoctorRemiderSms(SessionInstance s) {

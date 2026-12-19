@@ -14,7 +14,6 @@ import com.divudi.core.entity.channel.SessionInstance;
 import com.divudi.core.facade.SmsFacade;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -31,45 +30,11 @@ class SmsManagerEjbDoctorReminderTest {
     private static final long MINUTE = 60_000L;
     private final Date now = new Date(1_800_000_000_000L);
 
-    private Sms sms(Boolean sent, long ageMinutes) {
+    private Sms sms(Boolean sent) {
         Sms s = new Sms();
         s.setSentSuccessfully(sent);
-        s.setCreatedAt(new Date(now.getTime() - ageMinutes * MINUTE));
+        s.setCreatedAt(now);
         return s;
-    }
-
-    @Test
-    void noEarlierSmsMeansDue() {
-        assertTrue(SmsManagerEjb.isDoctorReminderDue(Collections.emptyList(), now));
-        assertTrue(SmsManagerEjb.isDoctorReminderDue(null, now));
-    }
-
-    @Test
-    void sentReminderBlocksANewOne() {
-        assertFalse(SmsManagerEjb.isDoctorReminderDue(Arrays.asList(sms(true, 60)), now));
-    }
-
-    @Test
-    void reminderStillBeingSentBlocksANewOne() {
-        assertFalse(SmsManagerEjb.isDoctorReminderDue(Arrays.asList(sms(null, 0)), now));
-    }
-
-    @Test
-    void failedReminderIsNotRepeatedBeforeTheWaitHasPassed() {
-        assertFalse(SmsManagerEjb.isDoctorReminderDue(Arrays.asList(sms(false, 1)), now));
-        assertTrue(SmsManagerEjb.isDoctorReminderDue(Arrays.asList(sms(false, 6)), now));
-    }
-
-    @Test
-    void failedReminderStopsAfterTheMaximumNumberOfAttempts() {
-        List<Sms> failed = Arrays.asList(sms(false, 30), sms(false, 20), sms(false, 10));
-        assertFalse(SmsManagerEjb.isDoctorReminderDue(failed, now));
-        assertTrue(SmsManagerEjb.isDoctorReminderDue(failed.subList(0, 2), now));
-    }
-
-    @Test
-    void failedThenSentBlocksANewOne() {
-        assertFalse(SmsManagerEjb.isDoctorReminderDue(Arrays.asList(sms(false, 30), sms(true, 20)), now));
     }
 
     private SessionInstance session(long id, long booked) {
@@ -90,18 +55,15 @@ class SmsManagerEjbDoctorReminderTest {
         return si;
     }
 
-    @Test
-    void checkFindsEarlierSmsBySessionAndTypeNotByText() {
-        List<String> queries = new ArrayList<>();
-        List<Map<String, Object>> parameters = new ArrayList<>();
-        List<Sms> earlier = new ArrayList<>();
+    private SmsManagerEjb manager(List<String> queries, List<Map<String, Object>> parameters,
+            List<Sms> bySession, List<Sms> legacy) {
         SmsManagerEjb manager = new SmsManagerEjb();
         manager.smsFacade = new SmsFacade() {
             @Override
             public List<Sms> findByJpql(String jpql, Map<String, Object> params, TemporalType tt) {
                 queries.add(jpql);
                 parameters.add(params);
-                return earlier;
+                return jpql.contains("s.sessionInstance.id = :sid") ? bySession : legacy;
             }
         };
         manager.configOptionApplicationController = new ConfigOptionApplicationController() {
@@ -110,20 +72,44 @@ class SmsManagerEjbDoctorReminderTest {
                 return "{booked} booked, {paid} paid";
             }
         };
+        return manager;
+    }
 
-        // the first run
-        assertFalse(manager.checkSmsToDoctors(session(7L, 3)));
-        assertTrue(queries.get(0).contains("s.sessionInstance.id = :sid"));
-        assertTrue(queries.get(0).contains("s.smsType = :st"));
+    @Test
+    void noEarlierRowMeansTheReminderIsSent() {
+        List<String> queries = new ArrayList<>();
+        List<Map<String, Object>> parameters = new ArrayList<>();
+        SmsManagerEjb m = manager(queries, parameters, new ArrayList<>(), new ArrayList<>());
+        assertFalse(m.checkSmsToDoctors(session(7L, 3)));
+        assertEquals(2, queries.size());
         assertEquals(7L, parameters.get(0).get("sid"));
         assertEquals(MessageType.ChannelDoctorReminder, parameters.get(0).get("st"));
+        // the query by session has no text in it
+        assertFalse(queries.get(0).contains("sendingMessage"));
+        assertFalse(queries.get(0).contains(" or "));
+    }
 
-        // a reminder that was sent with other counts in its text: the check must still block
-        Sms sent = sms(true, 2);
-        sent.setSendingMessage("2 booked, 0 paid");
-        sent.setSessionInstance(session(7L, 2));
-        earlier.add(sent);
-        assertTrue(manager.checkSmsToDoctors(session(7L, 3)));
-        assertEquals(7L, parameters.get(1).get("sid"));
+    @Test
+    void anyEarlierRowOfTheSessionBlocks() {
+        for (Boolean result : new Boolean[]{true, false, null}) {
+            List<Sms> earlier = new ArrayList<>();
+            Sms row = sms(result);
+            row.setSendingMessage("2 booked, 0 paid"); // other counts than now
+            earlier.add(row);
+            SmsManagerEjb m = manager(new ArrayList<>(), new ArrayList<>(), earlier, new ArrayList<>());
+            assertTrue(m.checkSmsToDoctors(session(7L, 3)), "result " + result);
+        }
+    }
+
+    @Test
+    void oldRowWithNoSessionStillBlocksAndIsFoundByTextAndNumber() {
+        List<Map<String, Object>> parameters = new ArrayList<>();
+        List<String> queries = new ArrayList<>();
+        List<Sms> legacy = new ArrayList<>(Arrays.asList(sms(true)));
+        SmsManagerEjb m = manager(queries, parameters, new ArrayList<>(), legacy);
+        assertTrue(m.checkSmsToDoctors(session(7L, 3)));
+        assertTrue(queries.get(1).contains("s.sessionInstance is null"));
+        assertEquals("3 booked, 0 paid", parameters.get(1).get("sm"));
+        assertEquals("0710000000", parameters.get(1).get("rn"));
     }
 }

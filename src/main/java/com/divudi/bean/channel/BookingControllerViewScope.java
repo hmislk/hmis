@@ -5414,7 +5414,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
             // A rescheduled eChannelling booking has no patient; its phone is on the online booking.
             if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
-                JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number. The cancel is done.");
+                JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number.");
                 return;
             }
         }
@@ -5437,7 +5437,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         if (mobile == null || mobile.isEmpty()) {
-            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number. The cancel is done.");
+            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number.");
             return;
         }
         e.setReceipientNumber(mobile);

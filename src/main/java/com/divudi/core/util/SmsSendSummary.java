@@ -29,7 +29,7 @@ public class SmsSendSummary {
     /** The text for the page. The label names the group, for example "SMS to all Patients". */
     public String getMessage(String label) {
         if (sent == 0 && failed == 0) {
-            return label + ": no SMS was sent. No patient has a phone number.";
+            return label + ": no SMS was sent. There was no patient with a phone number to send to.";
         }
         if (failed == 0) {
             return label + ": " + sent + " sent.";

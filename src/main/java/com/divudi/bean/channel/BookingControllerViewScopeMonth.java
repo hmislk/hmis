@@ -3495,7 +3495,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         // An eChannelling booking has no patient; its phone is on the online booking.
         String mobile = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
         if (mobile == null || mobile.isEmpty()) {
-            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number. The cancel is done.");
+            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number.");
             return;
         }
         if (bs.isCompleted()) {
