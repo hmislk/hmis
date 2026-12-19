@@ -1,0 +1,311 @@
+package com.divudi.ejb;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.core.entity.Sms;
+import com.divudi.core.facade.SmsFacade;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A refused or failed SMS gateway request returns false for every gateway type, and the
+ * gateway's error text is kept in the SMS record (#27089). The gateway is a local
+ * in-process HTTP server on localhost: no test reaches a real SMS gateway, and no
+ * database is used. The password and the token below are fictional.
+ */
+class SmsManagerEjbGatewayTest {
+
+    private static final String PASSWORD = "pw-secret-123";
+    // JWT-shaped token that expires in the year 2100, so the test never calls a login URL
+    private static final String TOKEN = "e30." + Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("{\"exp\":4102444800}".getBytes(StandardCharsets.UTF_8)) + ".sig-secret-456";
+
+    private HttpServer server;
+    private int status;
+    private String answer;
+    private final List<String> requestPaths = new ArrayList<>();
+    private final Map<String, String> text = new HashMap<>();
+    private final Map<String, Boolean> flags = new HashMap<>();
+    private final List<Sms> saved = new ArrayList<>();
+    private SmsManagerEjb manager;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requestPaths.add(exchange.getRequestURI().getPath());
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = answer.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.start();
+
+        manager = new SmsManagerEjb();
+        manager.smsFacade = new SmsFacade() {
+            @Override
+            public void create(Sms entity) {
+                saved.add(entity);
+            }
+
+            @Override
+            public void edit(Sms entity) {
+                saved.add(entity);
+            }
+        };
+        manager.configOptionApplicationController = new ConfigOptionApplicationController() {
+            @Override
+            public String getShortTextValueByKey(String key) {
+                return text.get(key);
+            }
+
+            @Override
+            public String getShortTextValueByKey(String key, String defaultValue) {
+                return text.getOrDefault(key, defaultValue);
+            }
+
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return flags.getOrDefault(key, defaultValue);
+            }
+
+            @Override
+            public void saveShortTextOption(String key, String value) {
+                text.put(key, value);
+            }
+        };
+        status = 200;
+        answer = "";
+    }
+
+    @AfterEach
+    void tearDown() {
+        server.stop(0);
+    }
+
+    private String url() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/send";
+    }
+
+    private Sms sms() {
+        Sms s = new Sms();
+        s.setReceipientNumber("0710000000");
+        s.setSendingMessage("test message");
+        return s;
+    }
+
+    private void configureOauth2() {
+        text.put("OAuth2 SMS Gateway - URL", url());
+        text.put("OAuth2 SMS Gateway - Access Token", TOKEN);
+        text.put("OAuth2 SMS Gateway - Username", "user");
+        text.put("OAuth2 SMS Gateway - Password", PASSWORD);
+    }
+
+    private void configureJson() {
+        text.put("SMS Gateway with Basic Authentication - URL", url());
+        text.put("SMS Gateway with Basic Authentication - Username", "user");
+        text.put("SMS Gateway with Basic Authentication - Password", PASSWORD);
+    }
+
+    private void configureBasic() {
+        configureJson();
+        text.put("SMS Gateway with Basic Authentication - Username parameter", "u");
+        text.put("SMS Gateway with Basic Authentication - Password parameter", "p");
+        text.put("SMS Gateway with Basic Authentication - Phone Number parameter", "to");
+        text.put("SMS Gateway with Basic Authentication - Message parameter", "msg");
+    }
+
+    private void configureSimpleJson() {
+        text.put("SMS Gateway with Simple JSON - URL", url());
+        text.put("SMS Gateway with Simple JSON - Username", "user");
+        text.put("SMS Gateway with Simple JSON - Password", PASSWORD);
+        text.put("SMS Gateway with Simple JSON - Additional parameter 1 value (Only Numbers)", "0");
+    }
+
+    private void assertKeptAsFailed(Sms s, String... expectedParts) {
+        assertEquals(Boolean.FALSE, s.getSentSuccessfully());
+        assertNotNull(s.getReceivedMessage());
+        for (String part : expectedParts) {
+            assertTrue(s.getReceivedMessage().contains(part), "error text lacks '" + part + "': " + s.getReceivedMessage());
+        }
+        assertFalse(s.getReceivedMessage().contains(PASSWORD), "password in the SMS record");
+        assertFalse(s.getReceivedMessage().contains("sig-secret-456"), "token in the SMS record");
+        assertFalse(saved.isEmpty(), "the SMS record must be saved");
+    }
+
+    @Test
+    void oauth2RefusedRequestReturnsFalseAndKeepsGatewayErrorText() {
+        configureOauth2();
+        status = 403;
+        answer = "{\"error\":\"mask not allowed\"}";
+        Sms s = sms();
+        assertFalse(manager.sendSmsByOauth2(s));
+        assertKeptAsFailed(s, "403", "mask not allowed");
+        assertEquals(1, requestPaths.size());
+    }
+
+    @Test
+    void oauth2ServerErrorReturnsFalse() {
+        configureOauth2();
+        status = 500;
+        answer = "gateway down";
+        Sms s = sms();
+        assertFalse(manager.sendSmsByOauth2(s));
+        assertKeptAsFailed(s, "500", "gateway down");
+    }
+
+    @Test
+    void oauth2AcceptedRequestReturnsTrue() {
+        configureOauth2();
+        status = 200;
+        answer = "{\"serverRef\":\"1\"}";
+        Sms s = sms();
+        assertTrue(manager.sendSmsByOauth2(s));
+        assertEquals(Boolean.TRUE, s.getSentSuccessfully());
+        assertEquals("{\"serverRef\":\"1\"}", s.getReceivedMessage());
+    }
+
+    @Test
+    void oauth2ErrorTextThatEchoesTheTokenIsCleaned() {
+        configureOauth2();
+        status = 401;
+        answer = "bad token " + TOKEN + " and " + PASSWORD;
+        Sms s = sms();
+        assertFalse(manager.sendSmsByOauth2(s));
+        assertKeptAsFailed(s, "401", "bad token");
+    }
+
+    @Test
+    void oauth2GatewayThatDoesNotAnswerReturnsFalse() {
+        configureOauth2();
+        int port = server.getAddress().getPort();
+        server.stop(0);
+        text.put("OAuth2 SMS Gateway - URL", "http://127.0.0.1:" + port + "/send");
+        Sms s = sms();
+        assertFalse(manager.sendSmsByOauth2(s));
+        assertKeptAsFailed(s, "No answer from the gateway");
+        assertFalse(s.getReceivedMessage().contains("127.0.0.1"), "URL in the SMS record");
+    }
+
+    @Test
+    void jsonGatewayRefusalReturnsFalseAndKeepsErrorText() {
+        configureJson();
+        status = 400;
+        answer = "invalid number";
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        assertKeptAsFailed(s, "400", "invalid number");
+    }
+
+    @Test
+    void jsonGatewayAnswerWithoutOkReturnsFalse() {
+        configureJson();
+        answer = "REJECTED";
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        assertKeptAsFailed(s, "REJECTED");
+    }
+
+    @Test
+    void jsonGatewayOkReturnsTrue() {
+        configureJson();
+        answer = "OK 1234";
+        Sms s = sms();
+        assertTrue(manager.sendSmsWithJson(s));
+        assertEquals(Boolean.TRUE, s.getSentSuccessfully());
+    }
+
+    @Test
+    void basicGatewayRefusalReturnsFalseAndKeepsErrorText() {
+        configureBasic();
+        status = 403;
+        answer = "account blocked";
+        Sms s = sms();
+        assertFalse(manager.sendSmsByBasicAuthentication(s));
+        assertKeptAsFailed(s, "403", "account blocked");
+    }
+
+    @Test
+    void basicGatewayOkReturnsTrue() {
+        configureBasic();
+        answer = "OK";
+        Sms s = sms();
+        assertTrue(manager.sendSmsByBasicAuthentication(s));
+        assertEquals(Boolean.TRUE, s.getSentSuccessfully());
+    }
+
+    @Test
+    void simpleJsonGatewayRefusalReturnsFalseAndKeepsErrorText() {
+        configureSimpleJson();
+        status = 422;
+        answer = "text too long";
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithSimpleJson(s));
+        assertKeptAsFailed(s, "422", "text too long");
+    }
+
+    @Test
+    void simpleJsonGatewayOkReturnsTrue() {
+        configureSimpleJson();
+        answer = "{\"status\":200}";
+        Sms s = sms();
+        assertTrue(manager.sendSmsWithSimpleJson(s));
+        assertEquals(Boolean.TRUE, s.getSentSuccessfully());
+    }
+
+    @Test
+    void eSmsGatewayReturnsFalseAndSaysWhy() {
+        Sms s = sms();
+        assertFalse(manager.sendSmsByESms(s));
+        assertKeptAsFailed(s, "E-SMS");
+    }
+
+    @Test
+    void sendSmsUsesTheConfiguredGatewayAndReturnsItsResult() {
+        configureOauth2();
+        flags.put("SMS Sent Using OAuth 2.0 Supported SMS Gateway", true);
+        status = 403;
+        answer = "refused";
+        Sms s = sms();
+        assertFalse(manager.sendSms(s));
+        assertKeptAsFailed(s, "403", "refused");
+
+        status = 200;
+        answer = "accepted";
+        Sms ok = sms();
+        assertTrue(manager.sendSms(ok));
+    }
+
+    @Test
+    void sendSmsWithNoGatewayConfiguredReturnsFalse() {
+        assertFalse(manager.sendSms(sms()));
+        assertTrue(requestPaths.isEmpty());
+    }
+
+    @Test
+    void oldHelperMethodsStillReturnNullOnHttpError() throws IOException {
+        status = 500;
+        answer = "x";
+        assertEquals(null, manager.executeJsonPost(url(), new org.json.JSONObject()));
+        status = 200;
+        answer = "fine";
+        assertEquals("fine", manager.executeJsonPost(url(), new org.json.JSONObject()));
+    }
+}
