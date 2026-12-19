@@ -264,10 +264,7 @@ public class SmsManagerEjb {
 
         for (SessionInstance s : upcomingSessions) {
             if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                boolean isSmsSentBefore = checkSmsToDoctors(s);
-                if (!isSmsSentBefore) {
-                    sendSmsToDoctors(s);
-                }
+                sendReminderIfNotSentBefore(s);
             }
         }
     }
@@ -300,8 +297,15 @@ public class SmsManagerEjb {
 
         for (SessionInstance s : upcomingSessions) {
             if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                sendSmsToDoctors(s);
+                sendReminderIfNotSentBefore(s);
             }
+        }
+    }
+
+    /** One reminder for each session, in both timer modes (#27089). */
+    void sendReminderIfNotSentBefore(SessionInstance session) {
+        if (!checkSmsToDoctors(session)) {
+            sendSmsToDoctors(session);
         }
     }
 
@@ -442,10 +446,9 @@ public class SmsManagerEjb {
             return code >= 200 && code < 300;
         }
 
-        /** The text kept in the SMS record for a call that failed. */
+        /** The full text of a failed call. Clean it with cleanText before it is saved. */
         String failureText() {
-            String text = code < 0 ? body : ("HTTP " + code + (body.isEmpty() ? "" : ": " + body));
-            return text.length() > MAX_TEXT_LENGTH ? text.substring(0, MAX_TEXT_LENGTH) : text;
+            return code < 0 ? body : ("HTTP " + code + (body.isEmpty() ? "" : ": " + body));
         }
     }
 
@@ -469,17 +472,44 @@ public class SmsManagerEjb {
         return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")");
     }
 
-    /** Removes secret values (password, token) from text before it is kept in an SMS record. */
+    /** Removes secret values (password, token) from text, in the forms in which they can come back. */
     static String scrub(String text, String... secrets) {
         if (text == null) {
             return null;
         }
+        java.util.Set<String> forms = new java.util.TreeSet<>(
+                java.util.Comparator.comparingInt(String::length).reversed().thenComparing(java.util.Comparator.naturalOrder()));
         for (String secret : secrets) {
-            if (secret != null && !secret.isEmpty()) {
-                text = text.replace(secret, "***");
+            if (secret == null || secret.isEmpty()) {
+                continue;
+            }
+            forms.add(secret);
+            try {
+                String url = URLEncoder.encode(secret, "UTF-8");
+                forms.add(url);
+                forms.add(url.replace("+", "%20"));
+            } catch (UnsupportedEncodingException ignored) {
+                // UTF-8 is always supported
+            }
+            String json = JSONObject.quote(secret);
+            forms.add(json.substring(1, json.length() - 1));
+        }
+        // the longest form first, so a short form never leaves part of a longer one
+        for (String form : forms) {
+            if (!form.isEmpty()) {
+                text = text.replace(form, "***");
             }
         }
         return text;
+    }
+
+    /** Cleans the whole text first, then cuts it, so a secret at the cut is never left in part. */
+    static String cleanText(String text, String... secrets) {
+        String clean = scrub(text, secrets);
+        if (clean != null && clean.length() > GatewayReply.MAX_TEXT_LENGTH) {
+            clean = clean.substring(0, GatewayReply.MAX_TEXT_LENGTH);
+        }
+        return clean;
     }
 
     GatewayReply postJsonForReply(String targetURL, JSONObject jsonPayload) {
@@ -747,9 +777,9 @@ public class SmsManagerEjb {
         GatewayReply reply = postJsonForReply(smsUrl, payload);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, scrub(reply.failureText(), password));
+            return recordResult(sms, false, cleanText(reply.failureText(), password));
         }
-        return recordResult(sms, reply.body.toUpperCase().contains("OK"), scrub(reply.body, password));
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanText(reply.body, password));
     }
 
     public boolean sendSmsWithSimpleJson(Sms sms) {
@@ -790,13 +820,13 @@ public class SmsManagerEjb {
             }
 
             if (!reply.isOk()) {
-                return recordResult(sms, false, scrub(reply.failureText(), password));
+                return recordResult(sms, false, cleanText(reply.failureText(), password));
             }
             boolean sent = reply.code == 200 && reply.body.toUpperCase().contains("200");
-            return recordResult(sms, sent, scrub(reply.body, password));
+            return recordResult(sms, sent, cleanText(reply.body, password));
 
         } catch (IOException e) {
-            return recordResult(sms, false, scrub(noAnswer(e).failureText(), password));
+            return recordResult(sms, false, cleanText(noAnswer(e).failureText(), password));
         } catch (Exception e) {
             return recordResult(sms, false, "Exception: " + e.getMessage());
         }
@@ -837,9 +867,9 @@ public class SmsManagerEjb {
         GatewayReply reply = getForReply(smsUrl, m);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, scrub(reply.failureText(), smsPassword));
+            return recordResult(sms, false, cleanText(reply.failureText(), smsPassword));
         }
-        return recordResult(sms, reply.body.toUpperCase().contains("OK"), scrub(reply.body, smsPassword));
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanText(reply.body, smsPassword));
     }
 
     public boolean sendSmsByOauth2(Sms sms) {
@@ -878,9 +908,9 @@ public class SmsManagerEjb {
 
             GatewayReply reply = postBearerForReply(url.toString(), jsonPayload, accessToken);
             // A refused request (HTTP error) is a failure, with the gateway's error text kept (#27089)
-            return recordResult(sms, reply.isOk(), scrub(reply.isOk() ? reply.body : reply.failureText(), accessToken, password));
+            return recordResult(sms, reply.isOk(), cleanText(reply.isOk() ? reply.body : reply.failureText(), accessToken, password));
         } catch (Exception e) {
-            return recordResult(sms, false, "Exception: " + scrub(e.getMessage(), accessToken, password));
+            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), accessToken, password));
         }
     }
 

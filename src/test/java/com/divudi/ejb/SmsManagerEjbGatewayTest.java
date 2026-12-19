@@ -308,4 +308,71 @@ class SmsManagerEjbGatewayTest {
         answer = "fine";
         assertEquals("fine", manager.executeJsonPost(url(), new org.json.JSONObject()));
     }
+
+    @Test
+    void secretAtTheCutIsCleanedBeforeTheTextIsCut() {
+        configureBasic();
+        status = 403;
+        // "HTTP 403: " is 10 characters; the password then starts 5 characters before the 2000 limit
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 1985; i++) {
+            sb.append('x');
+        }
+        answer = sb + PASSWORD;
+        Sms s = sms();
+        assertFalse(manager.sendSmsByBasicAuthentication(s));
+        assertTrue(s.getReceivedMessage().length() <= 2000);
+        assertFalse(s.getReceivedMessage().contains(PASSWORD.substring(0, 5)), "part of the password at the cut");
+    }
+
+    @Test
+    void urlEncodedEchoOfThePasswordIsCleaned() throws Exception {
+        configureBasic();
+        String odd = "p@ss word+&1";
+        text.put("SMS Gateway with Basic Authentication - Password", odd);
+        status = 403;
+        answer = "bad request ?p=" + java.net.URLEncoder.encode(odd, "UTF-8") + " and " + odd;
+        Sms s = sms();
+        assertFalse(manager.sendSmsByBasicAuthentication(s));
+        assertFalse(s.getReceivedMessage().contains("p%40ss"), s.getReceivedMessage());
+        assertFalse(s.getReceivedMessage().contains("p@ss"), s.getReceivedMessage());
+        assertTrue(s.getReceivedMessage().contains("bad request"));
+    }
+
+    @Test
+    void jsonEscapedEchoOfThePasswordIsCleaned() {
+        configureJson();
+        String odd = "p\"w\\9/x";
+        text.put("SMS Gateway with Basic Authentication - Password", odd);
+        status = 400;
+        answer = "{\"echo\":\"" + org.json.JSONObject.quote(odd).replaceAll("^\"|\"$", "") + "\"}";
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        assertFalse(s.getReceivedMessage().contains("w\\\\9"), s.getReceivedMessage());
+        assertTrue(s.getReceivedMessage().contains("echo"));
+    }
+
+    @Test
+    void urlAndJsonFormsOfTheOauth2TokenAreCleaned() {
+        configureOauth2();
+        String json = org.json.JSONObject.quote(TOKEN);
+        status = 401;
+        answer = "x " + TOKEN + " y " + json + " z";
+        Sms s = sms();
+        assertFalse(manager.sendSmsByOauth2(s));
+        assertFalse(s.getReceivedMessage().contains("sig-secret"), s.getReceivedMessage());
+    }
+
+    @Test
+    void successBodyIsCappedAndCleaned() {
+        configureOauth2();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 3000; i++) {
+            sb.append('y');
+        }
+        answer = sb.toString() + PASSWORD;
+        Sms s = sms();
+        assertTrue(manager.sendSmsByOauth2(s));
+        assertEquals(2000, s.getReceivedMessage().length());
+    }
 }

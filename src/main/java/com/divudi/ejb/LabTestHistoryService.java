@@ -168,7 +168,14 @@ public class LabTestHistoryService {
     }
 
     public void addSentSMSFailureHistory(PatientInvestigation pi, PatientReport pr, Sms sms, String failureReason) {
-        addNewHistoryWithOutUser(TestHistoryType.SENT_SMS_FAIL, null, null, pi, pr, null, null, sms, null, null, null, null, failureReason);
+        addNewHistoryWithOutUser(TestHistoryType.SENT_SMS_FAIL, null, null, pi, pr, null, null, sms, null, null, null, null, fitComment(failureReason));
+    }
+
+    /** The comment column has the default length of 255; a longer text would fail the insert. */
+    static final int COMMENT_MAX_LENGTH = 255;
+
+    static String fitComment(String text) {
+        return text != null && text.length() > COMMENT_MAX_LENGTH ? text.substring(0, COMMENT_MAX_LENGTH) : text;
     }
 
     public void addResentFailureSMSHistory(PatientInvestigation pi, PatientReport pr, Sms sms, Institution institution, Department department, WebUser createdBy) {
@@ -304,7 +311,7 @@ public class LabTestHistoryService {
         history.setSampleComponant(sampleComponant);
         history.setAnalyzer(analyzer);
         history.setAnalyzerReceiveMessage(analyzerMessage);
-        history.setComment(comment);
+        history.setComment(fitComment(comment));
         history.setCreatedAt(new Date());
         try {
             labTestHistoryFacade.create(history);

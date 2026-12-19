@@ -27,6 +27,6 @@ class SmsSendSummaryTest {
 
     @Test
     void nothingToSendSaysNoPhoneNumber() {
-        assertEquals("X: no SMS was sent. There was no patient with a phone number to send to.", new SmsSendSummary().getMessage("X"));
+        assertEquals("X: no SMS was sent. No booking needed an SMS, or no phone number was found.", new SmsSendSummary().getMessage("X"));
     }
 }

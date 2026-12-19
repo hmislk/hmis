@@ -112,4 +112,43 @@ class SmsManagerEjbDoctorReminderTest {
         assertEquals("3 booked, 0 paid", parameters.get(1).get("sm"));
         assertEquals("0710000000", parameters.get(1).get("rn"));
     }
+
+    @Test
+    void uncheckedPathAlsoSendsOneReminderForEachSession() {
+        List<Sms> created = new ArrayList<>();
+        SmsManagerEjb m = new SmsManagerEjb();
+        m.smsFacade = new SmsFacade() {
+            @Override
+            public List<Sms> findByJpql(String jpql, Map<String, Object> params, TemporalType tt) {
+                return jpql.contains("s.sessionInstance.id = :sid") ? new ArrayList<>(created) : new ArrayList<>();
+            }
+
+            @Override
+            public void create(Sms entity) {
+                created.add(entity);
+            }
+
+            @Override
+            public void edit(Sms entity) {
+            }
+        };
+        m.configOptionApplicationController = new ConfigOptionApplicationController() {
+            @Override
+            public String getLongTextValueByKey(String key) {
+                return "{booked} booked";
+            }
+
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return false; // no gateway: sendSms returns false and calls no network
+            }
+        };
+        SessionInstance si = session(7L, 3);
+        for (int run = 0; run < 5; run++) {
+            si.setBookedPatientCount(3L + run); // the text changes between runs
+            m.sendReminderIfNotSentBefore(si);
+        }
+        assertEquals(1, created.size());
+        assertEquals(si, created.get(0).getSessionInstance());
+    }
 }
