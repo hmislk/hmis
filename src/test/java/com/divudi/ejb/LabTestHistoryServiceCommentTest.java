@@ -2,6 +2,7 @@ package com.divudi.ejb;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.divudi.core.data.lab.TestHistoryType;
 import com.divudi.core.entity.Sms;
@@ -12,11 +13,11 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** A long SMS failure text is cut to the 255 characters of the history comment column (#27089). */
+/** The lab history of a failed SMS shows a fixed text that fits the 255-character comment column (#27089). */
 class LabTestHistoryServiceCommentTest {
 
     @Test
-    void longFailureTextIsCutToTheColumnLength() throws Exception {
+    void historyShowsFixedTextNotTheGatewayAnswer() throws Exception {
         List<LabTestHistory> saved = new ArrayList<>();
         LabTestHistoryService service = new LabTestHistoryService();
         Field f = LabTestHistoryService.class.getDeclaredField("labTestHistoryFacade");
@@ -33,7 +34,8 @@ class LabTestHistoryServiceCommentTest {
         }
         service.addSentSMSFailureHistory(null, null, new Sms(), sb.toString());
         assertEquals(1, saved.size());
-        assertEquals(255, saved.get(0).getComment().length());
+        assertEquals(LabTestHistoryService.SMS_FAILURE_COMMENT, saved.get(0).getComment());
+        assertTrue(saved.get(0).getComment().length() <= 255);
         assertEquals(TestHistoryType.SENT_SMS_FAIL, saved.get(0).getTestHistoryType());
     }
 

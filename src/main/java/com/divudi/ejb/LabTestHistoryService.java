@@ -168,11 +168,13 @@ public class LabTestHistoryService {
     }
 
     public void addSentSMSFailureHistory(PatientInvestigation pi, PatientReport pr, Sms sms, String failureReason) {
-        addNewHistoryWithOutUser(TestHistoryType.SENT_SMS_FAIL, null, null, pi, pr, null, null, sms, null, null, null, null, fitComment(failureReason));
+        addNewHistoryWithOutUser(TestHistoryType.SENT_SMS_FAIL, null, null, pi, pr, null, null, sms, null, null, null, null, fitComment(SMS_FAILURE_COMMENT));
     }
 
     /** The comment column has the default length of 255; a longer text would fail the insert. */
     static final int COMMENT_MAX_LENGTH = 255;
+    /** The history shows this fixed text, not the gateway answer; the answer is in the SMS record. */
+    static final String SMS_FAILURE_COMMENT = "SMS was not sent. See the SMS record for the gateway answer.";
 
     static String fitComment(String text) {
         return text != null && text.length() > COMMENT_MAX_LENGTH ? text.substring(0, COMMENT_MAX_LENGTH) : text;

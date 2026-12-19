@@ -3,6 +3,7 @@ package com.divudi.ejb;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.divudi.bean.common.ConfigOptionApplicationController;
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -425,5 +427,110 @@ class SmsManagerEjbGatewayTest {
         String saved = s.getReceivedMessage();
         assertTrue(saved.length() < 2000, "cleaning must shorten the text a lot: " + saved.length());
         assertFalse(saved.contains(secret.substring(0, 20)), "start of the secret at the read limit");
+    }
+
+    private static String oldNormalize(String text) {
+        return text == null ? null : text.replaceAll("[ \\t]*[\\r\\n]+[ \\t]*", "").trim();
+    }
+
+    @Test
+    void normalizeGivesTheSameTextAsBefore() {
+        String[] inputs = {"", " ", "abc", "  abc  ", "a\nb", "a \n b", "a\r\nb", "a\n\nb", "a \n \n b", "\n", " \n ", "a\t\nb",
+            "line one\n  line two  \r\n\tline three\n", "x  y", "a\rb", "a \t \r\n \t b", "\n\n a", "a \n\n "};
+        for (String in : inputs) {
+            assertEquals(oldNormalize(in), SmsManagerEjb.normalize(in), "input: [" + in + "]");
+        }
+        assertEquals(null, SmsManagerEjb.normalize(null));
+    }
+
+    @Test
+    void normalizeIsFastOnLongRunsOfSpaces() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 65_536; i++) {
+            sb.append(' ');
+        }
+        String spaces = sb.toString();
+        assertTimeout(Duration.ofSeconds(2), () -> {
+            assertEquals("", SmsManagerEjb.normalize(spaces));
+            assertEquals(65_538, SmsManagerEjb.normalize("a" + spaces + "b").length());
+            assertEquals("", SmsManagerEjb.cleanText(spaces, "pw-secret-123"));
+        });
+    }
+
+    @Test
+    void valueSplitByALineBreakIsCleaned() {
+        String pw = "abcdef123456";
+        assertFalse(SmsManagerEjb.cleanText("x abcdef\n123456 y", pw).contains("abcdef"));
+        assertFalse(SmsManagerEjb.cleanText("x abc\r\n  def123456 y", pw).contains("def123456"));
+        assertFalse(SmsManagerEjb.cleanText("x abcdef \r\n\t 123456 y", pw).contains("123456"));
+        assertTrue(SmsManagerEjb.cleanText("x abcdef\n123456 y", pw).contains("***"));
+    }
+
+    @Test
+    void valueSplitByTheReadLimitAndByLineBreaksIsCleaned() {
+        String pw = "abcdefghij0123456789";
+        String clean = SmsManagerEjb.cleanText("start line\nok " + pw.substring(0, 10), true, pw);
+        assertFalse(clean.contains("abcdefghij"), clean);
+        String clean2 = SmsManagerEjb.cleanText("start ab\ncdefghij0123456789 more ab\ncdefghi", true, pw);
+        assertFalse(clean2.contains("abcdefghi"), clean2);
+        assertFalse(clean2.endsWith("ab"), clean2);
+    }
+
+    @Test
+    void splitValueSearchIsLinearForALongMessage() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 20_000; i++) {
+            sb.append((char) ('a' + i % 3));
+        }
+        String message = sb.toString();
+        assertTimeout(Duration.ofSeconds(2), () -> {
+            String cleaned = SmsManagerEjb.cleanText(message + message.substring(0, 5000), true, message);
+            assertFalse(cleaned.contains(message.substring(0, 50)));
+        });
+    }
+
+    @Test
+    void echoedMessageIsNotSavedAndTheResultStaysTheSame() {
+        configureJson();
+        String message = "Dear Test Person, your booking is at 10:30 with Dr. Test";
+        answer = "OK received: " + message;
+        Sms plain = sms();
+        plain.setSendingMessage(message);
+        assertTrue(manager.sendSmsWithJson(plain));
+        assertFalse(plain.getReceivedMessage().contains("Dear Test Person"), plain.getReceivedMessage());
+        assertTrue(plain.getReceivedMessage().contains("OK received"));
+
+        String msg2 = "Say \"hello\" to Test Person at 10:30";
+        status = 400;
+        answer = "{\"text\":\"" + org.json.JSONObject.quote(msg2).replaceAll("^\"|\"$", "") + "\"}";
+        Sms escaped = sms();
+        escaped.setSendingMessage(msg2);
+        assertFalse(manager.sendSmsWithJson(escaped));
+        assertFalse(escaped.getReceivedMessage().contains("to Test Person"), escaped.getReceivedMessage());
+        assertTrue(escaped.getReceivedMessage().contains("400"));
+    }
+
+    @Test
+    void echoedMessageIsNotSavedOnTheOtherGatewayPaths() {
+        String message = "Your appointment number 12 is at 10:30 tomorrow";
+        configureOauth2();
+        status = 403;
+        answer = "refused: " + message;
+        Sms a = sms();
+        a.setSendingMessage(message);
+        assertFalse(manager.sendSmsByOauth2(a));
+        assertFalse(a.getReceivedMessage().contains("appointment number"), a.getReceivedMessage());
+
+        configureBasic();
+        Sms b = sms();
+        b.setSendingMessage(message);
+        assertFalse(manager.sendSmsByBasicAuthentication(b));
+        assertFalse(b.getReceivedMessage().contains("appointment number"), b.getReceivedMessage());
+
+        configureSimpleJson();
+        Sms c = sms();
+        c.setSendingMessage(message);
+        assertFalse(manager.sendSmsWithSimpleJson(c));
+        assertFalse(c.getReceivedMessage().contains("appointment number"), c.getReceivedMessage());
     }
 }

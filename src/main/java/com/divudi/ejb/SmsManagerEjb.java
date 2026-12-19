@@ -510,9 +510,33 @@ public class SmsManagerEjb {
         return new GatewayReply(code, response.toString(), truncated);
     }
 
-    /** Joins the lines of an answer without their line ends and spaces, as the answer was read before. */
+    /**
+     * Joins the lines of an answer without their line ends and the spaces and tabs next to
+     * them, and trims the outer spaces. One pass, linear in the length of the text.
+     */
     static String normalize(String text) {
-        return text == null ? null : text.replaceAll("[ \\t]*[\\r\\n]+[ \\t]*", "").trim();
+        if (text == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        boolean afterLineEnd = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\r' || c == '\n') {
+                int end = out.length();
+                while (end > 0 && (out.charAt(end - 1) == ' ' || out.charAt(end - 1) == '\t')) {
+                    end--;
+                }
+                out.setLength(end);
+                afterLineEnd = true;
+            } else if ((c == ' ' || c == '\t') && afterLineEnd) {
+                // spaces after a line end are dropped
+            } else {
+                afterLineEnd = false;
+                out.append(c);
+            }
+        }
+        return out.toString().trim();
     }
 
     static GatewayReply noAnswer(Exception e) {
@@ -559,18 +583,39 @@ public class SmsManagerEjb {
         return text;
     }
 
+    /** Length of the longest start of the form that is also the end of the text (shorter than the form). */
+    private static int splitLengthAtEnd(String text, String form) {
+        int tailLength = Math.min(form.length() - 1, text.length());
+        if (tailLength <= 0) {
+            return 0;
+        }
+        // linear border search (prefix function) over form + separator + tail of the text
+        String joined = form + '\u0000' + text.substring(text.length() - tailLength);
+        int[] pi = new int[joined.length()];
+        for (int i = 1; i < joined.length(); i++) {
+            int k = pi[i - 1];
+            while (k > 0 && joined.charAt(i) != joined.charAt(k)) {
+                k = pi[k - 1];
+            }
+            if (joined.charAt(i) == joined.charAt(k)) {
+                k++;
+            }
+            pi[i] = k;
+        }
+        return pi[joined.length() - 1];
+    }
+
     /** Removes from the end of a cut text any start of a secret that the cut split. */
     static String removeSplitSecretAtEnd(String text, String... secrets) {
+        java.util.Set<String> forms = secretForms(secrets);
         boolean changed = true;
         while (changed && !text.isEmpty()) {
             changed = false;
-            for (String form : secretForms(secrets)) {
-                for (int len = Math.min(form.length() - 1, text.length()); len > 0; len--) {
-                    if (text.endsWith(form.substring(0, len))) {
-                        text = text.substring(0, text.length() - len);
-                        changed = true;
-                        break;
-                    }
+            for (String form : forms) {
+                int len = splitLengthAtEnd(text, form);
+                if (len > 0) {
+                    text = text.substring(0, text.length() - len);
+                    changed = true;
                 }
             }
         }
@@ -578,8 +623,8 @@ public class SmsManagerEjb {
     }
 
     /**
-     * Cleans the raw text first, then joins its lines, then cuts it to the saved length, so a
-     * secret at the cut is never left in part (#27089).
+     * Cleans the raw text first, then joins its lines and cleans again (a line break can split a
+     * value), then cuts it to the saved length, so a value at the cut is never left in part (#27089).
      */
     static String cleanText(String text, String... secrets) {
         return cleanText(text, false, secrets);
@@ -594,10 +639,32 @@ public class SmsManagerEjb {
             clean = removeSplitSecretAtEnd(clean, secrets);
         }
         clean = normalize(clean);
+        clean = scrub(clean, secrets);
+        if (endWasCut) {
+            clean = removeSplitSecretAtEnd(clean, secrets);
+        }
         if (clean.length() > GatewayReply.MAX_TEXT_LENGTH) {
             clean = clean.substring(0, GatewayReply.MAX_TEXT_LENGTH);
         }
         return clean;
+    }
+
+    /** A message shorter than this is not removed from an answer: it would damage the answer. */
+    static final int MIN_ECHO_LENGTH = 6;
+
+    /** The values to remove from a saved answer: the given secrets and the submitted message text. */
+    static String[] withMessage(Sms sms, String... secrets) {
+        String message = sms == null ? null : sms.getSendingMessage();
+        if (message == null || message.trim().length() < MIN_ECHO_LENGTH) {
+            return secrets;
+        }
+        List<String> all = new java.util.ArrayList<>(Arrays.asList(secrets));
+        all.add(message);
+        String joined = normalize(message);
+        if (!joined.equals(message) && joined.length() >= MIN_ECHO_LENGTH) {
+            all.add(joined);
+        }
+        return all.toArray(new String[0]);
     }
 
     /** The text of a gateway answer for the SMS record: the body when sent, else the failure text. */
@@ -870,9 +937,9 @@ public class SmsManagerEjb {
         GatewayReply reply = postJsonForReply(smsUrl, payload);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, password));
+            return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, password)));
         }
-        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, password));
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, withMessage(sms, password)));
     }
 
     public boolean sendSmsWithSimpleJson(Sms sms) {
@@ -913,15 +980,15 @@ public class SmsManagerEjb {
             }
 
             if (!reply.isOk()) {
-                return recordResult(sms, false, cleanReply(reply, true, password));
+                return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, password)));
             }
             boolean sent = reply.code == 200 && reply.body.toUpperCase().contains("200");
-            return recordResult(sms, sent, cleanReply(reply, false, password));
+            return recordResult(sms, sent, cleanReply(reply, false, withMessage(sms, password)));
 
         } catch (IOException e) {
-            return recordResult(sms, false, cleanText(noAnswer(e).failureText(), password));
+            return recordResult(sms, false, cleanText(noAnswer(e).failureText(), withMessage(sms, password)));
         } catch (Exception e) {
-            return recordResult(sms, false, "Exception: " + e.getMessage());
+            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), withMessage(sms, password)));
         }
     }
 
@@ -960,9 +1027,9 @@ public class SmsManagerEjb {
         GatewayReply reply = getForReply(smsUrl, m);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, smsPassword));
+            return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, smsPassword)));
         }
-        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, smsPassword));
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, withMessage(sms, smsPassword)));
     }
 
     public boolean sendSmsByOauth2(Sms sms) {
@@ -1001,9 +1068,9 @@ public class SmsManagerEjb {
 
             GatewayReply reply = postBearerForReply(url.toString(), jsonPayload, accessToken);
             // A refused request (HTTP error) is a failure, with the gateway's error text kept (#27089)
-            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), accessToken, password));
+            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), withMessage(sms, accessToken, password)));
         } catch (Exception e) {
-            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), accessToken, password));
+            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), withMessage(sms, accessToken, password)));
         }
     }
 
