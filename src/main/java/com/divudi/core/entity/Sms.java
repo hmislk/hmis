@@ -6,6 +6,7 @@
 package com.divudi.core.entity;
 
 import com.divudi.core.data.MessageType;
+import com.divudi.core.entity.channel.SessionInstance;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.entity.lab.PatientReport;
 import java.io.Serializable;
@@ -74,6 +75,10 @@ public class Sms implements Serializable {
     private Department department;
     
     private Boolean sendingFailed;
+
+    /** Session of a doctor reminder SMS; null for every other SMS. */
+    @ManyToOne
+    private SessionInstance sessionInstance;
 
 
 
@@ -287,6 +292,14 @@ public class Sms implements Serializable {
 
     public void setOtp(String otp) {
         this.otp = otp;
+    }
+
+    public SessionInstance getSessionInstance() {
+        return sessionInstance;
+    }
+
+    public void setSessionInstance(SessionInstance sessionInstance) {
+        this.sessionInstance = sessionInstance;
     }
 
     public Boolean getSendingFailed() {

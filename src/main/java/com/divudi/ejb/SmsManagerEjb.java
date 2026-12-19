@@ -264,10 +264,7 @@ public class SmsManagerEjb {
 
         for (SessionInstance s : upcomingSessions) {
             if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                boolean isSmsSentBefore = checkSmsToDoctors(s);
-                if (!isSmsSentBefore) {
-                    sendSmsToDoctors(s);
-                }
+                sendReminderIfNotSentBefore(s);
             }
         }
     }
@@ -300,8 +297,15 @@ public class SmsManagerEjb {
 
         for (SessionInstance s : upcomingSessions) {
             if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                sendSmsToDoctors(s);
+                sendReminderIfNotSentBefore(s);
             }
+        }
+    }
+
+    /** One reminder for each session, in both timer modes (#27089). */
+    void sendReminderIfNotSentBefore(SessionInstance session) {
+        if (!checkSmsToDoctors(session)) {
+            sendSmsToDoctors(session);
         }
     }
 
@@ -319,58 +323,97 @@ public class SmsManagerEjb {
         return sessionDateTimeCal.getTime();
     }
 
-    private void sendSmsToDoctors(SessionInstance session) {
+    /**
+     * The number of a doctor reminder: the mobile, else the phone; null when both are
+     * missing or blank. The check and the send both use it, so they never differ (#27089).
+     */
+    static String doctorReminderNumber(SessionInstance session) {
+        String number = session.getStaff().getPerson().getMobile();
+        if (number == null || number.trim().isEmpty()) {
+            number = session.getStaff().getPerson().getPhone();
+        }
+        return number == null || number.trim().isEmpty() ? null : number;
+    }
+
+    void sendSmsToDoctors(SessionInstance session) {
         if (doNotSendAnySms) {
+            return;
+        }
+        String number = doctorReminderNumber(session);
+        if (number == null) {
+            // No number: no SMS record and no gateway call (the timer runs every second)
             return;
         }
         Sms e = new Sms();
         e.setCreatedAt(new Date());
-        if (session.getStaff().getPerson().getMobile() == null || session.getStaff().getPerson().getMobile().isEmpty()) {
-            e.setReceipientNumber(session.getStaff().getPerson().getPhone());
-        } else {
-            e.setReceipientNumber(session.getStaff().getPerson().getMobile());
-        }
+        e.setReceipientNumber(number);
         e.setSendingMessage(createDoctorRemiderSms(session));
         e.setPending(false);
         e.setSmsType(MessageType.ChannelDoctorReminder);
+        e.setSessionInstance(session);
         getSmsFacade().create(e);
-        Boolean sent = sendSms(e);
+        boolean sent = sendSms(e);
         e.setSentSuccessfully(sent);
+        if (!sent) {
+            e.setSendingFailed(true);
+        }
         getSmsFacade().edit(e);
     }
 
-    private boolean checkSmsToDoctors(SessionInstance session) {
+    /** Old reminder rows with no session count only when they are this young (the first run after the deploy). */
+    static final long LEGACY_REMINDER_LOOKBACK_MILLIS = 24L * 60L * 60L * 1000L;
+
+    /**
+     * True when the reminder for this session must not be sent now: any earlier reminder
+     * row for the session and phone number (sent, failed or still being sent) blocks a new one. A failed
+     * reminder is not sent again, because "no answer" after a read timeout can mean that
+     * the SMS did go out. The earlier SMS is found by session and message type, not by
+     * text: the text holds booked and paid counts that change between timer runs (#27089).
+     * A reminder saved before the session link existed has no session, so a second query
+     * finds it by text and number. Two plain queries, so no join can drop the old rows.
+     */
+    boolean checkSmsToDoctors(SessionInstance session) {
         if (doNotSendAnySms) {
             return true;
         }
-        Sms ec = new Sms();
-        ec.setCreatedAt(new Date());
-        if (session.getStaff().getPerson().getMobile() == null || session.getStaff().getPerson().getMobile().isEmpty()) {
-            ec.setReceipientNumber(session.getStaff().getPerson().getPhone());
-        } else {
-            ec.setReceipientNumber(session.getStaff().getPerson().getMobile());
+        String number = doctorReminderNumber(session);
+        if (number == null) {
+            // Nothing can be sent to this doctor, so there is nothing to check
+            return true;
         }
-        ec.setSendingMessage(createDoctorRemiderSms(session));
-        ec.setPending(false);
-        ec.setSmsType(MessageType.ChannelDoctorReminder);
 
-        String jpql = "select s "
+        String bySession = "select s "
                 + "from Sms s "
                 + "where s.retired = :ret "
-                + "and s.sendingMessage = :sm "
-                + "and s.receipientNumber = :rn "
                 + "and s.smsType = :st "
-                + "and s.createdAt <= :bd "
-                + "order by s.id";
+                + "and s.sessionInstance.id = :sid "
+                + "and s.receipientNumber = :rn";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        params.put("sm", ec.getSendingMessage());
-        params.put("st", ec.getSmsType());
-        params.put("rn", ec.getReceipientNumber());
-        params.put("bd", ec.getCreatedAt());
+        params.put("st", MessageType.ChannelDoctorReminder);
+        params.put("sid", session.getId());
+        params.put("rn", number);
+        List<Sms> earlier = smsFacade.findByJpql(bySession, params, TemporalType.TIMESTAMP);
+        if (earlier != null && !earlier.isEmpty()) {
+            return true;
+        }
 
-        List<Sms> sentSmsList = smsFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
-        return !sentSmsList.isEmpty();
+        String legacy = "select s "
+                + "from Sms s "
+                + "where s.retired = :ret "
+                + "and s.smsType = :st "
+                + "and s.sessionInstance is null "
+                + "and s.sendingMessage = :sm "
+                + "and s.receipientNumber = :rn "
+                + "and s.createdAt > :since";
+        Map<String, Object> legacyParams = new HashMap<>();
+        legacyParams.put("ret", false);
+        legacyParams.put("st", MessageType.ChannelDoctorReminder);
+        legacyParams.put("sm", createDoctorRemiderSms(session));
+        legacyParams.put("rn", number);
+        legacyParams.put("since", new Date(System.currentTimeMillis() - LEGACY_REMINDER_LOOKBACK_MILLIS));
+        List<Sms> old = smsFacade.findByJpql(legacy, legacyParams, TemporalType.TIMESTAMP);
+        return old != null && !old.isEmpty();
     }
 
     private String createDoctorRemiderSms(SessionInstance s) {
@@ -404,43 +447,251 @@ public class SmsManagerEjb {
         return s;
     }
 
-    public String executeJsonPost(String targetURL, JSONObject jsonPayload) {
-        if (doNotSendAnySms) {
-            return null;
+    /**
+     * Answer of a gateway HTTP call. The code is -1 when no answer came; then the body
+     * holds a short failure text (class of the error only, never the URL, which can carry
+     * credentials). For an HTTP error the body is the gateway's error answer (#27089).
+     */
+    static final class GatewayReply {
+
+        static final int MAX_TEXT_LENGTH = 2000;
+        /** A gateway answer is read up to this many characters only. */
+        static final int MAX_BODY_LENGTH = 64 * 1024;
+        final int code;
+        /** The raw body, as the gateway sent it (not trimmed, not cleaned). */
+        final String body;
+        /** True when the body was cut at MAX_BODY_LENGTH. */
+        final boolean truncated;
+
+        GatewayReply(int code, String body) {
+            this(code, body, false);
         }
 
-        HttpURLConnection connection = null;
+        GatewayReply(int code, String body, boolean truncated) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+            this.truncated = truncated;
+        }
 
+        boolean isOk() {
+            return code >= 200 && code < 300;
+        }
+
+        /** The full text of a failed call. Clean it with cleanText before it is saved. */
+        String failureText() {
+            return code < 0 ? body : ("HTTP " + code + (body.isEmpty() ? "" : ": " + body));
+        }
+    }
+
+    /**
+     * Reads the answer of a gateway call, from the error stream when the status is an error.
+     * It reads at most MAX_BODY_LENGTH characters, then closes the stream.
+     */
+    static GatewayReply readReply(HttpURLConnection connection) throws IOException {
+        int code = connection.getResponseCode();
+        InputStream in = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        StringBuilder response = new StringBuilder();
+        boolean truncated = false;
+        if (in != null) {
+            try (InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                char[] buffer = new char[4096];
+                int n;
+                while ((n = reader.read(buffer)) != -1) {
+                    int room = GatewayReply.MAX_BODY_LENGTH - response.length();
+                    if (n >= room) {
+                        response.append(buffer, 0, room);
+                        truncated = n > room || reader.read() != -1;
+                        break;
+                    }
+                    response.append(buffer, 0, n);
+                }
+            }
+        }
+        return new GatewayReply(code, response.toString(), truncated);
+    }
+
+    /**
+     * Joins the lines of an answer without their line ends and the spaces and tabs next to
+     * them, and trims the outer spaces. One pass, linear in the length of the text.
+     */
+    static String normalize(String text) {
+        if (text == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        boolean afterLineEnd = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\r' || c == '\n') {
+                int end = out.length();
+                while (end > 0 && (out.charAt(end - 1) == ' ' || out.charAt(end - 1) == '\t')) {
+                    end--;
+                }
+                out.setLength(end);
+                afterLineEnd = true;
+            } else if ((c == ' ' || c == '\t') && afterLineEnd) {
+                // spaces after a line end are dropped
+            } else {
+                afterLineEnd = false;
+                out.append(c);
+            }
+        }
+        return out.toString().trim();
+    }
+
+    static GatewayReply noAnswer(Exception e) {
+        return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")");
+    }
+
+    /** The forms in which a secret can come back in an answer, longest first. */
+    private static java.util.Set<String> secretForms(String... secrets) {
+        java.util.Set<String> forms = new java.util.TreeSet<>(
+                java.util.Comparator.comparingInt(String::length).reversed().thenComparing(java.util.Comparator.naturalOrder()));
+        for (String secret : secrets) {
+            if (secret == null) {
+                continue;
+            }
+            // the value as configured, and the value with its outer spaces removed
+            for (String base : new String[]{secret, secret.trim()}) {
+                if (base.isEmpty()) {
+                    continue;
+                }
+                forms.add(base);
+                try {
+                    String url = URLEncoder.encode(base, "UTF-8");
+                    forms.add(url);
+                    forms.add(url.replace("+", "%20"));
+                } catch (UnsupportedEncodingException ignored) {
+                    // UTF-8 is always supported
+                }
+                String json = JSONObject.quote(base);
+                forms.add(json.substring(1, json.length() - 1));
+            }
+        }
+        return forms;
+    }
+
+    /** Removes secret values (password, token) from text, in the forms in which they can come back. */
+    static String scrub(String text, String... secrets) {
+        if (text == null) {
+            return null;
+        }
+        // the longest form first, so a short form never leaves part of a longer one
+        for (String form : secretForms(secrets)) {
+            text = text.replace(form, "***");
+        }
+        return text;
+    }
+
+    /** Length of the longest start of the form that is also the end of the text (shorter than the form). */
+    private static int splitLengthAtEnd(String text, String form) {
+        int tailLength = Math.min(form.length() - 1, text.length());
+        if (tailLength <= 0) {
+            return 0;
+        }
+        // linear border search (prefix function) over form + separator + tail of the text
+        String joined = form + '\u0000' + text.substring(text.length() - tailLength);
+        int[] pi = new int[joined.length()];
+        for (int i = 1; i < joined.length(); i++) {
+            int k = pi[i - 1];
+            while (k > 0 && joined.charAt(i) != joined.charAt(k)) {
+                k = pi[k - 1];
+            }
+            if (joined.charAt(i) == joined.charAt(k)) {
+                k++;
+            }
+            pi[i] = k;
+        }
+        return pi[joined.length() - 1];
+    }
+
+    /** Removes from the end of a cut text any start of a secret that the cut split. */
+    static String removeSplitSecretAtEnd(String text, String... secrets) {
+        java.util.Set<String> forms = secretForms(secrets);
+        boolean changed = true;
+        while (changed && !text.isEmpty()) {
+            changed = false;
+            for (String form : forms) {
+                int len = splitLengthAtEnd(text, form);
+                if (len > 0) {
+                    text = text.substring(0, text.length() - len);
+                    changed = true;
+                }
+            }
+        }
+        return text;
+    }
+
+    /**
+     * Cleans the raw text first, then joins its lines and cleans again (a line break can split a
+     * value), then cuts it to the saved length, so a value at the cut is never left in part (#27089).
+     */
+    static String cleanText(String text, String... secrets) {
+        return cleanText(text, false, secrets);
+    }
+
+    static String cleanText(String text, boolean endWasCut, String... secrets) {
+        if (text == null) {
+            return null;
+        }
+        String clean = scrub(text, secrets);
+        if (endWasCut) {
+            clean = removeSplitSecretAtEnd(clean, secrets);
+        }
+        clean = normalize(clean);
+        clean = scrub(clean, secrets);
+        if (endWasCut) {
+            clean = removeSplitSecretAtEnd(clean, secrets);
+        }
+        if (clean.length() > GatewayReply.MAX_TEXT_LENGTH) {
+            clean = clean.substring(0, GatewayReply.MAX_TEXT_LENGTH);
+        }
+        return clean;
+    }
+
+    /** A message shorter than this is not removed from an answer: it would damage the answer. */
+    static final int MIN_ECHO_LENGTH = 6;
+
+    /** The values to remove from a saved answer: the given secrets and the submitted message text. */
+    static String[] withMessage(Sms sms, String... secrets) {
+        String message = sms == null ? null : sms.getSendingMessage();
+        if (message == null || message.trim().length() < MIN_ECHO_LENGTH) {
+            return secrets;
+        }
+        List<String> all = new java.util.ArrayList<>(Arrays.asList(secrets));
+        all.add(message);
+        String joined = normalize(message);
+        if (!joined.equals(message) && joined.length() >= MIN_ECHO_LENGTH) {
+            all.add(joined);
+        }
+        return all.toArray(new String[0]);
+    }
+
+    /** The text of a gateway answer for the SMS record: the body when sent, else the failure text. */
+    static String cleanReply(GatewayReply reply, boolean failed, String... secrets) {
+        return cleanText(failed ? reply.failureText() : reply.body, reply.truncated, secrets);
+    }
+
+    GatewayReply postJsonForReply(String targetURL, JSONObject jsonPayload) {
+        if (doNotSendAnySms) {
+            return new GatewayReply(-1, "SMS sending is disabled");
+        }
+        HttpURLConnection connection = null;
         try {
-            // Open connection
-            URL url = new URL(targetURL);
-            connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) new URL(targetURL).openConnection();
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             connection.setDoOutput(true);
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(30000);
-
-            // Write JSON payload to the request body
             try (OutputStream os = connection.getOutputStream()) {
                 byte[] input = jsonPayload.toString().getBytes("UTF-8");
                 os.write(input, 0, input.length);
             }
-
-            // Read response
-            int responseCode = connection.getResponseCode();
-
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
-                StringBuilder response = new StringBuilder();
-                String responseLine;
-                while ((responseLine = br.readLine()) != null) {
-                    response.append(responseLine.trim());
-                }
-                return response.toString();
-            }
+            return readReply(connection);
         } catch (IOException e) {
-            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE, "HTTP request failed", e);
-            return null;
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE, "HTTP request failed: {0}", e.getClass().getSimpleName());
+            return noAnswer(e);
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -448,9 +699,17 @@ public class SmsManagerEjb {
         }
     }
 
-    public String executePost(String targetURL, Map<String, String> parameters) {
+    public String executeJsonPost(String targetURL, JSONObject jsonPayload) {
         if (doNotSendAnySms) {
             return null;
+        }
+        GatewayReply reply = postJsonForReply(targetURL, jsonPayload);
+        return reply.isOk() ? normalize(reply.body) : null;
+    }
+
+    GatewayReply getForReply(String targetURL, Map<String, String> parameters) {
+        if (doNotSendAnySms) {
+            return new GatewayReply(-1, "SMS sending is disabled");
         }
         HttpURLConnection connection = null;
         StringBuilder urlParameters = new StringBuilder();
@@ -471,8 +730,7 @@ public class SmsManagerEjb {
         }
 
         try {
-            URL url = new URL(targetURL);
-            connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) new URL(targetURL).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(30000);
@@ -482,18 +740,9 @@ public class SmsManagerEjb {
                 wr.writeBytes(targetURL);
                 wr.flush();
             }
-
-            InputStream is = connection.getInputStream();
-            BufferedReader rd = new BufferedReader(new InputStreamReader(is));
-            StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = rd.readLine()) != null) {
-                response.append(line).append('\r');
-            }
-            rd.close();
-            return response.toString();
+            return readReply(connection);
         } catch (IOException e) {
-            return null;
+            return noAnswer(e);
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -501,14 +750,21 @@ public class SmsManagerEjb {
         }
     }
 
-    public String executePost(String targetURL, JSONObject jsonPayload, String accessToken) {
+    public String executePost(String targetURL, Map<String, String> parameters) {
         if (doNotSendAnySms) {
             return null;
         }
+        GatewayReply reply = getForReply(targetURL, parameters);
+        return reply.isOk() ? normalize(reply.body) : null;
+    }
+
+    GatewayReply postBearerForReply(String targetURL, JSONObject jsonPayload, String accessToken) {
+        if (doNotSendAnySms) {
+            return new GatewayReply(-1, "SMS sending is disabled");
+        }
         HttpURLConnection connection = null;
         try {
-            URL url = new URL(targetURL);
-            connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) new URL(targetURL).openConnection();
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "*/*");
@@ -522,23 +778,22 @@ public class SmsManagerEjb {
                 byte[] input = jsonPayload.toString().getBytes("utf-8");
                 os.write(input, 0, input.length);
             }
-
-            InputStream is = connection.getInputStream();
-            BufferedReader rd = new BufferedReader(new InputStreamReader(is));
-            StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = rd.readLine()) != null) {
-                response.append(line).append('\r');
-            }
-            rd.close();
-            return response.toString();
+            return readReply(connection);
         } catch (IOException e) {
-            return null;
+            return noAnswer(e);
         } finally {
             if (connection != null) {
                 connection.disconnect();
             }
         }
+    }
+
+    public String executePost(String targetURL, JSONObject jsonPayload, String accessToken) {
+        if (doNotSendAnySms) {
+            return null;
+        }
+        GatewayReply reply = postBearerForReply(targetURL, jsonPayload, accessToken);
+        return reply.isOk() ? normalize(reply.body) : null;
     }
 
     public SmsFacade getSmsFacade() {
@@ -646,25 +901,19 @@ public class SmsManagerEjb {
         if (doNotSendAnySms) {
             return false;
         }
-        String smsUsername = configOptionApplicationController.getShortTextValueByKey("SMS Gateway via E-SMS - Username");
-        String smsPassword = configOptionApplicationController.getShortTextValueByKey("SMS Gateway via E-SMS - Password");
-        String smsUserAlias = configOptionApplicationController.getShortTextValueByKey("SMS Gateway via E-SMS - User Alias");
-        String smsUrl = configOptionApplicationController.getShortTextValueByKey("SMS Gateway via E-SMS - URL");
+        // The E-SMS gateway call is switched off in this build, so no SMS is sent through it.
+        sms.setSentSuccessfully(false);
+        sms.setReceivedMessage("The E-SMS gateway is not available in this build");
+        saveSms(sms);
+        return false;
+    }
 
-        // Create an instance of eSmsManager
-        eSmsManager smsManager = new eSmsManager();
-
-        boolean send = false; // smsManager.sendSms(smsUsername,smsPassword,smsUserAlias,sms.getReceipientNumber(),sms.getSendingMessage());
-
-        if (send) {
-            sms.setSentSuccessfully(true);
-            saveSms(sms);
-            return send;
-        } else {
-            sms.setSentSuccessfully(false);
-            saveSms(sms);
-            return send;
-        }
+    /** Records the result of a gateway call in the SMS and returns true when it was sent. */
+    private boolean recordResult(Sms sms, boolean sent, String text) {
+        sms.setSentSuccessfully(sent);
+        sms.setReceivedMessage(text);
+        saveSms(sms);
+        return sent;
     }
 
     public boolean sendSmsWithJson(Sms sms) {
@@ -672,10 +921,11 @@ public class SmsManagerEjb {
             return false;
         }
 
+        String password = configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Basic Authentication - Password");
         // Prepare JSON payload using JSONObject
         JSONObject payload = new JSONObject();
         payload.put("username", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Basic Authentication - Username"));
-        payload.put("password", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Basic Authentication - Password"));
+        payload.put("password", password);
         payload.put("userAlias", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Basic Authentication - User Alias"));
         payload.put("number", sms.getReceipientNumber());
         payload.put("message", sms.getSendingMessage());
@@ -684,36 +934,25 @@ public class SmsManagerEjb {
         String smsUrl = configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Basic Authentication - URL");
 
         // Execute POST request with JSON payload
-        String response = executeJsonPost(smsUrl, payload);
+        GatewayReply reply = postJsonForReply(smsUrl, payload);
 
-        if (response == null) {
-            sms.setSentSuccessfully(false);
-            sms.setReceivedMessage(response);
-            saveSms(sms);
-            return false;
-        } else if (response.toUpperCase().contains("OK")) {
-            sms.setSentSuccessfully(true);
-            sms.setReceivedMessage(response);
-            saveSms(sms);
-            return true;
-        } else {
-            sms.setSentSuccessfully(false);
-            sms.setReceivedMessage(response);
-            saveSms(sms);
-            return false;
+        if (!reply.isOk()) {
+            return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, password)));
         }
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, withMessage(sms, password)));
     }
-    
+
     public boolean sendSmsWithSimpleJson(Sms sms) {
         if (doNotSendAnySms) {
             return false;
         }
 
+        String password = configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Simple JSON - Password");
         try {
             // Prepare JSON payload
             JSONObject payload = new JSONObject();
             payload.put("username", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Simple JSON - Username"));
-            payload.put("password", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Simple JSON - Password"));
+            payload.put("password", password);
             payload.put("from", configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Simple JSON - User Alias"));
             payload.put("to", sms.getReceipientNumber()); // For multiple, use comma-separated
             payload.put("text", sms.getSendingMessage());
@@ -722,10 +961,8 @@ public class SmsManagerEjb {
             String smsUrl = configOptionApplicationController.getShortTextValueByKey("SMS Gateway with Simple JSON - URL");
 
             // Send POST request
-            URL url = new URL(smsUrl);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            StringBuilder response = new StringBuilder();
-            int responseCode;
+            HttpURLConnection conn = (HttpURLConnection) new URL(smsUrl).openConnection();
+            GatewayReply reply;
             try {
                 // Bounded, so a gateway that stops answering cannot hold a sender thread (#24970)
                 conn.setConnectTimeout(10000);
@@ -737,35 +974,21 @@ public class SmsManagerEjb {
                     byte[] input = payload.toString().getBytes("utf-8");
                     os.write(input, 0, input.length);
                 }
-                // Read the response
-                responseCode = conn.getResponseCode();
-                try (BufferedReader br = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), "utf-8"))) {
-                    String responseLine;
-                    while ((responseLine = br.readLine()) != null) {
-                        response.append(responseLine.trim());
-                    }
-                }
+                reply = readReply(conn);
             } finally {
                 conn.disconnect();
             }
 
-            sms.setReceivedMessage(response.toString());
-
-            if (responseCode == 200 && response.toString().toUpperCase().contains("200")) {
-                sms.setSentSuccessfully(true);
-            } else {
-                sms.setSentSuccessfully(false);
+            if (!reply.isOk()) {
+                return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, password)));
             }
+            boolean sent = reply.code == 200 && reply.body.toUpperCase().contains("200");
+            return recordResult(sms, sent, cleanReply(reply, false, withMessage(sms, password)));
 
-            saveSms(sms);
-            return sms.getSentSuccessfully();
-
+        } catch (IOException e) {
+            return recordResult(sms, false, cleanText(noAnswer(e).failureText(), withMessage(sms, password)));
         } catch (Exception e) {
-            sms.setSentSuccessfully(false);
-            sms.setReceivedMessage("Exception: " + e.getMessage());
-            saveSms(sms);
-            return false;
+            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), withMessage(sms, password)));
         }
     }
 
@@ -801,30 +1024,20 @@ public class SmsManagerEjb {
         m.put(smsPhoneNumberParameter, sms.getReceipientNumber());
         m.put(smsMessageParameter, sms.getSendingMessage());
 
-        String res = executePost(smsUrl, m);
+        GatewayReply reply = getForReply(smsUrl, m);
 
-        if (res == null) {
-            sms.setSentSuccessfully(false);
-            sms.setReceivedMessage(res);
-            saveSms(sms);
-            return false;
-        } else if (res.toUpperCase().contains("OK")) {
-            sms.setSentSuccessfully(true);
-            sms.setReceivedMessage(res);
-            saveSms(sms);
-            return true;
-        } else {
-            sms.setSentSuccessfully(false);
-            sms.setReceivedMessage(res);
-            saveSms(sms);
-            return false;
+        if (!reply.isOk()) {
+            return recordResult(sms, false, cleanReply(reply, true, withMessage(sms, smsPassword)));
         }
+        return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, withMessage(sms, smsPassword)));
     }
 
     public boolean sendSmsByOauth2(Sms sms) {
         if (doNotSendAnySms) {
             return false;
         }
+        String password = null;
+        String accessToken = null;
         try {
             JSONObject jsonPayload = new JSONObject();
             jsonPayload.put(configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Parameter 1 Name", "campaignName"), configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Parameter 1 Value", "Test"));
@@ -836,10 +1049,10 @@ public class SmsManagerEjb {
             String refreshTokenUrl = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Refresh Token URL", "https://bsms.hutch.lk/api/login/api/token/accessToken");
             String smsGatewayUrl = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - URL", "https://bsms.hutch.lk/api/login/api/sendsms");
             String userName = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Username");
-            String password = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Password");
+            password = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Password");
             URL url = new URL(smsGatewayUrl);
 
-            String accessToken = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Access Token");
+            accessToken = configOptionApplicationController.getShortTextValueByKey("OAuth2 SMS Gateway - Access Token");
             if (accessToken == null || accessToken.trim().isEmpty()) {
                 accessToken = getNewAccessToken(userName, password, loginUrl);
             }
@@ -849,49 +1062,15 @@ public class SmsManagerEjb {
                 accessToken = getAccessToken(loginUrl, accessToken, accessToken, loginUrl, refreshTokenUrl);
                 configOptionApplicationController.saveShortTextOption("OAuth2 SMS Gateway - Access Token", accessToken);
             }
-
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Accept", "*/*");
-            conn.setRequestProperty("X-API-VERSION", "v1");
-            conn.setRequestProperty("Authorization", "Bearer " + accessToken);
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(30000);
-            conn.setDoOutput(true);
-
-            try (OutputStream os = conn.getOutputStream()) {
-                byte[] input = jsonPayload.toString().getBytes("utf-8");
-                os.write(input, 0, input.length);
+            if (accessToken == null || accessToken.trim().isEmpty()) {
+                return recordResult(sms, false, "No access token from the SMS gateway login");
             }
 
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "utf-8"))) {
-                StringBuilder response = new StringBuilder();
-                String responseLine;
-                while ((responseLine = br.readLine()) != null) {
-                    response.append(responseLine.trim());
-                }
-                sms.setReceivedMessage(response.toString());
-            } catch (IOException e) {
-                InputStream errorStream = conn.getErrorStream();
-                if (errorStream != null) {
-                    try (BufferedReader br = new BufferedReader(new InputStreamReader(errorStream, "utf-8"))) {
-                        StringBuilder response = new StringBuilder();
-                        String responseLine;
-                        while ((responseLine = br.readLine()) != null) {
-                            response.append(responseLine.trim());
-                        }
-                    } catch (IOException ex) {
-                        ex.printStackTrace();
-                    }
-                }
-            }
-            saveSms(sms);
-            return true;
+            GatewayReply reply = postBearerForReply(url.toString(), jsonPayload, accessToken);
+            // A refused request (HTTP error) is a failure, with the gateway's error text kept (#27089)
+            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), withMessage(sms, accessToken, password)));
         } catch (Exception e) {
-            sms.setReceivedMessage(sms.getReceivedMessage() + e.getMessage());
-            saveSms(sms);
-            return false;
+            return recordResult(sms, false, cleanText("Exception: " + e.getMessage(), withMessage(sms, accessToken, password)));
         }
     }
 
