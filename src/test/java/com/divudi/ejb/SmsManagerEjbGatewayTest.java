@@ -375,4 +375,55 @@ class SmsManagerEjbGatewayTest {
         assertTrue(manager.sendSmsByOauth2(s));
         assertEquals(2000, s.getReceivedMessage().length());
     }
+
+    @Test
+    void passwordWithOuterSpacesIsCleanedAlsoWhenTheGatewayTrimsIt() {
+        configureJson();
+        text.put("SMS Gateway with Basic Authentication - Password", "  sp ace-pw  ");
+        status = 403;
+        answer = "line one\n  sp ace-pw  \r\nsp ace-pw\nend";
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        assertFalse(s.getReceivedMessage().contains("sp ace-pw"), s.getReceivedMessage());
+        assertTrue(s.getReceivedMessage().contains("line one"));
+        assertFalse(s.getReceivedMessage().contains("\n"));
+    }
+
+    @Test
+    void veryLongAnswerIsReadOnlyUpToTheLimitAndSavedShort() {
+        configureJson();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 300_000; i++) {
+            sb.append('z');
+        }
+        status = 500;
+        answer = sb.toString();
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        assertEquals(2000, s.getReceivedMessage().length());
+        SmsManagerEjb.GatewayReply reply = manager.postJsonForReply(url(), new org.json.JSONObject());
+        assertEquals(SmsManagerEjb.GatewayReply.MAX_BODY_LENGTH, reply.body.length());
+        assertTrue(reply.truncated);
+    }
+
+    @Test
+    void secretSplitAtTheReadLimitStaysHiddenEvenWhenCleaningShortensTheText() {
+        configureJson();
+        StringBuilder secret = new StringBuilder();
+        for (int i = 0; i < 1000; i++) {
+            secret.append((char) ('a' + (i * 7 + i / 26) % 26));
+        }
+        text.put("SMS Gateway with Basic Authentication - Password", secret.toString());
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < 70_000) {
+            sb.append(secret);
+        }
+        status = 500;
+        answer = sb.toString();
+        Sms s = sms();
+        assertFalse(manager.sendSmsWithJson(s));
+        String saved = s.getReceivedMessage();
+        assertTrue(saved.length() < 2000, "cleaning must shorten the text a lot: " + saved.length());
+        assertFalse(saved.contains(secret.substring(0, 20)), "start of the secret at the read limit");
+    }
 }

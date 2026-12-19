@@ -83,6 +83,9 @@ class SmsManagerEjbDoctorReminderTest {
         assertFalse(m.checkSmsToDoctors(session(7L, 3)));
         assertEquals(2, queries.size());
         assertEquals(7L, parameters.get(0).get("sid"));
+        // one reminder for each session and phone number
+        assertTrue(queries.get(0).contains("s.receipientNumber = :rn"));
+        assertEquals("0710000000", parameters.get(0).get("rn"));
         assertEquals(MessageType.ChannelDoctorReminder, parameters.get(0).get("st"));
         // the query by session has no text in it
         assertFalse(queries.get(0).contains("sendingMessage"));
@@ -109,6 +112,10 @@ class SmsManagerEjbDoctorReminderTest {
         SmsManagerEjb m = manager(queries, parameters, new ArrayList<>(), legacy);
         assertTrue(m.checkSmsToDoctors(session(7L, 3)));
         assertTrue(queries.get(1).contains("s.sessionInstance is null"));
+        // only rows of the last 24 hours count for the fallback
+        assertTrue(queries.get(1).contains("s.createdAt > :since"));
+        long age = System.currentTimeMillis() - ((Date) parameters.get(1).get("since")).getTime();
+        assertTrue(Math.abs(age - SmsManagerEjb.LEGACY_REMINDER_LOOKBACK_MILLIS) < 60_000L);
         assertEquals("3 booked, 0 paid", parameters.get(1).get("sm"));
         assertEquals("0710000000", parameters.get(1).get("rn"));
     }
@@ -150,5 +157,33 @@ class SmsManagerEjbDoctorReminderTest {
         }
         assertEquals(1, created.size());
         assertEquals(si, created.get(0).getSessionInstance());
+    }
+
+    @Test
+    void correctedPhoneNumberGetsItsOwnReminder() {
+        List<Map<String, Object>> parameters = new ArrayList<>();
+        // the fake finds a row only for the old number, like the real query would
+        SmsManagerEjb m = new SmsManagerEjb();
+        m.smsFacade = new SmsFacade() {
+            @Override
+            public List<Sms> findByJpql(String jpql, Map<String, Object> params, TemporalType tt) {
+                parameters.add(params);
+                List<Sms> rows = new ArrayList<>();
+                if (jpql.contains("s.sessionInstance.id = :sid") && "0710000000".equals(params.get("rn"))) {
+                    rows.add(sms(true));
+                }
+                return rows;
+            }
+        };
+        m.configOptionApplicationController = new ConfigOptionApplicationController() {
+            @Override
+            public String getLongTextValueByKey(String key) {
+                return "{booked} booked";
+            }
+        };
+        assertTrue(m.checkSmsToDoctors(session(7L, 3)));
+        SessionInstance corrected = session(7L, 3);
+        corrected.getStaff().getPerson().setMobile("0720000000");
+        assertFalse(m.checkSmsToDoctors(corrected));
     }
 }
