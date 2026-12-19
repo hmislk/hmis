@@ -323,17 +323,30 @@ public class SmsManagerEjb {
         return sessionDateTimeCal.getTime();
     }
 
+    /**
+     * The number of a doctor reminder: the mobile, else the phone; null when both are
+     * missing or blank. The check and the send both use it, so they never differ (#27089).
+     */
+    static String doctorReminderNumber(SessionInstance session) {
+        String number = session.getStaff().getPerson().getMobile();
+        if (number == null || number.trim().isEmpty()) {
+            number = session.getStaff().getPerson().getPhone();
+        }
+        return number == null || number.trim().isEmpty() ? null : number;
+    }
+
     void sendSmsToDoctors(SessionInstance session) {
         if (doNotSendAnySms) {
             return;
         }
+        String number = doctorReminderNumber(session);
+        if (number == null) {
+            // No number: no SMS record and no gateway call (the timer runs every second)
+            return;
+        }
         Sms e = new Sms();
         e.setCreatedAt(new Date());
-        if (session.getStaff().getPerson().getMobile() == null || session.getStaff().getPerson().getMobile().isEmpty()) {
-            e.setReceipientNumber(session.getStaff().getPerson().getPhone());
-        } else {
-            e.setReceipientNumber(session.getStaff().getPerson().getMobile());
-        }
+        e.setReceipientNumber(number);
         e.setSendingMessage(createDoctorRemiderSms(session));
         e.setPending(false);
         e.setSmsType(MessageType.ChannelDoctorReminder);
@@ -363,9 +376,10 @@ public class SmsManagerEjb {
         if (doNotSendAnySms) {
             return true;
         }
-        String number = session.getStaff().getPerson().getMobile();
-        if (number == null || number.isEmpty()) {
-            number = session.getStaff().getPerson().getPhone();
+        String number = doctorReminderNumber(session);
+        if (number == null) {
+            // Nothing can be sent to this doctor, so there is nothing to check
+            return true;
         }
 
         String bySession = "select s "

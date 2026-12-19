@@ -186,4 +186,85 @@ class SmsManagerEjbDoctorReminderTest {
         corrected.getStaff().getPerson().setMobile("0720000000");
         assertFalse(m.checkSmsToDoctors(corrected));
     }
+
+    private SmsManagerEjb countingManager(List<Sms> created, List<String> queries) {
+        SmsManagerEjb m = new SmsManagerEjb();
+        m.smsFacade = new SmsFacade() {
+            @Override
+            public List<Sms> findByJpql(String jpql, Map<String, Object> params, TemporalType tt) {
+                queries.add(jpql);
+                return new ArrayList<>();
+            }
+
+            @Override
+            public void create(Sms entity) {
+                created.add(entity);
+            }
+
+            @Override
+            public void edit(Sms entity) {
+            }
+        };
+        m.configOptionApplicationController = new ConfigOptionApplicationController() {
+            @Override
+            public String getLongTextValueByKey(String key) {
+                return "{booked} booked";
+            }
+
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return false; // no gateway configured: no network call
+            }
+        };
+        return m;
+    }
+
+    @Test
+    void doctorWithNoNumberGetsNoSmsRecordAndNoSend() {
+        String[][] numbers = {{null, null}, {"", ""}, {"  ", " "}, {null, ""}};
+        for (String[] pair : numbers) {
+            List<Sms> created = new ArrayList<>();
+            List<String> queries = new ArrayList<>();
+            SmsManagerEjb m = countingManager(created, queries);
+            SessionInstance si = session(7L, 3);
+            si.getStaff().getPerson().setMobile(pair[0]);
+            si.getStaff().getPerson().setPhone(pair[1]);
+            for (int run = 0; run < 5; run++) {
+                m.sendReminderIfNotSentBefore(si);
+            }
+            assertEquals(0, created.size());
+            assertEquals(0, queries.size());
+        }
+    }
+
+    @Test
+    void blankMobileWithAPhoneUsesThePhoneInTheCheckAndInTheSend() {
+        List<Sms> created = new ArrayList<>();
+        List<Map<String, Object>> parameters = new ArrayList<>();
+        SmsManagerEjb m = countingManager(created, new ArrayList<>());
+        SmsFacade inner = m.smsFacade;
+        m.smsFacade = new SmsFacade() {
+            @Override
+            public List<Sms> findByJpql(String jpql, Map<String, Object> params, TemporalType tt) {
+                parameters.add(params);
+                return new ArrayList<>();
+            }
+
+            @Override
+            public void create(Sms entity) {
+                inner.create(entity);
+            }
+
+            @Override
+            public void edit(Sms entity) {
+            }
+        };
+        SessionInstance si = session(7L, 3);
+        si.getStaff().getPerson().setMobile("  ");
+        si.getStaff().getPerson().setPhone("0112223344");
+        m.sendReminderIfNotSentBefore(si);
+        assertEquals("0112223344", parameters.get(0).get("rn"));
+        assertEquals(1, created.size());
+        assertEquals("0112223344", created.get(0).getReceipientNumber());
+    }
 }
