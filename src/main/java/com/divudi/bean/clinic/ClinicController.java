@@ -862,14 +862,16 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellSessionCancellationBookingSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -896,14 +898,16 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -3564,14 +3568,16 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingDoctorArrivalSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -3596,17 +3602,19 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            if (bs.isCompleted()) {
                 continue;
             }
-            if (bs.isCompleted()) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingNoShowSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());

@@ -305,14 +305,16 @@ public class ClinicScheduleController implements Serializable {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(bookingController.createSmsForChannelBooking(bs.getBill(), smsTemplateForchannelBooking));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -337,14 +339,16 @@ public class ClinicScheduleController implements Serializable {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createSmsForChannelBooking(bs.getBill(), smsTemplateForchannelBookingAppointmentTImeChange));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());

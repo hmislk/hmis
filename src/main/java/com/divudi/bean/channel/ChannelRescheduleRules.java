@@ -96,7 +96,8 @@ public final class ChannelRescheduleRules {
             return null;
         }
         if (bill.getPatient() != null && bill.getPatient().getPerson() != null) {
-            return bill.getPatient().getPerson().getSmsNumber();
+            String number = bill.getPatient().getPerson().getSmsNumber();
+            return number == null || number.trim().isEmpty() ? null : number;
         }
         OnlineBooking ob = onlineBookingOf(bill);
         if (ob == null || ob.getPhoneNo() == null || ob.getPhoneNo().trim().isEmpty()) {

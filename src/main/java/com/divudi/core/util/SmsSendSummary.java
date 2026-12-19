@@ -2,12 +2,18 @@ package com.divudi.core.util;
 
 /**
  * Counts the results of a loop that sends SMS to many patients, and shows how many were
- * sent and how many failed (#27089).
+ * sent, how many failed and how many bookings had no phone number (#27089).
  */
 public class SmsSendSummary {
 
     private int sent;
     private int failed;
+    private int noPhone;
+
+    /** True for null, empty and spaces-only numbers. */
+    public static boolean isBlank(String number) {
+        return number == null || number.trim().isEmpty();
+    }
 
     /** Adds one result. A missing result counts as failed. */
     public void add(Boolean result) {
@@ -18,6 +24,11 @@ public class SmsSendSummary {
         }
     }
 
+    /** Counts a booking that needed an SMS but has no phone number. No SMS is made for it. */
+    public void addNoPhone() {
+        noPhone++;
+    }
+
     public int getSent() {
         return sent;
     }
@@ -26,24 +37,46 @@ public class SmsSendSummary {
         return failed;
     }
 
+    public int getNoPhone() {
+        return noPhone;
+    }
+
     /** The text for the page. The label names the group, for example "SMS to all Patients". */
     public String getMessage(String label) {
         if (sent == 0 && failed == 0) {
-            return label + ": no SMS was sent. No booking needed an SMS, or no phone number was found.";
+            if (noPhone > 0) {
+                return label + ": no SMS was sent. " + noPhone + " with no phone number.";
+            }
+            return label + ": no SMS was sent. No booking needed an SMS.";
         }
-        if (failed == 0) {
-            return label + ": " + sent + " sent.";
+        StringBuilder sb = new StringBuilder(label).append(": ").append(sent).append(" sent");
+        if (failed > 0) {
+            sb.append(", ").append(failed).append(" failed");
         }
-        return label + ": " + sent + " sent, " + failed + " failed.";
+        if (noPhone > 0) {
+            sb.append(", ").append(noPhone).append(" with no phone number");
+        }
+        return sb.append('.').toString();
     }
 
-    /** Shows the text on the page: as an error when no SMS was sent or any SMS failed. */
+    /** True when the page shows the text as an error: an SMS failed, or none was sent. */
+    public boolean isError() {
+        return failed > 0 || sent == 0;
+    }
+
+    /** True when the page shows the text as a warning: all SMS were sent, but some bookings had no number. */
+    public boolean isWarning() {
+        return !isError() && noPhone > 0;
+    }
+
     public void report(String label) {
         String message = getMessage(label);
-        if (failed == 0 && sent > 0) {
-            JsfUtil.addSuccessMessage(message);
-        } else {
+        if (isError()) {
             JsfUtil.addErrorMessage(message);
+        } else if (isWarning()) {
+            JsfUtil.addWarningMessage(message);
+        } else {
+            JsfUtil.addSuccessMessage(message);
         }
     }
 }
