@@ -31,6 +31,7 @@ import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SessionNumberGeneratorFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.SmsSendSummary;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.MessageType;
@@ -354,6 +355,7 @@ public class ChannelScheduleController implements Serializable {
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -373,9 +375,10 @@ public class ChannelScheduleController implements Serializable {
             e.setSmsType(MessageType.ChannelDoctorArrival);
             smsFacade.create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void sendSmsOnChannelAppointmentTimeChange() {
@@ -384,6 +387,7 @@ public class ChannelScheduleController implements Serializable {
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -403,9 +407,10 @@ public class ChannelScheduleController implements Serializable {
             e.setSmsType(MessageType.ChannelDoctorArrival);
             smsFacade.create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public String createSmsForChannelBooking(Bill b, String template) {
