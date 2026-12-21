@@ -25,6 +25,7 @@ import com.divudi.core.light.common.PharmacySnapshotBillLight;
 import com.divudi.core.monitoring.StockVerificationMetrics;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
@@ -90,6 +91,8 @@ public class PharmacyStockTakeController implements Serializable {
     ConfigOptionApplicationController configOptionApplicationController;
 
     @EJB
+    private com.divudi.service.BillService billService;
+    @EJB
     private StockFacade stockFacade;
     @EJB
     private com.divudi.core.facade.ItemFacade itemFacade;
@@ -99,6 +102,8 @@ public class PharmacyStockTakeController implements Serializable {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
@@ -2050,8 +2055,8 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     /**
-     * Value for the exportValue attribute of a Batch column. A non-String value
-     * makes the PrimeFaces xlsx exporter write a text cell, so a batch number
+     * Value for the exportValue attribute of a Batch or item Code column. A non-String value
+     * makes the PrimeFaces xlsx exporter write a text cell, so a number-like value
      * keeps its leading zeros and is not shown in scientific format.
      */
     public Object asExcelText(String text) {
@@ -4322,6 +4327,15 @@ public class PharmacyStockTakeController implements Serializable {
                 boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
                 if (ok) {
                     appliedLines++;
+                    // Signed like the stock movement (#26965); saved only after the stock moved,
+                    // so a line whose reset failed has no finance details for the F15 reports.
+                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                    // create() the new finance details row, then edit() the line to write the link;
+                    // a merge alone would insert a second row when the bill is saved later.
+                    billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
+                    billItemFacade.edit(abi);
                 } else {
                     LOGGER.log(Level.SEVERE, "[StockTake] resetStock returned false - quantity NOT applied. refItemId={0}, stockId={1}, target={2}",
                             new Object[]{bi.getId(), stock.getId(), targetQty});
@@ -4333,10 +4347,20 @@ public class PharmacyStockTakeController implements Serializable {
                         new Object[]{bi.getId(), bi.getItem() != null ? bi.getItem().getName() : "null"});
             }
         }
+        // The stock moved above, so the adjustment bill carries the signed stock values and
+        // quantity for the F15 reports (#26965). Only lines with a stock row moved stock.
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
         physicalCountBill.setApproveUser(sessionController.getLoggedUser());
         physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // Save the adjustment header with its finance totals before marking the count approved, so a stop between the two saves leaves the count unapproved (#26965).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(physicalCountBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
                 new Object[]{physicalCountBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
         this.printPreview = true;

@@ -157,6 +157,8 @@ import org.apache.poi.ss.util.CellRangeAddress;
 public class PharmacyReportController implements Serializable {
 
     @EJB
+    private com.divudi.service.pharmacy.PharmacyBfdBackfillService pharmacyBfdBackfillService;
+    @EJB
     BillItemFacade billItemFacade;
     @EJB
     BillFacade billFacade;
@@ -2069,7 +2071,9 @@ public class PharmacyReportController implements Serializable {
             StringBuilder jpql = new StringBuilder(
                     "SELECT new com.divudi.core.data.StockCorrectionRow("
                     + "    bi.item.name, "
-                    + "    bi.billItemFinanceDetails.quantity, "
+                    + "    bifd.quantity, "
+                    + "    bi.qty, "
+                    + "    bi.netValue, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.purcahseRate, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.costRate, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.retailsaleRate, "
@@ -2077,6 +2081,7 @@ public class PharmacyReportController implements Serializable {
                     + "    bi.pharmaceuticalBillItem.afterAdjustmentValue"
                     + ") "
                     + "FROM BillItem bi "
+                    + "LEFT JOIN bi.billItemFinanceDetails bifd "
                     + "WHERE bi.retired = false "
                     + "AND bi.createdAt BETWEEN :fd AND :td "
                     + "AND bi.bill.billTypeAtomic IN :doctype "
@@ -2101,11 +2106,12 @@ public class PharmacyReportController implements Serializable {
             negativeVarianceMap = new HashMap<>();
 
             for (StockCorrectionRow row : stockCorrectionRows) {
-                // Use precise calculation for old/new value
-                BigDecimal preciseOldValue = calculatePreciseValue(row.getBeforeAdjustment(), row.getQuantity().doubleValue());
-                row.setPreciseOldValue(preciseOldValue);
-                BigDecimal preciseNewValue = calculatePreciseValue(row.getAfterAdjustment(), row.getQuantity().doubleValue());
-                row.setPreciseNewValue(preciseNewValue);
+                row.applySemantics(pharmacyBfdBackfillService.resolveRateSemantics(
+                        row.getBeforeAdjustment(), row.getAfterAdjustment(),
+                        row.getLineQty(), row.getRecordedChange()));
+                if (!row.isValuesDetermined()) {
+                    continue;
+                }
 
                 // Calculate variance
                 Double beforeValue = row.getBeforeAdjustment();

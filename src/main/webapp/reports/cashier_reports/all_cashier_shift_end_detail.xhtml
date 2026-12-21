@@ -1,0 +1,649 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+        <ui:composition template="./../index.xhtml">
+            <ui:define name="subcontent">
+                <h:panelGroup layout="block" rendered="#{not allCashierShiftEndDetailController.canView}" styleClass="m-2">
+                    <p:outputLabel value="You do not have the privilege to open this report." styleClass="text-danger"/>
+                </h:panelGroup>
+
+                <h:form id="frmAllCashierShifts" rendered="#{allCashierShiftEndDetailController.canView}">
+                    <p:panel>
+                        <f:facet name="header">
+                            <i class="fa fa-money-bill-wave mt-2"/>
+                            <p:outputLabel value="All Cashier Shift End Detail" class="mx-2 mt-2"/>
+                        </f:facet>
+
+                        <!-- Filters -->
+                        <div class="row g-3 align-items-end mb-3">
+                            <div class="col-md-3">
+                                <p:outputLabel for="fromDate" class="d-block mb-1">
+                                    <i class="fa fa-calendar me-1"/> From
+                                </p:outputLabel>
+                                <p:calendar id="fromDate" class="w-100" inputStyleClass="w-100"
+                                            value="#{allCashierShiftEndDetailController.fromDate}"
+                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                            </div>
+                            <div class="col-md-3">
+                                <p:outputLabel for="toDate" class="d-block mb-1">
+                                    <i class="fa fa-calendar me-1"/> To
+                                </p:outputLabel>
+                                <p:calendar id="toDate" class="w-100" inputStyleClass="w-100"
+                                            value="#{allCashierShiftEndDetailController.toDate}"
+                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                            </div>
+                            <div class="col-md-3">
+                                <p:outputLabel for="cmbUser" class="d-block mb-1">
+                                    <i class="fas fa-user me-1"/> User
+                                </p:outputLabel>
+                                <p:autoComplete id="cmbUser" class="w-100" inputStyleClass="w-100"
+                                                placeholder="All Users"
+                                                forceSelection="true"
+                                                completeMethod="#{webUserController.completeUser}"
+                                                var="w" itemLabel="#{w.webUserPerson.name}" itemValue="#{w}"
+                                                value="#{allCashierShiftEndDetailController.webUser}"/>
+                            </div>
+                            <div class="col-md-3">
+                                <p:commandButton id="btnProcess" value="Process" icon="fa-solid fa-cogs"
+                                                 class="ui-button-warning"
+                                                 title="List the shifts in this date range"
+                                                 ajax="false"
+                                                 action="#{allCashierShiftEndDetailController.listShifts()}"/>
+                            </div>
+                        </div>
+
+                        <!-- Screen 1: shift list -->
+                        <p:dataTable id="tblShifts"
+                                     rendered="#{allCashierShiftEndDetailController.shiftStartBill eq null}"
+                                     value="#{allCashierShiftEndDetailController.shiftStartBills}" var="ssb"
+                                     rowKey="#{ssb.id}" styleClass="p-datatable-sm"
+                                     emptyMessage="Click Process to list the shifts.">
+                            <p:column headerText="Date" width="12%">
+                                <h:outputText value="#{ssb.createdAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" timeZone="Asia/Colombo"/>
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Start Time" width="12%">
+                                <h:outputText value="#{ssb.createdAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" timeZone="Asia/Colombo"/>
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="End Time" width="12%">
+                                <h:outputText value="Not Yet" rendered="#{ssb.referenceBill eq null}"/>
+                                <h:outputText value="#{ssb.referenceBill.createdAt}" rendered="#{ssb.referenceBill ne null}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" timeZone="Asia/Colombo"/>
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Cashier" style="text-align: center; font-weight: bold"
+                                      filterBy="#{ssb.creater.webUserPerson.nameWithTitle}" filterMatchMode="contains">
+                                <h:outputText value="#{ssb.creater.webUserPerson.nameWithTitle}"/>
+                            </p:column>
+                            <p:column headerText="Status" style="text-align: center" width="22%">
+                                <h:outputText value="NOT Ended" styleClass="text-danger" rendered="#{ssb.referenceBill eq null}"/>
+                                <h:panelGroup rendered="#{ssb.referenceBill ne null}" styleClass="text-success">
+                                    <h:outputText value="Ended at "/>
+                                    <h:outputText value="#{ssb.referenceBill.createdAt}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                    </h:outputText>
+                                </h:panelGroup>
+                            </p:column>
+                            <p:column headerText="Action" width="12%" style="text-align: center">
+                                <p:commandButton value="View" icon="fa fa-eye" ajax="false"
+                                                 class="ui-button-primary"
+                                                 title="Open the bills of this shift"
+                                                 action="#{allCashierShiftEndDetailController.viewShift(ssb)}"/>
+                            </p:column>
+                        </p:dataTable>
+
+                        <!-- Screen 2: one shift -->
+                        <h:panelGroup rendered="#{allCashierShiftEndDetailController.shiftStartBill ne null}">
+                            <p:panel>
+                                <div class="row g-3 align-items-end mb-3">
+                                    <div class="col-md-6">
+                                        <p:commandButton id="btnBack" value="Back to Shifts" icon="fa fa-arrow-left"
+                                                         ajax="false"
+                                                         class="ui-button-secondary"
+                                                         title="Go back to the shift list"
+                                                         action="#{allCashierShiftEndDetailController.navigateBackToShifts()}"/>
+                                    </div>
+                                    <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+                                        <p:commandButton id="btnRefresh" value="Refresh" icon="fa fa-sync"
+                                                         ajax="false"
+                                                         class="ui-button-warning"
+                                                         rendered="#{not allCashierShiftEndDetailController.shiftEnded}"
+                                                         title="Read the bills of this open shift again"
+                                                         action="#{allCashierShiftEndDetailController.processShift()}"/>
+                                        <p:commandButton id="btnExportExcel" value="Export to Excel" icon="fas fa-file-excel"
+                                                         ajax="false"
+                                                         class="ui-button-success"
+                                                         rendered="#{not allCashierShiftEndDetailController.loadFailed}"
+                                                         title="Download this report as an Excel workbook">
+                                            <p:fileDownload value="#{allCashierShiftEndDetailController.excelFile}"/>
+                                        </p:commandButton>
+                                        <p:commandButton id="btnPdf" value="Export to PDF" icon="fas fa-file-pdf"
+                                                         ajax="false"
+                                                         class="ui-button-danger"
+                                                         rendered="#{not allCashierShiftEndDetailController.loadFailed}"
+                                                         title="Download this report as a PDF file">
+                                            <p:fileDownload value="#{allCashierShiftEndDetailController.pdfFile}"/>
+                                        </p:commandButton>
+                                        <p:commandButton id="btnPrint" value="Print" icon="fas fa-print" type="button"
+                                                         class="ui-button-info"
+                                                         rendered="#{not allCashierShiftEndDetailController.loadFailed}"
+                                                         title="Print this report">
+                                            <p:printer target="reportPrint"/>
+                                        </p:commandButton>
+                                    </div>
+                                </div>
+
+                                <style>
+                                    .shift-detail-print .shift-collection-summary td {
+                                        border: 2px solid #ccc;
+                                        padding: 6px;
+                                    }
+                                    .shift-detail-print .shift-collection-summary tr.highlight td {
+                                        background-color: #f2f2f2;
+                                    }
+                                    @media print {
+                                        @page {
+                                            size: A4 portrait;
+                                            margin: 10mm 8mm 12mm 8mm;
+                                            @bottom-right {
+                                                content: "Page " counter(page) " of " counter(pages);
+                                                font-family: Arial, sans-serif;
+                                                font-size: 8pt;
+                                            }
+                                        }
+
+                                        body {
+                                            margin: 0 !important;
+                                            -webkit-print-color-adjust: exact;
+                                            print-color-adjust: exact;
+                                        }
+
+                                        .shift-detail-print {
+                                            width: 100% !important;
+                                            font-family: Arial, sans-serif;
+                                            font-size: 9pt;
+                                            color: #000;
+                                        }
+
+                                        .shift-detail-print .report-title {
+                                            font-size: 12pt !important;
+                                        }
+
+                                        .shift-detail-print hr {
+                                            margin: 4px 0;
+                                            border-top: 1px solid #000;
+                                        }
+
+                                        /* A4 width is below the Bootstrap md breakpoint: keep the shift details in columns */
+                                        .shift-detail-print .report-meta {
+                                            display: flex !important;
+                                            flex-wrap: wrap;
+                                            margin: 0 0 6px 0 !important;
+                                        }
+
+                                        .shift-detail-print .report-meta > div {
+                                            flex: 0 0 33.33% !important;
+                                            max-width: 33.33% !important;
+                                            padding: 1px 4px !important;
+                                            font-size: 8.5pt;
+                                        }
+
+                                        .shift-detail-print .ui-datatable {
+                                            margin-bottom: 8px !important;
+                                        }
+
+                                        .shift-detail-print .ui-datatable-tablewrapper {
+                                            overflow: visible !important;
+                                        }
+
+                                        .shift-detail-print .ui-datatable table {
+                                            /* Slightly under 100% so the collapsed outer border is not clipped at the page edge */
+                                            width: calc(100% - 2px) !important;
+                                            table-layout: auto !important;
+                                            border-collapse: collapse !important;
+                                            font-size: 8pt !important;
+                                        }
+
+                                        .shift-detail-print .ui-datatable-header {
+                                            width: calc(100% - 2px) !important;
+                                            box-sizing: border-box;
+                                            padding: 3px 4px !important;
+                                            font-size: 9pt !important;
+                                            text-align: left !important;
+                                            background: #e9ecef !important;
+                                            border: 1px solid #000 !important;
+                                            border-bottom: none !important;
+                                        }
+
+                                        .shift-detail-print .ui-datatable thead th,
+                                        .shift-detail-print .ui-datatable tbody td,
+                                        .shift-detail-print .ui-datatable tfoot td {
+                                            padding: 2px 3px !important;
+                                            border: 1px solid #000 !important;
+                                            min-width: 0 !important;
+                                            white-space: normal !important;
+                                            word-break: break-word;
+                                            line-height: 1.2;
+                                        }
+
+                                        .shift-detail-print .ui-datatable thead th {
+                                            background: #f2f2f2 !important;
+                                            font-weight: bold;
+                                        }
+
+                                        /* Theme header cells drop the right edge; draw it so the last column closes */
+                                        .shift-detail-print .ui-datatable .ui-datatable-tablewrapper > table > thead > tr > th,
+                                        .shift-detail-print .ui-datatable .ui-datatable-tablewrapper > table > thead > tr > th:last-child,
+                                        .shift-detail-print .ui-datatable .ui-datatable-tablewrapper > table > tbody > tr > td:last-child,
+                                        .shift-detail-print .ui-datatable .ui-datatable-tablewrapper > table > tfoot > tr > td:last-child {
+                                            border-right: 1px solid #000 !important;
+                                        }
+
+                                        .shift-detail-print .ui-datatable tfoot td {
+                                            font-weight: bold;
+                                        }
+
+                                        /* Repeat column headers on every page and never split a row */
+                                        .shift-detail-print .ui-datatable thead {
+                                            display: table-header-group;
+                                        }
+
+                                        .shift-detail-print .ui-datatable tfoot {
+                                            display: table-row-group;
+                                        }
+
+                                        .shift-detail-print .ui-datatable tr {
+                                            page-break-inside: avoid;
+                                            break-inside: avoid;
+                                        }
+
+                                        .shift-detail-print .shift-collection-summary {
+                                            font-size: 9pt !important;
+                                            page-break-inside: avoid;
+                                            break-inside: avoid;
+                                        }
+
+                                        .shift-detail-print .shift-collection-summary td {
+                                            border: 1px solid #000 !important;
+                                            padding: 3px 6px !important;
+                                        }
+
+                                        .shift-detail-print .signature-block {
+                                            display: flex !important;
+                                            margin-top: 40px !important;
+                                            page-break-inside: avoid;
+                                            break-inside: avoid;
+                                        }
+
+                                        .shift-detail-print .signature-block > div {
+                                            flex: 0 0 33.33% !important;
+                                            max-width: 33.33% !important;
+                                            padding: 0 10px !important;
+                                            font-size: 8.5pt;
+                                        }
+                                    }
+                                </style>
+
+                                <h:panelGroup id="reportPrint" layout="block" styleClass="shift-detail-print">
+                                    <!-- Report header -->
+                                    <div class="text-center" style="font-weight: bold">
+                                        <h:outputText value="#{allCashierShiftEndDetailController.shiftStartBill.department.institution.name}"
+                                                      styleClass="report-title" style="font-size: 1.1rem;"/>
+                                        <br/>
+                                        <h:outputText value="All Cashier Shift End Detail"/>
+                                        <br/>
+                                        <h:outputText value="PROVISIONAL - SHIFT NOT ENDED" styleClass="text-danger"
+                                                      rendered="#{not allCashierShiftEndDetailController.shiftEnded}"/>
+                                        <h:outputText value="FINAL"
+                                                      rendered="#{allCashierShiftEndDetailController.shiftEnded}"/>
+                                    </div>
+                                    <hr/>
+                                    <div class="row mb-2 report-meta" style="font-weight: bold">
+                                        <div class="col-md-4">
+                                            <h:outputText value="Cashier : #{allCashierShiftEndDetailController.cashierName}"/>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <h:outputText value="Shift Start : "/>
+                                            <h:outputText value="#{allCashierShiftEndDetailController.shiftStartBill.createdAt}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                            </h:outputText>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <h:outputText value="Shift End : "/>
+                                            <h:outputText value="#{allCashierShiftEndDetailController.shiftEndBill.createdAt}"
+                                                          rendered="#{allCashierShiftEndDetailController.shiftEnded}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                            </h:outputText>
+                                            <h:outputText value="Not Ended" rendered="#{not allCashierShiftEndDetailController.shiftEnded}"/>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <h:outputText value="Start Bill : #{allCashierShiftEndDetailController.shiftStartBillNo}"/>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <h:outputText value="Processed By : #{sessionController.loggedUser.webUserPerson.nameWithTitle}"/>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <h:outputText value="Processed At : "/>
+                                            <h:outputText value="#{allCashierShiftEndDetailController.generatedAt}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                            </h:outputText>
+                                        </div>
+                                    </div>
+
+                                    <!-- Failed load: show no figures -->
+                                    <h:panelGroup layout="block" class="text-danger my-3"
+                                                  rendered="#{allCashierShiftEndDetailController.loadFailed}">
+                                        <h:outputText value="Could not load the shift. Click Back to Shifts and open the shift again."/>
+                                    </h:panelGroup>
+
+                                    <!-- Empty shift -->
+                                    <h:panelGroup layout="block" class="text-muted my-3"
+                                                  rendered="#{allCashierShiftEndDetailController.noBills}">
+                                        <h:outputText value="No bills in this shift."/>
+                                    </h:panelGroup>
+
+                                    <h:panelGroup layout="block" rendered="#{not allCashierShiftEndDetailController.loadFailed}">
+
+                                        <!-- One table for each department that has bills in the shift. No paginator: every row must be visible for reconciliation. -->
+                                        <ui:repeat value="#{allCashierShiftEndDetailController.sections}" var="section">
+                                            <p:dataTable value="#{section.rows}" var="row" rowIndexVar="n"
+                                                         styleClass="mb-3 p-datatable-sm"
+                                                         rowKey="#{row.billId}">
+                                                <f:facet name="header">
+                                                    <h:outputText value="#{section.title}"/>
+                                                    <h:outputText value=" (#{section.rows.size()} bills)" class="ml-2"/>
+                                                </f:facet>
+
+                                                <p:column headerText="Serial" style="text-align: center; width: 3rem;">
+                                                    <h:outputText value="#{n+1}"/>
+                                                </p:column>
+
+                                                <p:column headerText="Bill No" style="text-align: center; white-space: nowrap; min-width: 11em;">
+                                                    <h:outputText value="#{row.billNo}"/>
+                                                </p:column>
+
+                                                <p:column headerText="Created" style="text-align: center;">
+                                                    <h:outputText value="#{row.createdAt}">
+                                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                                    </h:outputText>
+                                                </p:column>
+
+                                                <p:column headerText="Type">
+                                                    <h:outputText value="#{row.typeLabel}" styleClass="#{row.reversal ? 'text-danger' : ''}"/>
+                                                </p:column>
+
+                                                <p:column headerText="#{section.nameHeader}">
+                                                    <h:outputText value="#{row.patientDisplay}"/>
+                                                    <f:facet name="footer">
+                                                        <h:outputText value="Total"/>
+                                                    </f:facet>
+                                                </p:column>
+
+                                                <p:column headerText="Cash" style="text-align: right;">
+                                                    <h:outputText value="#{row.cash}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                    <f:facet name="footer">
+                                                        <h:outputText value="#{section.totals.cash}">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                    </f:facet>
+                                                </p:column>
+
+                                                <p:column headerText="Card (Credit/Debit)" style="text-align: right;">
+                                                    <h:outputText value="#{row.card}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                    <f:facet name="footer">
+                                                        <h:outputText value="#{section.totals.card}">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                    </f:facet>
+                                                </p:column>
+
+                                                <p:column headerText="Others" style="text-align: right;">
+                                                    <h:outputText value="#{row.others}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                    <f:facet name="footer">
+                                                        <h:outputText value="#{section.totals.others}">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                    </f:facet>
+                                                </p:column>
+
+                                                <p:column headerText="Total" style="text-align: right; font-weight: bold;">
+                                                    <h:outputText value="#{row.total}" styleClass="#{row.total lt 0 ? 'text-danger' : ''}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                    <f:facet name="footer">
+                                                        <h:outputText value="#{section.totals.total}">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                    </f:facet>
+                                                </p:column>
+                                            </p:dataTable>
+                                        </ui:repeat>
+
+                                        <!-- Doctor voucher payments: payments are money out (negative), cancellations are positive -->
+                                        <p:dataTable value="#{allCashierShiftEndDetailController.doctorSection.rows}" var="dp" rowIndexVar="n"
+                                                     styleClass="mb-3 p-datatable-sm"
+                                                     rowKey="#{dp.billId}"
+                                                     rendered="#{allCashierShiftEndDetailController.doctorSection ne null}">
+                                            <f:facet name="header">
+                                                <h:outputText value="Doctor Voucher Payments"/>
+                                                <h:outputText value=" (#{allCashierShiftEndDetailController.doctorSection.rows.size()} vouchers)" class="ml-2"/>
+                                            </f:facet>
+
+                                            <p:column headerText="Serial" style="text-align: center; width: 3rem;">
+                                                <h:outputText value="#{n+1}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Voucher No" style="text-align: center; white-space: nowrap; min-width: 11em;">
+                                                <h:outputText value="#{dp.billNo}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Paid At" style="text-align: center;">
+                                                <h:outputText value="#{dp.createdAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" timeZone="Asia/Colombo"/>
+                                                </h:outputText>
+                                            </p:column>
+
+                                            <p:column headerText="Type">
+                                                <h:outputText value="#{dp.typeLabel}" styleClass="#{dp.total gt 0 ? 'text-danger' : ''}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Doctor">
+                                                <h:outputText value="#{dp.doctorName}"/>
+                                            </p:column>
+
+                                            <p:column headerText="From" style="text-align: center;">
+                                                <h:outputText value="#{dp.from}"/>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="Total"/>
+                                                </f:facet>
+                                            </p:column>
+
+                                            <p:column headerText="Cash" style="text-align: right;">
+                                                <h:outputText value="#{dp.cash}">
+                                                    <f:convertNumber pattern="#,##0.00"/>
+                                                </h:outputText>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="#{allCashierShiftEndDetailController.doctorSection.totals.cash}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </f:facet>
+                                            </p:column>
+
+                                            <p:column headerText="Card (Credit/Debit)" style="text-align: right;">
+                                                <h:outputText value="#{dp.card}">
+                                                    <f:convertNumber pattern="#,##0.00"/>
+                                                </h:outputText>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="#{allCashierShiftEndDetailController.doctorSection.totals.card}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </f:facet>
+                                            </p:column>
+
+                                            <p:column headerText="Others" style="text-align: right;">
+                                                <h:outputText value="#{dp.others}">
+                                                    <f:convertNumber pattern="#,##0.00"/>
+                                                </h:outputText>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="#{allCashierShiftEndDetailController.doctorSection.totals.others}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </f:facet>
+                                            </p:column>
+
+                                            <p:column headerText="Total" style="text-align: right; font-weight: bold;">
+                                                <h:outputText value="#{dp.total}">
+                                                    <f:convertNumber pattern="#,##0.00"/>
+                                                </h:outputText>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="#{allCashierShiftEndDetailController.doctorSection.totals.total}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </f:facet>
+                                            </p:column>
+                                        </p:dataTable>
+
+                                        <!-- Summary by department -->
+                                        <p:dataTable value="#{allCashierShiftEndDetailController.summaryLines}" var="sl" rowIndexVar="n"
+                                                     styleClass="mb-3 p-datatable-sm"
+                                                     rowKey="#{sl.label}"
+                                                     rendered="#{not allCashierShiftEndDetailController.noBills}">
+                                            <f:facet name="header">
+                                                <h:outputText value="Summary by Department"/>
+                                            </f:facet>
+
+                                            <p:column headerText="Serial" style="text-align: center; width: 3rem;">
+                                                <h:outputText value="#{n+1}"/>
+                                            </p:column>
+                                            <p:column headerText="Department">
+                                                <h:outputText value="#{sl.label}"/>
+                                            </p:column>
+                                            <p:column headerText="Bills" style="text-align: right;">
+                                                <h:outputText value="#{sl.billCount}"/>
+                                            </p:column>
+                                            <p:column headerText="Cash" style="text-align: right;">
+                                                <h:outputText value="#{sl.cash}"><f:convertNumber pattern="#,##0.00"/></h:outputText>
+                                            </p:column>
+                                            <p:column headerText="Card (Credit/Debit)" style="text-align: right;">
+                                                <h:outputText value="#{sl.card}"><f:convertNumber pattern="#,##0.00"/></h:outputText>
+                                            </p:column>
+                                            <p:column headerText="Others" style="text-align: right;">
+                                                <h:outputText value="#{sl.others}"><f:convertNumber pattern="#,##0.00"/></h:outputText>
+                                            </p:column>
+                                            <p:column headerText="Total" style="text-align: right; font-weight: bold;">
+                                                <h:outputText value="#{sl.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText>
+                                            </p:column>
+
+                                            <p:columnGroup type="footer">
+                                                <p:row>
+                                                    <p:column colspan="2" style="text-align: left;" footerText="Total Income"/>
+                                                    <p:column style="text-align: right;" footerText="#{allCashierShiftEndDetailController.totalIncome.billCount}"/>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalIncome.cash}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalIncome.card}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalIncome.others}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalIncome.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                </p:row>
+                                                <p:row>
+                                                    <p:column colspan="2" style="text-align: left;" footerText="Doctor Voucher Payments"/>
+                                                    <p:column style="text-align: right;" footerText="#{allCashierShiftEndDetailController.totalDoctorPayments.billCount}"/>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalDoctorPayments.cash}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalDoctorPayments.card}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalDoctorPayments.others}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.totalDoctorPayments.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                </p:row>
+                                                <p:row>
+                                                    <p:column colspan="3" style="text-align: left;" footerText="Net Total"/>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.netTotal.cash}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.netTotal.card}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.netTotal.others}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                    <p:column style="text-align: right;">
+                                                        <f:facet name="footer"><h:outputText value="#{allCashierShiftEndDetailController.netTotal.total}"><f:convertNumber pattern="#,##0.00"/></h:outputText></f:facet>
+                                                    </p:column>
+                                                </p:row>
+                                            </p:columnGroup>
+                                        </p:dataTable>
+
+                                        <!-- Shift end collection summary -->
+                                        <table class="shift-collection-summary" style="width: 100%; border-collapse: collapse; font-weight: bold; font-size: 14px; text-align: left;">
+                                            <ui:repeat value="#{allCashierShiftEndDetailController.collectionLines}" var="c">
+                                                <tr class="#{c.highlight ? 'highlight' : ''}">
+                                                    <td>
+                                                        <h:outputText value="#{c.label}"/>
+                                                    </td>
+                                                    <td style="text-align: right;">
+                                                        <h:outputText value="#{c.value}" rendered="#{not c.count}">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                        <h:outputText value="#{c.value}" rendered="#{c.count}">
+                                                            <f:convertNumber pattern="#,##0"/>
+                                                        </h:outputText>
+                                                    </td>
+                                                </tr>
+                                            </ui:repeat>
+                                        </table>
+
+                                        <!-- Signature block -->
+                                        <div class="row signature-block" style="margin-top: 60px;">
+                                            <div class="col-4 text-center">
+                                                <div style="border-top: 1px solid #000; padding-top: 4px;">
+                                                    <h:outputText value="Cashier Signature"/>
+                                                </div>
+                                            </div>
+                                            <div class="col-4 text-center">
+                                                <div style="border-top: 1px solid #000; padding-top: 4px;">
+                                                    <h:outputText value="Checked By (Name &amp; Signature)"/>
+                                                </div>
+                                            </div>
+                                            <div class="col-4 text-center">
+                                                <div style="border-top: 1px solid #000; padding-top: 4px;">
+                                                    <h:outputText value="Date / Time"/>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </h:panelGroup>
+                                </h:panelGroup>
+                            </p:panel>
+                        </h:panelGroup>
+                    </p:panel>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

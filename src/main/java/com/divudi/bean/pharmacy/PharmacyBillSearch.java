@@ -46,6 +46,7 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillFeePaymentFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -132,6 +133,8 @@ public class PharmacyBillSearch implements Serializable {
     private BillComponentFacade billCommponentFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
 
@@ -953,14 +956,90 @@ public class PharmacyBillSearch implements Serializable {
      * Used both to render the "Cancel Request" button disabled and, here, to actually
      * block the action server-side - the disabled attribute alone is not a real guard.
      */
-    public boolean isTransferRequestCancellable() {
+    /**
+     * Resolves the counterpart bill of an approved pharmacy transfer request pair:
+     * for {@code PHARMACY_TRANSFER_REQUEST_PRE} returns its approved
+     * {@code PHARMACY_TRANSFER_REQUEST} copy; for {@code PHARMACY_TRANSFER_REQUEST}
+     * returns the original {@code PHARMACY_TRANSFER_REQUEST_PRE} copy (#26726).
+     */
+    static Bill findPairedTransferRequestBill(Bill bill) {
         if (bill == null) {
+            return null;
+        }
+        Bill candidate = null;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            candidate = bill.getForwardReferenceBill() != null
+                    ? bill.getForwardReferenceBill() : bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+                candidate = null;
+            }
+        } else if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+            candidate = bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+                candidate = null;
+            }
+        } else if (bill.getForwardReferenceBill() != null) {
+            Bill fwd = bill.getForwardReferenceBill();
+            if (!(fwd instanceof CancelledBill)) {
+                candidate = fwd;
+            }
+        }
+        if (candidate == null || candidate == bill) {
+            return null;
+        }
+        if (bill.getId() != null && bill.getId().equals(candidate.getId())) {
+            return null;
+        }
+        return candidate;
+    }
+
+    /**
+     * True when the transfer request or its paired pre/approved copy is cancelled or retired (#26726).
+     */
+    static boolean isTransferRequestCancelled(Bill bill) {
+        if (bill == null || bill.isCancelled() || bill.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(bill);
+        return paired != null && (paired.isCancelled() || paired.isRetired());
+    }
+
+    /**
+     * Cache-bypassed cancellation check shared by issue controllers (#26726). Reads fresh database
+     * state for both the passed request bill and its paired copy before opening or completing an issue.
+     */
+    static boolean isTransferRequestCancelledFresh(BillFacade facade, Bill bill) {
+        if (bill == null) {
+            return true;
+        }
+        if (facade == null || bill.getId() == null) {
+            return isTransferRequestCancelled(bill);
+        }
+        Bill fresh = facade.findWithoutCache(bill.getId());
+        if (fresh == null || fresh.isCancelled() || fresh.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(fresh);
+        if (paired == null) {
             return false;
         }
-        if (bill.isCancelled()) {
+        if (paired.getId() != null) {
+            Bill freshPaired = facade.findWithoutCache(paired.getId());
+            return freshPaired == null || freshPaired.isCancelled() || freshPaired.isRetired();
+        }
+        return paired.isCancelled() || paired.isRetired();
+    }
+
+    public boolean isTransferRequestCancellable() {
+        if (bill == null || isTransferRequestCancelled(bill)) {
             return false;
         }
-        Bill approvedBill = bill.getForwardReferenceBill() != null ? bill.getForwardReferenceBill() : bill;
+        Bill paired = findPairedTransferRequestBill(bill);
+        Bill approvedBill = (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE && paired != null)
+                ? paired
+                : (bill.getForwardReferenceBill() != null ? bill.getForwardReferenceBill() : bill);
         for (Bill downstream : approvedBill.getForwardReferenceBills()) {
             if (downstream != null
                     && downstream.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_ISSUE
@@ -1003,7 +1082,14 @@ public class PharmacyBillSearch implements Serializable {
             return "";
         }
         bill = freshBill;
-        if (bill.isCancelled()) {
+        Bill paired = findPairedTransferRequestBill(bill);
+        if (paired != null && paired.getId() != null) {
+            Bill freshPaired = billFacade.findWithoutCache(paired.getId());
+            if (freshPaired != null) {
+                paired = freshPaired;
+            }
+        }
+        if (bill.isCancelled() || (paired != null && paired.isCancelled())) {
             JsfUtil.addErrorMessage("This transfer request has already been cancelled.");
             return "";
         }
@@ -1049,11 +1135,21 @@ public class PharmacyBillSearch implements Serializable {
         bill.setCancelled(true);
         bill.setCancelledBill(cb);
         billFacade.edit(bill);
+        // Mark the paired approved/pre bill cancelled too so the issuing department sees
+        // Cancelled and cannot issue against it (#26726).
+        if (paired != null && !paired.isCancelled()) {
+            paired.setCancelled(true);
+            paired.setCancelledBill(cb);
+            billFacade.edit(paired);
+        }
         // Session-scoped: clear so this comment is not reused for the next cancellation.
         comment = null;
         JsfUtil.addSuccessMessage("Transfer Request Cancelled Successfully");
         // Keep the message across the redirect below; without this it is discarded.
-        javax.faces.context.FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext != null) {
+            facesContext.getExternalContext().getFlash().setKeepMessages(true);
+        }
         return "/pharmacy/pharmacy_transfer_request_list?faces-redirect=true";
     }
 
@@ -2364,6 +2460,11 @@ public class PharmacyBillSearch implements Serializable {
 
         cb.setBilledBill(originalBill);
         cb.copy(originalBill);
+        // copy() clones the original BillFinanceDetails. When the original has a saved one,
+        // calculateCancelledRetailSaleFinancials replaces the clone, so do not save the clone (#26979).
+        if (originalBill.hasBillFinanceDetails() && originalBill.getBillFinanceDetails().getId() != null) {
+            cb.setBillFinanceDetails(null);
+        }
         cb.setReferenceBill(originalBill.getReferenceBill());
         cb.invertAndAssignValuesFromOtherBill(originalBill);
 
@@ -2429,6 +2530,27 @@ public class PharmacyBillSearch implements Serializable {
             // Set finance details on bill item (will be cascade saved when bill item is saved)
             cancelledItem.setBillItemFinanceDetails(cancelledBifd);
         }
+    }
+
+    /**
+     * Saves a new BillFinanceDetails of an already saved bill with create(), then links it
+     * again. edit() of a saved bill that holds an unsaved BillFinanceDetails saves a COPY of it
+     * and leaves the original without an id, so every later edit() of the same bill saved one
+     * more copy (#26979). Each facade call here is its own transaction, so the back reference is
+     * set only after create(); set before, the persist would cascade to the bill and save a
+     * second bill row.
+     */
+    private void saveNewFinanceDetailsFirst(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null || !savedBill.hasBillFinanceDetails()) {
+            return;
+        }
+        BillFinanceDetails newBfd = savedBill.getBillFinanceDetails();
+        if (newBfd.getId() != null) {
+            return;
+        }
+        newBfd.setBill(null);
+        getBillFinanceDetailsFacade().create(newBfd);
+        savedBill.setBillFinanceDetails(newBfd);
     }
 
     private void calculateCancelledRetailSaleFinancials(CancelledBill cancelledBill, Bill originalBill) {
@@ -3409,6 +3531,7 @@ public class PharmacyBillSearch implements Serializable {
 
             // Calculate and set BillFinanceDetails for retail sale cancellation
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
+            saveNewFinanceDetailsFirst(newlyCreatedRetailSaleCancellationBill);
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
 
             getBill().setCancelled(true);
@@ -5509,6 +5632,10 @@ public class PharmacyBillSearch implements Serializable {
         this.billBean = billBean;
     }
 
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
     public BillFacade getBillFacade() {
         return billFacade;
     }
@@ -6535,7 +6662,10 @@ public class PharmacyBillSearch implements Serializable {
             sql += " AND b.toDepartment.name LIKE :toDep";
             m.put("toDep", "%" + searchController.getSearchKeyword().getDepartment().trim() + "%");
         }
-        if (searchController.getSearchKeyword().getNetTotal() != null
+        // The search panel does not show the Net Total filter when the option hides
+        // request values, so a value left from another search is ignored.
+        if (!configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false)
+                && searchController.getSearchKeyword().getNetTotal() != null
                 && !searchController.getSearchKeyword().getNetTotal().trim().isEmpty()) {
             sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", searchController.getSearchKeyword().getNetTotal(), "Net Total", m);
         }

@@ -125,7 +125,7 @@
                             <div class="row" >
                                 <div class="col-7" >
                                     <h:panelGroup id="groupFilteredSessions" >
-                                        <p:dataTable
+                                        <p:dataTable styleClass="p-datatable-sm"
                                             id="tblSessions"
                                             widgetVar="tblSessions"
                                             value="#{bookingControllerViewScope.sessionInstancesFiltered}"
@@ -253,15 +253,15 @@
                                                         <span class="mx-4">
                                                             <div class="d-flex align-items-center">
                                                                 <span class="text-center mx-1">
-                                                                    <h:outputText value="P" style="font-weight: bolder"/><br/>
+                                                                    <h:outputText value="P" style="font-weight: bolder" title="Paid bookings"/><br/>
                                                                     <p:badge id="paidCount" value="#{s.paidPatientCount != null ? s.paidPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1"> 
-                                                                    <h:outputText style="font-weight: bolder" value="B"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="B" title="All bookings (booked)"/><br/>
                                                                     <p:badge value="#{s.bookedPatientCount != null ? s.bookedPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
-                                                                    <h:outputText style="font-weight: bolder" value="C"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="C" title="Completed bookings (consultation done)"/><br/>
                                                                     <p:badge id="completecount" value="#{s.completedPatientCount != null ? s.completedPatientCount : ' '}" severity="success" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
 
@@ -427,7 +427,7 @@
                                                 </p:row>
 
                                                 <h:panelGroup id="lstAddedItems" >
-                                                    <p:dataTable
+                                                    <p:dataTable styleClass="p-datatable-sm"
                                                         class="w-100"
                                                         value="#{bookingControllerViewScope.itemsAddedToBooking}" var="item" rendered="#{not empty bookingControllerViewScope.itemsAddedToBooking}" >
                                                         <p:column headerText="Item">
@@ -723,7 +723,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScope.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -1028,7 +1028,7 @@
 
                                                 <p:outputLabel value="Time" />
 
-                                                <p:outputLabel value="#{bookingControllerViewScope.selectedSessionInstance.originatingSession.startingTime}">
+                                                <p:outputLabel value="#{bookingControllerViewScope.selectedSessionInstance.startingTime ne null ? bookingControllerViewScope.selectedSessionInstance.startingTime : bookingControllerViewScope.selectedSessionInstance.originatingSession.startingTime}">
                                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                                 </p:outputLabel>
 
@@ -1055,7 +1055,7 @@
                                                 </h:panelGroup>
                                             </p:panelGrid>
 
-                                            <p:dataTable value="#{bookingControllerViewScope.selectedItemFeesWithouZeros}" var="i" >
+                                            <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScope.selectedItemFeesWithouZeros}" var="i" >
                                                 <p:column headerText="Name">
                                                     <h:outputLabel value="#{i.item.name}"/> 
                                                     <h:outputLabel class="mr-4" value="("/> 
@@ -1169,6 +1169,7 @@
                                                 <f:selectItem itemValue="FiveFivePaper" itemLabel="5 inch to 5 inch Paper with headings" />
                                                 <f:selectItem itemValue="FiveFIvePaperCustom2" itemLabel="5 inch to 5 inch Paper with out heading Custom 2" />
                                                 <f:selectItem itemValue="FiveFiveCustom3" itemLabel="5 inch to 5 inch Paper with out heading Custom 3" />
+                                                <f:selectItem itemValue="FiveFiveCustom5" itemLabel="5 inch to 5 inch Paper with out heading Custom 5" />
                                                 <f:selectItem itemValue="FiveFivePrintedPaper" itemLabel="5 inch to 5 inch Paper without headings" />
                                             </p:selectOneMenu>
                                         </div>
@@ -1205,6 +1206,9 @@
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFIvePaperCustom3',true) : bookingControllerViewScope.previewPaperType eq 'FiveFiveCustom3'}">
                                                 <ez:fivefivePapaerCustom3 bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFiveCustom5',false) : bookingControllerViewScope.previewPaperType eq 'FiveFiveCustom5'}">
+                                                <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{bookingControllerViewScope.previewPaperType eq null ? configOptionApplicationController.getBooleanValueByKey('Channel Booking By Dates Bill is FiveFivePrintedPaper',true) : bookingControllerViewScope.previewPaperType eq 'FiveFivePrintedPaper'}">
                                                 <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScope.printingBill}" paymentMethodData="#{bookingControllerViewScope.paymentMethodData}" payments="#{bookingControllerViewScope.payments}"/>

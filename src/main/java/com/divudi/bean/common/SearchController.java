@@ -1443,7 +1443,25 @@ public class SearchController implements Serializable {
         bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege or the privilege its page uses (Search). Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdminOr("Search")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void retireAlllistedBills() {
+        if (!requireAdmin()) {
+            return;
+        }
         for (Bill b : bills) {
             b.setRetired(true);
             b.setRetiredAt(new Date());
@@ -2850,6 +2868,40 @@ public class SearchController implements Serializable {
                 .filter(dto -> dto.getDiscountAmount() != null)
                 .mapToDouble(OpdSaleSummaryDTO::getDiscountAmount)
                 .sum();
+    }
+
+    public double getOpdSaleSummaryCashTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCashAmount);
+    }
+
+    public double getOpdSaleSummaryCardTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCardAmount);
+    }
+
+    public double getOpdSaleSummaryCreditTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCreditAmount);
+    }
+
+    public double getOpdSaleSummaryOtherTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getOtherAmount);
+    }
+
+    public double getOpdSaleSummaryPaymentGrandTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getTotalAmount);
+    }
+
+    private double sumOpdSaleSummary(java.util.function.Function<OpdSaleSummaryDTO, Double> getter) {
+        if (opdSaleSummaryDtos == null || opdSaleSummaryDtos.isEmpty()) {
+            return 0.0;
+        }
+        double total = 0.0;
+        for (OpdSaleSummaryDTO dto : opdSaleSummaryDtos) {
+            Double v = getter.apply(dto);
+            if (v != null) {
+                total += v;
+            }
+        }
+        return total;
     }
 
     public double getOpdSaleSummaryServiceChargeTotal() {
@@ -5312,7 +5364,13 @@ public class SearchController implements Serializable {
      * an implicit path (b.cancelledBill.createdAt) would be an inner join and
      * drop every request that was never cancelled.</p>
      */
-    public void createRequestTableDto() {
+    /**
+     * Builds the JPQL for {@link #createRequestTableDto()}. Checks both the
+     * approved request ({@code b}) and its paired pre-bill ({@code ref}) so
+     * approved requests whose pre-bill was cancelled also display as Cancelled
+     * (#26726).
+     */
+    static String buildTransferRequestListDtoJpql(boolean hasBillNoFilter) {
         String jpql = "select new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
                 + " b.id, "
                 + " b.deptId, "
@@ -5322,30 +5380,44 @@ public class SearchController implements Serializable {
                 + " b.completed, "
                 + " b.fullyIssued, "
                 + " b.cancelled, "
+                + " ref.cancelled, "
                 + " cb.createdAt, "
-                + " cbp.name)"
+                + " refCb.createdAt, "
+                + " coalesce(cbp.name, refCbp.name))"
                 + " from Bill b"
                 + " left join b.cancelledBill cb"
                 + " left join cb.creater cbu"
                 + " left join cbu.webUserPerson cbp"
+                + " left join b.referenceBill ref"
+                + " left join ref.cancelledBill refCb"
+                + " left join refCb.creater refCbu"
+                + " left join refCbu.webUserPerson refCbp"
                 + " where b.retired=false "
                 + " and  b.toDepartment=:toDep"
                 + " and b.billTypeAtomic = :billTypeAtomic"
                 + " and b.createdAt between :fromDate and :toDate";
+        if (hasBillNoFilter) {
+            jpql += " and ((b.deptId) like :billNo)";
+        }
+        // Open requests first, so cancelled ones never push them out of the 50-row limit.
+        // CASE keeps the order null-safe for databases where the cancelled column holds NULL.
+        jpql += " order by case when b.cancelled = true or ref.cancelled = true then 1 else 0 end, b.createdAt desc";
+        return jpql;
+    }
+
+    public void createRequestTableDto() {
+        boolean hasBillNoFilter = getSearchKeyword().getBillNo() != null
+                && !getSearchKeyword().getBillNo().trim().equals("");
+        String jpql = buildTransferRequestListDtoJpql(hasBillNoFilter);
         HashMap<String, Object> params = new HashMap<>();
         params.put("fromDate", getFromDate());
         params.put("toDate", getToDate());
         params.put("toDep", getSessionController().getDepartment());
         params.put("billTypeAtomic", BillTypeAtomic.PHARMACY_TRANSFER_REQUEST);
 
-        if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            jpql += " and ((b.deptId) like :billNo)";
+        if (hasBillNoFilter) {
             params.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
         }
-
-        // Open requests first, so cancelled ones never push them out of the 50-row limit.
-        // CASE keeps the order null-safe for databases where the cancelled column holds NULL.
-        jpql += " order by case when b.cancelled = true then 1 else 0 end, b.createdAt desc";
 
         transferRequestDtos = (List<PharmacyTransferRequestListDTO>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 50, true);
 
@@ -10672,6 +10744,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToOptimizedItemizedSaleSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/opd/analytics/itemized_sale_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -10688,6 +10762,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToCombinedItemizedServiceSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/inward/inward_itemized_service_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -18115,6 +18191,36 @@ public class SearchController implements Serializable {
         bundle = generateItemizedSalesSummary();
     }
 
+    private WebUser itemizedSalesUser;
+    private List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos;
+
+    public WebUser getItemizedSalesUser() {
+        return itemizedSalesUser;
+    }
+
+    public void setItemizedSalesUser(WebUser itemizedSalesUser) {
+        this.itemizedSalesUser = itemizedSalesUser;
+    }
+
+    public List<OpdSaleSummaryDTO> getOpdSaleSummaryUserWiseDtos() {
+        return opdSaleSummaryUserWiseDtos;
+    }
+
+    public void setOpdSaleSummaryUserWiseDtos(List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos) {
+        this.opdSaleSummaryUserWiseDtos = opdSaleSummaryUserWiseDtos;
+    }
+
+    public String navigateToItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = null;
+        opdSaleSummaryDtos = null;
+        return "/opd/analytics/itemized_sale_summary_user_wise.xhtml?faces-redirect=true";
+    }
+
+    public void createItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = billService.fetchOpdSaleSummaryUserWise(getFromDate(), getToDate(), institution, site,
+                department, category, item, itemizedSalesUser);
+    }
+
     public void createItemizedSalesSummaryDto() {
         opdSaleSummaryDtos = generateItemizedSalesSummaryDto();
     }
@@ -19132,6 +19238,41 @@ public class SearchController implements Serializable {
             collectingCentrePaymentCancelBundle.setName("Collecting Centre Payment Cancellations");
             bundle.getBundles().add(collectingCentrePaymentCancelBundle);
             collectionForTheDay += getSafeTotal(collectingCentrePaymentCancelBundle);
+
+// Generate Channel Paid Bookings, Cancellations and Refunds (#26771, #26773, #26776).
+// Same bill types as the Cashier Detailed report. All payment methods are included;
+// a Multiple Payment Methods bill has one Payment row per method, so each part
+// goes to the column of its own method.
+            List<BillTypeAtomic> channelPaidBookings = new ArrayList<>();
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT_ONLINE);
+            ReportTemplateRowBundle channelPaidBookingsBundle = generatePaymentMethodColumnsByBills(channelPaidBookings);
+            channelPaidBookingsBundle.setBundleType("ChannelBookingsWithPayment");
+            channelPaidBookingsBundle.setName("Channel Paid Bookings");
+            bundle.getBundles().add(channelPaidBookingsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingCancellations = new ArrayList<>();
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
+            ReportTemplateRowBundle channelPaidBookingCancellationsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingCancellations);
+            channelPaidBookingCancellationsBundle.setBundleType("ChannelBookingsCancellation");
+            channelPaidBookingCancellationsBundle.setName("Channel Paid Bookings Cancellations");
+            bundle.getBundles().add(channelPaidBookingCancellationsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingCancellationsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingRefunds = new ArrayList<>();
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            ReportTemplateRowBundle channelPaidBookingRefundsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingRefunds);
+            channelPaidBookingRefundsBundle.setBundleType("ChannelBookingsRefunds");
+            channelPaidBookingRefundsBundle.setName("Channel Paid Bookings Refunds");
+            bundle.getBundles().add(channelPaidBookingRefundsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingRefundsBundle);
 
 // COMMENTED OUT: Duplicate processing of OPD_CREDIT_COMPANY_PAYMENT_RECEIVED
 // This section was causing duplicate counting - now handled in unified Outpatient Credit Settling section
@@ -20257,7 +20398,7 @@ public class SearchController implements Serializable {
     }
 
     public List<OpdSaleSummaryDTO> generateItemizedSalesSummaryDto() {
-        return billService.fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site,
+        return billService.fetchOpdSaleSummaryDTOsWithPaymentBreakdown(fromDate, toDate, institution, site,
                 department, category, item);
     }
 

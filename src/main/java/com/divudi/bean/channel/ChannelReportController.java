@@ -479,7 +479,14 @@ public class ChannelReportController implements Serializable {
 
     public void generateChannelBookingBillsForShitEndFromChannelReportController(Long shiftStartBillId){
         categorywiseDetailsWrapperDTO = null;
-        bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        try {
+            bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        } catch (RuntimeException e) {
+            logger.error("generateChannelBookingBillsForShitEndFromChannelReportController: could not load the shift report", e);
+            bookingsByShiftDto = null;
+            JsfUtil.addErrorMessage("Could not load the report. Please try again.");
+            return;
+        }
         if (bookingsByShiftDto == null) {
             return;
         }
@@ -498,8 +505,16 @@ public class ChannelReportController implements Serializable {
         if (bookingsByShiftDto.getShiftStartBillId() == null) {
             return;
         }
-        WrapperDtoForChannelFutureIncome updated = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
+        WrapperDtoForChannelFutureIncome updated;
+        try {
+            updated = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
+        } catch (RuntimeException e) {
+            logger.error("updateChannelBookingBillsForShitEndFromChannelReportController: could not update the shift report", e);
+            updated = null;
+        }
         if (updated == null) {
+            // The shown rows no longer match the selected filters: hide them and block the export until a refresh succeeds
+            bookingsByShiftDto.setStale(true);
             JsfUtil.addErrorMessage("Could not update the report. Please try again.");
             return;
         }
@@ -782,6 +797,29 @@ public class ChannelReportController implements Serializable {
         public double getSplitValue(PaymentMethod pm) {
             Double v = paymentSplits != null ? paymentSplits.get(pm) : null;
             return v != null ? v : 0.0;
+        }
+
+        /**
+         * A copy of this row for one payment method part of a Multiple
+         * Payment Methods bill, with the fees of that part. The copy is shown
+         * in the section of that payment method.
+         */
+        public ChannelIncomeDetailDto copyForPaymentPart(PaymentMethod partMethod, double partCollection, double partHosFee, double partDoctorFee, double partTotalFee) {
+            ChannelIncomeDetailDto c = new ChannelIncomeDetailDto(bsId, billId, billDeptId, billTypeAtomic, appoinmentDate, billedDate, billedBy, patientName, patientPhone,
+                    partMethod, partDoctorFee, partHosFee, partTotalFee, remark, isCancelled, isRefunded, cancelBillId, doctorName, agentName, agentRefNo);
+            c.setBillType(billType);
+            c.setCreditCompanyName(creditCompanyName);
+            c.setPaymentReference(paymentReference);
+            c.cardFee = cardFee;
+            c.setCancelledBillDeptId(cancelledBillDeptId);
+            c.setRefundBillDeptId(refundBillDeptId);
+            c.setStatus(status);
+            c.setCollectionValue(partCollection);
+            if (partMethod == PaymentMethod.Card) {
+                c.setCardRefNo(cardRefNo);
+                c.setCardBank(cardBank);
+            }
+            return c;
         }
 
         public double getCollectionValue() {
@@ -1111,15 +1149,147 @@ public class ChannelReportController implements Serializable {
         }
     }
 
+    /**
+     * One channel doctor payment (voucher) or its cancellation made by the cashier in a shift.
+     * Amount is the cash that went out: a payment is positive, a cancellation is negative (#26849).
+     */
+    public static class DoctorVoucherPaymentDto {
+
+        private Long billId;
+        private String billDeptId;
+        private BillTypeAtomic billTypeAtomic;
+        private Date paidAt;
+        private String doctorName;
+        private PaymentMethod paymentMethod;
+        private double amount;
+        private boolean cancelled;
+        private Date sessionDate;
+        private String sessionName;
+
+        public DoctorVoucherPaymentDto(Long billId, String billDeptId, BillTypeAtomic billTypeAtomic, Date paidAt, String doctorName,
+                PaymentMethod paymentMethod, double netTotal, boolean cancelled, Long paidBillId) {
+            this.billId = billId;
+            this.billDeptId = billDeptId;
+            this.billTypeAtomic = billTypeAtomic;
+            this.paidAt = paidAt;
+            this.doctorName = doctorName;
+            this.paymentMethod = paymentMethod;
+            // Payment bills store a negative net total and cancellations a positive one; the sign is set by the type
+            double value = Math.abs(netTotal);
+            this.amount = isCancellation() ? 0 - value : value;
+            this.cancelled = cancelled;
+            this.paidBillId = paidBillId;
+        }
+
+        private Long paidBillId;
+
+        /**
+         * The bill whose session this row shows: the payment itself, or for a
+         * cancellation the payment it cancels.
+         */
+        public Long getSessionBillId() {
+            return isCancellation() && paidBillId != null ? paidBillId : billId;
+        }
+
+        public void setSession(Date sessionDate, String sessionName) {
+            this.sessionDate = sessionDate;
+            this.sessionName = sessionName;
+        }
+
+        public final boolean isCancellation() {
+            return billTypeAtomic == BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN;
+        }
+
+        public String getType() {
+            return isCancellation() ? "Cancellation" : "Payment";
+        }
+
+        public Long getBillId() {
+            return billId;
+        }
+
+        public String getBillDeptId() {
+            return billDeptId;
+        }
+
+        public BillTypeAtomic getBillTypeAtomic() {
+            return billTypeAtomic;
+        }
+
+        public Date getPaidAt() {
+            return paidAt;
+        }
+
+        public String getDoctorName() {
+            return doctorName;
+        }
+
+        public PaymentMethod getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public double getAmount() {
+            return amount;
+        }
+
+        public boolean isCancelled() {
+            return cancelled;
+        }
+
+        public Date getSessionDate() {
+            return sessionDate;
+        }
+
+        public String getSessionName() {
+            return sessionName;
+        }
+    }
+
     public static class WrapperDtoForChannelFutureIncome {
 
         private List<PaymentMethodSectionDto> sections = new ArrayList<>();
         private List<PaymentMethodCollectionDto> collections = new ArrayList<>();
         private double grandCollectionTotal;
         private List<PaymentMethod> summaryMethods = new ArrayList<>();
+        private List<DoctorVoucherPaymentDto> doctorVoucherPayments = new ArrayList<>();
+        private double doctorVoucherPaymentTotal;
+        // True after a failed refresh: the rows do not match the selected filters
+        private boolean stale;
+
+        public boolean isStale() {
+            return stale;
+        }
+
+        public void setStale(boolean stale) {
+            this.stale = stale;
+        }
 
         public boolean isEmpty() {
-            return incomeDtos == null || incomeDtos.isEmpty();
+            return !hasBookings() && !hasDoctorVoucherPayments();
+        }
+
+        public boolean hasBookings() {
+            return incomeDtos != null && !incomeDtos.isEmpty();
+        }
+
+        public boolean hasDoctorVoucherPayments() {
+            return doctorVoucherPayments != null && !doctorVoucherPayments.isEmpty();
+        }
+
+        public List<DoctorVoucherPaymentDto> getDoctorVoucherPayments() {
+            return doctorVoucherPayments;
+        }
+
+        public void setDoctorVoucherPayments(List<DoctorVoucherPaymentDto> doctorVoucherPayments) {
+            this.doctorVoucherPayments = doctorVoucherPayments;
+        }
+
+        public double getDoctorVoucherPaymentTotal() {
+            return doctorVoucherPaymentTotal;
+        }
+
+        public void setDoctorVoucherPaymentTotal(double doctorVoucherPaymentTotal) {
+            this.doctorVoucherPaymentTotal = doctorVoucherPaymentTotal;
         }
 
         public List<PaymentMethodSectionDto> getSections() {
@@ -6026,7 +6196,8 @@ public class ChannelReportController implements Serializable {
 
     // Excel Export: Channel Summary Collection Report
     public StreamedContent getChannelSummaryCollectionReportAsExcel() {
-        if (bookingsByShiftDto == null || bookingsByShiftDto.getIncomeDtos() == null || bookingsByShiftDto.getIncomeDtos().isEmpty()) {
+        // A shift with only doctor voucher payments can also be exported (#26849)
+        if (bookingsByShiftDto == null || bookingsByShiftDto.isEmpty() || bookingsByShiftDto.isStale()) {
             JsfUtil.addErrorMessage("Please generate the Summary Collection report before exporting.");
             return null;
         }

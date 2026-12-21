@@ -69,6 +69,7 @@ import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.core.data.BillFinanceType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.OptionScope;
@@ -118,7 +119,11 @@ public class BookingController implements Serializable, ControllerWithPatient, C
      * EJBs
      */
     @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
+    @EJB
     private StaffFacade staffFacade;
+    @EJB
+    private com.divudi.service.ChannelService channelService;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
@@ -827,6 +832,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         newBillSession.setBillItem(bs.getBillItem());
         newBillSession.setReferenceBillSession(bs);
         newBillSession.setRescheduledFromBillSession(bs);
+        // the paid link moves with the booking, as on By Dates and By Month (#27090)
+        newBillSession.setPaidBillSession(bs.getPaidBillSession());
         newBillSession.setCreatedAt(new Date());
         newBillSession.setCreater(getSessionController().getLoggedUser());
         newBillSession.setSessionInstance(getSelectedSessionInstanceForRechedule());
@@ -870,7 +877,34 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
         recheduledBillSession = newBillSession;
+        recountSessionsAfterMove(bs.getSessionInstance(), si);
+    }
 
+    // After a move the list must show the right P and B at once (#27090). A failed recount is logged and never undoes the move.
+    private void recountSessionsAfterMove(SessionInstance oldSession, SessionInstance newSession) {
+        for (SessionInstance copy : ChannelBookingCountRules.sessionsToRecount(oldSession, newSession)) {
+            try {
+                SessionInstance fresh = channelService.recountSessionAfterMove(copy);
+                List<List<SessionInstance>> pageLists = Arrays.asList(sessionInstances, sessionInstancesFiltered,
+                        sortedSessionInstances, sessionInstanceByDoctor, sessionInstancesToday);
+                List<SessionInstance> pageCopies = new ArrayList<>();
+                pageCopies.add(copy);
+                pageCopies.add(selectedSessionInstance);
+                for (List<SessionInstance> l : pageLists) {
+                    if (l != null) {
+                        pageCopies.addAll(l);
+                    }
+                }
+                for (SessionInstance other : pageCopies) {
+                    if (other != null && copy.getId() != null && copy.getId().equals(other.getId())) {
+                        ChannelBookingCountRules.copyCounts(fresh, other);
+                    }
+                }
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                        "Recount of a session after a reschedule failed; the reschedule is complete (#27090)", e);
+            }
+        }
     }
 
     public void sendSmsOnChannelBookingReschedule() {
@@ -2825,10 +2859,19 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return;
         }
         selectedBillSession.setCompleted(true);
-        selectedBillSession.getPaidBillSession().setCompleted(true);
+        // After a move, the paid link points to the row of the old session. Do not complete that row: the patient came to the new session (#27090).
+        BillSession paidSession = selectedBillSession.getPaidBillSession();
+        boolean paidInOtherSession = paidSession != null && paidSession.getSessionInstance() != null
+                && selectedBillSession.getSessionInstance() != null
+                && !paidSession.getSessionInstance().equals(selectedBillSession.getSessionInstance());
+        if (paidSession != null && !paidInOtherSession) {
+            paidSession.setCompleted(true);
+        }
         selectedBillSession.setCurrentlyConsulted(false);
         billSessionFacade.edit(selectedBillSession);
-        billSessionFacade.edit(selectedBillSession.getPaidBillSession());
+        if (paidSession != null && !paidInOtherSession) {
+            billSessionFacade.edit(paidSession);
+        }
         selectedSessionInstance.setLastCompletedBillSession(selectedBillSession);
         sessionInstanceFacade.edit(selectedSessionInstance);
         sendSmsOnChannelBookedCompleted();
@@ -3201,7 +3244,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
 
                 // Additional check for paid status
                 try {
-                    if (bs.getPaidBillSession() != null) {
+                    if (ChannelBookingCountRules.isPaid(bs)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -3231,7 +3274,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
 
                 // Additional check for Oncall status
                 try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled()) {
+                    if (ChannelBookingCountRules.isOnCall(bs)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -3653,16 +3696,24 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-
+                    case OnlineSettlement:
+                        // Each part keeps its own amount, so reports show it under its own method
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        break;
+                    case Slip:
+                        p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
+                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        break;
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case Slip:
                     case OnCall:
-                    case OnlineSettlement:
                     case Staff:
                     case YouOweMe:
                     case MultiplePaymentMethods:
+                    default:
+                        break;
                 }
 
                 paymentFacade.create(p);
@@ -4312,18 +4363,55 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 || si.getStartingNo() != tmp.getStartingNo()
                 || !Objects.equals(si.getStartingTime(), tmp.getStartingTime())
                 || si.isRetired() != tmp.isRetired();
-        if (!changed) {
+        if (tmp.getStartingTime() != null && si.getEndingTime() != null
+                && !si.getEndingTime().after(tmp.getStartingTime())) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            restoreSessionRow(tmp, si.getMaxNo(), si.getStartingNo(), si.getStartingTime(), si.isRetired());
             return;
         }
+        if (!changed) {
+            // A retry after a failed save: set the session time from the effective start and sync the bookings
+            try {
+                sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+            } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            }
+            return;
+        }
+        int savedMaxNo = si.getMaxNo();
+        int savedStartingNo = si.getStartingNo();
+        Date savedStartingTime = si.getStartingTime();
+        boolean savedRetired = si.isRetired();
         si.setMaxNo(tmp.getMaxNo());
         si.setStartingNo(tmp.getStartingNo());
         si.setStartingTime(tmp.getStartingTime());
         si.setRetired(tmp.isRetired());
         si.setEditedAt(new Date());
         si.setEditer(getSessionController().getLoggedUser());
-        sessionInstanceFacade.edit(si);
+        try {
+            // Sets the session time, saves the session and updates the time of its bookings in one transaction
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(si);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            restoreSessionRow(tmp, savedMaxNo, savedStartingNo, savedStartingTime, savedRetired);
+            return;
+        }
         tmp.setEditedAt(si.getEditedAt());
         tmp.setEditer(si.getEditer());
+    }
+
+    // Puts the saved values back on the row shown in the table, so a refused edit is not displayed as if it was saved
+    private void restoreSessionRow(SessionInstance row, int maxNo, int startingNo, Date startingTime, boolean retired) {
+        row.setMaxNo(maxNo);
+        row.setStartingNo(startingNo);
+        row.setStartingTime(startingTime);
+        row.setRetired(retired);
     }
 
     public void listnerStaffListForRowSelect() {

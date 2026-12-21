@@ -488,6 +488,7 @@ public class ExcelController {
             case "CollectingCentrePaymentCancel":
                 return addDataToExcelForCollectingCentrePaymentReceive(dataSheet, startRow, addingBundle);
             case "ChannelBookingsCancellation":
+            case "ChannelBookingsRefunds":
                 return addDataToExcelForChannelBookingsCancellation(dataSheet, startRow, addingBundle);
             case "cashierSummaryOpd":
             case "OutpatientCreditSettling":
@@ -888,6 +889,9 @@ public class ExcelController {
             if (addingBundle.isHasCreditTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Credit");
             }
+            if (addingBundle.isHasStaffTransaction()) {
+                headerRow.createCell(colIndex++).setCellValue("Staff Credit");
+            }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Staff Welfare");
             }
@@ -980,6 +984,9 @@ public class ExcelController {
                 if (addingBundle.isHasCreditTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getCreditValue());
                 }
+                if (addingBundle.isHasStaffTransaction()) {
+                    excelRow.createCell(colIndex++).setCellValue(row.getStaffValue());
+                }
                 if (addingBundle.isHasStaffWelfareTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getStaffWelfareValue());
                 }
@@ -1038,6 +1045,9 @@ public class ExcelController {
             }
             if (addingBundle.isHasCreditTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getCreditValue());
+            }
+            if (addingBundle.isHasStaffTransaction()) {
+                footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffValue());
             }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffWelfareValue());
@@ -5221,7 +5231,7 @@ public class ExcelController {
                 // Blank row
                 currentRow++;
             }
-        } else {
+        } else if (!wrapperDto.hasDoctorVoucherPayments()) {
             Row noDataRow = dataSheet.createRow(currentRow++);
             Cell noDataCell = noDataRow.createCell(0);
             noDataCell.setCellValue("No bills match the selected filters for this shift.");
@@ -5231,6 +5241,7 @@ public class ExcelController {
 
         // Same blocks as the print preview, below the detail tables
         currentRow = writeAppointmentDateSummary(dataSheet, st, wrapperDto, longDate, currentRow);
+        currentRow = writeDoctorVoucherPayments(dataSheet, st, wrapperDto, longDate, longDateTime, currentRow);
         currentRow = writeShiftEndCollectionSummary(dataSheet, st, currentRow, wrapperDto);
         writeSignatureBlock(dataSheet, st, currentRow + 2, detailLastCol);
 
@@ -5526,6 +5537,61 @@ public class ExcelController {
     }
 
     /**
+     * Writes the "Doctor Voucher Payments" block of the channel Summary Collection
+     * Report with the same columns as the print preview. Nothing is written when
+     * the shift has no doctor payments (#26849).
+     */
+    private int writeDoctorVoucherPayments(XSSFSheet sheet, SummaryCollectionStyles st, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, SimpleDateFormat longDate, SimpleDateFormat longDateTime, int rowIndex) {
+        if (!wrapperDto.hasDoctorVoucherPayments()) {
+            return rowIndex;
+        }
+
+        String[] headers = {"Serial", "Paid At", "Bill No", "Type", "Doctor", "Session", "Payment Method", "Amount"};
+        int lastCol = headers.length - 1;
+
+        Row titleRow = sheet.createRow(rowIndex);
+        fillRow(titleRow, 0, lastCol, st.sectionHeader);
+        titleRow.getCell(0).setCellValue("Doctor Voucher Payments");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        rowIndex++;
+
+        Row headerRow = sheet.createRow(rowIndex++);
+        for (int i = 0; i < headers.length; i++) {
+            setCell(headerRow, i, headers[i], st.columnHeader);
+        }
+
+        int serial = 1;
+        for (ChannelReportController.DoctorVoucherPaymentDto dp : wrapperDto.getDoctorVoucherPayments()) {
+            Row row = sheet.createRow(rowIndex++);
+            int col = 0;
+            setCell(row, col++, serial++, st.countCenter);
+            setCell(row, col++, dp.getPaidAt() != null ? longDateTime.format(dp.getPaidAt()) : "", st.textCenter);
+            setCell(row, col++, dp.getBillDeptId(), st.textCenter);
+            boolean cancelledPayment = dp.isCancelled() && !dp.isCancellation();
+            String type = cancelledPayment ? dp.getType() + " (Cancelled)" : dp.getType();
+            setCell(row, col++, type, dp.isCancellation() || cancelledPayment ? st.statusReversed : st.textCenter);
+            setCell(row, col++, dp.getDoctorName(), st.text);
+            String session = dp.getSessionDate() != null ? longDate.format(dp.getSessionDate()) : "";
+            if (dp.getSessionName() != null && !dp.getSessionName().isEmpty()) {
+                session = session.isEmpty() ? dp.getSessionName() : session + " - " + dp.getSessionName();
+            }
+            setCell(row, col++, session, st.text);
+            setCell(row, col++, dp.getPaymentMethod() != null ? dp.getPaymentMethod().getLabel() : "", st.textCenter);
+            setCell(row, col++, dp.getAmount(), st.amountBold);
+        }
+
+        // Footer (total = the Doctor Voucher Payments summary line)
+        Row footer = sheet.createRow(rowIndex);
+        fillRow(footer, 0, lastCol, st.totalText);
+        footer.getCell(0).setCellValue("Total");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol - 1));
+        setCell(footer, lastCol, wrapperDto.getDoctorVoucherPaymentTotal(), st.totalAmount);
+        rowIndex++;
+
+        return rowIndex + 1;
+    }
+
+    /**
      * Writes the "Shift End Collection Summary" block of the channel Summary
      * Collection Report with the same rows and labels as the print preview.
      */
@@ -5548,6 +5614,8 @@ public class ExcelController {
         }
         int grandTotalLine = lines.size();
         lines.add(new Object[]{"Grand Total Collection", wrapperDto.getGrandCollectionTotal(), true});
+        // Separate line; not deducted from Grand Total Collection (#26849)
+        lines.add(new Object[]{"Doctor Voucher Payments", wrapperDto.getDoctorVoucherPaymentTotal(), true});
         lines.add(new Object[]{"Total Valid Appointments", wrapperDto.getTotalValidAppoinments(), false});
         lines.add(new Object[]{"Cancel and Refund Collection", wrapperDto.getAllCancelTotal() + wrapperDto.getAllRefundTotal(), true});
         lines.add(new Object[]{"Total Cancel Appointments", wrapperDto.getAllCancelAppoinments(), false});
