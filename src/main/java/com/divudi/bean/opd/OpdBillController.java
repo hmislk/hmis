@@ -2319,10 +2319,28 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return error;
     }
 
-    public String settleOpdBill() {
+    // synchronized: two overlapping Settle requests from the same session must not both pass the
+    // billSettlingStarted check before either sets it.
+    public synchronized String settleOpdBill() {
         AuditEvent audirEvent = auditEventController.createNewAuditEvent("Settle OPD Bill");
         if (billSettlingStarted) {
             auditEventController.failAuditEvent(audirEvent, "Failed due to already started OPD Bill Settling Process.");
+            return null;
+        }
+        // billSettlingStarted is reset when the first settle finishes, so a second Settle POST
+        // arriving just after it (double-click, Enter pressed twice) would otherwise settle the same,
+        // already-persisted bill items again: they get re-parented onto the new bills, fees are not
+        // recreated, and the patient is charged twice (issue #23968).
+        if (billEntriesAlreadySettled()) {
+            auditEventController.failAuditEvent(audirEvent, "Failed because the bill items were already settled in a previous request.");
+            // The browser renders the response of the last POST, so send the user to the print page
+            // of the bill that was already settled instead of back to an already-used billing screen.
+            if (billEntriesSettledIntoCurrentBatchBill()) {
+                return patientEncounter != null
+                        ? "/inward/inward_service_batch_bill_print?faces-redirect=true"
+                        : "/opd/opd_batch_bill_print?faces-redirect=true";
+            }
+            JsfUtil.addErrorMessage("This bill has already been settled. Please start a new bill.");
             return null;
         }
         billSettlingStarted = true;
@@ -2359,6 +2377,38 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             billSearch.fetchPatientInvestigationsAllowBypassSampleProcess(getBatchBill());
             return "/opd/opd_batch_bill_print?faces-redirect=true";
         }
+    }
+
+    // True when any item on the billing screen is already saved on a bill. Retired items do not count.
+    private boolean billEntriesAlreadySettled() {
+        for (BillEntry be : getLstBillEntries()) {
+            if (be != null && be.getBillItem() != null && be.getBillItem().getId() != null
+                    && !be.getBillItem().isRetired()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // batchBill may still hold an older bill, so only treat it as "the bill just settled" when the
+    // persisted entries actually belong to it.
+    private boolean billEntriesSettledIntoCurrentBatchBill() {
+        Bill bb = getBatchBill();
+        if (bb == null || bb.getId() == null) {
+            return false;
+        }
+        for (BillEntry be : getLstBillEntries()) {
+            if (be == null || be.getBillItem() == null || be.getBillItem().getId() == null
+                    || be.getBillItem().isRetired()) {
+                continue;
+            }
+            Bill itemBill = be.getBillItem().getBill();
+            if (itemBill == null || itemBill.getBackwardReferenceBill() == null
+                    || !Objects.equals(itemBill.getBackwardReferenceBill().getId(), bb.getId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean executeSettleBillActions() {
