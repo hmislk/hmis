@@ -47,6 +47,14 @@ class ChannelApiDoctorSessionsTest {
     }
 
     @Test
+    void staffWithoutPersonIsStillKept() {
+        SessionInstance s = complete();
+        s.getStaff().setPerson(null);
+        assertNull(ChannelApi.incompleteSessionField(s));
+        assertEquals("", s.getStaff().getPerson().getNameWithTitle());
+    }
+
+    @Test
     void missingSpecialityIsReported() {
         SessionInstance s = complete();
         s.getStaff().setSpeciality(null);

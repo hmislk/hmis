@@ -823,9 +823,6 @@ public class ChannelApi {
         if (s.getStaff() == null || s.getStaff().getId() == null) {
             return "staff";
         }
-        if (s.getStaff().getPerson() == null) {
-            return "staff person";
-        }
         if (s.getStaff().getSpeciality() == null || s.getStaff().getSpeciality().getId() == null) {
             return "speciality";
         }
