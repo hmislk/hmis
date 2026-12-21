@@ -9,33 +9,37 @@
 
     <!-- INTERFACE -->
     <cc:interface >  
-        <cc:attribute name="reservation"/>  
+        <cc:attribute name="reservation"/>
+        <cc:attribute name="appointment"/>  
 
     </cc:interface>
 
     <!-- IMPLEMENTATION -->
     <cc:implementation>
+        <h:outputStylesheet library="css" name="inward_appointment_lq50.css" />
 
         <h:form>
 
             <div class="w-100 m-1">
                 <h:panelGroup id="gpBillPreview" class="w-100 " >
 
-                    <div class="container-fluid bill-item" style="width: 210mm;">
+                    <div class="container-fluid bill-item#{appointmentController.appointmentBillHeaderPrinted ? '' : ' appointmentLq50'}#{(not appointmentController.appointmentBillHeaderPrinted and ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods' or (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null))) ? ' appointmentLq50Dense' : ''}#{(not appointmentController.appointmentBillHeaderPrinted and not ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods' or (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null)) and ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item ne null or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.category ne null)) ? ' appointmentLq50Mid' : ''}" style="width: #{appointmentController.appointmentBillFiveFive ? '5in' : '210mm'}; padding-top: #{appointmentController.appointmentBillTopOffset};">
+                        <h:panelGroup rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                         <div class="row text-center">
                             <div class="col-12">
-                                <h3><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.name}" /></h3>
-                                <h4><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.address}" /></h4>
-                                <h5><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.phone}"/></h5>
-                                <h6><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.fax}"/></h6>
-                                <h6><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.email}"/></h6>
-                                <h6><h:outputLabel value="#{cc.attrs.reservation.appointment.bill.institution.web}"/></h6>
+                                <h3><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.name}" /></h3>
+                                <h4><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.address}" /></h4>
+                                <h5><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.phone}"/></h5>
+                                <h6><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.fax}"/></h6>
+                                <h6><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.email}"/></h6>
+                                <h6><h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.institution.web}"/></h6>
                             </div>
                         </div>
+                        </h:panelGroup>
 
                         <div class="row m-2 ">
 
-                            <hr/>
+                            <h:panelGroup rendered="#{appointmentController.appointmentBillHeaderPrinted}"><hr/></h:panelGroup>
 
                             <div class="my-2 text-center" style="font-weight: bold;">
                                 <p:outputLabel value="PATIENT DETAILS" />
@@ -49,28 +53,21 @@
                                                 <th class="text-left">Name</th>
                                                 <td class="text-right">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.nameWithTitle}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.person.nameWithTitle}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                             <tr>
                                                 <th class="text-left">Address</th>
                                                 <td class="text-right">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.address}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.person.address}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                             <tr>
                                                 <th class="text-left">Age</th>
                                                 <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.age}"></h:outputLabel>
-                                                </td>
-                                            </tr>
-                                            <tr>
-                                                <th class="text-left">Mobile No</th>
-                                                <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
-                                                <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.mobile}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.age}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -84,21 +81,21 @@
                                                 <th class="text-left">Sex</th>
                                                 <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.sex}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.person.sex}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                             <tr>
                                                 <th class="text-left">NIC / Passport</th>
                                                 <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.nic}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.person.nic}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                             <tr>
-                                                <th class="text-left">Address</th>
+                                                <th class="text-left">Mobile No</th>
                                                 <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.patient.person.address}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).patient.person.mobile}"></h:outputLabel>
                                                 </td>
                                             </tr>
 
@@ -108,7 +105,7 @@
                             </div>
 
                             <div class="my-3 text-center" style="font-weight: bold;">
-                                <p:outputLabel   value="REFERING DOCTOR DETAIL" />
+                                <p:outputLabel   value="#{appointmentController.appointmentBillHeaderPrinted ? 'REFERING DOCTOR DETAIL' : 'DOCTOR DETAIL'}" />
                             </div>
 
                             <div class="d-flex justify-content-center align-items-center">
@@ -118,15 +115,19 @@
                                             <th class="text-left">Doctor Name</th>
                                             <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                             <td class="text-left">
-                                                <h:outputLabel value="#{cc.attrs.reservation.appointment.bill.referredBy.person.nameWithTitle}"></h:outputLabel>
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.referredBy.person.nameWithTitle}"></h:outputLabel>
                                             </td>
                                         </tr>
                                         <tr>
                                             <th class="text-left">Appointment Date</th>
                                             <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                             <td class="text-left">
-                                                <h:outputLabel value="#{cc.attrs.reservation.appointment.appointmentDate}">
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentDate}" rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                                </h:outputLabel>
+                                                <!-- Pre-printed paper: the date only, no time -->
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentDate}" rendered="#{not appointmentController.appointmentBillHeaderPrinted}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                                 </h:outputLabel>
                                             </td>
                                         </tr>
@@ -134,7 +135,65 @@
                                 </table>
                             </div>
 
-                            <h:panelGroup rendered="#{cc.attrs.reservation ne null}">
+                            <!-- An appointment without a room (procedure, consultant or department) has no reservation:
+                                 show what it is for instead. -->
+                            <h:panelGroup rendered="#{not (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null)}">
+                                <div class="my-3 text-center" style="font-weight: bold;">
+                                    <p:outputLabel value="APPOINTMENT DETAILS" />
+                                </div>
+
+                                <div class="d-flex justify-content-center align-items-center">
+                                    <table>
+                                        <tbody>
+                                            <tr>
+                                                <th class="text-left">Appointment No</th>
+                                                <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                                                <td class="text-left">
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentNumber}"></h:outputLabel>
+                                                </td>
+                                            </tr>
+                                            <h:panelGroup rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item ne null}">
+                                                <tr>
+                                                    <th class="text-left">Procedure</th>
+                                                    <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                                                    <td class="text-left">
+                                                        <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.name}"></h:outputLabel>
+                                                    </td>
+                                                </tr>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.category ne null}">
+                                                <tr>
+                                                    <th class="text-left">Procedure Category</th>
+                                                    <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                                                    <td class="text-left">
+                                                        <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.category.name}"></h:outputLabel>
+                                                    </td>
+                                                </tr>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).opdDoctor ne null}">
+                                                <tr>
+                                                    <th class="text-left">Consultant</th>
+                                                    <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                                                    <td class="text-left">
+                                                        <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).opdDoctor.person.nameWithTitle}"></h:outputLabel>
+                                                    </td>
+                                                </tr>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).department ne null}">
+                                                <tr>
+                                                    <th class="text-left">Department</th>
+                                                    <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                                                    <td class="text-left">
+                                                        <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).department.name}"></h:outputLabel>
+                                                    </td>
+                                                </tr>
+                                            </h:panelGroup>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </h:panelGroup>
+
+                            <h:panelGroup rendered="#{cc.attrs.reservation ne null and cc.attrs.reservation.id ne null}">
                                 <div class="my-3 text-center" style="font-weight: bold;">
                                     <p:outputLabel   value="RESERVATION DETAILS" />
                                 </div>
@@ -146,7 +205,7 @@
                                                 <th class="text-left">Reservation No</th>
                                                 <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                                 <td class="text-left">
-                                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.appointmentNumber}"></h:outputLabel>
+                                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentNumber}"></h:outputLabel>
                                                 </td>
                                             </tr>
                                             <tr>
@@ -182,6 +241,7 @@
 
                             </h:panelGroup>
 
+                            <h:panelGroup rendered="#{not appointmentController.isAppointmentBillPaymentHidden((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill)}">
                             <div class="my-3 text-center" style="font-weight: bold;">
                                 <p:outputLabel   value="BILL DETAILS" />
                             </div>
@@ -193,7 +253,7 @@
                                             <th class="text-left">Total</th>
                                             <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                             <td class="text-left">
-                                                <h:outputLabel value="#{cc.attrs.reservation.appointment.bill.total}">
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.total}">
                                                     <f:convertNumber pattern="#,##0.00" />
                                                 </h:outputLabel>
                                             </td>
@@ -202,7 +262,7 @@
                                             <th class="text-left">Payment Method</th>
                                             <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                             <td class="text-left">
-                                                <h:outputLabel value="#{cc.attrs.reservation.appointment.bill.paymentMethod.label}"></h:outputLabel>
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod.label}"></h:outputLabel>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -210,8 +270,8 @@
                             </div>
 
                             <div class="d-flex justify-content-center">
-                                <h:panelGroup rendered="#{cc.attrs.reservation.appointment.bill.paymentMethod eq 'MultiplePaymentMethods'}" class="mt-2">
-                                    <ui:repeat value="#{billSearch.fetchBillPayments(cc.attrs.reservation.appointment.bill)}" var="ps">
+                                <h:panelGroup rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods'}" class="mt-2">
+                                    <ui:repeat value="#{billSearch.fetchBillPayments((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill)}" var="ps">
                                         <div class="d-flex">
                                             <div style="width: 200px;">
                                                 <h:outputText style="font-size: 11pt;"  value="#{ps.paymentMethod.label}"/>
@@ -230,22 +290,22 @@
                                     </ui:repeat>
                                 </h:panelGroup>
                             </div>
-                            
+                            </h:panelGroup>
 
-                            <h:panelGroup class="my-3" rendered="#{cc.attrs.reservation.appointment.appointmentCancel}"  style="font-size: 14px;">
+                            <h:panelGroup class="my-3" rendered="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel}"  style="font-size: 14px;">
                                 <hr/>
 
                                 <div class="d-flex gap-2">
                                     <h:outputLabel value="Cancel By "></h:outputLabel>
-                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.appointmentCancelBy.webUserPerson.nameWithTitle eq null ? 'N/A' : cc.attrs.reservation.appointment.appointmentCancelBy.webUserPerson.nameWithTitle}"></h:outputLabel>
+                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancelBy.webUserPerson.nameWithTitle eq null ? 'N/A' : (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancelBy.webUserPerson.nameWithTitle}"></h:outputLabel>
                                     <h:outputLabel value="Cancel At "></h:outputLabel>
-                                    <h:outputLabel value="#{cc.attrs.reservation.appointment.appointmentCancelAt}">
+                                    <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancelAt}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
                                     </h:outputLabel>
                                 </div>
                             </h:panelGroup>
 
-                            <div class="d-flex justify-content-center mt-3" style="font-size: 12px;">
+                            <div class="d-flex justify-content-center mt-3 poweredByLq50" style="font-size: 12px;">
                                 <h:outputLabel value="Powered by CareCode (Pvt) Ltd."/>
                             </div>
 

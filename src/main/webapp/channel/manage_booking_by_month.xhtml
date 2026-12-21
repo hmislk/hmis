@@ -32,14 +32,14 @@
                         <div class="d-flex gap-2">
                             <p:commandButton 
                                 ajax="false" 
-                                class="mx-1 ui-button-secondary"
+                                class="ui-button-info ui-button-outlined"
                                 value="Back to Bookings"
                                 immediate="true"
                                 action="#{bookingControllerViewScopeMonth.navigateBackToBookingsFromBillSession()}"
                                 icon="fa-solid fa-arrow-left" />
                             <p:commandButton 
                                 ajax="false" 
-                                class="mx-1 ui-button-secondary"
+                                class="ui-button-info ui-button-outlined"
                                 value="Back"
                                 immediate="true"
                                 action="#{bookingControllerViewScopeMonth.navigateToManageSessionInstance(bookingControllerViewScopeMonth.selectedSessionInstance)}"
@@ -52,6 +52,13 @@
                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.printPreviewForSettle}">
                     <div cladd="row" >
                         <div class="col-12" >
+                            <p:commandButton 
+                                value="Close Print"
+                                ajax="false"
+                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                class="ui-button-info ui-button-outlined m-2"
+                                icon="fa fa-close">
+                            </p:commandButton>
                             <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
                             <p:selectOneMenu
                                 class="m-2"
@@ -64,7 +71,7 @@
                                 id="btnRefreshAD"
                                 ajax="false"
                                 icon="fa fa-sync-alt"
-                                class="ui-button m-2"
+                                class="ui-button-secondary m-2"
                                 title="Redraw Bill">
                             </p:commandButton>
 
@@ -75,14 +82,6 @@
                                 icon="fa fa-print"
                                 disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                 <p:printer target="printAfterChannelBillSettling" ></p:printer>
-                            </p:commandButton>
-
-                            <p:commandButton 
-                                value="Close Print"
-                                ajax="false"
-                                action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                class="ui-button-warning m-2"
-                                icon="fa fa-close">
                             </p:commandButton>
                         </div>
                     </div>
@@ -103,6 +102,9 @@
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFIvePaperCustom3',true)}">
                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                     </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
+                                    </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Settling Bill is FiveFivePrintedPaper',true)}">
                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                     </h:panelGroup>
@@ -121,13 +123,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Print Online Bill" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Print Online Bill" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -135,24 +146,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupOnlineChannelBillPrint" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-2"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
                                             </div>
                                         </div>
@@ -174,6 +178,9 @@
                                                      <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
+                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
@@ -194,13 +201,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Reprint(Duplicate)" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Reprint(Duplicate)" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton 
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -208,24 +224,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print as Duplicate"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsDuplicate" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton 
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-1"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -248,6 +257,9 @@
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
                                                     </h:panelGroup>
+                                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
+                                                    </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Duplicate Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" duplicate="true" />
                                                     </h:panelGroup>
@@ -268,13 +280,22 @@
                             <p:panel>
                                 <div class="row">
                                     <f:facet name="header">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <h:outputLabel value="Reprint(Original)" />
-                                            <div>
-                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h:outputText styleClass="fa fa-receipt" />
+                                                <h:outputText value="Reprint(Original)" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p:commandButton
+                                                    value="Close Print"
+                                                    ajax="false"
+                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                    class="ui-button-info ui-button-outlined"
+                                                    icon="fa fa-close">
+                                                </p:commandButton>
+                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                 <p:selectOneMenu
                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                    class="m-1"
                                                     style="width: 13em;">
                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -282,24 +303,17 @@
                                                 <p:commandButton
                                                     ajax="false"
                                                     icon="fa fa-sync-alt"
-                                                    class="ui-button-primary m-1"
+                                                    class="ui-button-secondary"
                                                     title="Redraw Bill">
                                                 </p:commandButton>
                                                 <p:commandButton
                                                     value="Print as Original"
                                                     ajax="false"
-                                                    class="ui-button-info  m-1"
+                                                    class="ui-button-success"
                                                     icon="fa fa-print"
                                                     action="#"
                                                     disabled="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.balance ne 0.0}">
                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                </p:commandButton>
-                                                <p:commandButton
-                                                    value="Close Print"
-                                                    ajax="false"
-                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                    class="ui-button-warning m-1"
-                                                    icon="fa fa-close">
                                                 </p:commandButton>
 
                                             </div>
@@ -322,6 +336,9 @@
                                                      <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
+                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                     </h:panelGroup>
                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                     </h:panelGroup>
@@ -621,7 +638,7 @@
                                                         </p:row>
                                                         <p:row>
                                                             <p:column colspan="2">
-                                                                <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                                <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                              value="#{bookingControllerViewScopeMonth.institution.agentReferenceBooks}" var="a">
                                                                     <f:facet name="header">
                                                                         <p:outputLabel value="Agent Reference Number Details" />
@@ -785,7 +802,7 @@
                                                 ></p:commandButton>
 
 
-                                            <p:dataTable id="tblBillItemsForAddingNewItem" 
+                                            <p:dataTable styleClass="p-datatable-sm" id="tblBillItemsForAddingNewItem" 
                                                          value="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.billItems}" 
                                                          var="bi" >
                                                 <p:column >
@@ -810,7 +827,7 @@
                                             </p:dataTable>
 
                                             <p:growl id="msg" life="2000"></p:growl>
-                                            <p:dataTable 
+                                            <p:dataTable styleClass="p-datatable-sm" 
                                                 id="tblBillFeesForAddingNewItem" 
                                                 value="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill.billFeesWIthoutZeroValue}" 
                                                 var="bf" >
@@ -943,7 +960,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1022,7 +1039,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1086,7 +1103,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
 
@@ -1249,14 +1266,22 @@
                                             <p:panel>
                                                 <div class="row">
                                                     <f:facet name="header">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <h:outputLabel value="Reprint(Original)" />
-
-                                                            <div>
-                                                                <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                                        <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <h:outputText styleClass="fa fa-receipt" />
+                                                                <h:outputText value="Reprint(Original)" />
+                                                            </div>
+                                                            <div class="d-flex align-items-center gap-2">
+                                                                <p:commandButton 
+                                                                    value="Close Print"
+                                                                    ajax="false"
+                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
+                                                                    class="ui-button-info ui-button-outlined"
+                                                                    icon="fa fa-close">
+                                                                </p:commandButton>
+                                                                <p:outputLabel value="Paper Type"></p:outputLabel>
                                                                 <p:selectOneMenu
                                                                     value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                                    class="m-1"
                                                                     style="width: 13em;">
                                                                     <f:selectItem itemLabel="Please Select Paper Type" />
                                                                     <f:selectItems value="#{enumController.paperTypes}" />
@@ -1264,25 +1289,17 @@
                                                                 <p:commandButton
                                                                     ajax="false"
                                                                     icon="fa fa-sync-alt"
-                                                                    class="ui-button-primary m-1"
+                                                                    class="ui-button-secondary"
                                                                     title="Redraw Bill">
                                                                 </p:commandButton>
                                                                 <p:commandButton
                                                                     value="Print"
                                                                     ajax="false"
-                                                                    class="ui-button-info  m-1"
+                                                                    class="ui-button-success"
                                                                     icon="fa fa-print"
                                                                     action="#"
                                                                     >
                                                                     <p:printer target="groupChannelBillReprintAsOriginal" ></p:printer>
-                                                                </p:commandButton>
-
-                                                                <p:commandButton 
-                                                                    value="Close Print"
-                                                                    ajax="false"
-                                                                    action="#{bookingControllerViewScopeMonth.closePrinting()}"
-                                                                    class="ui-button-warning m-2"
-                                                                    icon="fa fa-close">
                                                                 </p:commandButton>
 
                                                             </div>
@@ -1305,6 +1322,9 @@
                                                                     </h:panelGroup>
                                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFIvePaperCustom3',true)}">
                                                                         <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
+                                                                    </h:panelGroup>
+                                                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFiveCustom5',false)}">
+                                                                        <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
                                                                     </h:panelGroup>
                                                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Reprint Original Bill is FiveFivePrintedPaper',true)}">
                                                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}" />
@@ -1339,7 +1359,8 @@
 
                                 <p:commandButton value="Cancel Booking"  class="my-2 ui-button-danger" icon="fas fa-cancel"
                                                  disabled="#{bookingControllerViewScopeMonth.selectedBillSession.bill.refunded==true
-                                                             or bookingControllerViewScopeMonth.selectedBillSession.bill.cancelled==true}"
+                                                             or bookingControllerViewScopeMonth.selectedBillSession.bill.cancelled==true
+                                                             or bookingControllerViewScopeMonth.selectedBillACancellationBill}"
                                                  onclick="PF('confirmationDialog').show();"/>
                             </h:panelGroup>
                             <h:panelGroup rendered="#{bookingControllerViewScopeMonth.printPreviewC}" >
@@ -1361,14 +1382,14 @@
                                             process="@this"
                                             update="gpCancelBillPreview"
                                             icon="fa fa-sync-alt"
-                                            class="ui-button"
+                                            class="ui-button-secondary"
                                             title="Redraw Bill">
                                         </p:commandButton>
                                         <p:commandButton
                                             value="Print"
                                             ajax="false"
                                             action="#"
-                                            class="ui-button-info"
+                                            class="ui-button-success"
                                             icon="fa fa-print"
                                             >
                                             <p:printer target="gpCancelBillPreview" ></p:printer>
@@ -1391,6 +1412,9 @@
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFIvePaperCustom3',true)}">
                                                 <ez:fivefivePapaerCustom3  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
+                                            </h:panelGroup>
+                                            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFiveCustom5',false)}">
+                                                <ez:channelFiveFiveCustom5  bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
                                             </h:panelGroup>
                                             <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Cancel Bill is FiveFivePrintedPaper',true)}">
                                                 <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.billItem.bill}"/>
@@ -1451,7 +1475,7 @@
                                     <h:outputLabel value="Refundable Total : "/>
                                     <h:outputLabel id="tot" value="#{bookingControllerViewScopeMonth.refundableTotal}"/>
                                 </h:panelGrid>
-                                <p:dataTable value="#{bookingControllerViewScopeMonth.billSession.bill.billFeesWIthoutZeroValue}" var="bi">
+                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.billSession.bill.billFeesWIthoutZeroValue}" var="bi">
                                     <p:column headerText="Fee Name">
                                         <p:outputLabel value="#{bi.fee.name}"/>
                                     </p:column>
@@ -1510,7 +1534,7 @@
                             <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.refunded}">
                                 <div>
                                     <p:commandButton
-                                        class="mx-2 ui-button-info"
+                                        class="ui-button-success mx-2"
                                         icon="fas fa-print"
                                         ajax="false"
                                         value="Print">
@@ -1518,7 +1542,12 @@
                                     </p:commandButton>
                                 </div>
                                 <h:panelGroup id="gpSettleRefundBillPreview">
-                                    <ez:five_five_paper_without_headings_channel_RefundBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}"/>
+                                    <h:panelGroup rendered="#{!configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Refund Bill is FiveFiveCustom5',false)}">
+                                        <ez:five_five_paper_without_headings_channel_RefundBill bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}"/>
+                                    </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking By Month Refund Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5 bill="#{bookingControllerViewScopeMonth.selectedBillSession.bill}" ref="true"/>
+                                    </h:panelGroup>
                                 </h:panelGroup>
                             </h:panelGroup>
 
@@ -1527,11 +1556,11 @@
                         <p:tab 
                             title="Change Patient"
                             id="change" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
                             <p:panelGrid columns="2" class="w-100">
                                 <f:facet name="header" >
                                     <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
-                                    <p:commandButton ajax="false" value="Change Patient" action="#{bookingControllerViewScopeMonth.changePatient()}" ></p:commandButton>
+                                    <p:commandButton ajax="false" value="Change Patient" icon="fa fa-user-edit" styleClass="ui-button-warning" title="Replace the patient of this booking" action="#{bookingControllerViewScopeMonth.changePatient()}" ></p:commandButton>
                                 </f:facet>
                                 <p:panel header="Current Patient for Booking" >
                                     <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
@@ -1543,7 +1572,7 @@
                         <p:tab 
                             title="Change Appointment Details"
                             id="changeNumber" 
-                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                            rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
 
                             <h:panelGrid columns="2" class="my-2">
                                 <p:outputLabel value="Patient Name"/>
@@ -1566,6 +1595,7 @@
                                                              or bookingControllerViewScopeMonth.selectedBillSession.bill.refunded==true}" onclick="onSubmitButton();"/>
 
                                 <p:commandButton ajax="false" value="Update Serial" action="#{bookingControllerViewScopeMonth.updateSerial()}"
+                                                 icon="fa fa-save" styleClass="ui-button-success" title="Save the new appointment number"
                                                  disabled="#{bookingControllerViewScopeMonth.selectedBillSession.bill.cancelled==true
                                                              or bookingControllerViewScopeMonth.selectedBillSession.bill.refunded==true}" />
                             </h:panelGrid>
@@ -1610,7 +1640,7 @@
 
                             </p:commandButton>
 
-                            <p:dataTable id="bSessionSearch" value="#{channelSearchController.searchedBillSessions}" var='bs'
+                            <p:dataTable styleClass="p-datatable-sm" id="bSessionSearch" value="#{channelSearchController.searchedBillSessions}" var='bs'
                                          filteredValue="#{channelSearchController.filteredbillSessions}">
 
 
@@ -1776,7 +1806,9 @@
                                 <f:facet name="header">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <h:outputLabel value="Reshedule"/>
-                                        <p:commandButton value="Reshedule" action="#{bookingControllerViewScopeMonth.sessionReschedule()}" ajax="false" >
+                                        <p:commandButton value="Reshedule" action="#{bookingControllerViewScopeMonth.sessionReschedule()}" ajax="false"
+                                                         icon="fa fa-calendar-check" styleClass="ui-button-success"
+                                                         title="Move this booking to the selected session" >
                                         </p:commandButton>
                                     </div>
                                 </f:facet>
@@ -1784,14 +1816,28 @@
                                     <div class="row">
                                         <div class="col-6">
                                             <p:panel header="Patient Details">
-                                                <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient ne null}">
+                                                    <ezcommon:patient patient="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                                </h:panelGroup>
+                                                <h:panelGroup rendered="#{bookingControllerViewScopeMonth.selectedBillSession.bill.patient eq null and bookingControllerViewScopeMonth.selectedOnlineBooking ne null}">
+                                                    <p:panelGrid columns="2" layout="tabular" styleClass="w-100">
+                                                        <p:outputLabel value="Online Booking" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.bill.agentRefNo}" />
+                                                        <p:outputLabel value="Patient Name" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedOnlineBooking.patientName}" />
+                                                        <p:outputLabel value="Phone" />
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedOnlineBooking.phoneNo}" />
+                                                    </p:panelGrid>
+                                                </h:panelGroup>
                                             </p:panel>
                                         </div>
                                         <div class="col-6">
                                             <p:panel header="Other Sessions">
-                                                <p:commandButton id="btnFill" class="m-1" value="FIll" action="#{bookingControllerViewScopeMonth.fillSessionInstanceByDoctor()}" process="btnFill" update="lstSelect" />
+                                                <p:commandButton id="btnFill" class="m-1 ui-button-info ui-button-outlined" value="FIll" icon="fa fa-list"
+                                                                 title="List the other sessions of this doctor"
+                                                                 action="#{bookingControllerViewScopeMonth.fillSessionInstanceByDoctor()}" process="btnFill" update="lstSelect" />
                                                 <h:panelGroup id="lstSelect">
-                                                    <p:dataTable value="#{bookingControllerViewScopeMonth.sessionInstanceByDoctor}" var="myItem" selection="#{bookingControllerViewScopeMonth.selectedSessionInstanceForRechedule}" selectionMode="single"  rowKey="#{myItem.id}">
+                                                    <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.sessionInstanceByDoctor}" var="myItem" selection="#{bookingControllerViewScopeMonth.selectedSessionInstanceForRechedule}" selectionMode="single"  rowKey="#{myItem.id}">
                                                         <p:column>
                                                             <f:facet name="header">Name</f:facet>
                                                                 #{myItem.name}

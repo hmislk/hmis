@@ -50,6 +50,9 @@ import javax.inject.Named;
 @SessionScoped
 public class PreReturnController implements Serializable {
 
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+
     private Bill bill;
     private Bill returnBill;
     private boolean printPreview;
@@ -275,6 +278,8 @@ public class PreReturnController implements Serializable {
             JsfUtil.addErrorMessage("You cant return over than ballanced Qty ");
         }
 
+        // Return Value column shows the value being returned for this row
+        tmp.setNetValue(tmp.getNetRate() * tmp.getQty());
         calTotal();
         //   getPharmacyController().setPharmacyItem(tmp.getPharmaceuticalBillItem().getBillItem().getItem());
     }
@@ -327,8 +332,7 @@ public class PreReturnController implements Serializable {
         // Handle Institution ID generation (completely separate)
         String insId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Return Items only - Prefix + Institution Code + Year + Yearly Number", false)) {
-            insId = billNumberBean.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    sessionController.getDepartment(), BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_ONLY);
+            insId = deptId; // Same number as deptId: do not consume the yearly counter twice
         } else if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Return Items only - Prefix + Institution Code + Department Code + Year + Yearly Number", false)) {
             insId = deptId;
         } else if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Return Items only - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
@@ -402,6 +406,11 @@ public class PreReturnController implements Serializable {
             }
         }
 
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(bill);
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            return;
+        }
         String returnBlockReason = pharmacyRetailSaleReturnPolicyService.checkReturnAllowed(bill);
         if (returnBlockReason != null) {
             JsfUtil.addErrorMessage(returnBlockReason);
@@ -435,11 +444,16 @@ public class PreReturnController implements Serializable {
 
         saveReturnBill();
         saveComponent();
-        getBill().getReturnPreBills().add(getReturnBill());
+        // The lazy inverse list may already hold the just-persisted return; adding it again duplicated the row (issue #24483, #24109).
+        if (!getBill().getReturnPreBills().contains(getReturnBill())) {
+            getBill().getReturnPreBills().add(getReturnBill());
+        }
         getReturnBill().setReferenceBill(getBill());
         getBillFacade().edit(getReturnBill());
 
 //        getBill().getReturnPreBills().add(getReturnBill());
+        // Flag the sale bill as refunded, as the items-and-payment return does (issue #24489).
+        getBill().setRefunded(true);
         getBillFacade().edit(getBill());
         // Calculate and record financial details for the pre-return bill
 
@@ -499,6 +513,7 @@ public class PreReturnController implements Serializable {
             bi.setReferanceBillItem(i.getBillItem());
             bi.copy(i.getBillItem());
             bi.setQty(0.0);
+            bi.setNetValue(0.0);
 
             PharmaceuticalBillItem tmp = new PharmaceuticalBillItem();
             tmp.setBillItem(bi);

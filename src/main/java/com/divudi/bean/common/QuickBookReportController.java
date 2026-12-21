@@ -1191,7 +1191,7 @@ public class QuickBookReportController implements Serializable {
             String trnsMemo;
             if (isReturnTransaction) {
                 trnsDocNum = b.getDeptId();
-                trnsMemo = originalGrn != null ? originalGrn.getInvoiceNumber() : "";
+                trnsMemo = originalGrn != null && originalGrn.getInvoiceNumber() != null ? originalGrn.getInvoiceNumber() : "";
             } else {
                 trnsDocNum = b.getInvoiceNumber();
                 trnsMemo = b.getDeptId();
@@ -1330,7 +1330,7 @@ public class QuickBookReportController implements Serializable {
             }
 
             String trnsMemo = isReturnTransaction
-                    ? (originalGrn != null ? originalGrn.getInvoiceNumber() : "")
+                    ? (originalGrn != null && originalGrn.getInvoiceNumber() != null ? originalGrn.getInvoiceNumber() : "")
                     : b.getInvoiceNumber();
             qbf = new QuickBookFormat("TRNS", trnsType, sdf.format(approvalDate), "Accounts Payable:Trade Creditor-" + b.getDepartment().getName(), supplierName, "", "", transAmount, b.getDeptId(), b.getDeptId(), b.getDepartment().getName(), trnsMemo, "", "", "", "", "");
             quickBookFormats.add(qbf);
@@ -1890,7 +1890,7 @@ public class QuickBookReportController implements Serializable {
                 + " sum(bf.feeValue),"
                 + " bi.bill.billClassType "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.billType= :bTp  "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
                 + " and bi.bill.retired=false "
                 + " and bi.retired=false "
@@ -2119,7 +2119,7 @@ public class QuickBookReportController implements Serializable {
         // --- Line 1: Net professional fees collected from patients on behalf of staff ---
         jpql = "select sum(bf.feeValue) "
                 + " from BillFee bf join bf.billItem bi "
-                + " where bi.bill.billTypeAtomic in :btas "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.billTypeAtomic in :btas "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
                 + " and bi.bill.retired = false "
                 + " and bi.retired = false "
@@ -2155,6 +2155,15 @@ public class QuickBookReportController implements Serializable {
         collectionBtas.add(BillTypeAtomic.OPD_BILL_REFUND);
         collectionBtas.add(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
         collectionBtas.add(BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);
+        collectionBtas.add(BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BILL_WITH_PAYMENT);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BILL_REFUND);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BATCH_BILL_WITH_PAYMENT);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BATCH_BILL_PAYMENT_COLLECTION_AT_CASHIER);
+        collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BATCH_BILL_CANCELLATION);
         temMap.put("btas", collectionBtas);
 
         double collectedFeeValue = getBillFeeFacade().findDoubleByJpql(jpql, temMap, TemporalType.TIMESTAMP);
@@ -2235,7 +2244,7 @@ public class QuickBookReportController implements Serializable {
 
         jpql = "select sum(bf.feeValue) "
                 + " from BillFee bf join bf.billItem bi join bi.item i join i.category c "
-                + " where bi.bill.department.institution=:ins "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bi.bill.department.institution=:ins "
                 + " and bi.bill.billType= :bTp  "
                 + " and bi.bill.createdAt between :fromDate and :toDate "
                 + " and bi.bill.paymentMethod in :pms "
@@ -2705,7 +2714,7 @@ public class QuickBookReportController implements Serializable {
                 + " sum(bf.feeValue),"
                 + " bf.billItem.bill.billClassType"
                 + " from BillFee bf "
-                + " where bf.retired=false "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bf.retired=false "
                 + " and bf.bill.patientEncounter.discharged=true "
                 + " and bf.bill.patientEncounter.dateOfDischarge between :fd and :td "
                 + " and bf.billItem.retired=false "
@@ -3044,7 +3053,7 @@ public class QuickBookReportController implements Serializable {
                 + " sum(b.feeValue), "
                 + " b.staff.speciality "
                 + " FROM BillFee b "
-                + " where b.retired=false "
+                + " where (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and b.retired=false "
                 + " and b.bill.patientEncounter.discharged=true "
                 + " and b.bill.patientEncounter.dateOfDischarge between :fd and :td "
                 + " and(b.bill.billType=:refType1 "

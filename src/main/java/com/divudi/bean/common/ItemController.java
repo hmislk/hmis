@@ -45,12 +45,14 @@ import com.divudi.core.facade.InvestigationFacade;
 import com.divudi.core.facade.ItemMappingFacade;
 import com.divudi.core.facade.ServiceFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.ItemAuditHelper;
 import com.divudi.service.ItemFeeService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
 import java.lang.reflect.InvocationTargetException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -58,6 +60,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -118,6 +121,8 @@ public class ItemController implements Serializable {
     DepartmentFacade departmentFacade;
     @EJB
     ItemFeeService itemFeeService;
+    @EJB
+    private ItemAuditHelper itemAuditHelper;
     /**
      * Managed Beans
      */
@@ -141,6 +146,8 @@ public class ItemController implements Serializable {
     ItemApplicationController itemApplicationController;
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
+    @Inject
+    ConfigOptionController configOptionController;
     @Inject
     InvestigationController investigationController;
     @Inject
@@ -646,6 +653,7 @@ public class ItemController implements Serializable {
             }
 
             // Update item details
+            Map<String, Object> beforeNames = ItemAuditHelper.snapshot(item);
             item.setName(itemName);
             item.setRetired(retired);
             if (retired) {
@@ -656,6 +664,7 @@ public class ItemController implements Serializable {
             // Save the item
             itemsToSave.add(item);
             itemFacade.edit(item);
+            itemAuditHelper.logUpdate(beforeNames, item, sessionController.getLoggedUser(), "UI upload");
         }
 
         workbook.close(); // Always close the workbook to prevent memory leaks
@@ -1186,8 +1195,11 @@ public class ItemController implements Serializable {
         }
         if (current.getId() == null) {
             getFacade().create(current);
+            itemAuditHelper.logCreate(current, sessionController.getLoggedUser(), "UI");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(current.getId());
             getFacade().edit(current);
+            itemAuditHelper.logUpdate(beforeNames, current, sessionController.getLoggedUser(), "UI");
         }
         return toListInvestigations();
     }
@@ -1253,6 +1265,7 @@ public class ItemController implements Serializable {
                 item.setCode(code);
                 item.setParentItem(parentItem);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
         }
         return item;
@@ -1289,6 +1302,7 @@ public class ItemController implements Serializable {
                 item.setCode(CommonFunctions.nameToCode(name));
                 item.setParentItem(parentItem);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
         }
         return item;
@@ -1330,6 +1344,7 @@ public class ItemController implements Serializable {
                 item = new Item();
                 item.setName(name);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1355,6 +1370,7 @@ public class ItemController implements Serializable {
                 item.setName(name);
                 item.setCode(code);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1380,6 +1396,7 @@ public class ItemController implements Serializable {
                 item.setName(name);
                 item.setCode(code);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1489,6 +1506,7 @@ public class ItemController implements Serializable {
                 sc.setCreater(sessionController.getLoggedUser());
                 sc.setName(ix.getName());
                 getFacade().create(sc);
+                itemAuditHelper.logCreate(sc, sessionController.getLoggedUser(), "UI auto sample component");
                 return sc;
             }
         }
@@ -1543,9 +1561,12 @@ public class ItemController implements Serializable {
 
         if (sampleComponent.getId() == null) {
             getFacade().create(sampleComponent);
+            itemAuditHelper.logCreate(sampleComponent, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Added");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(sampleComponent.getId());
             getFacade().edit(sampleComponent);
+            itemAuditHelper.logUpdate(beforeNames, sampleComponent, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Updated");
         }
         fillInvestigationSampleComponents();
@@ -1566,6 +1587,7 @@ public class ItemController implements Serializable {
                     sampleComponent.setCreatedAt(new Date());
                     sampleComponent.setCreater(sessionController.getLoggedUser());
                     getFacade().create(sampleComponent);
+                    itemAuditHelper.logCreate(sampleComponent, sessionController.getLoggedUser(), "UI auto sample component");
                 } else {
                     if (scs.size() > 1) {
                         tix.setHasMoreThanOneComponant(true);
@@ -1591,6 +1613,7 @@ public class ItemController implements Serializable {
             tmpSampleComponent.setCreatedAt(new Date());
             tmpSampleComponent.setCreater(sessionController.getLoggedUser());
             getFacade().create(tmpSampleComponent);
+            itemAuditHelper.logCreate(tmpSampleComponent, sessionController.getLoggedUser(), "UI auto sample component");
         } else {
             if (scs.size() > 1) {
 
@@ -1669,9 +1692,12 @@ public class ItemController implements Serializable {
 
         if (current.getId() == null) {
             getFacade().create(current);
+            itemAuditHelper.logCreate(current, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Added");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(current.getId());
             getFacade().edit(current);
+            itemAuditHelper.logUpdate(beforeNames, current, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Updated");
         }
         fillMachineTests();
@@ -2106,6 +2132,7 @@ public class ItemController implements Serializable {
             ni.setDepartment(department);
             ni.setItemFee(null);
             getFacade().create(ni);
+            itemAuditHelper.logCreate(ni, sessionController.getLoggedUser(), "UI copy from master item");
             i.setItemFees(itemFeeManager.fillFees(i));
 
             for (ItemFee f : i.getItemFees()) {
@@ -2447,6 +2474,19 @@ public class ItemController implements Serializable {
     }
 
     public List<Item> completeAmpItem(String query) {
+        return completeAmpOrAmppItem(query, Amp.class);
+    }
+
+    /**
+     * Same search as completeAmpItem, but also lists Packs (AMPPs) when the
+     * "List Packs (AMPPs) in Item Selection" option is on (e.g. Item
+     * Suppliers page).
+     */
+    public List<Item> completeAmpItemWithAmppsIfListed(String query) {
+        return completeAmpOrAmppItem(query, amppTypeForItemSelection());
+    }
+
+    private List<Item> completeAmpOrAmppItem(String query, Class<? extends Item> amppType) {
         List<Item> suggestions = new ArrayList<>();
         if (query == null || query.trim().isEmpty()) {
             return suggestions;
@@ -2455,7 +2495,7 @@ public class ItemController implements Serializable {
         String[] words = query.split("\\s+");
 
         StringBuilder jpql = new StringBuilder(
-                "SELECT c FROM Item c WHERE c.retired = false AND c.inactive = false AND type(c) = :amp AND (");
+                "SELECT c FROM Item c WHERE c.retired = false AND c.inactive = false AND (type(c) = :amp OR type(c) = :ampp) AND (");
 
         StringBuilder nameConditions = new StringBuilder();
         for (int i = 0; i < words.length; i++) {
@@ -2472,6 +2512,7 @@ public class ItemController implements Serializable {
 
         Map<String, Object> params = new HashMap<>();
         params.put("amp", Amp.class);
+        params.put("ampp", amppType);
         params.put("code", query.toLowerCase().trim());
         params.put("barcode", query.trim());
 
@@ -2740,6 +2781,45 @@ public class ItemController implements Serializable {
 
     }
 
+    public static final String LIST_AMPPS_IN_ITEM_SELECTION = "Pharmacy - List Packs (AMPPs) in Item Selection";
+
+    /**
+     * Whether Packs (AMPPs) are offered in pharmacy item autocompletes (PO,
+     * Direct Purchase, Transfer Request, etc.). Defaults to true; hospitals
+     * that do not use packs turn it off.
+     */
+    public boolean isAmppListedInItemSelection() {
+        return configOptionApplicationController.getBooleanValueByKey(LIST_AMPPS_IN_ITEM_SELECTION, true);
+    }
+
+    /**
+     * Value for the ":ampp" type parameter in item autocompletes. When AMPPs
+     * are not listed it returns Amp.class, so "type(c)=:ampp" matches the same
+     * rows as ":amp" and the query returns AMPs only.
+     */
+    private Class<? extends Item> amppTypeForItemSelection() {
+        return isAmppListedInItemSelection() ? Ampp.class : Amp.class;
+    }
+
+    /**
+     * Drops Packs (AMPPs) from an item list that did not come from an item
+     * autocomplete (e.g. a supplier's distributor items on the Purchase Order
+     * page) when AMPPs are not listed in item selection. Returns the list
+     * unchanged otherwise.
+     */
+    public List<Item> removeAmppsIfNotListed(List<Item> items) {
+        if (items == null || isAmppListedInItemSelection()) {
+            return items;
+        }
+        List<Item> filtered = new ArrayList<>();
+        for (Item i : items) {
+            if (!(i instanceof Ampp)) {
+                filtered.add(i);
+            }
+        }
+        return filtered;
+    }
+
     public List<Item> completeAmpAndAmppItem(String query) {
         List<Item> suggestions;
         String sql;
@@ -2748,17 +2828,46 @@ public class ItemController implements Serializable {
             suggestions = new ArrayList<>();
         } else {
             if (query.length() > 4) {
-                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or (c.code) like '%" + query.toUpperCase() + "%' or (c.barcode) like '%" + query.toUpperCase() + "%') order by c.name";
+                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or (c.code) like :searchText or (c.barcode) like :searchText) order by c.name";
             } else {
-                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or (c.code) like '%" + query.toUpperCase() + "%') order by c.name";
+                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or (c.code) like :searchText) order by c.name";
             }
 
             tmpMap.put("amp", Amp.class);
-            tmpMap.put("ampp", Ampp.class);
+            tmpMap.put("ampp", amppTypeForItemSelection());
+            tmpMap.put("searchText", "%" + query.toUpperCase() + "%");
             suggestions = getFacade().findByJpql(sql, tmpMap, TemporalType.TIMESTAMP, 30);
         }
         return suggestions;
 
+    }
+
+    /**
+     * Name suggestions for a free-text item name filter (issue #24635): up to
+     * 20 distinct names of active AMPs and AMPPs containing the typed text.
+     * Returns Strings, so the field keeps its "contains" behaviour when the
+     * user does not pick a suggestion.
+     */
+    public List<String> completeAmpAndAmppNames(String query) {
+        if (query == null || query.trim().length() < 4) {
+            return new ArrayList<>();
+        }
+        String jpql = "select distinct c.name from Item c "
+                + "where c.retired = false "
+                + "and (type(c) = :amp or type(c) = :ampp) "
+                + "and upper(c.name) like :q escape '!' "
+                + "order by c.name";
+        // Typed % and _ are literal (e.g. "0.9%"), not wildcards.
+        String literal = query.trim().toUpperCase()
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        Map<String, Object> params = new HashMap<>();
+        params.put("amp", Amp.class);
+        params.put("ampp", Ampp.class);
+        params.put("q", "%" + literal + "%");
+        List<String> names = getFacade().findString(jpql, params, TemporalType.TIMESTAMP, 20);
+        return names == null ? new ArrayList<>() : names;
     }
 
     public List<Item> completeAmpAndAmppItemForLoggedDepartment(String query) {
@@ -2776,7 +2885,7 @@ public class ItemController implements Serializable {
                 // - Query matches name, code, or barcode (case-insensitive)
                 // - Department type is in allowed list
                 // - Using COALESCE to handle null codes and barcodes
-                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or COALESCE(c.code, '') like '%" + query.toUpperCase() + "%' or COALESCE(c.barcode, '') like '%" + query.toUpperCase() + "%') and c.departmentType in :dts order by c.name";
+                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or COALESCE(c.code, '') like :searchText or COALESCE(c.barcode, '') like :searchText) and c.departmentType in :dts order by c.name";
             } else {
                 // Criteria:
                 // - Not retired
@@ -2785,11 +2894,12 @@ public class ItemController implements Serializable {
                 // - Query matches name or code only
                 // - Department type is in allowed list
                 // - Using COALESCE to handle null codes
-                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or COALESCE(c.code, '') like '%" + query.toUpperCase() + "%') and c.departmentType in :dts order by c.name";
+                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or COALESCE(c.code, '') like :searchText) and c.departmentType in :dts order by c.name";
             }
 
             tmpMap.put("amp", Amp.class);
-            tmpMap.put("ampp", Ampp.class);
+            tmpMap.put("ampp", amppTypeForItemSelection());
+            tmpMap.put("searchText", "%" + query.toUpperCase() + "%");
             tmpMap.put("dts", sessionController.getAvailableDepartmentTypesForPharmacyTransactions());
             suggestions = getFacade().findByJpql(sql, tmpMap, TemporalType.TIMESTAMP, 30);
         }
@@ -2818,7 +2928,7 @@ public class ItemController implements Serializable {
                 // - Query matches name, code, or barcode (case-insensitive)
                 // - Department type is in allowed list
                 // - Using COALESCE to handle null codes and barcodes
-                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or COALESCE(c.code, '') like '%" + query.toUpperCase() + "%' or COALESCE(c.barcode, '') like '%" + query.toUpperCase() + "%') and c.departmentType in :dts order by c.name";
+                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or COALESCE(c.code, '') like :searchText or COALESCE(c.barcode, '') like :searchText) and c.departmentType in :dts order by c.name";
             } else {
                 // Criteria:
                 // - Not retired
@@ -2827,11 +2937,12 @@ public class ItemController implements Serializable {
                 // - Query matches name or code only
                 // - Department type is in allowed list
                 // - Using COALESCE to handle null codes
-                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like '%" + query.toUpperCase() + "%' or COALESCE(c.code, '') like '%" + query.toUpperCase() + "%') and c.departmentType in :dts order by c.name";
+                sql = "select c from Item c where c.retired=false and c.inactive=false and (type(c)= :amp or type(c)=:ampp ) and ((c.name) like :searchText or COALESCE(c.code, '') like :searchText) and c.departmentType in :dts order by c.name";
             }
 
             tmpMap.put("amp", Amp.class);
-            tmpMap.put("ampp", Ampp.class);
+            tmpMap.put("ampp", amppTypeForItemSelection());
+            tmpMap.put("searchText", "%" + query.toUpperCase() + "%");
             tmpMap.put("dts", lstDepartmentTypes);
             suggestions = getFacade().findByJpql(sql, tmpMap, TemporalType.TIMESTAMP, 30);
         }
@@ -2877,7 +2988,7 @@ public class ItemController implements Serializable {
                 + "ORDER BY i.name";
 
         parameters.put("amp", Amp.class);
-        parameters.put("ampp", Ampp.class);
+        parameters.put("ampp", amppTypeForItemSelection());
         parameters.put("vmp", Vmp.class);
         parameters.put("vmpp", Vmpp.class);
         parameters.put("q", "%" + q + "%");
@@ -2926,7 +3037,7 @@ public class ItemController implements Serializable {
                 + "ORDER BY i.name";
 
         parameters.put("amp", Amp.class);
-        parameters.put("ampp", Ampp.class);
+        parameters.put("ampp", amppTypeForItemSelection());
         parameters.put("vmp", Vmp.class);
         parameters.put("vmpp", Vmpp.class);
         parameters.put("dts", sessionController.getAvailableDepartmentTypesForPharmacyTransactions());
@@ -2980,7 +3091,7 @@ public class ItemController implements Serializable {
                 + "ORDER BY i.name";
 
         parameters.put("amp", Amp.class);
-        parameters.put("ampp", Ampp.class);
+        parameters.put("ampp", amppTypeForItemSelection());
         parameters.put("vmp", Vmp.class);
         parameters.put("vmpp", Vmpp.class);
         if (dept == null) {
@@ -3085,7 +3196,9 @@ public class ItemController implements Serializable {
 
         List<ItemDTO> results = new ArrayList<>();
         results.addAll((List<ItemDTO>) getFacade().findLightsByJpql(ampJpql, params, TemporalType.TIMESTAMP, maxResults));
-        results.addAll((List<ItemDTO>) getFacade().findLightsByJpql(amppJpql, params, TemporalType.TIMESTAMP, maxResults));
+        if (isAmppListedInItemSelection()) {
+            results.addAll((List<ItemDTO>) getFacade().findLightsByJpql(amppJpql, params, TemporalType.TIMESTAMP, maxResults));
+        }
         results.addAll((List<ItemDTO>) getFacade().findLightsByJpql(vmpJpql, params, TemporalType.TIMESTAMP, maxResults));
         results.addAll((List<ItemDTO>) getFacade().findLightsByJpql(vmppJpql, params, TemporalType.TIMESTAMP, maxResults));
 
@@ -3101,14 +3214,15 @@ public class ItemController implements Serializable {
             suggestions = new ArrayList<>();
         } else {
             if (query.length() > 4) {
-                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:vmp ) and ((c.name) like '%" + query.toUpperCase() + "%' or (c.code) like '%" + query.toUpperCase() + "%' or (c.barcode) like '%" + query.toUpperCase() + "%') order by c.name";
+                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:vmp ) and ((c.name) like :searchText or (c.code) like :searchText or (c.barcode) like :searchText) order by c.name";
             } else {
-                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:vmp ) and ((c.name) like '%" + query.toUpperCase() + "%' or (c.code) like '%" + query.toUpperCase() + "%') order by c.name";
+                sql = "select c from Item c where c.retired=false and (type(c)= :amp or type(c)=:vmp ) and ((c.name) like :searchText or (c.code) like :searchText) order by c.name";
             }
 
 //////// // System.out.println(sql);
             tmpMap.put("amp", Amp.class);
             tmpMap.put("vmp", Vmp.class);
+            tmpMap.put("searchText", "%" + query.toUpperCase() + "%");
             suggestions = getFacade().findByJpql(sql, tmpMap, TemporalType.TIMESTAMP, 30);
         }
         return suggestions;
@@ -3139,8 +3253,10 @@ public class ItemController implements Serializable {
             sql = "select c from Item c where c.retired=false"
                     + " and (c.inactive=false or c.inactive is null) "
                     + "and type(c)=Packege "
-                    + "and (c.name) like '%" + query.toUpperCase() + "%' order by c.name";
-            suggestions = getFacade().findByJpql(sql);
+                    + "and (c.name) like :searchText order by c.name";
+            HashMap<String, Object> pkgParams = new HashMap<>();
+            pkgParams.put("searchText", "%" + query.toUpperCase() + "%");
+            suggestions = getFacade().findByJpql(sql, pkgParams);
         }
         return suggestions;
 
@@ -3224,8 +3340,10 @@ public class ItemController implements Serializable {
             sql = "select c from Item c where c.retired=false "
                     + " and (c.inactive=false or c.inactive is null) "
                     + "and type(c)=MedicalPackage "
-                    + "and (c.name) like '%" + query.toUpperCase() + "%' order by c.name";
-            suggestions = getFacade().findByJpql(sql);
+                    + "and (c.name) like :searchText order by c.name";
+            HashMap<String, Object> pkgParams = new HashMap<>();
+            pkgParams.put("searchText", "%" + query.toUpperCase() + "%");
+            suggestions = getFacade().findByJpql(sql, pkgParams);
         }
         return suggestions;
 
@@ -3342,30 +3460,115 @@ public class ItemController implements Serializable {
         JsfUtil.addSuccessMessage("All Servies and Investigations were made to allow discounts.");
     }
 
+    /**
+     * Config keys selecting which items the theatre surgery service bill
+     * (theater/inward_bill_surgery_service.xhtml) offers in its autocomplete.
+     *
+     * Three booleans rather than one enum, matching the established
+     * multi-boolean mode idiom elsewhere in the app (e.g. "Pharmacy Transfer is
+     * by Cost Rate" / "by Purchase Rate" / "by Retail Rate"). They are read in
+     * a fixed precedence, most restrictive first, so a hospital that ticks more
+     * than one still gets a defined result; the last is the default mode and is
+     * the {@code else} branch.
+     */
+    public static final String THEATRE_LIST_MAPPED_SERVICES
+            = "Theatre Surgery Bill - List Services Mapped to the Logged Department";
+    public static final String THEATRE_LIST_ALL_SERVICES_AND_INVESTIGATIONS
+            = "Theatre Surgery Bill - List All Services and Investigations";
+    public static final String THEATRE_LIST_ALL_SERVICES
+            = "Theatre Surgery Bill - List All Services";
+    public static final String THEATRE_LIST_THEATRE_SERVICES_ONLY
+            = "Theatre Surgery Bill - List Theatre Services Only";
+
+    /**
+     * Items offered by the theatre surgery service bill's autocomplete.
+     *
+     * Which items qualify is configurable per department: a hospital that
+     * maintains a dedicated Theatre Service master keeps the default
+     * (theatre services only), while one that bills theatre consumables from
+     * its existing OPD/Inward service master turns on "List All Services"
+     * (or "List All Services and Investigations" to include investigations), or
+     * maps the items it wants to the theatre department and turns on "List
+     * Services Mapped to the Logged Department".
+     *
+     * Read through {@link ConfigOptionController#getBooleanValueByKeyReadOnly}
+     * so the lookup is department-scoped-key first then application-wide, and
+     * so an autocomplete keystroke never persists a ConfigOption row.
+     */
     public List<Item> completeTheatreItems(String query) {
-        List<Item> suggestions;
-        HashMap m = new HashMap();
+        if (query == null || query.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        boolean listMapped = configOptionController.getBooleanValueByKeyReadOnly(
+                THEATRE_LIST_MAPPED_SERVICES, false);
+        boolean listAllServicesAndInvestigations = configOptionController.getBooleanValueByKeyReadOnly(
+                THEATRE_LIST_ALL_SERVICES_AND_INVESTIGATIONS, false);
+        boolean listAllServices = configOptionController.getBooleanValueByKeyReadOnly(
+                THEATRE_LIST_ALL_SERVICES, false);
+        boolean listTheatreServicesOnly = configOptionController.getBooleanValueByKeyReadOnly(
+                THEATRE_LIST_THEATRE_SERVICES_ONLY, true);
+
+        // THEATRE_LIST_THEATRE_SERVICES_ONLY is a declarative marker for the
+        // default mode rather than a live switch: it names the mode the final
+        // branch runs, but because that branch is the default, its value cannot
+        // change the outcome. Read here, with the all-disabled guard, so the
+        // intent is explicit and the key is not silently ignored. This mirrors
+        // TransferIssueController's three transfer-rate booleans, which have
+        // the same shape.
+        if (!listMapped && !listAllServicesAndInvestigations && !listAllServices && !listTheatreServicesOnly) {
+            listTheatreServicesOnly = true;
+        }
+
+        Map<String, Object> m = new HashMap<>();
+        m.put("q", "%" + query.trim().toUpperCase() + "%");
         String sql;
-        if (query == null) {
-            suggestions = new ArrayList<>();
-        } else {
+
+        if (listMapped) {
+            sql = "select im.item from ItemMapping im "
+                    + " where im.retired=false "
+                    + " and im.item.retired=false "
+                    + " and (im.item.inactive=false or im.item.inactive is null) "
+                    + " and im.department=:dept "
+                    + " and UPPER(im.item.name) like :q"
+                    + " order by im.item.name";
+            m.put("dept", getSessionController().getDepartment());
+        } else if (listAllServicesAndInvestigations) {
+            // type() matches the exact class only, so Service and its two
+            // subclasses (InwardService, TheatreService) are each listed;
+            // Investigation is a separate Item subtype.
             sql = "select c from Item c "
                     + " where c.retired=false "
-                    + " and type(c)=:the "
-                    //                    + " and type(c)!=:pac "
-                    //                    + " and (type(c)=:ser "
-                    //                    + " or type(c)=:inv "
-                    //                    + " or type(c)=:the)  "
-                    + " and (c.name) like :q"
+                    + " and (c.inactive=false or c.inactive is null) "
+                    + " and (type(c)=:ser or type(c)=:ward or type(c)=:the or type(c)=:inv) "
+                    + " and UPPER(c.name) like :q"
                     + " order by c.name";
-//            m.put("pac", Packege.class);
-//            m.put("ser", Service.class);
-//            m.put("inv", Investigation.class);
+            m.put("ser", Service.class);
+            m.put("ward", InwardService.class);
             m.put("the", TheatreService.class);
-            m.put("q", "%" + query.toUpperCase() + "%");
-            suggestions = getFacade().findByJpql(sql, m, 20);
+            m.put("inv", Investigation.class);
+        } else if (listAllServices) {
+            // Service is the common superclass of InwardService and
+            // TheatreService, so this covers all three in one query.
+            sql = "select c from Service c "
+                    + " where c.retired=false "
+                    + " and (c.inactive=false or c.inactive is null) "
+                    + " and UPPER(c.name) like :q"
+                    + " order by c.name";
+        } else {
+            // listTheatreServicesOnly — the default mode: the dedicated
+            // Theatre Service master only.
+            sql = "select c from Item c "
+                    + " where c.retired=false "
+                    + " and (c.inactive=false or c.inactive is null) "
+                    + " and type(c)=:the "
+                    + " and UPPER(c.name) like :q"
+                    + " order by c.name";
+            m.put("the", TheatreService.class);
         }
-        return suggestions;
+
+        List<Item> suggestions = getFacade().findByJpql(sql, m, 20);
+        return suggestions != null ? suggestions : new ArrayList<>();
     }
 
     Category category;
@@ -3695,9 +3898,11 @@ public class ItemController implements Serializable {
         if (query == null) {
             suggestions = new ArrayList<Item>();
         } else {
-            sql = "select c from Item c where c.institution.id = " + getSessionController().getInstitution().getId() + " and c.retired=false and type(c)!=Packege and type(c)!=TimedItem and (c.name) like '%" + query.toUpperCase() + "%' order by c.name";
+            sql = "select c from Item c where c.institution.id = " + getSessionController().getInstitution().getId() + " and c.retired=false and type(c)!=Packege and type(c)!=TimedItem and (c.name) like :searchText order by c.name";
+            HashMap<String, Object> itemParams = new HashMap<>();
+            itemParams.put("searchText", "%" + query.toUpperCase() + "%");
 
-            suggestions = getFacade().findByJpql(sql);
+            suggestions = getFacade().findByJpql(sql, itemParams);
         }
         return suggestions;
     }
@@ -4037,13 +4242,142 @@ public class ItemController implements Serializable {
         return existing != null;
     }
 
+    /**
+     * Warns, without blocking the save, when another active item of the same
+     * type has the same name once case, spaces and punctuation are ignored (see
+     * {@link #normalizeItemName(String)}). Users sometimes register an existing
+     * product again instead of selecting it, which splits its stock and billing
+     * across two records. Hospitals also keep identical names on purpose (e.g.
+     * the same service in two departments with different codes), so this is
+     * advisory only and never prevents the save.
+     *
+     * <p>Only items of exactly the same entity type are compared, so an OPD
+     * service is never matched against an inward service, and the sample
+     * component row created alongside each investigation is never matched
+     * against the investigation itself. The item being edited is excluded, so
+     * re-saving an item does not warn about itself.</p>
+     *
+     * <p>Only name and code are fetched, never entities, and the comparison is
+     * done in Java because JPQL cannot strip punctuation. This runs once per
+     * admin save, not per keystroke.</p>
+     *
+     * @param item the item about to be saved
+     */
+    public void warnIfItemNameDuplicated(Item item) {
+        if (item == null || normalizeItemName(item.getName()).isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, Object> m = new HashMap<>();
+            StringBuilder jpql = new StringBuilder(
+                    "select i.name, i.code from Item i where i.retired = false "
+                    + "and (i.inactive = false or i.inactive is null) and type(i) = :t ");
+            m.put("t", item.getClass());
+            if (item.getId() != null) {
+                jpql.append("and i.id <> :id ");
+                m.put("id", item.getId());
+            }
+            List<Object[]> otherItems = getFacade().findObjectArrayByJpql(jpql.toString(), m, null);
+            String warning = buildDuplicateItemNameWarning(item.getName(), otherItems);
+            if (warning != null) {
+                JsfUtil.addWarningMessage(warning);
+            }
+        } catch (RuntimeException e) {
+            // This check is advisory only, so a failure here must never stop the item being saved.
+            Logger.getLogger(ItemController.class.getName()).log(Level.WARNING, "Duplicate item name check failed", e);
+        }
+    }
+
+    /**
+     * Builds the warning shown when other items share a name with the item
+     * being saved.
+     *
+     * @param name name of the item being saved
+     * @param otherItems {@code {name, code}} rows of the other items of the
+     * same type
+     * @return the warning, listing up to three matching items with their codes
+     * (any further matches are only counted, to keep the message readable), or
+     * null when no other item matches
+     */
+    static String buildDuplicateItemNameWarning(String name, List<Object[]> otherItems) {
+        String key = normalizeItemName(name);
+        if (key.isEmpty() || otherItems == null) {
+            return null;
+        }
+        List<String> matches = new ArrayList<>();
+        for (Object[] row : otherItems) {
+            String otherName = (String) row[0];
+            if (key.equals(normalizeItemName(otherName))) {
+                String otherCode = row[1] == null ? "" : row[1].toString().trim();
+                matches.add(otherName.trim() + (otherCode.isEmpty() ? "" : " (code " + otherCode + ")"));
+            }
+        }
+        if (matches.isEmpty()) {
+            return null;
+        }
+        final int maxListed = 3;
+        int listed = Math.min(maxListed, matches.size());
+        StringBuilder warning = new StringBuilder("Possible duplicate - an active item with the same name already exists: ");
+        warning.append(String.join(", ", matches.subList(0, listed)));
+        if (matches.size() > listed) {
+            warning.append(" and ").append(matches.size() - listed).append(" more");
+        }
+        return warning.append(". Please check it is not the same item.").toString();
+    }
+
+    /**
+     * Reduces an item name to the form used to decide whether two names are
+     * the same: Unicode-normalised, lower-cased, and stripped of everything
+     * except letters, digits and combining marks. {@code "Blood Urea"},
+     * {@code "BLOOD  UREA"} and {@code "blood-urea."} all become
+     * {@code "bloodurea"}.
+     *
+     * <p>Letters of every script are kept - a plain a-z filter would make names
+     * that differ only in Greek or Sinhala letters look identical. The decimal
+     * point inside a number is also kept, because it changes the value:
+     * {@code "Methotrexate 2.5mg"} is not {@code "Methotrexate 25mg"}.</p>
+     *
+     * @return the comparison key, or an empty string when the name is null or
+     * has nothing left to compare after stripping
+     */
+    static String normalizeItemName(String name) {
+        if (name == null) {
+            return "";
+        }
+        String folded = Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        StringBuilder key = new StringBuilder(folded.length());
+        int previous = ' ';
+        for (int i = 0; i < folded.length();) {
+            int cp = folded.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp) || isCombiningMark(cp)) {
+                key.appendCodePoint(cp);
+            } else if (cp == '.' && Character.isDigit(previous)
+                    && i < folded.length() && Character.isDigit(folded.codePointAt(i))) {
+                key.appendCodePoint(cp);
+            }
+            previous = cp;
+        }
+        return key.toString();
+    }
+
+    private static boolean isCombiningMark(int codePoint) {
+        int type = Character.getType(codePoint);
+        return type == Character.NON_SPACING_MARK
+                || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
+    }
+
     public void saveSelected(Item item) {
         if (item.getId() != null && item.getId() > 0) {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(item.getId());
             getFacade().edit(item);
+            itemAuditHelper.logUpdate(beforeNames, item, getSessionController().getLoggedUser(), "UI");
         } else {
             item.setCreatedAt(new Date());
             item.setCreater(getSessionController().getLoggedUser());
             getFacade().create(item);
+            itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI");
         }
     }
 

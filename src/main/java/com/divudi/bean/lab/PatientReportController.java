@@ -15,6 +15,7 @@ import com.divudi.core.data.InvestigationItemValueType;
 import com.divudi.core.data.InvestigationReportType;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.data.Sex;
+import com.divudi.core.data.lab.ReportPageSettings;
 import com.divudi.core.data.lab.Selectable;
 import com.divudi.ejb.EmailManagerEjb;
 import com.divudi.ejb.PatientReportBean;
@@ -63,12 +64,13 @@ import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Set;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -136,6 +138,8 @@ public class PatientReportController implements Serializable {
     @Inject
     PdfController pdfController;
     @Inject
+    com.divudi.bean.common.WebUserController webUserController;
+    @Inject
     private PatientReportBean prBean;
     @Inject
     SessionController sessionController;
@@ -167,6 +171,12 @@ public class PatientReportController implements Serializable {
     //Class Variables
     String selectText = "";
     private String groupName;
+    private PatientReportGroup organismToRename;
+    private String organismNewName;
+    /**
+     * Error text for the "same organism name" dialog on the Microbiology page.
+     */
+    private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
     /**
@@ -217,26 +227,23 @@ public class PatientReportController implements Serializable {
         if (patientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             if (patientReport.getApproved()) {
                 calculatedRequerd = false;
-                System.out.println("Navigate the Report. (Approved) ----> Calculated Requerd = " + calculatedRequerd);
             } else {
                 calculatedRequerd = true;
-                System.out.println("Navigate the Report. (Pending Approved) ----> Calculated Requerd = " + calculatedRequerd);
             }
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
 
         if (null == patientReport.getReportType()) {
             setCurrentPatientReport(patientReport);
-            return "/lab/patient_report?faces-redirect=true";
+            return patientReportPageFor(patientReport) + "?faces-redirect=true";
         } else {
             switch (patientReport.getReportType()) {
                 case INTERFACE:
                 case GENARATE:
                     setCurrentPatientReport(patientReport);
                     fillReportFormats(patientReport);
-                    return "/lab/patient_report?faces-redirect=true";
+                    return patientReportPageFor(patientReport) + "?faces-redirect=true";
                 case UPLOAD:
                     Upload u = loadUpload(patientReport);
 
@@ -291,8 +298,6 @@ public class PatientReportController implements Serializable {
             labTestHistoryController.addParientDetailsEditHistory(currentPtIx, currentPatientReport);
         }
 
-        System.out.println("Successfully Update Patient Name, Age, Gender.");
-        
         calculatedRequerd = true;
 
         Boolean updateDynamicLabel = false;
@@ -311,16 +316,13 @@ public class PatientReportController implements Serializable {
                 if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
                     labTestHistoryController.addReCalculateDynamicLabelHistory(currentPtIx, currentPatientReport);
                 }
-                System.out.println("Successfully Update DynamicLabel in Report");
             }
         }
-        
+
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = true;
-            System.out.println("Patient Details Update ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
 
     }
@@ -538,27 +540,6 @@ public class PatientReportController implements Serializable {
         int reportCount = 0;
         reportCount = approvedPatientReports(pi).size();
         return reportCount;
-    }
-
-    public String toViewMyReports() {
-        String j = "select r from PatientReport r "
-                + " where r.patientInvestigation.billItem.bill.patient.person=:person";
-        Map m = new HashMap();
-
-        if (false) {
-
-            PatientReport pr = new PatientReport();
-            pr.getPatientInvestigation().getBillItem().getBill().getPatient().getPerson();
-            pr.getPatientInvestigation().getBillItem().getBill().getBillDate();
-            //Logged Person
-            getSessionController().getLoggedUser().getWebUserPerson();
-
-        }
-
-        m.put("person", getSessionController().getLoggedUser().getWebUserPerson());
-        customerReports = getFacade().findByJpql(j, m);
-        return "/mobile/my_test_results";
-
     }
 
     public void sendEmail() {
@@ -792,7 +773,7 @@ public class PatientReportController implements Serializable {
         } else {
             getStaffController().setCurrent(null);
         }
-        return "/lab/patient_report";
+        return patientReportPageFor(currentPatientReport);
     }
 
     public List<PatientReportItemValue> getPatientReportItemValues() {
@@ -813,6 +794,9 @@ public class PatientReportController implements Serializable {
         this.staffController = staffController;
     }
 
+    /** Set while a formula is built when it reads a calculated item that has no valid value. */
+    private boolean calculationDependencyBlank;
+
     private double findPtReportItemVal(InvestigationItem ii) {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("No Report to calculate");
@@ -831,6 +815,9 @@ public class PatientReportController implements Serializable {
             if (priv != null) {
                 if (Objects.equals(priv.getInvestigationItem().getId(), ii.getId())) {
                     if (priv.getDoubleValue() == null) {
+                        if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Calculation) {
+                            calculationDependencyBlank = true;
+                        }
                         return 0.0;
                     }
                     return priv.getDoubleValue();
@@ -857,6 +844,9 @@ public class PatientReportController implements Serializable {
             if (priv != null) {
                 if (Objects.equals(priv.getInvestigationItem().getName(), nameOfIxItem)) {
                     if (priv.getDoubleValue() == null) {
+                        if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Calculation) {
+                            calculationDependencyBlank = true;
+                        }
                         return 0.0;
                     }
                     return priv.getDoubleValue();
@@ -883,128 +873,51 @@ public class PatientReportController implements Serializable {
         if (refuseIfValuesChangedElsewhere()) {
             return;
         }
-        String calString = "";
-        for (PatientReportItemValue priv : currentPatientReport.getPatientReportItemValues()) {
+        List<PatientReportItemValue> values = currentPatientReport.getPatientReportItemValues();
 
-            if (priv.getInvestigationItem().getFormatString() != null && !priv.getInvestigationItem().getFormatString().trim().isEmpty()) {
-                if (priv.getInvestigationItem().getIxItemValueType() == InvestigationItemValueType.Varchar) {
-                    double tmpDbl = CommonFunctions.extractDoubleValue(priv.getStrValue());
-                    priv.setStrValue(CommonFunctions.formatNumber(tmpDbl, priv.getInvestigationItem().getFormatString()));
-                    priv.setDoubleValue(tmpDbl);
-                } else if (priv.getInvestigationItem().getIxItemValueType() == InvestigationItemValueType.Double) {
-                    Double numberWithLargeNumberOfDecimals = priv.getDoubleValue();
-                    Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, priv.getInvestigationItem().getFormatString());
-                    priv.setDoubleValue(numberWithFormatter);
-                    priv.setStrValue(numberWithFormatter + "");
+        // Pass 1: convert every typed (non-calculated) value to its number, so formulas can read them in any order.
+        int calculatedCount = 0;
+        for (PatientReportItemValue priv : values) {
+            if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Calculation) {
+                calculatedCount++;
+                continue;
+            }
+            applyTypedValue(priv);
+        }
+
+        // Pass 2: evaluate calculated items until no calculated value changes (calculations may use later calculations).
+        // A chain of N calculations needs N passes to settle plus one to confirm nothing changed.
+        Set<PatientReportItemValue> failedCalculations = new LinkedHashSet<>();
+        Set<PatientReportItemValue> changedInLastPass = new LinkedHashSet<>();
+        int maxPasses = Math.max(1, calculatedCount) + 1;
+        for (int pass = 0; pass < maxPasses; pass++) {
+            changedInLastPass.clear();
+            for (PatientReportItemValue priv : values) {
+                if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Calculation) {
+                    if (evaluateCalculation(priv, failedCalculations)) {
+                        changedInLastPass.add(priv);
+                    }
                 }
             }
+            if (changedInLastPass.isEmpty()) {
+                break;
+            }
+        }
+        // Values that still change after the last pass (circular formulas) are not stored as results.
+        for (PatientReportItemValue priv : changedInLastPass) {
+            priv.setDoubleValue(null);
+            priv.setStrValue("");
+            failedCalculations.remove(priv);
+            JsfUtil.addErrorMessage("Calculation did not settle for " + priv.getInvestigationItem().getName());
+        }
+        // Report each failed calculation once, after the final pass.
+        for (PatientReportItemValue priv : failedCalculations) {
+            JsfUtil.addErrorMessage("Calculation failed for " + priv.getInvestigationItem().getName());
+        }
 
-            if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Calculation) {
-                String sql = "select i "
-                        + " from IxCal i "
-                        + " where (i.retired=false or i.retired is null) "
-                        + " and i.calIxItem = :iii "
-                        + " order by i.id";
-                Map m = new HashMap();
-                m.put("iii", priv.getInvestigationItem());
-                List<IxCal> ixCals = getIxCalFacade().findByJpql(sql, m);
-                double result = 0;
-                String resultStr = "";
-                calString = "";
-
-                String baseJs = null;
-                for (IxCal c : ixCals) {
-                    if (c.getCalculationType() == CalculationType.JavaScript) {
-                        baseJs = c.getJavascript();
-                        break;
-                    }
-                    if (c.getCalculationType() == CalculationType.Constant) {
-                        calString = calString + c.getConstantValue();
-                    }
-                    if (c.getCalculationType() == CalculationType.GenderDependentConstant) {
-                        if (currentPatientReport.getPatientInvestigation().getPatient().getPerson().getSex() == Sex.Male) {
-                            calString = calString + c.getMaleConstantValue();
-                        } else {
-                            calString = calString + c.getFemaleConstantValue();
-                        }
-                    }
-                    if (c.getCalculationType() == CalculationType.Value) {
-                        calString = calString + " " + findPtReportItemVal(c.getValIxItem()) + " ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Addition) {
-                        calString = calString + " + ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Substraction) {
-                        calString = calString + " - ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Multiplication) {
-                        calString = calString + " * ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Devision) {
-                        calString = calString + " / ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.OpeningBracket) {
-                        calString = calString + " ( ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.ClosingBracket) {
-                        calString = calString + " ) ";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Power) {
-                        calString = calString + "Math.pow";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.Comma) {
-                        calString = calString + ",";
-                    }
-
-                    if (c.getCalculationType() == CalculationType.AgeInDays) {
-                        calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeDays();
-                    }
-                    if (c.getCalculationType() == CalculationType.AgeInMonths) {
-                        calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeMonths();
-                    }
-                    if (c.getCalculationType() == CalculationType.AgeInYears) {
-                        calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeYears();
-                    }
-                }
-                if (baseJs != null) {
-                    calString = generateModifiedJavascriptFromBaseJavaScript(currentPatientReport, baseJs);
-                }
-
-                ScriptEngineManager mgr = new ScriptEngineManager();
-                ScriptEngine engine = mgr.getEngineByName("JavaScript");
-                Object resultObj;
-                try {
-                    resultObj = engine.eval(calString);
-                    if (resultObj == null) {
-                        result = 0.0;
-                        resultStr = "";
-                    } else if (resultObj instanceof String) {
-                        resultStr = (String) resultObj;
-                    } else if (resultObj instanceof Double) {
-                        result = (double) resultObj;
-                        resultStr = result + "";
-                    } else {
-                        result = 0.0;
-                        resultStr = "";
-                    }
-
-                } catch (Exception ex) {
-                    Logger.getLogger(PatientReportController.class
-                            .getName()).log(Level.SEVERE, null, ex);
-                    result = 0.0;
-                }
-                priv.setDoubleValue(result);
-                priv.setStrValue(resultStr);
-
-            } else if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Flag) {
+        // Pass 3: flags, then save each value once.
+        for (PatientReportItemValue priv : values) {
+            if (priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Flag) {
                 priv.setStrValue(findFlagValue(priv));
             }
             try {
@@ -1021,12 +934,183 @@ public class PatientReportController implements Serializable {
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = false;
-            System.out.println("Calculation Complete. ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
-        
+
+    }
+
+    /**
+     * Parses typed result text to a number; returns null when it is not a
+     * plain number (empty, "&lt;0.001", "&gt;100", text). Commas are removed.
+     */
+    static Double parseTypedNumber(String text) {
+        String typed = text == null ? "" : text.replace(",", "").trim();
+        try {
+            double parsed = Double.parseDouble(typed);
+            if (!Double.isNaN(parsed) && !Double.isInfinite(parsed)) {
+                return parsed;
+            }
+        } catch (NumberFormatException e) {
+            // not a number
+        }
+        return null;
+    }
+
+    private void applyTypedValue(PatientReportItemValue priv) {
+        InvestigationItem item = priv.getInvestigationItem();
+        boolean hasFormat = item.getFormatString() != null && !item.getFormatString().trim().isEmpty();
+        if (item.getIxItemValueType() == InvestigationItemValueType.Varchar) {
+            Double typedNumber = parseTypedNumber(priv.getStrValue());
+            if (hasFormat) {
+                if (typedNumber != null) {
+                    // Numeric result: format the text and keep the number
+                    priv.setStrValue(CommonFunctions.formatNumber(typedNumber, item.getFormatString()));
+                    priv.setDoubleValue(typedNumber);
+                } else {
+                    // Non-numeric result (e.g. "<0.001", ">100", empty): keep the text as typed, number is 0
+                    priv.setDoubleValue(0.0);
+                }
+            } else {
+                // No format string: keep the text unchanged; formulas and flags read the number
+                // of the current text, or none when the text is not a plain number (e.g. "<0.001", empty)
+                priv.setDoubleValue(typedNumber);
+            }
+        } else if (hasFormat && item.getIxItemValueType() == InvestigationItemValueType.Double) {
+            Double numberWithLargeNumberOfDecimals = priv.getDoubleValue();
+            Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
+            priv.setDoubleValue(numberWithFormatter);
+            priv.setStrValue(numberWithFormatter + "");
+        }
+    }
+
+    /**
+     * Evaluates one calculated item; returns true when its stored value changed.
+     */
+    private boolean evaluateCalculation(PatientReportItemValue priv, Set<PatientReportItemValue> failedCalculations) {
+        calculationDependencyBlank = false;
+        failedCalculations.remove(priv);
+        Double oldDouble = priv.getDoubleValue();
+        String oldStr = priv.getStrValue();
+        String sql = "select i "
+                + " from IxCal i "
+                + " where (i.retired=false or i.retired is null) "
+                + " and i.calIxItem = :iii "
+                + " order by i.id";
+        Map m = new HashMap();
+        m.put("iii", priv.getInvestigationItem());
+        List<IxCal> ixCals = getIxCalFacade().findByJpql(sql, m);
+        double result = 0;
+        String resultStr = "";
+        String calString = "";
+
+        String baseJs = null;
+        for (IxCal c : ixCals) {
+            if (c.getCalculationType() == CalculationType.JavaScript) {
+                baseJs = c.getJavascript();
+                break;
+            }
+            if (c.getCalculationType() == CalculationType.Constant) {
+                calString = calString + c.getConstantValue();
+            }
+            if (c.getCalculationType() == CalculationType.GenderDependentConstant) {
+                if (currentPatientReport.getPatientInvestigation().getPatient().getPerson().getSex() == Sex.Male) {
+                    calString = calString + c.getMaleConstantValue();
+                } else {
+                    calString = calString + c.getFemaleConstantValue();
+                }
+            }
+            if (c.getCalculationType() == CalculationType.Value) {
+                calString = calString + " " + findPtReportItemVal(c.getValIxItem()) + " ";
+            }
+
+            if (c.getCalculationType() == CalculationType.Addition) {
+                calString = calString + " + ";
+            }
+
+            if (c.getCalculationType() == CalculationType.Substraction) {
+                calString = calString + " - ";
+            }
+
+            if (c.getCalculationType() == CalculationType.Multiplication) {
+                calString = calString + " * ";
+            }
+
+            if (c.getCalculationType() == CalculationType.Devision) {
+                calString = calString + " / ";
+            }
+
+            if (c.getCalculationType() == CalculationType.OpeningBracket) {
+                calString = calString + " ( ";
+            }
+
+            if (c.getCalculationType() == CalculationType.ClosingBracket) {
+                calString = calString + " ) ";
+            }
+
+            if (c.getCalculationType() == CalculationType.Power) {
+                calString = calString + "Math.pow";
+            }
+
+            if (c.getCalculationType() == CalculationType.Comma) {
+                calString = calString + ",";
+            }
+
+            if (c.getCalculationType() == CalculationType.AgeInDays) {
+                calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeDays();
+            }
+            if (c.getCalculationType() == CalculationType.AgeInMonths) {
+                calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeMonths();
+            }
+            if (c.getCalculationType() == CalculationType.AgeInYears) {
+                calString = calString + currentPatientReport.getPatientInvestigation().getPatient().getAgeYears();
+            }
+        }
+        if (baseJs != null) {
+            calString = generateModifiedJavascriptFromBaseJavaScript(currentPatientReport, baseJs);
+        }
+
+        if (calculationDependencyBlank) {
+            // An input is a calculated item that has no valid value (failed or not yet calculated): leave this blank, not 0
+            priv.setDoubleValue(null);
+            priv.setStrValue("");
+            return oldDouble != null || !Objects.equals(oldStr, "");
+        }
+
+        ScriptEngineManager mgr = new ScriptEngineManager();
+        ScriptEngine engine = mgr.getEngineByName("JavaScript");
+        Object resultObj;
+        try {
+            resultObj = engine.eval(calString);
+            if (resultObj == null) {
+                result = 0.0;
+                resultStr = "";
+            } else if (resultObj instanceof String) {
+                resultStr = (String) resultObj;
+            } else if (resultObj instanceof Number) {
+                result = ((Number) resultObj).doubleValue();
+                resultStr = result + "";
+            } else {
+                result = 0.0;
+                resultStr = "";
+            }
+
+        } catch (Exception ex) {
+            Logger.getLogger(PatientReportController.class
+                    .getName()).log(Level.SEVERE, null, ex);
+            result = 0.0;
+        }
+        if (Double.isNaN(result) || Double.isInfinite(result)) {
+            // Never store NaN or Infinity (e.g. division by an input that is still empty)
+            failedCalculations.add(priv);
+            priv.setDoubleValue(null);
+            priv.setStrValue("");
+            return !Objects.equals(oldDouble, null) || !Objects.equals(oldStr, "");
+        }
+
+        priv.setDoubleValue(result);
+        priv.setStrValue(resultStr);
+        return !Objects.equals(oldDouble, priv.getDoubleValue()) || !Objects.equals(oldStr, priv.getStrValue());
     }
 
     private String generateModifiedJavascriptFromBaseJavaScript(PatientReport pr, String baseJs) {
@@ -1096,29 +1180,36 @@ public class PatientReportController implements Serializable {
         m.put("s", v.getPatient().getPerson().getSex());
         m.put("f", v.getInvestigationItem());
 //        m.put("a", v.getPatient().getAgeInDays());
+
         sql = "Select f from TestFlag f where f.retired=false and f.investigationItemOfFlagType=:f and f.sex=:s order by f.orderNo";
         List<TestFlag> fs = getTestFlagFacade().findByJpql(sql, m);
+        
         for (TestFlag f : fs) {
 
             Long a = v.getPatient().getAgeInDays();
-            //System.err.println("Age is a" + a);
-            //System.err.println("From Age is " + f.getFromAge());
-            //System.err.println("To Age is " + f.getToAge());
 
-            //////System.out.println("flah low message " + f.getLowMessage());
             if (f.getFromAge() <= a && f.getToAge() >= a) {
-                //////System.out.println("searching val");
+
                 PatientReportItemValue val = findItemValue(currentPatientReport, f.getInvestigationItemOfValueType());
-                //////System.out.println("val is " + val);
                 if (val == null) {
-                    //////System.out.println("val is null");
                     continue;
                 }
                 Double d = val.getDoubleValue();
+                
                 if (d == null || d == 0) {
                     try {
-                        if (NumberUtils.isNumber(val.getStrValue())) {
-                            d = Double.parseDouble(val.getStrValue());
+                        String strValue = val.getStrValue() == null ? "" : val.getStrValue().trim();
+                        if (NumberUtils.isNumber(strValue)) {
+                            d = Double.parseDouble(strValue);
+                        } else if (!strValue.isEmpty()) {
+                            if (f.getMaxPossibleValue() != null && f.getMaxPossibleValue().trim().equalsIgnoreCase(strValue)) {
+                                return f.getHighMessage();
+                            }
+                            if (f.getMinPossibleValue() != null && f.getMinPossibleValue().trim().equalsIgnoreCase(strValue)) {
+                                return f.getLowMessage();
+                            }
+                            // Non-numeric text that matches neither Min nor Max Possible Value: try later rules; no flag if none match
+                            continue;
                         } else {
                             d = 0.0;
                         }
@@ -1129,13 +1220,10 @@ public class PatientReportController implements Serializable {
                 }
 
                 if (f.getFromVal() > d) {
-                    //////System.out.println("dddddddddddddd 1");
                     return f.getLowMessage();
                 } else if (f.getToVal() < d) {
-                    //////System.out.println("dddddddddddddd 2");
                     return f.getHighMessage();
                 } else {
-                    //////System.out.println("dddddddddddddd 3");
                     return f.getFlagMessage();
                 }
             }
@@ -1180,7 +1268,6 @@ public class PatientReportController implements Serializable {
     }
 
     public void setCurrentReportInvestigation(Investigation currentReportInvestigation) {
-        //////System.out.println("setting currentReportInvestigation - " + currentReportInvestigation.getName());
         this.currentReportInvestigation = currentReportInvestigation;
     }
 
@@ -1228,12 +1315,10 @@ public class PatientReportController implements Serializable {
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = true;
-            System.out.println("Saved Report Values (Result) ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
-        
+
     }
 
     /**
@@ -1306,10 +1391,8 @@ public class PatientReportController implements Serializable {
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = true;
-            System.out.println("Saved Report Values (Result) ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
 
         JsfUtil.addSuccessMessage("Saved");
@@ -2060,6 +2143,19 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Also read the saved state: another tab may have approved the report
+        // after this session loaded it.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
+            JsfUtil.addErrorMessage("Cannot add an organism to an approved report");
+            return;
+        }
+        // Results are matched to organisms by name, so two organisms in one
+        // report must not share a name.
+        String newName = groupName.trim();
+        if (refuseDuplicateOrganismName(newName, null)) {
+            return;
+        }
         // Check before the group is saved, so a refused save leaves no new group.
         if (refuseIfValuesChangedElsewhere()) {
             return;
@@ -2068,7 +2164,7 @@ public class PatientReportController implements Serializable {
         // Persist the group first (so it gets a real id), then create a fresh
         // antibiotic sensitivity list assigned to that group.
         PatientReportGroup newlyAddedGroup = getPrBean()
-                .addAntibioticGroupWithValues(currentPatientReport, groupName, sessionController.getLoggedUser());
+                .addAntibioticGroupWithValues(currentPatientReport, newName, sessionController.getLoggedUser());
 
         if (newlyAddedGroup == null) {
             JsfUtil.addErrorMessage("Could not add the antibiotic group");
@@ -2078,6 +2174,123 @@ public class PatientReportController implements Serializable {
         savePatientReport();
         setGroupName(null);
         JsfUtil.addSuccessMessage("Antibiotic group added");
+    }
+
+    /**
+     * Permanently deletes an added organism (antibiotic group) and all its
+     * values from the current Microbiology report. Not allowed once the
+     * report is approved.
+     */
+    public void removePatientReportGroupForMicrobiology(PatientReportGroup group) {
+        if (currentPatientReport == null) {
+            JsfUtil.addErrorMessage("No patient report available");
+            return;
+        }
+        if (group == null) {
+            JsfUtil.addErrorMessage("No organism selected");
+            return;
+        }
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
+            JsfUtil.addErrorMessage("Cannot delete an organism from an approved report");
+            return;
+        }
+        // Check before the organism is deleted, so a refused save deletes nothing.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+
+        String removedName = group.getGroupName();
+        getPrBean().removeOrganismGroup(currentPatientReport, group);
+
+        // Save the report so its cached lists no longer hold the deleted rows.
+        savePatientReport();
+        JsfUtil.addSuccessMessage("Organism removed" + (removedName == null ? "" : ": " + removedName));
+    }
+
+    /**
+     * Opens the rename dialog for an added organism (antibiotic group).
+     */
+    public void prepareRenamePatientReportGroupForMicrobiology(PatientReportGroup group) {
+        organismToRename = group;
+        organismNewName = group == null ? null : group.getGroupName();
+    }
+
+    /**
+     * Saves the new name of the organism selected in the rename dialog. Not
+     * allowed once the report is approved, and the name must stay unique
+     * within the report because results are matched to organisms by name.
+     */
+    public void renamePatientReportGroupForMicrobiology() {
+        if (currentPatientReport == null) {
+            JsfUtil.addErrorMessage("No patient report available");
+            return;
+        }
+        if (organismToRename == null) {
+            JsfUtil.addErrorMessage("No organism selected");
+            return;
+        }
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
+            JsfUtil.addErrorMessage("Cannot rename an organism in an approved report");
+            return;
+        }
+        String newName = organismNewName == null ? "" : organismNewName.trim();
+        if (newName.isEmpty()) {
+            JsfUtil.addErrorMessage("Enter an Organism Name");
+            return;
+        }
+        String oldName = organismToRename.getGroupName();
+        if (newName.equals(oldName)) {
+            organismToRename = null;
+            organismNewName = null;
+            org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
+            return;
+        }
+        if (refuseDuplicateOrganismName(newName, organismToRename)) {
+            return;
+        }
+
+        // Check before the rename is saved, so a refused save renames nothing.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+        getPrBean().renameOrganismGroup(currentPatientReport, organismToRename, newName);
+        savePatientReport();
+        organismToRename = null;
+        organismNewName = null;
+        org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
+        JsfUtil.addSuccessMessage("Organism renamed to " + newName);
+    }
+
+    /**
+     * Refuses an organism name that another organism of the current report
+     * already has (spaces around the name and letter case are ignored). On a
+     * refusal it sets the dialog message and the "organismDuplicate" callback
+     * parameter, so the page shows the error in the middle of the screen.
+     *
+     * @param newName the trimmed name to check
+     * @param exclude the organism being renamed, or null when adding
+     * @return true when the name is already used
+     */
+    private boolean refuseDuplicateOrganismName(String newName, PatientReportGroup exclude) {
+        organismDuplicateMessage = null;
+        if (currentPatientReport == null || currentPatientReport.getPatientReportGroups() == null) {
+            return false;
+        }
+        Long excludeId = exclude == null ? null : exclude.getId();
+        for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
+            if (g == null) {
+                continue;
+            }
+            boolean sameGroup = exclude != null
+                    && (g == exclude || (excludeId != null && excludeId.equals(g.getId())));
+            if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
+                organismDuplicateMessage = "An organism named '" + g.getGroupName().trim()
+                        + "' is already added to this report. Enter a different Organism Name.";
+                org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismDuplicate", true);
+                return true;
+            }
+        }
+        return false;
     }
 
     public PatientReportGroup addPatientReportGroup() {
@@ -2114,9 +2327,30 @@ public class PatientReportController implements Serializable {
         return true;
     }
 
+    /**
+     * Server-side privilege gate for approving reports of bypass-sample tests.
+     * Returns true when the report may be approved by the current user.
+     */
+    private boolean bypassSampleApprovalAllowed(PatientReport report) {
+        if (report == null || report.getPatientInvestigation() == null
+                || report.getPatientInvestigation().getInvestigation() == null) {
+            return true;
+        }
+        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
+            return true;
+        }
+        return webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+    }
+
     public void approvePatientReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+
+        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
             return;
         }
 
@@ -2142,7 +2376,7 @@ public class PatientReportController implements Serializable {
                 return;
             }
         }
-        
+
         boolean authorized = configOptionApplicationController.getBooleanValueByKey("The relevant authorized user must approve the test report himself.", false);
         if (authorized) {
             if (currentPatientReport.getPatientInvestigation().getInvestigation().getStaff() != null) {
@@ -2284,7 +2518,6 @@ public class PatientReportController implements Serializable {
         }
 
         calculatedRequerd = true;
-        System.out.println("After Approvel, Reset the Calculated Requerd Value ----> Calculated Requerd = " + calculatedRequerd);
 
         JsfUtil.addSuccessMessage("Approved");
 
@@ -2629,10 +2862,8 @@ public class PatientReportController implements Serializable {
 
         if (currentPatientReport.getPatientInvestigation().getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = true;
-            System.out.println("After Cancel Approvel, Reset the Calculated Requerd Value ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Not Allow to Calculate Requerd. ----> Calculated Requerd = " + calculatedRequerd);
         }
 
     }
@@ -3245,6 +3476,21 @@ public class PatientReportController implements Serializable {
      *
      * @return true when the save must stop.
      */
+    /**
+     * Reads the approval flag of the report from the database, not from the
+     * copy held in this session, which can be stale.
+     */
+    private boolean isPatientReportApprovedInDatabase(PatientReport report) {
+        if (report == null || report.getId() == null) {
+            return false;
+        }
+        String jpql = "select r.approved from PatientReport r where r.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", report.getId());
+        List<Object> rows = getFacade().findObjectByJpql(jpql, params, null);
+        return rows != null && !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+    }
+
     private boolean refuseIfValuesChangedElsewhere() {
         if (currentPatientReport == null || currentPatientReport.getId() == null
                 || loadedValues == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
@@ -3320,6 +3566,149 @@ public class PatientReportController implements Serializable {
         }
     }
 
+    /**
+     * Multi-page lab reports are off unless the hospital turns this option on.
+     */
+    public boolean isMultiPageEnabled() {
+        return configOptionApplicationController.getBooleanValueByKey(ReportPageSettings.CONFIG_KEY_ENABLED, false);
+    }
+
+    /**
+     * Number of pages of the current report's template: the highest page of any
+     * non-retired template item, at least 1.
+     */
+    public int getCurrentReportPageCount() {
+        if (currentPatientReport == null || currentPatientReport.getItem() == null) {
+            return 1;
+        }
+        int pages = 1;
+        for (InvestigationItem ii : currentPatientReport.getItem().getReportItems()) {
+            // hidden page-settings items do not make a page: only real content does
+            if (ii != null && !ii.isRetired() && !ReportPageSettings.isSettingsItem(ii)) {
+                pages = Math.max(pages, ReportPageSettings.pageOf(ii));
+            }
+        }
+        return pages;
+    }
+
+    public boolean isCurrentReportMultiPage() {
+        // Only General (absolute-positioned) reports can have more than one page
+        if (currentPatientReport == null
+                || !(currentPatientReport.getItem() instanceof Investigation)
+                || ((Investigation) currentPatientReport.getItem()).getReportType() != InvestigationReportType.General) {
+            return false;
+        }
+        return isMultiPageEnabled() && getCurrentReportPageCount() > 1;
+    }
+
+    /**
+     * Values of the current report that belong on page 1. For a single-page
+     * report (or with the option off) this is the unchanged full list.
+     */
+    public List<PatientReportItemValue> getPageOneItemValues() {
+        return getItemValuesForPage(1);
+    }
+
+    public List<PatientReportItemValue> getItemValuesForPage(int page) {
+        if (currentPatientReport == null) {
+            return new ArrayList<>();
+        }
+        List<PatientReportItemValue> all = currentPatientReport.getPatientReportItemValues();
+        if (!isCurrentReportMultiPage()) {
+            return page == 1 ? all : new ArrayList<>();
+        }
+        List<PatientReportItemValue> onPage = new ArrayList<>();
+        for (PatientReportItemValue v : all) {
+            if (v.getInvestigationItem() == null || ReportPageSettings.pageOf(v.getInvestigationItem()) == page) {
+                onPage.add(v);
+            }
+        }
+        return onPage;
+    }
+
+    /**
+     * Template items of the current report that belong on page 1, without the
+     * hidden page-settings items.
+     */
+    public List<InvestigationItem> getPageOneReportItems() {
+        return getReportItemsForPage(1);
+    }
+
+    public List<InvestigationItem> getReportItemsForPage(int page) {
+        if (currentPatientReport == null || currentPatientReport.getItem() == null) {
+            return new ArrayList<>();
+        }
+        List<InvestigationItem> all = currentPatientReport.getItem().getReportItems();
+        if (!isCurrentReportMultiPage()) {
+            return page == 1 ? all : new ArrayList<>();
+        }
+        List<InvestigationItem> onPage = new ArrayList<>();
+        for (InvestigationItem ii : all) {
+            if (ReportPageSettings.pageOf(ii) == page && !ReportPageSettings.isSettingsItem(ii)) {
+                onPage.add(ii);
+            }
+        }
+        return onPage;
+    }
+
+    /**
+     * Page numbers 2..N of the current report; empty for a single-page report,
+     * so the extra page boxes add nothing to today's markup.
+     */
+    public List<Integer> getExtraPageNumbers() {
+        List<Integer> extra = new ArrayList<>();
+        if (isCurrentReportMultiPage()) {
+            int pages = getCurrentReportPageCount();
+            for (int p = 2; p <= pages; p++) {
+                extra.add(p);
+            }
+        }
+        return extra;
+    }
+
+    /**
+     * Hidden settings item of a page of the current report's template, or null.
+     */
+    public InvestigationItem getPageSettingsItem(int page) {
+        if (currentPatientReport == null || currentPatientReport.getItem() == null) {
+            return null;
+        }
+        for (InvestigationItem ii : currentPatientReport.getItem().getReportItems()) {
+            if (!ii.isRetired() && ReportPageSettings.isSettingsItem(ii) && ReportPageSettings.pageOf(ii) == page) {
+                return ii;
+            }
+        }
+        return null;
+    }
+
+    public ReportPageSettings getPageSettings(int page) {
+        InvestigationItem ii = getPageSettingsItem(page);
+        return ii == null ? new ReportPageSettings() : ReportPageSettings.fromJson(ii.getHtmltext());
+    }
+
+    /**
+     * "Page n of N" for a page of a multi-page report; empty when the page has
+     * it switched off or the report has a single page.
+     */
+    public String getPageNumberText(int page) {
+        if (!isCurrentReportMultiPage()) {
+            return "";
+        }
+        ReportPageSettings s = getPageSettings(page);
+        return s.isPageNumber() ? s.formatPageNumber(page, getCurrentReportPageCount()) : "";
+    }
+
+    /**
+     * Placement of "Page n of N": where the settings item was placed in the
+     * template designer, otherwise bottom centre.
+     */
+    public String getPageNumberStyle(int page) {
+        InvestigationItem ii = getPageSettingsItem(page);
+        if (ii != null && (ii.getRiLeft() != 0 || ii.getRiTop() != 0)) {
+            return ii.getCssStyle() + "; position:absolute; z-index:1000;";
+        }
+        return "position:absolute; bottom:8mm; left:0; width:100%; text-align:center; font-size:9pt; z-index:1000;";
+    }
 
     public PatientReport getLastPatientReport(Investigation ix) {
         String j;
@@ -3351,13 +3740,10 @@ public class PatientReportController implements Serializable {
             link = navigateToNewlyCreatedPatientReport(pi);
         }
 
-        System.out.println(pi.getInvestigation().getName() + " Test Allow to Calculate = " + pi.getInvestigation().isCalculatedRequerd());
         if (pi.getInvestigation().isCalculatedRequerd()) {
             calculatedRequerd = true;
-            System.out.println("Create New Report and Allow Calculate. ----> Calculated Requerd = " + calculatedRequerd);
         } else {
             calculatedRequerd = false;
-            System.out.println("Create New Report and not Allow Calculate. ----> Calculated Requerd = " + calculatedRequerd);
         }
 
         return link;
@@ -3442,6 +3828,20 @@ public class PatientReportController implements Serializable {
 
     }
 
+    /**
+     * Returns the data entry page for the given patient report (without the
+     * faces-redirect suffix). Microbiology reports open in their own page; all
+     * other reports open in the general patient report page.
+     */
+    public String patientReportPageFor(PatientReport patientReport) {
+        if (patientReport != null
+                && patientReport.getTransInvestigation() != null
+                && patientReport.getTransInvestigation().getReportType() == InvestigationReportType.Microbiology) {
+            return "/lab/microbiology_patient_report";
+        }
+        return "/lab/patient_report";
+    }
+
     public String navigateToNewlyCreatedPatientReport(PatientInvestigation pi) {
         if (pi == null) {
             JsfUtil.addErrorMessage("No Patient Report");
@@ -3488,7 +3888,7 @@ public class PatientReportController implements Serializable {
 
         fillReportFormats(currentPatientReport);
 
-        return "/lab/patient_report?faces-redirect=true";
+        return patientReportPageFor(currentPatientReport) + "?faces-redirect=true";
     }
 
     private List<ReportFormat> avalilableReportFormats;
@@ -3552,7 +3952,7 @@ public class PatientReportController implements Serializable {
 
         createNewPatientReport(pi, ix);
         getCommonReportItemController().setCategory(ix.getReportFormat());
-        return "/lab/patient_report";
+        return patientReportPageFor(currentPatientReport);
     }
 
     public String enterNewAlternativeReportFormat(PatientInvestigation pi) {
@@ -3569,7 +3969,7 @@ public class PatientReportController implements Serializable {
             getCommonReportItemController().setCategory(currentReportInvestigation.getReportFormat());
         }
 
-        return "/lab/patient_report?faces-redirect=true";
+        return patientReportPageFor(currentPatientReport) + "?faces-redirect=true";
     }
 
     public List<PatientReport> getCustomerReports() {
@@ -3752,6 +4152,26 @@ public class PatientReportController implements Serializable {
     public void setGroupName(String groupName) {
         this.groupName = groupName;
 
+    }
+
+    public PatientReportGroup getOrganismToRename() {
+        return organismToRename;
+    }
+
+    public void setOrganismToRename(PatientReportGroup organismToRename) {
+        this.organismToRename = organismToRename;
+    }
+
+    public String getOrganismNewName() {
+        return organismNewName;
+    }
+
+    public void setOrganismNewName(String organismNewName) {
+        this.organismNewName = organismNewName;
+    }
+
+    public String getOrganismDuplicateMessage() {
+        return organismDuplicateMessage;
     }
 
     public boolean isCalculatedRequerd() {

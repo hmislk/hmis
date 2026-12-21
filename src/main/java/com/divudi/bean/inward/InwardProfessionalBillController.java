@@ -16,6 +16,7 @@ import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.inward.InwardChargeType;
 import com.divudi.core.data.inward.PatientEncounterComponentType;
 import com.divudi.core.data.inward.SurgeryBillType;
 import com.divudi.ejb.BillNumberGenerator;
@@ -41,8 +42,10 @@ import com.divudi.core.facade.EncounterComponentFacade;
 import com.divudi.core.facade.FeeFacade;
 import com.divudi.core.facade.ItemFacade;
 import com.divudi.core.facade.StaffFacade;
+import com.divudi.service.inward.InwardProfessionalFeeClassificationService;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -80,6 +83,10 @@ public class InwardProfessionalBillController implements Serializable {
     BhtSummeryController bhtSummeryController;
     @Inject
     ConfigOptionController configOptionController;
+    @Inject
+    com.divudi.bean.common.ConfigOptionApplicationController configOptionApplicationController;
+    @Inject
+    private InwardProfessionalFeeClassificationService professionalFeeClassificationService;
     ////////////////////
     @EJB
     private BillFacade ejbFacade;
@@ -205,12 +212,8 @@ public class InwardProfessionalBillController implements Serializable {
             return true;
         }
 
-        if (getBatchBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Final Payment is Finalized");
-            return true;
-        }
-
-        if (inwardBean.blockIfDischarged(getBatchBill().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return true;
         }
 
@@ -265,17 +268,12 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
-        if (encounterComponent.getBillFee().isFromPackage()) {
-            JsfUtil.addErrorMessage("This fee is included in the admission's package and cannot be removed.");
-            return;
-        }
-
         retiredEncounterComponent(encounterComponent);
         retiredBillFee(encounterComponent.getBillFee());
 
         updateBillItem(encounterComponent.getBillItem());
         updateBill(encounterComponent.getBillItem().getBill());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
     }
 
@@ -397,26 +395,36 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void saveSurgeryProfessional() {
+        saveSurgeryProfessionalChecked();
+    }
+
+    /**
+     * Same save as {@link #saveSurgeryProfessional()}; returns false when the
+     * admission-state check refused it (nothing saved), true when saved. Callers
+     * that do more after the save use this so a refusal stops them too.
+     */
+    boolean saveSurgeryProfessionalChecked() {
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getProEncounterComponents().isEmpty()) {
             saveProfessionalBill();
         }
 
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //    makeNull();
+        return true;
     }
 
     private void updateBillFee(BillFee bf) {
         getBillFeeFacade().edit(bf);
         updateBillItem(bf.getBillItem());
         updateBill(bf.getBill());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
     }
 
     public void addProfessionalFee() {
@@ -434,6 +442,12 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
+        if (getProEncounterComponent().getBillFee().getProfessionalFeeCategory() == null) {
+            getProEncounterComponent().getBillFee().setProfessionalFeeCategory(
+                    professionalFeeClassificationService.defaultCategoryFor(getProEncounterComponent().getBillFee().getStaff(),
+                            getProEncounterComponent().getBillFee().getSpeciality()));
+        }
+
         if (getProEncounterComponent().getPatientEncounterComponentType() == PatientEncounterComponentType.Performed_By) {
             getBatchBill().setStaff(getProEncounterComponent().getBillFee().getStaff());
         }
@@ -445,6 +459,40 @@ public class InwardProfessionalBillController implements Serializable {
 
         proEncounterComponent = null;
         JsfUtil.addSuccessMessage("Fee added. Click 'Save Bill' to confirm.");
+    }
+
+    public void onSurgeryProfessionalFeeStaffSelect(AjaxBehaviorEvent event) {
+        if (proEncounterComponent != null) {
+            applyDefaultFeeCategory(proEncounterComponent.getBillFee());
+        }
+    }
+
+    /**
+     * Re-applies the default Fee Category when the Speciality is changed on the
+     * theatre form, including after a staff member is already picked (#23983).
+     */
+    public void onSurgeryProfessionalFeeSpecialitySelect(AjaxBehaviorEvent event) {
+        if (proEncounterComponent != null) {
+            applyDefaultFeeCategory(proEncounterComponent.getBillFee());
+        }
+    }
+
+    /**
+     * Presets the fee's category from the selected speciality / staff (see
+     * {@link InwardProfessionalFeeClassificationService#defaultCategoryFor(Staff, Speciality)}).
+     * With no staff yet, only a speciality that has a configured default sets it,
+     * so picking an unconfigured speciality first never guesses a category.
+     */
+    private void applyDefaultFeeCategory(BillFee billFee) {
+        if (billFee == null) {
+            return;
+        }
+        if (billFee.getStaff() == null
+                && (billFee.getSpeciality() == null || billFee.getSpeciality().getDefaultProfessionalFeeCategory() == null)) {
+            return;
+        }
+        billFee.setProfessionalFeeCategory(
+                professionalFeeClassificationService.defaultCategoryFor(billFee.getStaff(), billFee.getSpeciality()));
     }
 
     public void saveProfessionalFeeBill() {
@@ -460,7 +508,9 @@ public class InwardProfessionalBillController implements Serializable {
             JsfUtil.addErrorMessage("Add at least one fee before saving.");
             return;
         }
-        saveSurgeryProfessional();
+        if (!saveSurgeryProfessionalChecked()) {
+            return;
+        }
         lastSavedProfessionalFeeBill = current;
         fetchSurgeryProfessionalFeeBills();
         makeNullList();
@@ -562,6 +612,23 @@ public class InwardProfessionalBillController implements Serializable {
         if (currentBillFee != null && currentBillFee.getStaff() != null && currentBillFee.getStaff().getSpeciality() != null) {
             currentBillFee.setSpeciality(currentBillFee.getStaff().getSpeciality());
         }
+        applyDefaultFeeCategory(currentBillFee);
+    }
+
+    /**
+     * Re-applies the default Fee Category when the Speciality is changed on the
+     * ward form, including after a staff member is already picked (#23983).
+     */
+    public void onSpecialitySelect(AjaxBehaviorEvent event) {
+        applyDefaultFeeCategory(currentBillFee);
+    }
+
+    /** The 3 Fee Category choices offered on the professional-fee entry forms, in display order. */
+    public List<InwardChargeType> getProfessionalFeeCategoryOptions() {
+        return Arrays.asList(
+                InwardChargeType.ProfessionalCharge,
+                InwardChargeType.DoctorAndNurses,
+                InwardChargeType.TechnicianAndParamedicalCharge);
     }
 
     public boolean isToClearBill() {
@@ -621,7 +688,7 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public List<Item> completeItem(String qry) {
-        return getItemFacade().findByJpql("select c from Item c where c.retired=false and (type(c) = Service or type(c) = Packege ) and (c.name) like '%" + qry.toUpperCase() + "%' order by c.name");
+        return getItemFacade().findByJpql("select c from Item c where c.retired=false and (type(c) = Service or type(c) = Packege ) and (c.name) like :q order by c.name", java.util.Map.of("q", "%" + qry.toUpperCase() + "%"));
     }
 
     public void setAdmissionController(AdmissionController admissionController) {
@@ -703,6 +770,11 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void addToProBill() {
+        if (getCurrent().getId() == null) {
+            // A new bill must be a regular professional bill, so the saved fee is found by the
+            // "Collected by Doctor" notice even after an estimate was entered earlier.
+            getCurrent().setBillType(BillType.InwardProfessional);
+        }
         getCurrent().setBillTypeAtomic(BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
         addToBill();
     }
@@ -723,13 +795,40 @@ public class InwardProfessionalBillController implements Serializable {
         this.freeOfChargeProfessionalPayment = freeOfChargeProfessionalPayment;
     }
 
+    /**
+     * Set on the add page when the doctor collects this fee from the patient
+     * directly. Only settable when the hospital has switched on
+     * "Inward Professional Fee - Allow Fee Collected By Doctor".
+     */
+    private boolean feeCollectedByDoctorProfessionalPayment;
+
+    public boolean isFeeCollectedByDoctorProfessionalPayment() {
+        return feeCollectedByDoctorProfessionalPayment;
+    }
+
+    public void setFeeCollectedByDoctorProfessionalPayment(boolean feeCollectedByDoctorProfessionalPayment) {
+        this.feeCollectedByDoctorProfessionalPayment = feeCollectedByDoctorProfessionalPayment;
+    }
+
+    /** True when the "Collected by Doctor" option may be offered on the add page. */
+    public boolean isFeeCollectedByDoctorAllowed() {
+        return configOptionApplicationController.isInwardProfessionalFeeCollectedByDoctorAllowed();
+    }
+
     public void addToBill() {
         if (getCurrent().getPatientEncounter() == null) {
             JsfUtil.addErrorMessage("Please Select Patient Encounter");
             return;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
+            return;
+        }
+
+        if (getCurrent().getPatientEncounter().isNursingDischarged()
+                && !webUserController.hasPrivilege("InwardAddChargesAfterNursingDischarge")) {
+            JsfUtil.addErrorMessage("Cannot add charges: nursing discharge has been confirmed for this patient.");
             return;
         }
 
@@ -737,6 +836,12 @@ public class InwardProfessionalBillController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to add");
             return;
         }
+
+        // A fee restored after a refused add may still carry the flags of the earlier attempt:
+        // set both switch-derived flags from the current switches on every attempt.
+        currentBillFee.setFreeOfCharge(isFreeOfChargeProfessionalPayment());
+        currentBillFee.setCollectedByDoctorAtBilling(feeCollectedByDoctorProfessionalPayment
+                && getCurrent().getBillTypeAtomic() == BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
 
         if (currentBillFee.getSpeciality() == null) {
             JsfUtil.addErrorMessage("Please select a Speciality");
@@ -752,12 +857,35 @@ public class InwardProfessionalBillController implements Serializable {
             return;
         }
 
+        // The switch was ticked while the option was on, and the option has since been turned off.
+        if (feeCollectedByDoctorProfessionalPayment && !isFeeCollectedByDoctorAllowed()) {
+            feeCollectedByDoctorProfessionalPayment = false;
+            JsfUtil.addErrorMessage("Collected by Doctor is no longer allowed. Review the fee and add it again.");
+            return;
+        }
+
+        // Check both switches before the fee is changed.
         if (isFreeOfChargeProfessionalPayment()) {
             if (currentBillFee.getFeeValue() != 0.0) {
                 JsfUtil.addErrorMessage("Do not add fee when it marked free of charge.");
                 return;
             }
-            currentBillFee.setFreeOfCharge(true);
+            if (feeCollectedByDoctorProfessionalPayment) {
+                JsfUtil.addErrorMessage("A fee cannot be both Free of Charge and Collected by Doctor.");
+                return;
+            }
+        }
+
+        // A fee the doctor collects directly from the patient (never for estimates).
+        boolean collectedByDoctor = feeCollectedByDoctorProfessionalPayment
+                && getCurrent().getBillTypeAtomic() == BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL;
+        if (collectedByDoctor) {
+            if (getCurrent().getBillType() != BillType.InwardProfessional) {
+                JsfUtil.addErrorMessage("Collected by Doctor cannot be added to this bill. Start a new professional fee bill.");
+                return;
+            }
+            // paidValue/settleValue stay 0 so the bill can still be cancelled and the fee
+            // removed or edited; the doctor payment due lists and reports skip this flag.
         }
 
         if (getCurrent().getId() == null) {
@@ -767,20 +895,28 @@ public class InwardProfessionalBillController implements Serializable {
 
         currentBillFee.setPatienEncounter(getCurrent().getPatientEncounter());
         currentBillFee.setOrderNo(getLstBillFees().size() + 1);
-        getLstBillFees().add(getCurrentBillFee());
+        BillFee addedFee = getCurrentBillFee();
+        getLstBillFees().add(addedFee);
 
         calTotals();
         //    clearBillItemValues();
 
         currentBillFee = null;
 
-        save();
+        if (!saveChecked()) {
+            // Refused: take back only the fee this attempt added and give the input back for a retry.
+            getLstBillFees().removeIf(f -> f == addedFee);
+            currentBillFee = addedFee;
+            calTotals();
+            return;
+        }
         freeOfChargeProfessionalPayment = false;
+        feeCollectedByDoctorProfessionalPayment = false;
         //   JsfUtil.addSuccessMessage("Fee Added");
     }
 
     public void assignStaffToPackageFee(BillFee billFee, Staff staff) {
-        if (billFee == null || !billFee.isFromPackage()) {
+        if (billFee == null || billFee.getSourcePackageItem() == null) {
             JsfUtil.addErrorMessage("This action is only for package-included professional fee roles.");
             return;
         }
@@ -796,6 +932,7 @@ public class InwardProfessionalBillController implements Serializable {
         }
         double lockedFee = billFee.getOverriddenRate() != null ? billFee.getOverriddenRate() : billFee.getFeeValue();
         billFee.setStaff(staff);
+        billFee.setProfessionalFeeCategory(professionalFeeClassificationService.defaultCategoryFor(staff, billFee.getSpeciality()));
         billFee.setFeeValue(lockedFee);
         billFee.setFeeGrossValue(lockedFee);
         getBillFeeFacade().edit(billFee);
@@ -818,6 +955,10 @@ public class InwardProfessionalBillController implements Serializable {
         int index = 0;
         for (BillFee bf : getLstBillFees()) {
             bf.setOrderNo(index++);
+            // A fee collected by the doctor is not a hospital charge.
+            if (bf.isCollectedByDoctorAtBilling()) {
+                continue;
+            }
             tot += bf.getFeeValue();
         }
 
@@ -869,7 +1010,8 @@ public class InwardProfessionalBillController implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 
@@ -888,8 +1030,13 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void save() {
+        saveChecked();
+    }
+
+    /** Same as {@link #save()}; returns false when the checks refused the save. */
+    boolean saveChecked() {
         if (errorCheck()) {
-            return;
+            return false;
         }
 
         saveBill();
@@ -901,11 +1048,17 @@ public class InwardProfessionalBillController implements Serializable {
 
         fetchEncounterProfessionalFees();
         fetchSavedEstimatedProfessionalFees();
+        // The Interim Bill (BhtSummeryController) is @SessionScoped and caches its
+        // Professional Fees tab list (profesionallFee) until explicitly invalidated.
+        // Without this call, a fee added here would not show up in the Interim Bill
+        // until some unrelated action happened to reset the cache. Same class of bug
+        // fixed for the surgery/theatre save path under #20146. See issue #24210.
+        bhtSummeryController.refreshProfesionallFee();
 
         printPreview = true;
 
         JsfUtil.addSuccessMessage("Bill Saved");
-
+        return true;
     }
 
     public void selectBatchBillListener() {
@@ -1065,6 +1218,8 @@ public class InwardProfessionalBillController implements Serializable {
 
     public void makeNullList() {
         currentBillFee = null;
+        // Per-fee switch: cleared with the fee form (a failed add keeps both).
+        feeCollectedByDoctorProfessionalPayment = false;
         billItem = null;
         lstBillEntries = null;
         lstBillFees = null;
@@ -1313,10 +1468,6 @@ public class InwardProfessionalBillController implements Serializable {
     }
 
     public void remove(BillFee bf) {
-        if (bf.isFromPackage()) {
-            JsfUtil.addErrorMessage("This fee is included in the admission's package and cannot be removed.");
-            return;
-        }
         bf.setRetiredAt(new Date());
         bf.setRetired(true);
         bf.setRetirer(getSessionController().getLoggedUser());

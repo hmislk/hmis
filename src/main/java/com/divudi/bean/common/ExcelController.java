@@ -1,8 +1,5 @@
 package com.divudi.bean.common;
 
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionReportDTO;
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionRowDTO;
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionSectionDTO;
 import com.divudi.bean.channel.ChannelReportController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.ReportTemplateRow;
@@ -35,10 +32,13 @@ import javax.inject.Inject;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 
+import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CreationHelper;
+import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
@@ -488,6 +488,7 @@ public class ExcelController {
             case "CollectingCentrePaymentCancel":
                 return addDataToExcelForCollectingCentrePaymentReceive(dataSheet, startRow, addingBundle);
             case "ChannelBookingsCancellation":
+            case "ChannelBookingsRefunds":
                 return addDataToExcelForChannelBookingsCancellation(dataSheet, startRow, addingBundle);
             case "cashierSummaryOpd":
             case "OutpatientCreditSettling":
@@ -888,6 +889,9 @@ public class ExcelController {
             if (addingBundle.isHasCreditTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Credit");
             }
+            if (addingBundle.isHasStaffTransaction()) {
+                headerRow.createCell(colIndex++).setCellValue("Staff Credit");
+            }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 headerRow.createCell(colIndex++).setCellValue("Staff Welfare");
             }
@@ -980,6 +984,9 @@ public class ExcelController {
                 if (addingBundle.isHasCreditTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getCreditValue());
                 }
+                if (addingBundle.isHasStaffTransaction()) {
+                    excelRow.createCell(colIndex++).setCellValue(row.getStaffValue());
+                }
                 if (addingBundle.isHasStaffWelfareTransaction()) {
                     excelRow.createCell(colIndex++).setCellValue(row.getStaffWelfareValue());
                 }
@@ -1038,6 +1045,9 @@ public class ExcelController {
             }
             if (addingBundle.isHasCreditTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getCreditValue());
+            }
+            if (addingBundle.isHasStaffTransaction()) {
+                footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffValue());
             }
             if (addingBundle.isHasStaffWelfareTransaction()) {
                 footerRow.createCell(colIndex++).setCellValue(addingBundle.getStaffWelfareValue());
@@ -5017,9 +5027,13 @@ public class ExcelController {
 
                 // Header Row
                 Row dateSummaryHeader = summarySheet.createRow(summaryRowIndex++);
-                String[] headers = {"Serial No", "Appointment Date", "Total Appointments", "Total Amount", "Total Doc Fee", "Total Hospital Fee", "Card Total", "Cash Total"};
+                String[] headers = {"Serial No", "Appointment Date", "Total Appointments", "Total Amount", "Total Doc Fee", "Total Hospital Fee"};
                 for (int i = 0; i < headers.length; i++) {
                     dateSummaryHeader.createCell(i).setCellValue(headers[i]);
+                }
+                List<ChannelReportController.PaymentMethodCollectionDto> collections = wrapperDto.getCollections();
+                for (int i = 0; i < collections.size(); i++) {
+                    dateSummaryHeader.createCell(headers.length + i).setCellValue(collections.get(i).getLabel());
                 }
 
                 // Data Rows
@@ -5033,23 +5047,26 @@ public class ExcelController {
                     row.createCell(col++).setCellValue(dto.getTotalAmount());
                     row.createCell(col++).setCellValue(dto.getTotalDocFee());
                     row.createCell(col++).setCellValue(dto.getTotalHosFee());
-                    row.createCell(col++).setCellValue(dto.getCardTotal());
-                    row.createCell(col++).setCellValue(dto.getCashTotal());
+                    for (ChannelReportController.PaymentMethodCollectionDto c : collections) {
+                        row.createCell(col++).setCellValue(dto.getMethodTotal(c.getPaymentMethod()));
+                    }
                 }
 
                 Row dateSummaryFooter = summarySheet.createRow(summaryRowIndex++);
                 dateSummaryFooter.createCell(3).setCellValue(wrapperDto.getAllTotalAmount());
                 dateSummaryFooter.createCell(4).setCellValue(wrapperDto.getAllDoctorFeeTotal());
                 dateSummaryFooter.createCell(5).setCellValue(wrapperDto.getAllHosFeeTotal());
-                dateSummaryFooter.createCell(6).setCellValue(wrapperDto.getAllCardTotal());
-                dateSummaryFooter.createCell(7).setCellValue(wrapperDto.getAllCashTotal());
+                for (int i = 0; i < collections.size(); i++) {
+                    dateSummaryFooter.createCell(headers.length + i).setCellValue(collections.get(i).getAmount());
+                }
 
                 summaryRowIndex += 2;
                 
                 Map<String, Double> summaryData = new LinkedHashMap<>();
-                summaryData.put("Total Cash Collection",                wrapperDto.getAllCashTotal());
-                summaryData.put("Total Card Collection",                wrapperDto.getAllCardTotal());
-                summaryData.put("Total Credit Collection",              wrapperDto.getAllCreditTotal());
+                for (ChannelReportController.PaymentMethodCollectionDto c : collections) {
+                    summaryData.put("Total " + c.getLabel() + " Collection", c.getAmount());
+                }
+                summaryData.put("Grand Total Collection",               wrapperDto.getGrandCollectionTotal());
                 summaryData.put("Total Valid Appointments",             wrapperDto.getTotalValidAppoinments());
                 summaryData.put("Cancel and Refund Collection",         wrapperDto.getAllCancelTotal() + wrapperDto.getAllRefundTotal());
                 summaryData.put("Total Cancel Appointments",            wrapperDto.getAllCancelAppoinments());
@@ -5085,129 +5102,171 @@ public class ExcelController {
         return excelSc;
     }
 
-    // Excel export: Channel Summary Collection Report (Cashier Shift End
-    // Collection Summary), segregated into Cash / Credit Card / Agent sheets
-    // plus a Summary sheet (issue #24248)
+    // Excel export: Channel Summary Collection Report
     public StreamedContent createExcelForChannelSummaryCollectionReport(ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, String fileName, Map<String, Object> filter) throws IOException {
-        if (wrapperDto == null || wrapperDto.getShiftCollection() == null) {
+        if (wrapperDto == null) {
             return null;
         }
-        ChannelShiftCollectionReportDTO report = wrapperDto.getShiftCollection();
+
+        StreamedContent excelSc;
 
         XSSFWorkbook workbook = new XSSFWorkbook();
+        SummaryCollectionStyles st = new SummaryCollectionStyles(workbook);
+        String safeName = WorkbookUtil.createSafeSheetName("Detailed View");
+        XSSFSheet dataSheet = workbook.createSheet(safeName);
 
-        CellStyle titleStyle = workbook.createCellStyle();
-        titleStyle.setAlignment(HorizontalAlignment.CENTER);
-        org.apache.poi.ss.usermodel.Font titleFont = workbook.createFont();
-        titleFont.setBold(true);
-        titleFont.setFontHeightInPoints((short) 14);
-        titleStyle.setFont(titleFont);
-
-        CellStyle boldStyle = workbook.createCellStyle();
-        org.apache.poi.ss.usermodel.Font boldFont = workbook.createFont();
-        boldFont.setBold(true);
-        boldStyle.setFont(boldFont);
-
-        short amountFormat = workbook.createDataFormat().getFormat("#,##0.00;(#,##0.00)");
-        CellStyle amountStyle = workbook.createCellStyle();
-        amountStyle.setDataFormat(amountFormat);
-        CellStyle boldAmountStyle = workbook.createCellStyle();
-        boldAmountStyle.setDataFormat(amountFormat);
-        boldAmountStyle.setFont(boldFont);
-
+        // DateTime Formats
         SimpleDateFormat longDate = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateFormat());
         SimpleDateFormat longDateTime = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
 
-        String[] billHeaders = {"Serial No", "Bill No", "Appointment Date", "Created Date / Time", "Doctor / Consultant", "Patient Name", "Doctor Fee", "Hospital Fee", "Total Amount", "Status"};
-        String[] cardHeaders = {"Serial No", "Bill No", "Appointment Date", "Created Date / Time", "Doctor / Consultant", "Patient Name", "Card / Payment Remark", "Doctor Fee", "Hospital Fee", "Total Amount", "Status"};
-        String[] agentHeaders = {"Serial No", "Agent Name & Code", "Agent Ref No / Bill No", "Appointment No", "Doctor / Consultant", "Transaction Date / Time", "Appointment Date", "Doctor Fee", "Hospital Fee", "Total Amount", "Status"};
-        String[] otherHeaders = {"Serial No", "Bill No", "Appointment Date", "Created Date / Time", "Doctor / Consultant", "Patient Name", "Payment Method", "Doctor Fee", "Hospital Fee", "Total Amount", "Status"};
-
-        writeShiftCollectionSectionSheet(workbook, "Cash", report.getCashSection(), "Cash", billHeaders, 6, wrapperDto, filter, titleStyle, boldStyle, amountStyle, boldAmountStyle, longDate, longDateTime);
-        writeShiftCollectionSectionSheet(workbook, "Credit Card", report.getCardSection(), "Card", cardHeaders, 7, wrapperDto, filter, titleStyle, boldStyle, amountStyle, boldAmountStyle, longDate, longDateTime);
-        writeShiftCollectionSectionSheet(workbook, "Agent", report.getAgentSection(), "Agent", agentHeaders, 7, wrapperDto, filter, titleStyle, boldStyle, amountStyle, boldAmountStyle, longDate, longDateTime);
-        if (!report.getOtherSection().isEmpty()) {
-            writeShiftCollectionSectionSheet(workbook, "Other", report.getOtherSection(), "Other", otherHeaders, 7, wrapperDto, filter, titleStyle, boldStyle, amountStyle, boldAmountStyle, longDate, longDateTime);
-        }
-
-        // Summary sheet: shift end collection summary box, then summary by appointment date
-        XSSFSheet summarySheet = workbook.createSheet("Summary");
-        int rowIndex = writeShiftCollectionSheetHeader(summarySheet, "Shift End Collection Summary", wrapperDto, filter, titleStyle, boldStyle, longDateTime);
-
-        Map<String, Double> amounts = new LinkedHashMap<>();
-        amounts.put("Total Cash Collection", report.getTotalCashCollection());
-        amounts.put("Total Credit Card Collection", report.getTotalCardCollection());
-        amounts.put("Total Agent Collection", report.getTotalAgentCollection());
-        if (!report.getOtherSection().isEmpty()) {
-            amounts.put("Total Other Payment Method Collection", report.getTotalOtherCollection());
-        }
-        amounts.put("Cancel / Refund Collection Total", report.getCancelRefundTotal());
-        for (Map.Entry<String, Double> e : amounts.entrySet()) {
-            Row row = summarySheet.createRow(rowIndex++);
-            Cell label = row.createCell(0);
-            label.setCellValue(e.getKey());
-            label.setCellStyle(boldStyle);
-            Cell value = row.createCell(1);
-            value.setCellValue(e.getValue());
-            value.setCellStyle(amountStyle);
-        }
-        Row grandRow = summarySheet.createRow(rowIndex++);
-        Cell grandLabel = grandRow.createCell(0);
-        grandLabel.setCellValue("Grand Total Collection");
-        grandLabel.setCellStyle(boldStyle);
-        Cell grandValue = grandRow.createCell(1);
-        grandValue.setCellValue(report.getGrandTotal());
-        grandValue.setCellStyle(boldAmountStyle);
-
-        Row validRow = summarySheet.createRow(rowIndex++);
-        Cell validLabel = validRow.createCell(0);
-        validLabel.setCellValue("Total Valid Appointments");
-        validLabel.setCellStyle(boldStyle);
-        validRow.createCell(1).setCellValue(report.getValidAppointmentCount());
-
-        Row cancelCountRow = summarySheet.createRow(rowIndex++);
-        Cell cancelCountLabel = cancelCountRow.createCell(0);
-        cancelCountLabel.setCellValue("Total Cancel / Refund Appointments");
-        cancelCountLabel.setCellStyle(boldStyle);
-        cancelCountRow.createCell(1).setCellValue(report.getCancelRefundAppointmentCount());
-
-        rowIndex++;
-        Row dateTitleRow = summarySheet.createRow(rowIndex++);
-        Cell dateTitle = dateTitleRow.createCell(0);
-        dateTitle.setCellValue("Summary by Appointment Date");
-        dateTitle.setCellStyle(boldStyle);
-
-        String[] dateHeaders = {"Appointment Date", "Valid Appointments", "Cash", "Credit Card", "Agent", "Other", "Doctor Fee", "Hospital Fee", "Total Amount"};
-        Row dateHeaderRow = summarySheet.createRow(rowIndex++);
-        for (int i = 0; i < dateHeaders.length; i++) {
-            Cell c = dateHeaderRow.createCell(i);
-            c.setCellValue(dateHeaders[i]);
-            c.setCellStyle(boldStyle);
-        }
-        for (ChannelShiftCollectionReportDTO.DateSummary ds : report.getDateSummaries()) {
-            Row row = summarySheet.createRow(rowIndex++);
-            row.createCell(0).setCellValue(ds.getAppointmentDate() != null ? longDate.format(ds.getAppointmentDate()) : "");
-            row.createCell(1).setCellValue(ds.getValidAppointments());
-            double[] values = {ds.getCashTotal(), ds.getCardTotal(), ds.getAgentTotal(), ds.getOtherTotal(), ds.getDoctorFee(), ds.getHospitalFee(), ds.getTotalAmount()};
-            for (int i = 0; i < values.length; i++) {
-                Cell c = row.createCell(2 + i);
-                c.setCellValue(values[i]);
-                c.setCellStyle(amountStyle);
+        // Widest detail table decides how far the title rows are merged
+        int detailLastCol = 9;
+        if (wrapperDto.getSections() != null) {
+            for (ChannelReportController.PaymentMethodSectionDto section : wrapperDto.getSections()) {
+                int cols = 10 + (section.isMultiple() ? section.getSplitMethods().size() + 1
+                        : (section.getPaymentMethod() == com.divudi.core.data.PaymentMethod.Card
+                        || section.getPaymentMethod() == com.divudi.core.data.PaymentMethod.Agent) ? 2 : 0);
+                detailLastCol = Math.max(detailLastCol, cols - 1);
             }
         }
 
-        rowIndex += 2;
-        String[] signOff = {"Cashier Signature", "Handover Date / Time", "Received By Signature"};
-        for (String label : signOff) {
-            Row row = summarySheet.createRow(rowIndex);
-            Cell c = row.createCell(0);
-            c.setCellValue(label);
-            c.setCellStyle(boldStyle);
-            row.createCell(1).setCellValue("................................................");
-            rowIndex += 2;
+        int currentRow = writeSummaryCollectionHeader(dataSheet, st, wrapperDto, filter, longDateTime, detailLastCol);
+
+        if (wrapperDto.getSections() != null && !wrapperDto.getSections().isEmpty()) {
+            for (ChannelReportController.PaymentMethodSectionDto section : wrapperDto.getSections()) {
+                // Header row
+                List<String> headers = new java.util.ArrayList<>();
+                headers.add("Serial");
+                headers.add("Bill No");
+                headers.add("Appointment Date");
+                headers.add("Created");
+                headers.add("Doctor / Consultant");
+                headers.add("Patient Name");
+                boolean isCardSection = section.getPaymentMethod() == com.divudi.core.data.PaymentMethod.Card;
+                boolean isAgentSection = section.getPaymentMethod() == com.divudi.core.data.PaymentMethod.Agent;
+                boolean isMultiSection = section.isMultiple();
+                if (isCardSection) {
+                    headers.add("Card Ref No");
+                    headers.add("Bank");
+                } else if (isAgentSection) {
+                    headers.add("Agent");
+                    headers.add("Agent Ref No");
+                } else if (isMultiSection) {
+                    for (com.divudi.core.data.PaymentMethod sm : section.getSplitMethods()) {
+                        headers.add(sm == com.divudi.core.data.PaymentMethod.Card ? "Card (Credit/Debit)" : sm.getLabel());
+                    }
+                    headers.add("Collected");
+                }
+                int hosCol = headers.size();
+                headers.add("Hospital Fee");
+                headers.add("Doctor Fee");
+                headers.add("Total Fee");
+                headers.add("Status");
+                int lastCol = headers.size() - 1;
+
+                // Section title bar, like the table header facet in the print
+                Row sectionTitleRow = dataSheet.createRow(currentRow);
+                fillRow(sectionTitleRow, 0, lastCol, st.sectionHeader);
+                sectionTitleRow.getCell(0).setCellValue(section.getLabel() + " (" + section.getBillCount() + " bills)");
+                dataSheet.addMergedRegion(new CellRangeAddress(currentRow, currentRow, 0, lastCol));
+                currentRow++;
+
+                Row headerRow = dataSheet.createRow(currentRow++);
+                for (int i = 0; i < headers.size(); i++) {
+                    Cell hc = headerRow.createCell(i);
+                    hc.setCellValue(headers.get(i));
+                    hc.setCellStyle(st.columnHeader);
+                }
+
+                // Data rows
+                int serial = 1;
+                for (ChannelReportController.ChannelIncomeDetailDto dto : section.getRows()) {
+                    Row row = dataSheet.createRow(currentRow++);
+                    int col = 0;
+                    setCell(row, col++, serial++, st.countCenter);
+                    setCell(row, col++, dto.getBillDeptId(), st.textCenter);
+                    setCell(row, col++, dto.getAppoinmentDate() != null ? longDate.format(dto.getAppoinmentDate()) : "", st.textCenter);
+                    setCell(row, col++, dto.getBilledDate() != null ? longDateTime.format(dto.getBilledDate()) : "", st.textCenter);
+                    setCell(row, col++, dto.getDoctorName(), st.text);
+                    setCell(row, col++, dto.getPatientName(), st.text);
+                    if (isCardSection) {
+                        setCell(row, col++, dto.getCardRefNo(), st.text);
+                        setCell(row, col++, dto.getCardBank(), st.text);
+                    } else if (isAgentSection) {
+                        setCell(row, col++, dto.getAgentName(), st.text);
+                        setCell(row, col++, dto.getAgentRefNo(), st.text);
+                    } else if (isMultiSection) {
+                        for (com.divudi.core.data.PaymentMethod sm : section.getSplitMethods()) {
+                            setCell(row, col++, dto.getSplitValue(sm), st.amount);
+                        }
+                        setCell(row, col++, dto.getCollectionValue(), st.amount);
+                    }
+                    setCell(row, col++, dto.getHosFee(), st.amount);
+                    setCell(row, col++, dto.getDoctorFee(), st.amount);
+                    setCell(row, col++, dto.getTotalAppoinmentFee(), st.amountBold);
+                    String status = dto.getStatus();
+                    boolean reversed = "Cancelled".equals(status) || "Cancellation".equals(status)
+                            || "Refund".equals(status) || "Refunded".equals(status);
+                    setCell(row, col++, status, reversed ? st.statusReversed : st.textCenter);
+                }
+
+                // Subtotal row (the table footer in the print)
+                Row subtotalRow = dataSheet.createRow(currentRow);
+                fillRow(subtotalRow, 0, lastCol, st.totalText);
+                int labelLastCol = isMultiSection ? hosCol - section.getSplitMethods().size() - 2 : hosCol - 1;
+                subtotalRow.getCell(0).setCellValue("Total");
+                dataSheet.addMergedRegion(new CellRangeAddress(currentRow, currentRow, 0, labelLastCol));
+                if (isMultiSection) {
+                    int splitCol = labelLastCol + 1;
+                    for (com.divudi.core.data.PaymentMethod sm : section.getSplitMethods()) {
+                        setCell(subtotalRow, splitCol++, section.getSplitTotal(sm), st.totalAmount);
+                    }
+                    setCell(subtotalRow, splitCol, section.getCollectionTotal(), st.totalAmount);
+                }
+                setCell(subtotalRow, hosCol, section.getHosFeeTotal(), st.totalAmount);
+                setCell(subtotalRow, hosCol + 1, section.getDoctorFeeTotal(), st.totalAmount);
+                setCell(subtotalRow, hosCol + 2, section.getTotalAmount(), st.totalAmount);
+                currentRow++;
+
+                // Blank row
+                currentRow++;
+            }
+        } else if (!wrapperDto.hasDoctorVoucherPayments()) {
+            Row noDataRow = dataSheet.createRow(currentRow++);
+            Cell noDataCell = noDataRow.createCell(0);
+            noDataCell.setCellValue("No bills match the selected filters for this shift.");
+            noDataCell.setCellStyle(st.metaValue);
+            currentRow++;
         }
-        for (int i = 0; i < dateHeaders.length; i++) {
-            summarySheet.autoSizeColumn(i);
+
+        // Same blocks as the print preview, below the detail tables
+        currentRow = writeAppointmentDateSummary(dataSheet, st, wrapperDto, longDate, currentRow);
+        currentRow = writeDoctorVoucherPayments(dataSheet, st, wrapperDto, longDate, longDateTime, currentRow);
+        currentRow = writeShiftEndCollectionSummary(dataSheet, st, currentRow, wrapperDto);
+        writeSignatureBlock(dataSheet, st, currentRow + 2, detailLastCol);
+
+        int[] detailWidths = {8, 22, 16, 22, 28, 26, 16, 16, 16, 16, 16, 16, 16, 16};
+        for (int c = 0; c <= detailLastCol; c++) {
+            dataSheet.setColumnWidth(c, (c < detailWidths.length ? detailWidths[c] : 16) * 256);
+        }
+        setupSummaryCollectionPrint(dataSheet, detailLastCol);
+
+        if (wrapperDto.getSummeryDtos() != null && !wrapperDto.getSummeryDtos().isEmpty()) {
+
+            XSSFSheet summarySheet = workbook.createSheet("Summary View");
+            int summaryMethodCount = wrapperDto.getSummaryMethods() != null ? wrapperDto.getSummaryMethods().size() : 0;
+            int summaryLastCol = Math.max(5 + summaryMethodCount, 7);
+
+            int summaryRowIndex = writeSummaryCollectionHeader(summarySheet, st, wrapperDto, filter, longDateTime, summaryLastCol);
+            summaryRowIndex = writeAppointmentDateSummary(summarySheet, st, wrapperDto, longDate, summaryRowIndex);
+            summaryRowIndex = writeShiftEndCollectionSummary(summarySheet, st, summaryRowIndex, wrapperDto);
+            writeSignatureBlock(summarySheet, st, summaryRowIndex + 2, summaryLastCol);
+
+            int[] summaryWidths = {8, 18, 18, 18, 18, 18};
+            for (int c = 0; c <= summaryLastCol; c++) {
+                summarySheet.setColumnWidth(c, (c < summaryWidths.length ? summaryWidths[c] : 18) * 256);
+            }
+            setupSummaryCollectionPrint(summarySheet, summaryLastCol);
         }
 
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
@@ -5217,140 +5276,422 @@ public class ExcelController {
         byte[] bytes = outputStream.toByteArray();
         InputStream inputStream = new ByteArrayInputStream(bytes);
 
-        return DefaultStreamedContent.builder()
+        excelSc = DefaultStreamedContent.builder()
                 .name(((fileName != null && !fileName.isEmpty()) ? fileName : "Report") + ".xlsx")
                 .contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 .stream(() -> inputStream)
                 .build();
+
+        return excelSc;
     }
 
-    private int writeShiftCollectionSheetHeader(XSSFSheet sheet, String title, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, Map<String, Object> filter,
-            CellStyle titleStyle, CellStyle boldStyle, SimpleDateFormat longDateTime) {
+    /**
+     * Cell styles for the channel Summary Collection Report workbook, modelled
+     * on its print preview: grey title bars, bordered tables, bold totals.
+     */
+    private static class SummaryCollectionStyles {
+
+        final CellStyle title;
+        final CellStyle subtitle;
+        final CellStyle metaLabel;
+        final CellStyle metaValue;
+        final CellStyle sectionHeader;
+        final CellStyle columnHeader;
+        final CellStyle text;
+        final CellStyle textCenter;
+        final CellStyle countCenter;
+        final CellStyle count;
+        final CellStyle amount;
+        final CellStyle amountBold;
+        final CellStyle statusReversed;
+        final CellStyle totalText;
+        final CellStyle totalCount;
+        final CellStyle totalAmount;
+        final CellStyle grandTotalText;
+        final CellStyle grandTotalAmount;
+        final CellStyle signature;
+
+        SummaryCollectionStyles(XSSFWorkbook wb) {
+            org.apache.poi.ss.usermodel.Font titleFont = wb.createFont();
+            titleFont.setBold(true);
+            titleFont.setFontHeightInPoints((short) 14);
+            org.apache.poi.ss.usermodel.Font subtitleFont = wb.createFont();
+            subtitleFont.setBold(true);
+            subtitleFont.setFontHeightInPoints((short) 12);
+            org.apache.poi.ss.usermodel.Font bold = wb.createFont();
+            bold.setBold(true);
+            org.apache.poi.ss.usermodel.Font red = wb.createFont();
+            red.setColor(IndexedColors.RED.getIndex());
+
+            short amountFormat = wb.createDataFormat().getFormat("#,##0.00");
+            short countFormat = wb.createDataFormat().getFormat("#,##0");
+
+            title = wb.createCellStyle();
+            title.setFont(titleFont);
+            title.setAlignment(HorizontalAlignment.CENTER);
+
+            subtitle = wb.createCellStyle();
+            subtitle.setFont(subtitleFont);
+            subtitle.setAlignment(HorizontalAlignment.CENTER);
+            subtitle.setBorderBottom(BorderStyle.THIN);
+
+            metaLabel = wb.createCellStyle();
+            metaLabel.setFont(bold);
+
+            metaValue = wb.createCellStyle();
+
+            sectionHeader = bordered(wb);
+            sectionHeader.setFont(bold);
+            fill(sectionHeader, new byte[]{(byte) 0xE9, (byte) 0xEC, (byte) 0xEF});
+
+            columnHeader = bordered(wb);
+            columnHeader.setFont(bold);
+            columnHeader.setAlignment(HorizontalAlignment.CENTER);
+            columnHeader.setVerticalAlignment(VerticalAlignment.CENTER);
+            columnHeader.setWrapText(true);
+            fill(columnHeader, new byte[]{(byte) 0xF2, (byte) 0xF2, (byte) 0xF2});
+
+            text = bordered(wb);
+            text.setVerticalAlignment(VerticalAlignment.TOP);
+            text.setWrapText(true);
+
+            textCenter = bordered(wb);
+            textCenter.setAlignment(HorizontalAlignment.CENTER);
+            textCenter.setVerticalAlignment(VerticalAlignment.TOP);
+
+            countCenter = bordered(wb);
+            countCenter.setAlignment(HorizontalAlignment.CENTER);
+            countCenter.setVerticalAlignment(VerticalAlignment.TOP);
+
+            count = bordered(wb);
+            count.setDataFormat(countFormat);
+
+            amount = bordered(wb);
+            amount.setDataFormat(amountFormat);
+            amount.setVerticalAlignment(VerticalAlignment.TOP);
+
+            amountBold = bordered(wb);
+            amountBold.setDataFormat(amountFormat);
+            amountBold.setFont(bold);
+            amountBold.setVerticalAlignment(VerticalAlignment.TOP);
+
+            statusReversed = bordered(wb);
+            statusReversed.setAlignment(HorizontalAlignment.CENTER);
+            statusReversed.setVerticalAlignment(VerticalAlignment.TOP);
+            statusReversed.setFont(red);
+
+            totalText = bordered(wb);
+            totalText.setFont(bold);
+
+            totalCount = bordered(wb);
+            totalCount.setFont(bold);
+            totalCount.setDataFormat(countFormat);
+
+            totalAmount = bordered(wb);
+            totalAmount.setFont(bold);
+            totalAmount.setDataFormat(amountFormat);
+
+            byte[] grey = {(byte) 0xF2, (byte) 0xF2, (byte) 0xF2};
+            grandTotalText = bordered(wb);
+            grandTotalText.setFont(bold);
+            fill(grandTotalText, grey);
+
+            grandTotalAmount = bordered(wb);
+            grandTotalAmount.setFont(bold);
+            grandTotalAmount.setDataFormat(amountFormat);
+            fill(grandTotalAmount, grey);
+
+            signature = wb.createCellStyle();
+            signature.setAlignment(HorizontalAlignment.CENTER);
+            signature.setBorderTop(BorderStyle.THIN);
+        }
+
+        private static CellStyle bordered(XSSFWorkbook wb) {
+            CellStyle s = wb.createCellStyle();
+            s.setBorderTop(BorderStyle.THIN);
+            s.setBorderBottom(BorderStyle.THIN);
+            s.setBorderLeft(BorderStyle.THIN);
+            s.setBorderRight(BorderStyle.THIN);
+            return s;
+        }
+
+        private static void fill(CellStyle s, byte[] rgb) {
+            ((org.apache.poi.xssf.usermodel.XSSFCellStyle) s).setFillForegroundColor(new org.apache.poi.xssf.usermodel.XSSFColor(rgb, null));
+            s.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        }
+    }
+
+    /**
+     * Writes the institution, report title and cashier / shift details rows of
+     * the channel Summary Collection Report and returns the next free row.
+     */
+    private int writeSummaryCollectionHeader(XSSFSheet sheet, SummaryCollectionStyles st, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, Map<String, Object> filter, SimpleDateFormat longDateTime, int lastCol) {
         int rowIndex = 0;
+
         Row institutionRow = sheet.createRow(rowIndex);
         Cell institutionCell = institutionRow.createCell(0);
-        institutionCell.setCellValue(sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "Institution");
-        institutionCell.setCellStyle(titleStyle);
-        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 9));
+        institutionCell.setCellValue(sessionController.getInstitution() != null
+                ? sessionController.getInstitution().getName()
+                : "Institution");
+        institutionCell.setCellStyle(st.title);
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
         rowIndex++;
 
         Row titleRow = sheet.createRow(rowIndex);
-        Cell titleCell = titleRow.createCell(0);
-        titleCell.setCellValue("Cashier Shift End Collection Summary - " + title);
-        titleCell.setCellStyle(titleStyle);
-        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 9));
+        fillRow(titleRow, 0, lastCol, st.subtitle);
+        titleRow.getCell(0).setCellValue("Summary Collection Report");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        rowIndex++;
         rowIndex++;
 
-        Row shiftRow = sheet.createRow(rowIndex++);
-        Cell cashierLabel = shiftRow.createCell(0);
-        cashierLabel.setCellValue("Cashier");
-        cashierLabel.setCellStyle(boldStyle);
-        shiftRow.createCell(1).setCellValue(wrapperDto.getCashierUserName() != null ? wrapperDto.getCashierUserName() : "");
-        Cell startLabel = shiftRow.createCell(3);
-        startLabel.setCellValue("Shift Start At");
-        startLabel.setCellStyle(boldStyle);
-        shiftRow.createCell(4).setCellValue(wrapperDto.getShiftStartAt() != null ? longDateTime.format(wrapperDto.getShiftStartAt()) : "N/A");
-        Cell endLabel = shiftRow.createCell(6);
-        endLabel.setCellValue("Shift End At");
-        endLabel.setCellStyle(boldStyle);
-        shiftRow.createCell(7).setCellValue(wrapperDto.getShiftEndAt() != null ? longDateTime.format(wrapperDto.getShiftEndAt()) : "Not Ended Yet");
+        Row metaRow1 = sheet.createRow(rowIndex++);
+        setMeta(metaRow1, 0, "Cashier", wrapperDto.getCashierUserName(), st);
+        setMeta(metaRow1, 3, "Shift Start", wrapperDto.getShiftStartAt() != null ? longDateTime.format(wrapperDto.getShiftStartAt()) : "", st);
+        setMeta(metaRow1, 5, "Shift End", wrapperDto.getShiftEndAt() != null ? longDateTime.format(wrapperDto.getShiftEndAt()) : "Not Ended", st);
+
+        Row metaRow2 = sheet.createRow(rowIndex++);
+        setMeta(metaRow2, 0, "Processed By", wrapperDto.getProcessedBy(), st);
+        setMeta(metaRow2, 3, "Processed At", wrapperDto.getProcessDate() != null ? longDateTime.format(wrapperDto.getProcessDate()) : "", st);
 
         if (filter != null && !filter.isEmpty()) {
             Row filterRow = sheet.createRow(rowIndex++);
-            Cell ctgLabel = filterRow.createCell(0);
-            ctgLabel.setCellValue("Category");
-            ctgLabel.setCellStyle(boldStyle);
-            filterRow.createCell(1).setCellValue(filter.get("Category") != null ? filter.get("Category").toString() : "All");
-            Cell pmLabel = filterRow.createCell(3);
-            pmLabel.setCellValue("Payment Method");
-            pmLabel.setCellStyle(boldStyle);
-            filterRow.createCell(4).setCellValue(filter.get("Payment Method") != null ? filter.get("Payment Method").toString() : "All");
+            setMeta(filterRow, 0, "Category", filter.get("Category") != null ? filter.get("Category").toString() : "All", st);
+            setMeta(filterRow, 3, "Payment Method", filter.get("Payment Method") != null ? filter.get("Payment Method").toString() : "All", st);
         }
-        rowIndex++;
-        return rowIndex;
+
+        return rowIndex + 1;
     }
 
-    private void writeShiftCollectionSectionSheet(XSSFWorkbook workbook, String sheetName, ChannelShiftCollectionSectionDTO section, String sectionLabel, String[] headers, int firstAmountCol,
-            ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, Map<String, Object> filter,
-            CellStyle titleStyle, CellStyle boldStyle, CellStyle amountStyle, CellStyle boldAmountStyle,
-            SimpleDateFormat longDate, SimpleDateFormat longDateTime) {
-        XSSFSheet sheet = workbook.createSheet(WorkbookUtil.createSafeSheetName(sheetName));
-        int rowIndex = writeShiftCollectionSheetHeader(sheet, section.getTitle(), wrapperDto, filter, titleStyle, boldStyle, longDateTime);
-
-        Row headerRow = sheet.createRow(rowIndex++);
-        for (int i = 0; i < headers.length; i++) {
-            Cell c = headerRow.createCell(i);
-            c.setCellValue(headers[i]);
-            c.setCellStyle(boldStyle);
+    /**
+     * Writes the "Summary by Appointment Date" table of the channel Summary
+     * Collection Report and returns the next free row.
+     */
+    private int writeAppointmentDateSummary(XSSFSheet sheet, SummaryCollectionStyles st, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, SimpleDateFormat longDate, int rowIndex) {
+        if (wrapperDto.getSummeryDtos() == null || wrapperDto.getSummeryDtos().isEmpty()) {
+            return rowIndex;
         }
 
-        if (section.isEmpty()) {
-            sheet.createRow(rowIndex++).createCell(0).setCellValue("No transactions");
+        List<com.divudi.core.data.PaymentMethod> summaryMethods = wrapperDto.getSummaryMethods() != null
+                ? wrapperDto.getSummaryMethods()
+                : new java.util.ArrayList<com.divudi.core.data.PaymentMethod>();
+        Map<com.divudi.core.data.PaymentMethod, String> collectionLabels = new LinkedHashMap<>();
+        Map<com.divudi.core.data.PaymentMethod, Double> collectionAmounts = new LinkedHashMap<>();
+        if (wrapperDto.getCollections() != null) {
+            for (ChannelReportController.PaymentMethodCollectionDto c : wrapperDto.getCollections()) {
+                collectionLabels.put(c.getPaymentMethod(), c.getLabel());
+                collectionAmounts.put(c.getPaymentMethod(), c.getAmount());
+            }
+        }
+
+        String[] headers = {"Serial", "Appointment Date", "Total Appointments", "Total Amount", "Total Doc Fee", "Total Hospital Fee"};
+        int lastCol = headers.length + summaryMethods.size() - 1;
+
+        Row titleRow = sheet.createRow(rowIndex);
+        fillRow(titleRow, 0, lastCol, st.sectionHeader);
+        titleRow.getCell(0).setCellValue("Summary by Appointment Date");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        rowIndex++;
+
+        Row headerRow = sheet.createRow(rowIndex++);
+        int hc = 0;
+        for (; hc < headers.length; hc++) {
+            setCell(headerRow, hc, headers[hc], st.columnHeader);
+        }
+        for (com.divudi.core.data.PaymentMethod sm : summaryMethods) {
+            String lbl = collectionLabels.get(sm);
+            setCell(headerRow, hc++, lbl != null ? lbl : sm.getLabel(), st.columnHeader);
         }
 
         int serial = 1;
-        for (ChannelShiftCollectionRowDTO dto : section.getRows()) {
+        for (ChannelReportController.ChannelIncomeSummeryDto dto : wrapperDto.getSummeryDtos()) {
             Row row = sheet.createRow(rowIndex++);
             int col = 0;
-            row.createCell(col++).setCellValue(serial++);
-            if ("Agent".equals(sectionLabel)) {
-                row.createCell(col++).setCellValue(dto.getAgentNameAndCode());
-                String refAndBill = (dto.getAgentRefNo() != null ? dto.getAgentRefNo() : "") + " / " + (dto.getBillNo() != null ? dto.getBillNo() : "");
-                row.createCell(col++).setCellValue(refAndBill);
-                row.createCell(col++).setCellValue(dto.getAppointmentNo() != null ? dto.getAppointmentNo().toString() : "");
-                row.createCell(col++).setCellValue(dto.getDoctorName() != null ? dto.getDoctorName() : "");
-                row.createCell(col++).setCellValue(dto.getCreatedAt() != null ? longDateTime.format(dto.getCreatedAt()) : "");
-                row.createCell(col++).setCellValue(dto.getAppointmentDate() != null ? longDate.format(dto.getAppointmentDate()) : "");
-            } else {
-                row.createCell(col++).setCellValue(dto.getBillNo() != null ? dto.getBillNo() : "");
-                row.createCell(col++).setCellValue(dto.getAppointmentDate() != null ? longDate.format(dto.getAppointmentDate()) : "");
-                row.createCell(col++).setCellValue(dto.getCreatedAt() != null ? longDateTime.format(dto.getCreatedAt()) : "");
-                row.createCell(col++).setCellValue(dto.getDoctorName() != null ? dto.getDoctorName() : "");
-                row.createCell(col++).setCellValue(dto.getPatientName() != null ? dto.getPatientName() : "");
-                if ("Card".equals(sectionLabel)) {
-                    row.createCell(col++).setCellValue(dto.getPaymentRemark() != null ? dto.getPaymentRemark() : "");
-                } else if ("Other".equals(sectionLabel)) {
-                    row.createCell(col++).setCellValue(dto.getPaymentMethod() != null ? dto.getPaymentMethod().getLabel() : "");
-                }
+            setCell(row, col++, serial++, st.countCenter);
+            setCell(row, col++, dto.getAppoimentDate() != null ? longDate.format(dto.getAppoimentDate()) : "", st.textCenter);
+            setCell(row, col++, dto.getTotalActiveAppoinments(), st.count);
+            setCell(row, col++, dto.getTotalAmount(), st.amountBold);
+            setCell(row, col++, dto.getTotalDocFee(), st.amount);
+            setCell(row, col++, dto.getTotalHosFee(), st.amount);
+            for (com.divudi.core.data.PaymentMethod sm : summaryMethods) {
+                setCell(row, col++, dto.getMethodTotal(sm), st.amount);
             }
-            double[] values = {dto.getDoctorFee(), dto.getHospitalFee(), dto.getTotalAmount()};
-            for (double v : values) {
-                Cell c = row.createCell(col++);
-                c.setCellValue(v);
-                c.setCellStyle(amountStyle);
-            }
-            String status = dto.getStatus();
-            if ("Cash".equals(sectionLabel) && dto.getAgentName() != null) {
-                status += " (Agent: " + dto.getAgentNameAndCode() + ")";
-            }
-            row.createCell(col).setCellValue(status);
         }
 
-        rowIndex = writeShiftCollectionSubtotal(sheet, rowIndex, firstAmountCol, "Total " + sectionLabel + " Collection",
-                section.getCollectionDoctorFee(), section.getCollectionHospitalFee(), section.getCollectionTotal(), boldStyle, boldAmountStyle);
-        rowIndex = writeShiftCollectionSubtotal(sheet, rowIndex, firstAmountCol, sectionLabel + " Cancellations / Refunds",
-                section.getReversalDoctorFee(), section.getReversalHospitalFee(), section.getReversalTotal(), boldStyle, boldAmountStyle);
-        writeShiftCollectionSubtotal(sheet, rowIndex, firstAmountCol, "Net Total " + sectionLabel + " Collection",
-                section.getNetDoctorFee(), section.getNetHospitalFee(), section.getNetTotal(), boldStyle, boldAmountStyle);
+        // Footer (totals)
+        Row footer = sheet.createRow(rowIndex);
+        fillRow(footer, 0, lastCol, st.totalText);
+        footer.getCell(0).setCellValue("Total");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 1));
+        setCell(footer, 2, wrapperDto.getTotalValidAppoinments(), st.totalCount);
+        setCell(footer, 3, wrapperDto.getAllTotalAmount(), st.totalAmount);
+        setCell(footer, 4, wrapperDto.getAllDoctorFeeTotal(), st.totalAmount);
+        setCell(footer, 5, wrapperDto.getAllHosFeeTotal(), st.totalAmount);
+        int fc = headers.length;
+        for (com.divudi.core.data.PaymentMethod sm : summaryMethods) {
+            Double amt = collectionAmounts.get(sm);
+            setCell(footer, fc++, amt != null ? amt : 0.0, st.totalAmount);
+        }
+        rowIndex++;
 
+        return rowIndex + 1;
+    }
+
+    /**
+     * Writes the "Doctor Voucher Payments" block of the channel Summary Collection
+     * Report with the same columns as the print preview. Nothing is written when
+     * the shift has no doctor payments (#26849).
+     */
+    private int writeDoctorVoucherPayments(XSSFSheet sheet, SummaryCollectionStyles st, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, SimpleDateFormat longDate, SimpleDateFormat longDateTime, int rowIndex) {
+        if (!wrapperDto.hasDoctorVoucherPayments()) {
+            return rowIndex;
+        }
+
+        String[] headers = {"Serial", "Paid At", "Bill No", "Type", "Doctor", "Session", "Payment Method", "Amount"};
+        int lastCol = headers.length - 1;
+
+        Row titleRow = sheet.createRow(rowIndex);
+        fillRow(titleRow, 0, lastCol, st.sectionHeader);
+        titleRow.getCell(0).setCellValue("Doctor Voucher Payments");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol));
+        rowIndex++;
+
+        Row headerRow = sheet.createRow(rowIndex++);
         for (int i = 0; i < headers.length; i++) {
-            sheet.autoSizeColumn(i);
+            setCell(headerRow, i, headers[i], st.columnHeader);
+        }
+
+        int serial = 1;
+        for (ChannelReportController.DoctorVoucherPaymentDto dp : wrapperDto.getDoctorVoucherPayments()) {
+            Row row = sheet.createRow(rowIndex++);
+            int col = 0;
+            setCell(row, col++, serial++, st.countCenter);
+            setCell(row, col++, dp.getPaidAt() != null ? longDateTime.format(dp.getPaidAt()) : "", st.textCenter);
+            setCell(row, col++, dp.getBillDeptId(), st.textCenter);
+            boolean cancelledPayment = dp.isCancelled() && !dp.isCancellation();
+            String type = cancelledPayment ? dp.getType() + " (Cancelled)" : dp.getType();
+            setCell(row, col++, type, dp.isCancellation() || cancelledPayment ? st.statusReversed : st.textCenter);
+            setCell(row, col++, dp.getDoctorName(), st.text);
+            String session = dp.getSessionDate() != null ? longDate.format(dp.getSessionDate()) : "";
+            if (dp.getSessionName() != null && !dp.getSessionName().isEmpty()) {
+                session = session.isEmpty() ? dp.getSessionName() : session + " - " + dp.getSessionName();
+            }
+            setCell(row, col++, session, st.text);
+            setCell(row, col++, dp.getPaymentMethod() != null ? dp.getPaymentMethod().getLabel() : "", st.textCenter);
+            setCell(row, col++, dp.getAmount(), st.amountBold);
+        }
+
+        // Footer (total = the Doctor Voucher Payments summary line)
+        Row footer = sheet.createRow(rowIndex);
+        fillRow(footer, 0, lastCol, st.totalText);
+        footer.getCell(0).setCellValue("Total");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastCol - 1));
+        setCell(footer, lastCol, wrapperDto.getDoctorVoucherPaymentTotal(), st.totalAmount);
+        rowIndex++;
+
+        return rowIndex + 1;
+    }
+
+    /**
+     * Writes the "Shift End Collection Summary" block of the channel Summary
+     * Collection Report with the same rows and labels as the print preview.
+     */
+    private int writeShiftEndCollectionSummary(XSSFSheet sheet, SummaryCollectionStyles st, int rowIndex, ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto) {
+        // Label spans columns 0-3, value sits in column 4
+        int valueCol = 4;
+
+        Row titleRow = sheet.createRow(rowIndex);
+        fillRow(titleRow, 0, valueCol, st.sectionHeader);
+        titleRow.getCell(0).setCellValue("Shift End Collection Summary");
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, valueCol));
+        rowIndex++;
+
+        // {label, value, isAmount}
+        List<Object[]> lines = new java.util.ArrayList<>();
+        if (wrapperDto.getCollections() != null) {
+            for (ChannelReportController.PaymentMethodCollectionDto c : wrapperDto.getCollections()) {
+                lines.add(new Object[]{"Total " + c.getLabel() + " Collection", c.getAmount(), true});
+            }
+        }
+        int grandTotalLine = lines.size();
+        lines.add(new Object[]{"Grand Total Collection", wrapperDto.getGrandCollectionTotal(), true});
+        // Separate line; not deducted from Grand Total Collection (#26849)
+        lines.add(new Object[]{"Doctor Voucher Payments", wrapperDto.getDoctorVoucherPaymentTotal(), true});
+        lines.add(new Object[]{"Total Valid Appointments", wrapperDto.getTotalValidAppoinments(), false});
+        lines.add(new Object[]{"Cancel and Refund Collection", wrapperDto.getAllCancelTotal() + wrapperDto.getAllRefundTotal(), true});
+        lines.add(new Object[]{"Total Cancel Appointments", wrapperDto.getAllCancelAppoinments(), false});
+        lines.add(new Object[]{"Total Refund Appointments", wrapperDto.getAllRefundAppoinments(), false});
+        lines.add(new Object[]{"Total Cancel And Refund Appointments", wrapperDto.getAllCancelAppoinments() + wrapperDto.getAllRefundAppoinments(), false});
+
+        for (int i = 0; i < lines.size(); i++) {
+            Object[] line = lines.get(i);
+            boolean grand = i == grandTotalLine;
+            Row row = sheet.createRow(rowIndex);
+            fillRow(row, 0, valueCol - 1, grand ? st.grandTotalText : st.totalText);
+            row.getCell(0).setCellValue((String) line[0]);
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, valueCol - 1));
+            CellStyle valueStyle = grand ? st.grandTotalAmount : ((Boolean) line[2] ? st.totalAmount : st.totalCount);
+            setCell(row, valueCol, ((Number) line[1]).doubleValue(), valueStyle);
+            rowIndex++;
+        }
+        return rowIndex;
+    }
+
+    /**
+     * Writes the cashier / handover / received-by signature lines that close
+     * the printed Summary Collection Report.
+     */
+    private void writeSignatureBlock(XSSFSheet sheet, SummaryCollectionStyles st, int rowIndex, int lastCol) {
+        String[] labels = {"Cashier Signature", "Handover Date / Time", "Received By (Name & Signature)"};
+        int span = Math.max((lastCol + 1) / 3, 1);
+        Row row = sheet.createRow(rowIndex);
+        for (int i = 0; i < labels.length; i++) {
+            int first = i * span;
+            int last = (i == labels.length - 1) ? Math.max(lastCol, first) : first + span - 1;
+            // Leave a one-column gap between signature lines
+            int lineLast = (i == labels.length - 1) ? last : Math.max(first, last - 1);
+            fillRow(row, first, lineLast, st.signature);
+            row.getCell(first).setCellValue(labels[i]);
+            if (lineLast > first) {
+                sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, first, lineLast));
+            }
         }
     }
 
-    private int writeShiftCollectionSubtotal(XSSFSheet sheet, int rowIndex, int firstAmountCol, String label, double doctorFee, double hospitalFee, double total,
-            CellStyle boldStyle, CellStyle boldAmountStyle) {
-        Row row = sheet.createRow(rowIndex);
-        Cell labelCell = row.createCell(firstAmountCol - 1);
-        labelCell.setCellValue(label);
-        labelCell.setCellStyle(boldStyle);
-        double[] values = {doctorFee, hospitalFee, total};
-        for (int i = 0; i < values.length; i++) {
-            Cell c = row.createCell(firstAmountCol + i);
-            c.setCellValue(values[i]);
-            c.setCellStyle(boldAmountStyle);
+    /**
+     * A4 landscape, fit to one page wide, header rows repeated, as the print.
+     */
+    private void setupSummaryCollectionPrint(XSSFSheet sheet, int lastCol) {
+        sheet.getPrintSetup().setPaperSize(org.apache.poi.ss.usermodel.PrintSetup.A4_PAPERSIZE);
+        sheet.getPrintSetup().setLandscape(true);
+        sheet.setFitToPage(true);
+        sheet.getPrintSetup().setFitWidth((short) 1);
+        sheet.getPrintSetup().setFitHeight((short) 0);
+        sheet.setHorizontallyCenter(true);
+        sheet.getFooter().setRight("Page &P of &N");
+        sheet.getWorkbook().setPrintArea(sheet.getWorkbook().getSheetIndex(sheet), 0, lastCol, 0, Math.max(sheet.getLastRowNum(), 0));
+    }
+
+    private void fillRow(Row row, int firstCol, int lastCol, CellStyle style) {
+        for (int c = firstCol; c <= lastCol; c++) {
+            Cell cell = row.getCell(c) != null ? row.getCell(c) : row.createCell(c);
+            cell.setCellStyle(style);
         }
-        return rowIndex + 1;
+    }
+
+    private void setCell(Row row, int col, String value, CellStyle style) {
+        Cell cell = row.createCell(col);
+        cell.setCellValue(value != null ? value : "");
+        cell.setCellStyle(style);
+    }
+
+    private void setCell(Row row, int col, double value, CellStyle style) {
+        Cell cell = row.createCell(col);
+        cell.setCellValue(value);
+        cell.setCellStyle(style);
+    }
+
+    private void setMeta(Row row, int col, String label, String value, SummaryCollectionStyles st) {
+        setCell(row, col, label + " : " + (value != null ? value : ""), st.metaLabel);
     }
 
     /**

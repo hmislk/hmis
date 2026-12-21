@@ -41,7 +41,6 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.ItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
-import com.divudi.service.BillService;
 import com.divudi.core.data.dto.PharmacyTransferIssueBillDTO;
 import com.divudi.core.data.dto.PharmacyTransferReceiveDTO;
 import com.divudi.core.data.dto.PharmacyTransferIssueBillItemDTO;
@@ -97,8 +96,6 @@ public class ReportsTransfer implements Serializable {
     private PharmacyBean pharmacyBean;
     @EJB
     private ItemFacade itemFacade;
-    @EJB
-    BillService billService;
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Controllers">
     @Inject
@@ -934,6 +931,7 @@ public class ReportsTransfer implements Serializable {
 
         jpql.append("select new com.divudi.core.data.dto.PharmacyTransferReceiveBillItemDTO(")
                 .append("b.id, ")
+                .append("b.billTypeAtomic, ")  // #18285: the atomic decides the report sign
                 .append("TYPE(b), ")  // ADDED: Bill class discriminator to identify CancelledBill
                 .append("b.deptId, b.createdAt, it.name, it.code,")
                 .append(" bi.qty, ib.costRate, bfd.valueAtCostRate,")
@@ -949,11 +947,15 @@ public class ReportsTransfer implements Serializable {
                 .append(" where b.billType=:bt")
                 .append(" and (b.retired=false or b.retired is null)")
                 .append(" and (bi.retired=false or bi.retired is null)")
+                .append(" and (b.billTypeAtomic is null or b.billTypeAtomic <> :preAtomic)")
                 .append(" and b.createdAt between :fd and :td ");
 
         params.put("fd", fromDate);
         params.put("td", toDate);
         params.put("bt", BillType.PharmacyTransferReceive);
+        // A PHARMACY_RECEIVE_PRE bill is an unapproved receive request, later replaced by
+        // the PHARMACY_RECEIVE bill; counting it too would double the receive (#18285).
+        params.put("preAtomic", BillTypeAtomic.PHARMACY_RECEIVE_PRE);
 
         if (fromDepartment != null) {
             jpql.append(" and b.fromDepartment=:fdept");
@@ -982,19 +984,20 @@ public class ReportsTransfer implements Serializable {
         transferValue = 0.0;
 
         if (transferReceiveBillItemDtos != null) {
+            // Signed totals: cancelled receive lines are deducted (#18285).
             for (PharmacyTransferReceiveBillItemDTO d : transferReceiveBillItemDtos) {
                 if (d.getPurchaseValue() != null) {
-                    purchaseValue += d.getPurchaseValue();
+                    purchaseValue += d.getSignedPurchaseValue();
                 }
                 if (d.getCostValue() != null) {
-                    costValue += d.getCostValue();
+                    costValue += d.getSignedCostValue();
                 }
                 if (d.getRetailValue() != null) {
-                    retailValue += d.getRetailValue();
-                    saleValue += d.getRetailValue();
+                    retailValue += d.getSignedRetailValue();
+                    saleValue += d.getSignedRetailValue();
                 }
                 if (d.getTransferValue() != null) {
-                    transferValue += d.getTransferValue();
+                    transferValue += d.getSignedTransferValue();
                 }
             }
         }
@@ -1172,86 +1175,6 @@ public class ReportsTransfer implements Serializable {
             costValue += b.getBillFinanceDetails().getTotalCostValue().doubleValue();
         }
 
-    }
-
-    // TODO: Remove this method if QAs are fine with the DTO approach
-    @Deprecated
-    public void fillDepartmentBHTIssueByBill() {
-        reportTimerController.trackReportExecution(() -> {
-            FacesContext context = FacesContext.getCurrentInstance();
-            HttpServletRequest request = (HttpServletRequest) context.getExternalContext().getRequest();
-            ServletContext servletContext = (ServletContext) context.getExternalContext().getContext();
-
-            String url = request.getRequestURL().toString();
-
-            String ipAddress = request.getRemoteAddr();
-
-            AuditEvent auditEvent = new AuditEvent();
-            auditEvent.setEventStatus("Started");
-            long duration;
-            Date startTime = new Date();
-            auditEvent.setEventDataTime(startTime);
-            if (sessionController != null && sessionController.getDepartment() != null) {
-                auditEvent.setDepartmentId(sessionController.getDepartment().getId());
-            }
-
-            if (sessionController != null && sessionController.getInstitution() != null) {
-                auditEvent.setInstitutionId(sessionController.getInstitution().getId());
-            }
-            if (sessionController != null && sessionController.getLoggedUser() != null) {
-                auditEvent.setWebUserId(sessionController.getLoggedUser().getId());
-            }
-            auditEvent.setUrl(url);
-            auditEvent.setIpAddress(ipAddress);
-            auditEvent.setEventTrigger("fillDepartmentBHTIssueByBill()");
-            auditEventApplicationController.logAuditEvent(auditEvent);
-
-            Map m = new HashMap();
-            String sql;
-            m.put("fd", fromDate);
-            m.put("td", toDate);
-            m.put("bt", BillType.PharmacyBhtPre);
-            m.put("fdept", fromDepartment);
-            sql = "select b from Bill b "
-                    + " where b.department=:fdept "
-                    + " and b.createdAt  between :fd and :td ";
-
-            if (admissionType != null) {
-                sql += "  and b.patientEncounter.admissionType=:at ";
-                m.put("at", admissionType);
-            }
-
-            sql += " and b.billType=:bt order by b.id";
-
-            transferBills = getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP);
-            totalsValue = 0.0;
-            discountsValue = 0.0;
-            netTotalValues = 0.0;
-            marginValue = 0;
-            netTotalPurchaseValues = 0.0;
-            for (Bill b : transferBills) {
-                if (b.getBillFinanceDetails() == null
-                        || b.getBillFinanceDetails().getTotalPurchaseValue() == null
-                        || b.getBillFinanceDetails().getTotalPurchaseValue().doubleValue() == 0) {
-                    billService.createBillFinancialDetailsForPharmacyBill(b);
-                }
-                Double pv = (b.getBillFinanceDetails() == null
-                        || b.getBillFinanceDetails().getTotalPurchaseValue() == null)
-                        ? 0.0
-                        : b.getBillFinanceDetails().getTotalPurchaseValue().doubleValue();
-                netTotalPurchaseValues += pv;
-                totalsValue = totalsValue + (b.getTotal());
-                discountsValue = discountsValue + b.getDiscount();
-                marginValue += b.getMargin();
-                netTotalValues = netTotalValues + b.getNetTotal();
-            }
-
-            Date endTime = new Date();
-            duration = endTime.getTime() - startTime.getTime();
-            auditEvent.setEventDuration(duration);
-            auditEvent.setEventStatus("Completed");
-            auditEventApplicationController.logAuditEvent(auditEvent);
-        }, PharmacyReports.BHT_ISSUE_BY_BILL, sessionController.getLoggedUser());
     }
 
     public void fillDepartmentBHTIssueByBillByDTOs() {
@@ -1667,7 +1590,11 @@ public class ReportsTransfer implements Serializable {
         netTotalPurchaseValues = 0.0;
         netTotalCostValues = 0.0;
 
-        List<Object[]> objects = getBillBeanController().fetchBilledDepartmentFinanceDetailsWithFromAndTo(fd, td, fromDep, toDep, bt);
+        // The receive summary uses signed totals (receive +, cancellation -), like the
+        // by-bill and by-item receive reports (#18285/#18286).
+        List<Object[]> objects = bt == BillType.PharmacyTransferReceive
+                ? getBillBeanController().fetchSignedTransferReceiveDepartmentTotals(fd, td, fromDep, toDep)
+                : getBillBeanController().fetchBilledDepartmentFinanceDetailsWithFromAndTo(fd, td, fromDep, toDep, bt);
 
         for (Object[] ob : objects) {
             Department fromDepartment = (Department) ob[0];
@@ -2952,6 +2879,7 @@ public class ReportsTransfer implements Serializable {
         StringBuilder jpql = new StringBuilder();
 
         jpql.append("SELECT new com.divudi.core.data.dto.PharmacyTransferReceiveDTO(")
+                .append("b.billTypeAtomic, ")  // #18286: the atomic decides the report sign
                 .append("TYPE(b), ")  // ADDED: Bill class discriminator to identify CancelledBill
                 .append("b.id, ")
                 .append("COALESCE(b.deptId, ''), ")
@@ -2976,11 +2904,14 @@ public class ReportsTransfer implements Serializable {
                 .append("LEFT JOIN b.billedBill bb ")  // ADDED: Join to original issue bill for traceability
                 .append("WHERE b.billType = :bt ")
                 .append("AND b.retired = false ")
+                .append("AND (b.billTypeAtomic IS NULL OR b.billTypeAtomic <> :preAtomic) ")
                 .append("AND b.createdAt BETWEEN :fd AND :td ");
 
         params.put("fd", fromDate);
         params.put("td", toDate);
         params.put("bt", BillType.PharmacyTransferReceive);
+        // Unapproved PHARMACY_RECEIVE_PRE requests are not stock movements (#18286).
+        params.put("preAtomic", BillTypeAtomic.PHARMACY_RECEIVE_PRE);
 
         if (fromDepartment != null) {
             jpql.append("AND b.fromDepartment = :fdept ");
@@ -3014,19 +2945,12 @@ public class ReportsTransfer implements Serializable {
         purchaseValue = 0.0;
         transferValue = 0.0;
         if (transferReceiveDtos != null) {
+            // Signed totals: cancelled receive bills are deducted (#18286).
             for (PharmacyTransferReceiveDTO dto : transferReceiveDtos) {
-                if (dto.getSaleValue() != null) {
-                    saleValue += dto.getSaleValue();
-                }
-                if (dto.getPurchaseValue() != null) {
-                    purchaseValue += dto.getPurchaseValue();
-                }
-                if (dto.getCostValue() != null) {
-                    costValue += dto.getCostValue().doubleValue();
-                }
-                if (dto.getTransferValueDouble() != null) {
-                    transferValue += dto.getTransferValueDouble();
-                }
+                saleValue += dto.getSignedSaleValue();
+                purchaseValue += dto.getSignedPurchaseValue();
+                costValue += dto.getSignedCostValue();
+                transferValue += dto.getSignedTransferValue();
             }
         }
     }

@@ -304,7 +304,13 @@ public class IssueReturnController implements Serializable {
         if (disposalReturnAlreadyProcessed()) {
             return false;
         }
-        // No validation required for saving drafts - users can save incomplete data
+        // Drafts may be incomplete, but a negative qty is never valid (#26019).
+        for (BillItem bi : getReturnBillItems()) {
+            if (bi != null && bi.getQty() < 0) {
+                JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+                return false;
+            }
+        }
         if (!saveBill()) {
             return false;
         }
@@ -427,7 +433,10 @@ public class IssueReturnController implements Serializable {
         }
         getOriginalBill().setRefundedBill(getReturnBill());
         getOriginalBill().setRefunded(true);
-        getOriginalBill().getRefundBills().add(getReturnBill());
+        // The lazy inverse list may already hold the just-persisted return; adding it again duplicated the row (issue #24483, #24109).
+        if (!getOriginalBill().getRefundBills().contains(getReturnBill())) {
+            getOriginalBill().getRefundBills().add(getReturnBill());
+        }
         getBillFacade().edit(getOriginalBill());
 
         printPreview = true;
@@ -464,6 +473,12 @@ public class IssueReturnController implements Serializable {
                 continue;
             }
 
+            // The return line's own qty is always entered positive (#23385).
+            if (returnItem.getQty() < 0) {
+                JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+                hasErrors = true;
+                continue;
+            }
             // Use absolute value since disposal issues have negative quantities
             double requestedReturnQty = Math.abs(returnItem.getQty());
             if (requestedReturnQty <= 0) {
@@ -682,8 +697,7 @@ public class IssueReturnController implements Serializable {
         // Handle Institution ID generation (completely separate)
         String insId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Issue Return - Prefix + Institution Code + Year + Yearly Number", false)) {
-            insId = getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    sessionController.getDepartment(), BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+            insId = deptId; // Same number as deptId: do not consume the yearly counter twice
         } else {
             // Smart fallback logic
             if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Issue Return - Prefix + Department Code + Institution Code + Year + Yearly Number", false)
@@ -697,6 +711,38 @@ public class IssueReturnController implements Serializable {
         getReturnBill().setDeptId(deptId);
         getReturnBill().setInsId(insId);
         billFacade.edit(returnBill);
+        return true;
+    }
+
+    private boolean areOmittedItemsAlreadyFullyReturned(List<BillItem> processedReturnItems) {
+        List<BillItem> allOriginalItems = billService.fetchBillItems(getOriginalBill());
+        // An issued bill always has items; fetchBillItems swallows query failures and returns an empty
+        // list, so an empty result means the check cannot be trusted and the bill must not be marked fully returned.
+        if (allOriginalItems == null || allOriginalItems.isEmpty()) {
+            return false;
+        }
+        for (BillItem originalItem : allOriginalItems) {
+            boolean processed = false;
+            for (BillItem returnItem : processedReturnItems) {
+                BillItem ref = returnItem.getReferanceBillItem();
+                if (ref != null && ref.getId() != null && ref.getId().equals(originalItem.getId())) {
+                    processed = true;
+                    break;
+                }
+            }
+            if (processed) {
+                continue;
+            }
+            BillItemFinanceDetails fd = originalItem.getBillItemFinanceDetails();
+            if (fd == null) {
+                return false;
+            }
+            BigDecimal originalQty = BigDecimalUtil.valueOrZero(fd.getQuantity()).abs();
+            BigDecimal returnedQty = BigDecimalUtil.valueOrZero(fd.getReturnQuantity()).abs();
+            if (originalQty.compareTo(returnedQty) > 0) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -926,6 +972,11 @@ public class IssueReturnController implements Serializable {
 
             getPharmacyBean().addToStock(pbi.getStock(), Math.abs(pbi.getQty()), pbi, getSessionController().getDepartment());
 
+        }
+        // Items the user deleted from the return are not in the list processed above,
+        // so the original bill is only fully returned if they were already fully returned earlier.
+        if (fullyReturned && !areOmittedItemsAlreadyFullyReturned(itemsToProcess)) {
+            fullyReturned = false;
         }
         if (fullyReturned) {
             // Reload from DB so we don't trigger orphan-removal on billItems.
@@ -1386,6 +1437,12 @@ public class IssueReturnController implements Serializable {
         }
         if (bi.getItem().getId() == null) {
             return;
+        }
+        // The return qty is entered positive; validateItemReturnQuantity() checks Math.abs(),
+        // so a negative entry would pass and later reduce the original line's returned qty (#23385).
+        if (bi.getQty() < 0) {
+            bi.setQty(0.0);
+            JsfUtil.addErrorMessage("Returning Qty cannot be negative");
         }
         double qty = bi.getQty();
 

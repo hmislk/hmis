@@ -23,10 +23,11 @@
                                                 <h:outputText value="No favorite reports yet — click the star next to any report to add it here." />
                                             </h:panelGroup>
                                             <div class="d-grid gap-2">
-                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdIncomeReport')}"><p:commandButton class="w-100 ui-button-success" ajax="false" style="text-align: left" value="OPD Income Report" action="#{opdReportController.navigateToOpdIncomeReportDto()}"/><fav:favoriteStar reportKey="opdAnalytics_opdIncomeReport" label="OPD Income Report" category="Summary Reports" /></h:panelGroup>
-                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdIncomeDailySummary')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" value="OPD Income Daily Summary" action="#{opdReportController.navigateToOpdIncomeDailySummary()}"/><fav:favoriteStar reportKey="opdAnalytics_opdIncomeDailySummary" label="OPD Income Daily Summary" category="Summary Reports" /></h:panelGroup>
-                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_hospitalDoctorFeeReport')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" value="Hospital Fee &amp; Doctor Fee Report" action="#{opdReportController.navigateToHospitalDoctorFeeReport()}"/><fav:favoriteStar reportKey="opdAnalytics_hospitalDoctorFeeReport" label="Hospital Fee &amp; Doctor Fee Report" category="Summary Reports" /></h:panelGroup>
-                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_billItemReport')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" value="Hospital Fee &amp; Doctor Fee Report (By Items)" action="#{opdReportController.navigateToBillItemReport()}"/><fav:favoriteStar reportKey="opdAnalytics_billItemReport" label="Hospital Fee &amp; Doctor Fee Report (By Items)" category="Summary Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdIncomeReport')}"><p:commandButton class="w-100 ui-button-success" ajax="false" style="text-align: left" icon="fa fa-file-invoice-dollar" value="OPD Income Report" action="#{opdReportController.navigateToOpdIncomeReportDto()}"/><fav:favoriteStar reportKey="opdAnalytics_opdIncomeReport" label="OPD Income Report" category="Summary Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdIncomeDailySummary')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" icon="fa fa-calendar-day" value="OPD Income Daily Summary" action="#{opdReportController.navigateToOpdIncomeDailySummary()}"/><fav:favoriteStar reportKey="opdAnalytics_opdIncomeDailySummary" label="OPD Income Daily Summary" category="Summary Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_hospitalDoctorFeeReport')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" icon="fa fa-user-md" value="Hospital Fee &amp; Doctor Fee Report" action="#{opdReportController.navigateToHospitalDoctorFeeReport()}"/><fav:favoriteStar reportKey="opdAnalytics_hospitalDoctorFeeReport" label="Hospital Fee &amp; Doctor Fee Report" category="Summary Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_billItemReport')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" icon="fa fa-list" value="Hospital Fee &amp; Doctor Fee Report (By Items)" action="#{opdReportController.navigateToBillItemReport()}"/><fav:favoriteStar reportKey="opdAnalytics_billItemReport" label="Hospital Fee &amp; Doctor Fee Report (By Items)" category="Summary Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opVisitsReport')}"><p:commandButton class="w-100" ajax="false" style="text-align: left" icon="fa fa-users" value="OP Visits" action="#{opdReportController.navigateToOpVisitsReport()}" title="Number of OP visits (one visit = one OPD bill) by department or specialty"/><fav:favoriteStar reportKey="opdAnalytics_opVisitsReport" label="OP Visits" category="Summary Reports" /></h:panelGroup>
 
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_cashierShiftEndSummary')}"><p:commandButton class="w-100" ajax="false" value="Cashier Shift End Summary" action="#{cashierReportController.navigateToShiftEndSummary}" /><fav:favoriteStar reportKey="opdAnalytics_cashierShiftEndSummary" label="Cashier Shift End Summary" category="Common Cashier Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_dayEndSummary')}"><p:commandButton class="w-100" ajax="false" value="Day End Summary" action="#{cashierReportController.navigateToDayEndSummary()}" /><fav:favoriteStar reportKey="opdAnalytics_dayEndSummary" label="Day End Summary" category="Common Cashier Reports" /></h:panelGroup>
@@ -48,6 +49,7 @@
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_opdSaleReport')}"><p:commandButton class="w-100" ajax="false" value="OPD Sale Report" action="#{searchController.navigateToOpdSaleReport()}" /><fav:favoriteStar reportKey="opdAnalytics_opdSaleReport" label="OPD Sale Report" category="Lists" /></h:panelGroup>
 
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemizedSalesSummary')}"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-rocket" value="Itemized Sales Summary" action="#{searchController.navigateToOptimizedItemizedSaleSummary}" title="High-performance DTO-based report - Uses database aggregation for faster loading"/><fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummary" label="Itemized Sales Summary" category="Item Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemizedSalesSummaryUserWise')}"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-users" value="Itemized Sales Summary (User-wise)" action="#{searchController.navigateToItemizedSalesSummaryUserWise}" title="Itemized sales grouped by the user who created the bill"/><fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummaryUserWise" label="Itemized Sales Summary (User-wise)" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_itemWiseSaleReport')}"><p:commandButton class="w-100" ajax="false" value="Item-vice Sale Report" action="#{searchController.navigateToItemizedSaleReportOpd()}" /><fav:favoriteStar reportKey="opdAnalytics_itemWiseSaleReport" label="Item-vice Sale Report" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_incomeBreakdownByCategory')}"><p:commandButton class="w-100" ajax="false" value="Income Breakdown by Category" action="#{searchController.navigateToIncomeBreakdownByCategoryOpd()}"/><fav:favoriteStar reportKey="opdAnalytics_incomeBreakdownByCategory" label="Income Breakdown by Category" category="Item Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_combinedItemizedServiceSummary')}"><p:commandButton class="w-100 ui-button-info" ajax="false" icon="fa fa-fw fa-table" value="Itemized Service Summary (OPD + Inward)" action="#{searchController.navigateToCombinedItemizedServiceSummary()}" title="Combined OPD and Inward itemized service summary report"/><fav:favoriteStar reportKey="opdAnalytics_combinedItemizedServiceSummary" label="Itemized Service Summary (OPD + Inward)" category="Item Reports" /></h:panelGroup>
@@ -58,6 +60,7 @@
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_doctorPaymentsAndDue')}"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments and Due" action="#{searchController.navigatToopdSearchProfessionalPaymentDue1()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsAndDue" label="OPD Doctor Payments and Due" category="Payment Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_doctorPaymentsByBillItem')}"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments(By Bill Item)" action="#{searchController.navigatToReportDoctorPaymentOpd()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsByBillItem" label="OPD Doctor Payments(By Bill Item)" category="Payment Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_doctorPaymentsByBill')}"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments(By Bill)" action="#{searchController.navigatToReportDoctorPaymentOpdByBill()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsByBill" label="OPD Doctor Payments(By Bill)" category="Payment Reports" /></h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_technicianChargeReport')}"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-user-cog" value="OPD Technician Charge Report" action="#{opdTechnicianChargeReportController.navigateToTechnicianChargeReport()}" title="Technician fees on OPD bills, per technician, with cancellations and refunds"/><fav:favoriteStar reportKey="opdAnalytics_technicianChargeReport" label="OPD Technician Charge Report" category="Payment Reports" /></h:panelGroup>
 
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_handoverReport')}"><p:commandButton class="w-100" ajax="false" value="Handover Report" action="#{cashierReportController.navigateToReportIncomeWithoutCreditByInstitution()}"/><fav:favoriteStar reportKey="opdAnalytics_handoverReport" label="Handover Report" category="Handover Reports" /></h:panelGroup>
                                                 <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('opdAnalytics_handoverReportByDate')}"><p:commandButton class="w-100" ajax="false" value="Handover Report By Date" action="#{labReportSearchByInstitutionController.navigatToReportLabHandOverByDateSummery()}"/><fav:favoriteStar reportKey="opdAnalytics_handoverReportByDate" label="Handover Report By Date" category="Handover Reports" /></h:panelGroup>
@@ -88,6 +91,7 @@
                                                 class="w-100 ui-button-success"
                                                 ajax="false"
                                                 style="text-align: left"
+                                                icon="fa fa-file-invoice-dollar"
                                                 value="OPD Income Report"
                                                 action="#{opdReportController.navigateToOpdIncomeReportDto()}"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_opdIncomeReport" label="OPD Income Report" category="Summary Reports" />
@@ -97,6 +101,7 @@
                                                 class="w-100"
                                                 ajax="false"
                                                 style="text-align: left"
+                                                icon="fa fa-calendar-day"
                                                 value="OPD Income Daily Summary"
                                                 action="#{opdReportController.navigateToOpdIncomeDailySummary()}"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_opdIncomeDailySummary" label="OPD Income Daily Summary" category="Summary Reports" />
@@ -107,6 +112,7 @@
                                                 class="w-100"
                                                 ajax="false"
                                                 style="text-align: left"
+                                                icon="fa fa-user-md"
                                                 value="Hospital Fee &amp; Doctor Fee Report"
                                                 action="#{opdReportController.navigateToHospitalDoctorFeeReport()}"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_hospitalDoctorFeeReport" label="Hospital Fee &amp; Doctor Fee Report" category="Summary Reports" />
@@ -117,9 +123,22 @@
                                                 class="w-100"
                                                 ajax="false"
                                                 style="text-align: left"
+                                                icon="fa fa-list"
                                                 value="Hospital Fee &amp; Doctor Fee Report (By Items)"
                                                 action="#{opdReportController.navigateToBillItemReport()}"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_billItemReport" label="Hospital Fee &amp; Doctor Fee Report (By Items)" category="Summary Reports" />
+                                            </div>
+                                            <div class="d-flex align-items-center gap-1 w-100">
+                                            <p:commandButton
+                                                id="btnNavigateToOpVisitsReport"
+                                                class="w-100"
+                                                ajax="false"
+                                                style="text-align: left"
+                                                icon="fa fa-users"
+                                                value="OP Visits"
+                                                title="Number of OP visits (one visit = one OPD bill) by department or specialty"
+                                                action="#{opdReportController.navigateToOpVisitsReport()}"/>
+                                            <fav:favoriteStar reportKey="opdAnalytics_opVisitsReport" label="OP Visits" category="Summary Reports" />
                                             </div>
                                         </div>
                                     </p:tab>
@@ -172,6 +191,17 @@
                                                 action="#{searchController.navigateToOptimizedItemizedSaleSummary}"
                                                 title="High-performance DTO-based report - Uses database aggregation for faster loading"/>
                                             <fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummary" label="Itemized Sales Summary" category="Item Reports" />
+                                            </div>
+
+                                            <div class="d-flex align-items-center gap-1 w-100">
+                                            <p:commandButton
+                                                class="w-100 ui-button-success"
+                                                ajax="false"
+                                                icon="fa fa-users"
+                                                value="Itemized Sales Summary (User-wise)"
+                                                action="#{searchController.navigateToItemizedSalesSummaryUserWise}"
+                                                title="Itemized sales with Cash, Card, Credit and Other payments, grouped by the user who created the bill"/>
+                                            <fav:favoriteStar reportKey="opdAnalytics_itemizedSalesSummaryUserWise" label="Itemized Sales Summary (User-wise)" category="Item Reports" />
                                             </div>
 
                                             <!-- DEPRECATED: Entity-based version - will be removed after QA approval -->
@@ -230,6 +260,7 @@
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments and Due" action="#{searchController.navigatToopdSearchProfessionalPaymentDue1()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsAndDue" label="OPD Doctor Payments and Due" category="Payment Reports" /></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments(By Bill Item)" action="#{searchController.navigatToReportDoctorPaymentOpd()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsByBillItem" label="OPD Doctor Payments(By Bill Item)" category="Payment Reports" /></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton class="w-100" ajax="false" value="OPD Doctor Payments(By Bill)" action="#{searchController.navigatToReportDoctorPaymentOpdByBill()}" actionListener="#{searchController.makeListNull2()}"/><fav:favoriteStar reportKey="opdAnalytics_doctorPaymentsByBill" label="OPD Doctor Payments(By Bill)" category="Payment Reports" /></div>
+                                            <div class="d-flex align-items-center gap-1 w-100"><p:commandButton class="w-100 ui-button-success" ajax="false" icon="fa fa-user-cog" value="OPD Technician Charge Report" action="#{opdTechnicianChargeReportController.navigateToTechnicianChargeReport()}" title="Technician fees on OPD bills, per technician, with cancellations and refunds"/><fav:favoriteStar reportKey="opdAnalytics_technicianChargeReport" label="OPD Technician Charge Report" category="Payment Reports" /></div>
                                         </div>
                                     </p:tab>
 

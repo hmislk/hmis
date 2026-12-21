@@ -48,6 +48,7 @@
                         <div class="col-6" >
                             <common:patient_details
                                 editable="true"
+                                additionalUpdateTargets=":#{p:resolveFirstComponentWithId('lblSessionTotal',view).clientId} :#{p:resolveFirstComponentWithId('gpFeeTotal',view).clientId}"
                                 controller="#{bookingController}"/>
 
                             <p:panel class="my-2" id="gdManageBookings">
@@ -71,16 +72,26 @@
                                     <div class="col-4"><p:outputLabel value="Amount"/></div>
                                     <div class="col-8">
                                         <h:panelGroup class="mx-2" id="lblSessionTotal">
-                                            <p:outputLabel
-                                                value="#{bookingController.feeTotalForSelectedBill}"
-                                                rendered="#{bookingController.foriegn}">
-                                                <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
-                                            </p:outputLabel>
-                                            <p:outputLabel
-                                                value="#{bookingController.feeTotalForSelectedBill}"
-                                                rendered="#{!bookingController.foriegn}">
-                                                <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
-                                            </p:outputLabel>
+                                            <div class="d-flex justify-content-between">
+                                                <h:outputText value="Total" />
+                                                <h:outputText id="txtGrossAmount" value="#{bookingController.grossFeeTotalForBooking}">
+                                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                </h:outputText>
+                                            </div>
+                                            <h:panelGroup rendered="#{bookingController.feeDiscountForBooking gt 0}">
+                                                <div class="d-flex justify-content-between">
+                                                    <h:outputText value="Discount" />
+                                                    <h:outputText id="txtDiscountAmount" value="#{bookingController.feeDiscountForBooking}">
+                                                        <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                    </h:outputText>
+                                                </div>
+                                            </h:panelGroup>
+                                            <div class="d-flex justify-content-between fw-bold">
+                                                <h:outputText value="Net Amount to Collect" />
+                                                <h:outputText id="txtNetAmount" value="#{bookingController.netFeeTotalForBooking}">
+                                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                </h:outputText>
+                                            </div>
                                         </h:panelGroup>
                                     </div>
                                 </div>
@@ -112,7 +123,7 @@
                                         <p:selectOneMenu class="w-100" autoWidth="false" id="cmbPs" value="#{bookingController.paymentMethod}">
                                             <f:selectItem itemLabel="Select Payment Method" ></f:selectItem>
                                             <f:selectItems value="#{enumController.paymentMethodsForChanneling}"/>
-                                            <f:ajax execute="@this" render="gdManageBookings :#{p:resolveFirstComponentWithId('lblSessionTotal',view).clientId}" event="change" listener="#{bookingController.generateSessions}" />
+                                            <f:ajax execute="@this" render="gdManageBookings :#{p:resolveFirstComponentWithId('lblSessionTotal',view).clientId} :#{p:resolveFirstComponentWithId('gpFeeTotal',view).clientId}" event="change" listener="#{bookingController.generateSessions}" />
                                         </p:selectOneMenu>
                                         <h:outputScript>
                                             $(document.getElementById('form:cmbPs_focus')).keypress(function (event) {
@@ -215,7 +226,7 @@
                                     </div>
 
                                     <div class="row mt-2" style="display: none;">
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             class="w-100" 
                                             id="tblAgentBooks"
                                             emptyMessage="No Referance Books"
@@ -346,7 +357,7 @@
                                             <f:selectItems value="#{paymentSchemeController.paymentSchemesForChannel}"
                                                            var="paysch" itemLabel="#{paysch.name}" itemValue="#{paysch}"  />
                                             <p:ajax process="@this"
-                                                    update="lblSessionTotal"
+                                                    update="lblSessionTotal gpFeeTotal"
                                                     event="change"
                                                     listener="#{bookingController.changeListener()}"/>
                                         </p:selectOneMenu>
@@ -399,7 +410,7 @@
                                 <div class="d-flex mt-3 ">
                                     <p:outputLabel value="Time" style="width: 150px;"/>
                                     <p:outputLabel style="width: 50px;"/>
-                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.originatingSession.startingTime}">
+                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.startingTime ne null ? bookingController.selectedSessionInstance.startingTime : bookingController.selectedSessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                     </p:outputLabel>
                                 </div>
@@ -413,15 +424,10 @@
                                 </h:panelGroup>
 
                                 <div class="d-flex mt-3 mb-3">
-                                    <p:outputLabel value="Total Fee" style="width: 150px;"/>
+                                    <p:outputLabel value="Net Fee" style="width: 150px;"/>
                                     <p:outputLabel style="width: 50px;"/>
                                     <h:panelGroup id="gpFeeTotal">
-                                        <p:outputLabel  rendered="#{!bookingController.foriegn}"
-                                                        value="#{bookingController.feeTotalForSelectedBill}">
-                                            <f:convertNumber pattern="#,##0.00" />
-                                        </p:outputLabel>
-                                        <p:outputLabel rendered="#{bookingController.foriegn}"
-                                                       value="#{bookingController.feeTotalForSelectedBill}">
+                                        <p:outputLabel value="#{bookingController.netFeeTotalForBooking}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:outputLabel>
                                     </h:panelGroup>
@@ -429,7 +435,7 @@
 
                                 <p:row class="mt-3">
                                     <p:column colspan="2">
-                                        <p:dataTable value="#{bookingController.filteredSelectedItemFees}" var="i" >
+                                        <p:dataTable styleClass="p-datatable-sm" value="#{bookingController.filteredSelectedItemFees}" var="i" >
                                             <p:column headerText="Name">
                                                 <h:outputLabel value="#{i.name}"/> 
                                             </p:column>
@@ -471,7 +477,13 @@
                 </p:panel>
             </h:panelGroup>
 
-            <p:panel  rendered="#{bookingController.printPreview}" header="Bill View">
+            <p:panel  rendered="#{bookingController.printPreview}">
+                <f:facet name="header">
+                    <div class="d-flex align-items-center gap-2">
+                        <h:outputText styleClass="fa fa-receipt" />
+                        <h:outputText value="Bill View" />
+                    </div>
+                </f:facet>
                 <div class="row">
                     <div class="col-md-4">
                         <h:panelGroup class="d-grid gap-3" >
@@ -486,22 +498,22 @@
                             <p:commandButton 
                                 value="Start New Booking by Selecting Session" 
                                 icon="pi pi-calendar-plus" 
-                                class="ui-button-secondary" 
-                                action="#{bookingController.startNewChannelBookingForSelectingSession()}" 
+                                class="ui-button-info ui-button-outlined"
+                                action="#{bookingController.startNewChannelBookingForSelectingSession()}"
                                 ajax="false" />
 
                             <p:commandButton 
                                 value="Start New Booking by Selecting Consultant" 
                                 icon="pi pi-user-plus" 
-                                class="ui-button-primary" 
-                                action="#{bookingController.startNewChannelBookingFormSelectingConsultant()}" 
+                                class="ui-button-info ui-button-outlined"
+                                action="#{bookingController.startNewChannelBookingFormSelectingConsultant()}"
                                 ajax="false" />
 
                             <p:commandButton 
                                 value="Start New Booking by Selecting Speciality" 
                                 icon="fa fa-plus" 
-                                class="ui-button-info" 
-                                action="#{bookingController.startNewChannelBookingForSelectingSpeciality()}" 
+                                class="ui-button-info ui-button-outlined"
+                                action="#{bookingController.startNewChannelBookingForSelectingSpeciality()}"
                                 ajax="false" />
 
                             <p:commandButton
@@ -515,16 +527,16 @@
                                 ajax="false" 
                                 value="View This Session Data"
                                 icon="fas fa-eye"
-                                class="ui-button-primary"
+                                class="ui-button-info ui-button-outlined"
                                 action="#{bookingController.navigateToViewSessionData()}"
                                 />
 
                             <p:commandButton 
                                 value="Back" 
                                 action="#" 
-                                class="ui-button-secondary"
-                                ajax="false" 
-                                icon="fa fa-back"
+                                class="ui-button-info ui-button-outlined"
+                                ajax="false"
+                                icon="fa fa-arrow-left"
                                 oncomplete="PF('dlgAdd').hide();"
                                 rendered="#{!bookingController.settleSucessFully}">
                             </p:commandButton>
@@ -537,35 +549,35 @@
                     </div>
                     <div class="col-md-8">
 
-                        <div class="d-flex justify-content-end">
-                            <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
-                            <p:selectOneMenu 
-                                value="#{sessionController.departmentPreference.channelBillPaperType}" 
-                                class="m-1" 
+                        <div class="d-flex justify-content-end align-items-center flex-wrap gap-2 mb-2">
+                            <p:outputLabel value="Paper Type"></p:outputLabel>
+                            <p:selectOneMenu
+                                value="#{sessionController.departmentPreference.channelBillPaperType}"
                                 style="width: 13em;">
                                 <f:selectItem itemLabel="Please Select Paper Type" />
                                 <f:selectItems value="#{enumController.paperTypes}" />
                             </p:selectOneMenu>
-                            <p:commandButton 
-                                ajax="false" 
-                                icon="fa fa-sync-alt" 
-                                class="ui-button m-1" 
+                            <p:commandButton
+                                ajax="false"
+                                icon="fa fa-sync-alt"
+                                class="ui-button-secondary"
                                 title="Redraw Bill">
+                            </p:commandButton>
+                            <p:commandButton
+                                value="Print"
+                                ajax="false"
+                                class="ui-button-success"
+                                icon="fa fa-print"
+                                style="min-width:120px"
+                                action="#"
+                                disabled="#{bookingController.printingBill.balance ne 0.0 or !bookingController.settleSucessFully}">
+                                <p:printer
+                                    target="gpBillPreview" >
+                                </p:printer>
                             </p:commandButton>
                         </div>
 
                         <div >
-                            <p:commandButton 
-                                value="Print" 
-                                ajax="false" 
-                                class="ui-button-info"
-                                icon="fa fa-print"
-                                action="#"
-                                disabled="#{bookingController.printingBill.balance ne 0.0 or !bookingController.settleSucessFully}">
-                                <p:printer 
-                                    target="gpBillPreview" >
-                                </p:printer>
-                            </p:commandButton>
                             <h:panelGroup id="gpBillPreview">
                                 <ui:repeat value="#{sessionController.departmentPreference.channellingBillCopiesList}" var="copy">
 
@@ -580,6 +592,9 @@
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFIvePaperCustom3',true)}">
                                         <ez:fivefivePapaerCustom3 bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>
+                                    </h:panelGroup>
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFiveCustom5',false)}">
+                                        <ez:channelFiveFiveCustom5 bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Channel Booking Bill is FiveFivePrintedPaper',true)}">
                                         <ez:bms5x5WIthoutHeaderChannelBill bill="#{bookingController.printingBill}" paymentMethodData="#{bookingController.paymentMethodData}"/>

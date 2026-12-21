@@ -449,14 +449,14 @@ Same structure as `/save` response with `"status": "unpaid"`.
 
 Finalizes a temporary booking, converting it to a paid confirmed appointment.
 
-> **Warning:** This is a financial transaction. Use the exact `refNo` from `/save` and confirm the `price` amount matches expectations before calling.
+> **Warning:** This is a financial transaction. Use the exact `refNo` from `/save`. `price` is only the agency's own charge: the recorded total is the session fees plus `price`, so sending the full amount the patient paid records it twice. Existing agents (Doc990, eChannelling) rely on this meaning; do not change it.
 
 ### Request Body
 ```json
 {
   "refNo": "AGT-REF-001",
   "statusId": 1,
-  "price": "1500.00",
+  "price": "0",
   "payment": {
     "paymentChannel": "AGENT_CODE",
     "paymentMode": "Agent Name"
@@ -468,7 +468,7 @@ Finalizes a temporary booking, converting it to a paid confirmed appointment.
 |-----------------------|--------|----------|-------------------------------------------|
 | refNo                 | String | Yes      | Client reference number from `/save`      |
 | statusId              | Integer| Yes      | Must be `1` (success); `0` = failure      |
-| price                 | String | Yes      | Amount paid as a string (e.g., `"1500.00"`) |
+| price                 | String | Yes      | The agency's own charge as a string (e.g., `"299.00"`), **not** the session fee. It is added on top of the session fees; send `"0"` if there is none. A negative or non-numeric value is rejected. |
 | payment.paymentChannel| String | Yes      | Booking agent code                        |
 | payment.paymentMode   | String | No       | Booking agent name                        |
 
@@ -497,7 +497,7 @@ Finalizes a temporary booking, converting it to a paid confirmed appointment.
 
 **POST** `/api/channel/channelHistoryList`
 
-Returns all bookings for a booking agent within a date range.
+Returns all bookings for a booking agent within a date range. The range is inclusive: `toDate` covers the whole day, so `fromDate` = `toDate` returns that day's bookings.
 
 ### Request Body
 ```json
@@ -512,7 +512,7 @@ Returns all bookings for a booking agent within a date range.
 | Field          | Type   | Required | Notes                           |
 |----------------|--------|----------|---------------------------------|
 | fromDate       | String | Yes      | Start date in `dd-MM-yyyy`      |
-| toDate         | String | Yes      | End date in `dd-MM-yyyy`        |
+| toDate         | String | Yes      | End date in `dd-MM-yyyy` (whole day included) |
 | paymentChannel | String | Yes      | Booking agent code              |
 | paymentMode    | String | No       | Booking agent name              |
 
@@ -530,12 +530,15 @@ Returns all bookings for a booking agent within a date range.
       "DoctorName": "Dr. A. Perera",
       "HosName": "City Hospital",
       "HosLocation": "Colombo",
-      "HosTelephone": "0112345678"
+      "HosTelephone": "0112345678",
+      "Status": "Active"
     }
   ],
   "detailMessage": "All the appoinment details listed within 01-12-2025 to 31-12-2025"
 }
 ```
+
+`Status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Completed`. `channelHistoryList` does not return Absent bookings. A booking with missing bill or session data is still listed; `PatientName`, `NicNumber` and `AppointmentNumber` can be null; a key with a null value can be absent from the response. Other missing text fields are `""`.
 
 ---
 
@@ -596,6 +599,8 @@ Booking `status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Compl
 
 Cancels a confirmed (paid) booking. Only active bookings can be cancelled; temporary/pending bookings expire automatically.
 
+`refNo` is matched as sent first; if no booking is found, the trimmed value (no leading or trailing spaces) is tried.
+
 ### Request Body
 ```json
 {
@@ -630,6 +635,13 @@ Cancels a confirmed (paid) booking. Only active bookings can be cancelled; tempo
   "detailMessage": "Booking details for ref No: AGT-REF-001"
 }
 ```
+
+Notes:
+
+- A bad or missing key gives HTTP 401.
+- A missing or empty `refNo`, or a missing `payment` object, gives HTTP 406 with a message.
+- `status` follows the booking state: `Patient-canceled` after a cancel from this call.
+- `allPatientNo` is the number of active (not cancelled) patients in the session after the cancel.
 
 ---
 

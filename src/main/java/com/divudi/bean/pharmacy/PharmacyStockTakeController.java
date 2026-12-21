@@ -9,11 +9,13 @@ import com.divudi.core.data.inward.InwardChargeType;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
+import com.divudi.core.data.dto.StockTakeUnmatchedRowDTO;
 import com.divudi.core.data.dto.StockVerificationBillItemDTO;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Item;
+import com.divudi.core.entity.pharmacy.Amp;
 import com.divudi.core.entity.pharmacy.ItemBatch;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.entity.pharmacy.Stock;
@@ -23,6 +25,7 @@ import com.divudi.core.light.common.PharmacySnapshotBillLight;
 import com.divudi.core.monitoring.StockVerificationMetrics;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
@@ -34,6 +37,7 @@ import com.divudi.service.pharmacy.StockTakeApprovalService;
 import com.divudi.service.pharmacy.ApprovalProgressTracker;
 import com.divudi.service.pharmacy.StockCountGenerationService;
 import com.divudi.service.pharmacy.StockCountGenerationTracker;
+import com.divudi.service.pharmacy.PharmacyBatchApiService;
 import com.divudi.service.pharmacy.StockTakePersistService;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -41,9 +45,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -85,6 +91,8 @@ public class PharmacyStockTakeController implements Serializable {
     ConfigOptionApplicationController configOptionApplicationController;
 
     @EJB
+    private com.divudi.service.BillService billService;
+    @EJB
     private StockFacade stockFacade;
     @EJB
     private com.divudi.core.facade.ItemFacade itemFacade;
@@ -94,6 +102,8 @@ public class PharmacyStockTakeController implements Serializable {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
@@ -118,6 +128,8 @@ public class PharmacyStockTakeController implements Serializable {
     // private StockCountGenerationTracker stockCountGenerationTracker;
     @EJB
     private StockTakePersistService stockTakePersistService;
+    @Inject
+    private PharmacyBatchApiService pharmacyBatchApiService;
     @EJB
     private com.divudi.core.facade.CategoryFacade categoryFacade;
 
@@ -128,6 +140,9 @@ public class PharmacyStockTakeController implements Serializable {
     private List<com.divudi.core.data.dto.SnapshotBillItemDTO> snapshotItems;
     private Long snapshotItemsLoadedForBillId;
     private Bill physicalCountBill;
+    // Counted rows of the last upload that are not in the snapshot (#24337)
+    private List<StockTakeUnmatchedRowDTO> unmatchedRows = new ArrayList<>();
+    private int uploadSkippedNoQtyCount;
     private UploadedFile file;
     private Institution institution;
     private Institution site;
@@ -143,6 +158,7 @@ public class PharmacyStockTakeController implements Serializable {
     private com.divudi.core.entity.Category selectedCategory; // for category-specific downloads
     private com.divudi.core.entity.Category selectedDosageForm; // for dosage-form-specific downloads
     private com.divudi.core.data.DepartmentType selectedDepartmentType; // for department-type-specific downloads
+    private SnapshotSortOrder snapshotSortOrder = SnapshotSortOrder.CATEGORY_ITEM_EXPIRY; // shared by the table and all sheet downloads
     // Pending physical count bills
     private List<com.divudi.core.light.common.PharmacyPhysicalCountLight> pendingPhysicalCounts;
 
@@ -266,6 +282,13 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("No stock available");
             return null;
         }
+
+        // A new stock take starts here. Drop all state of any earlier stock take
+        // so the sheet downloads and the print page never show the old one.
+        snapshotBillDisplay = null;
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        viewBillId = null;
 
         // Initialize snapshot bill
         snapshotBill = new Bill();
@@ -579,6 +602,8 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
         Department dept = snapshotBill.getDepartment();
+        // Capture before the in-memory item list is cleared after the batch persist
+        Long settledItemsCount = (long) snapshotBill.getBillItems().size();
         if (snapshotBill.getId() == null) {
             String deptId = billNumberBean.departmentBillNumberGenerator(dept, BillType.PharmacySnapshotBill, BillClassType.BilledBill, BillNumberSuffix.NONE);
             snapshotBill.setInsId(deptId);
@@ -600,8 +625,10 @@ public class PharmacyStockTakeController implements Serializable {
                 return null;
             }
         } else {
-            // Existing bill: update only
-            billFacade.edit(snapshotBill);
+            // This bill is already saved (for example an older stock take was opened
+            // in another tab after the failed save). Never re-save it as the new one.
+            JsfUtil.addErrorMessage("This stock count is already saved. Please generate a new stock count.");
+            return null;
         }
         JsfUtil.addSuccessMessage("Stock count bill saved");
         // Populate snapshotBillDisplay so the print page can show the Complete button
@@ -611,10 +638,14 @@ public class PharmacyStockTakeController implements Serializable {
                 snapshotBill.getCreatedAt(),
                 snapshotBill.getInstitution() != null ? snapshotBill.getInstitution().getName() : null,
                 snapshotBill.getDepartment() != null ? snapshotBill.getDepartment().getName() : null,
-                0L,
+                settledItemsCount,
                 snapshotBill.getNetTotal(),
                 Boolean.FALSE
         );
+        snapshotBillDisplay.setDepartmentType(snapshotBill.getDepartmentType());
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        viewBillId = snapshotBill.getId();
         return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true&billId=" + snapshotBill.getId();
     }
 
@@ -696,6 +727,7 @@ public class PharmacyStockTakeController implements Serializable {
             CellStyle textLocked = wb.createCellStyle();
             if (textLocked != null) {
                 textLocked.setLocked(true);
+                textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
             }
 
             CellStyle dateLocked = wb.createCellStyle();
@@ -773,6 +805,10 @@ public class PharmacyStockTakeController implements Serializable {
                 }
             }
 
+            if (textLocked != null) {
+                // Text format for the whole Batch column, so Excel keeps leading zeros after a save
+                sheet.setDefaultColumnStyle(col, textLocked);
+            }
             Cell hBatch = header.createCell(col++);
             if (hBatch != null) {
                 hBatch.setCellValue("Batch");
@@ -1091,7 +1127,7 @@ public class PharmacyStockTakeController implements Serializable {
                     continue;
                 }
                 String code = colCode >= 0 ? getString(row, colCode) : null;
-                String batch = colBatch >= 0 ? getString(row, colBatch) : null;
+                String batch = colBatch >= 0 ? getBatchString(row, colBatch) : null;
                 // If Real Stock is blank, skip the row (do not treat as zero)
                 Double physicalObj = colRealStock >= 0 ? getDoubleNullable(row, colRealStock) : null;
 
@@ -1121,7 +1157,7 @@ public class PharmacyStockTakeController implements Serializable {
                 BillItem bi = new BillItem();
                 bi.setBill(physicalCountBill);
                 bi.setItem(snapItem.getItem());
-                bi.setQty(physical);
+                bi.setQty(roundQty(physical));
                 bi.setCreatedAt(new Date());
                 bi.setCreater(sessionController.getLoggedUser());
                 bi.setReferanceBillItem(snapItem);
@@ -1131,7 +1167,7 @@ public class PharmacyStockTakeController implements Serializable {
                 Stock currentStock = (snapPbi != null) ? snapPbi.getStock() : null;
                 double currentStockQty = (currentStock != null && currentStock.getStock() != null)
                         ? currentStock.getStock() : snapItem.getQty();
-                bi.setAdjustedValue(physical - currentStockQty);
+                bi.setAdjustedValue(roundQty(physical - currentStockQty));
 
                 PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
                 pbi.setBillItem(bi);
@@ -1139,7 +1175,7 @@ public class PharmacyStockTakeController implements Serializable {
                     pbi.setItemBatch(snapPbi.getItemBatch());
                     pbi.setStock(currentStock); // Store stock reference for approval process
                 }
-                pbi.setQty(physical);
+                pbi.setQty(roundQty(physical));
                 bi.setPharmaceuticalBillItem(pbi);
                 physicalCountBill.getBillItems().add(bi);
             }
@@ -1228,7 +1264,7 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
 
-        if (snapshotBillDisplay.getCompleted()) {
+        if (Boolean.TRUE.equals(snapshotBillDisplay.getCompleted())) {
             JsfUtil.addErrorMessage("Cannot upload to a completed stock taking session");
             return null;
         }
@@ -1319,7 +1355,7 @@ public class PharmacyStockTakeController implements Serializable {
                 BillItem bi = new BillItem();
                 bi.setBill(physicalCountBill);
                 bi.setItem(snapBillItem.getItem()); // Already loaded via JOIN FETCH
-                bi.setQty(physical);
+                bi.setQty(roundQty(physical));
                 bi.setCreatedAt(new Date());
                 bi.setCreater(sessionController.getLoggedUser());
                 bi.setReferanceBillItem(snapBillItem);
@@ -1328,7 +1364,7 @@ public class PharmacyStockTakeController implements Serializable {
                 Stock currentStock = (snapPbi != null) ? snapPbi.getStock() : null; // Already loaded
                 double currentStockQty = (currentStock != null && currentStock.getStock() != null)
                         ? currentStock.getStock() : snapBillItem.getQty();
-                bi.setAdjustedValue(physical - currentStockQty);
+                bi.setAdjustedValue(roundQty(physical - currentStockQty));
 
                 PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
                 pbi.setBillItem(bi);
@@ -1336,7 +1372,7 @@ public class PharmacyStockTakeController implements Serializable {
                     pbi.setItemBatch(snapPbi.getItemBatch()); // Already loaded
                     pbi.setStock(currentStock);
                 }
-                pbi.setQty(physical);
+                pbi.setQty(roundQty(physical));
                 bi.setPharmaceuticalBillItem(pbi);
 
                 batchItems.add(bi);
@@ -1455,7 +1491,7 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("Please log to the department you want to upload the stock data");
             return null;
         }
-        if (snapshotBillDisplay.getCompleted()) {
+        if (Boolean.TRUE.equals(snapshotBillDisplay.getCompleted())) {
             JsfUtil.addErrorMessage("Cannot upload to a completed stock taking session");
             return null;
         }
@@ -1464,6 +1500,8 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
 
+        unmatchedRows = new ArrayList<>();
+        uploadSkippedNoQtyCount = 0;
         try {
             // Parse Excel and build physicalCountBill entirely in memory — no DB writes
             java.util.Map<Long, SnapBillItemData> snapBillItemMap = preLoadSnapshotReferences(snapshotBillDisplay.getId());
@@ -1482,6 +1520,7 @@ public class PharmacyStockTakeController implements Serializable {
                 int colRealStock  = headerRow != null ? findColumnIndex(headerRow, "Real Stock Qty") : 11;
                 if (colBillItemId < 0) colBillItemId = 0;
                 if (colRealStock  < 0) colRealStock  = 11;
+                UnmatchedColumns unmatchedColumns = new UnmatchedColumns(headerRow);
 
                 int skipped = 0;
                 for (int i = 1; i <= sheet.getLastRowNum(); i++) {
@@ -1491,16 +1530,19 @@ public class PharmacyStockTakeController implements Serializable {
                     Double physicalQty = getDoubleNullableOptimized(row, colRealStock);
                     if (physicalQty == null) { skipped++; continue; }
 
+                    // A counted row that is not a snapshot line is listed for the user instead of
+                    // being dropped silently (#24337).
                     Long snapBillItemId = getLongNullableOptimized(row, colBillItemId);
-                    if (snapBillItemId == null) { skipped++; continue; }
-
-                    SnapBillItemData snap = snapBillItemMap.get(snapBillItemId);
-                    if (snap == null) { skipped++; continue; }
+                    SnapBillItemData snap = snapBillItemId == null ? null : snapBillItemMap.get(snapBillItemId);
+                    if (snap == null) {
+                        unmatchedRows.add(buildUnmatchedRow(row, i + 1, physicalQty, unmatchedColumns));
+                        continue;
+                    }
 
                     // Build BillItem in memory using JPA proxies — no DB load
                     BillItem bi = new BillItem();
-                    bi.setQty(physicalQty);
-                    bi.setAdjustedValue(physicalQty - snap.currentStockQty);
+                    bi.setQty(roundQty(physicalQty));
+                    bi.setAdjustedValue(roundQty(physicalQty - snap.currentStockQty));
                     bi.setItem(itemFacade.getReference(snap.itemId));
                     bi.setReferanceBillItem(billItemFacade.getReference(snapBillItemId));
 
@@ -1508,18 +1550,20 @@ public class PharmacyStockTakeController implements Serializable {
                     pbi.setBillItem(bi);
                     pbi.setItemBatch(itemBatchFacade.getReference(snap.itemBatchId));
                     pbi.setStock(snap.stockId != null ? stockFacade.getReference(snap.stockId) : null);
-                    pbi.setQty(physicalQty);
+                    pbi.setQty(roundQty(physicalQty));
                     bi.setPharmaceuticalBillItem(pbi);
 
                     billItems.add(bi);
                 }
+                uploadSkippedNoQtyCount = skipped;
                 System.out.println("PERF: Excel parsed in " + (System.currentTimeMillis() - startTime)
-                        + "ms — " + billItems.size() + " items, " + skipped + " skipped");
+                        + "ms — " + billItems.size() + " items, " + skipped + " skipped, "
+                        + unmatchedRows.size() + " not in snapshot");
             } finally {
                 cachedEvaluator = null;
             }
 
-            if (billItems.isEmpty()) {
+            if (billItems.isEmpty() && unmatchedRows.isEmpty()) {
                 JsfUtil.addErrorMessage("No valid data found in Excel file");
                 return null;
             }
@@ -1538,11 +1582,22 @@ public class PharmacyStockTakeController implements Serializable {
             }
             physicalCountBill.setBillItems(billItems);
 
-            JsfUtil.addSuccessMessage("File parsed. " + billItems.size() + " items ready for review.");
+            JsfUtil.addSuccessMessage("File parsed. " + billItems.size() + " matched, "
+                    + uploadSkippedNoQtyCount + " skipped (no quantity), "
+                    + unmatchedRows.size() + " not in the snapshot.");
+            if (!unmatchedRows.isEmpty()) {
+                JsfUtil.addErrorMessage(unmatchedRows.size() + " counted row(s) are not in the snapshot and will NOT be"
+                        + " adjusted unless you add them as new batches. See 'Rows not in the snapshot' below.");
+            }
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null) {
+                fc.getExternalContext().getFlash().setKeepMessages(true);
+            }
             return "/pharmacy/pharmacy_stock_take_review?faces-redirect=true";
 
         } catch (Exception e) {
             physicalCountBill = null;
+            unmatchedRows = new ArrayList<>();
             JsfUtil.addErrorMessage("Upload failed: " + e.getMessage());
             return null;
         }
@@ -1553,12 +1608,19 @@ public class PharmacyStockTakeController implements Serializable {
      * Persists physicalCountBill (with all BillItems) then immediately runs stock adjustment.
      */
     public String confirmUploadAndApprove() {
-        if (physicalCountBill == null || physicalCountBill.getBillItems() == null || physicalCountBill.getBillItems().isEmpty()) {
+        if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
             return null;
         }
         if (!webUserController.hasPrivilege(Privileges.PharmacyStockTakeApprove.toString())) {
             JsfUtil.addErrorMessage("Not authorized to approve stock adjustments");
+            return null;
+        }
+        if (!addTickedUnmatchedRowsAsNewBatches()) {
+            return null;
+        }
+        if (physicalCountBill.getBillItems().isEmpty()) {
+            JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
             return null;
         }
 
@@ -1603,8 +1665,9 @@ public class PharmacyStockTakeController implements Serializable {
                     snapshotBillDisplay.getId(), snapshotBillDisplay.getDeptId(),
                     snapshotBillDisplay.getCreatedAt(),
                     snapshotBillDisplay.getInstitutionName(), snapshotBillDisplay.getDepartmentName(),
-                    (long) physicalCountBill.getBillItems().size(),
-                    snapshotBillDisplay.getNetTotal(), Boolean.FALSE);
+                    snapshotBillDisplay.getItemsCount(),
+                    snapshotBillDisplay.getNetTotal(), Boolean.FALSE,
+                    snapshotBillDisplay.getDepartmentType());
         }
 
         // doApprovalLogic() may have queued a warning that some lines were not applied
@@ -1615,6 +1678,223 @@ public class PharmacyStockTakeController implements Serializable {
             fc.getExternalContext().getFlash().setKeepMessages(true);
         }
         return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true";
+    }
+
+    /**
+     * Header positions of the descriptive columns used to report and add rows
+     * that are not in the snapshot. Missing headers stay -1.
+     */
+    private class UnmatchedColumns {
+
+        final int code;
+        final int name;
+        final int batch;
+        final int expiry;
+        final int purchaseRate;
+        final int retailRate;
+        final int costRate;
+
+        UnmatchedColumns(Row header) {
+            code = header == null ? -1 : findColumnIndex(header, "Code");
+            name = header == null ? -1 : findColumnIndex(header, "Name");
+            batch = header == null ? -1 : findColumnIndex(header, "Batch");
+            expiry = header == null ? -1 : findColumnIndex(header, "Expiry Date");
+            purchaseRate = header == null ? -1 : findColumnIndex(header, "Purchase Rate");
+            retailRate = header == null ? -1 : findColumnIndex(header, "Retail Rate");
+            costRate = header == null ? -1 : findColumnIndex(header, "Cost Rate");
+        }
+    }
+
+    private StockTakeUnmatchedRowDTO buildUnmatchedRow(Row row, int sheetRowNo, Double qty, UnmatchedColumns c) {
+        StockTakeUnmatchedRowDTO r = new StockTakeUnmatchedRowDTO();
+        r.setRowNo(sheetRowNo);
+        r.setQuantity(qty);
+        r.setCode(c.code >= 0 ? emptyToNull(getString(row, c.code)) : null);
+        r.setName(c.name >= 0 ? emptyToNull(getString(row, c.name)) : null);
+        r.setBatchNo(c.batch >= 0 ? emptyToNull(getBatchString(row, c.batch)) : null);
+        r.setExpiryDate(c.expiry >= 0 ? getDateNullable(row, c.expiry) : null);
+        r.setPurchaseRate(c.purchaseRate >= 0 ? positiveOrNull(getDoubleNullableOptimized(row, c.purchaseRate)) : null);
+        r.setRetailRate(c.retailRate >= 0 ? positiveOrNull(getDoubleNullableOptimized(row, c.retailRate)) : null);
+        r.setCostRate(c.costRate >= 0 ? positiveOrNull(getDoubleNullableOptimized(row, c.costRate)) : null);
+
+        if (r.getCode() == null) {
+            r.setReason("No item code");
+            return r;
+        }
+        Amp amp = findAmpByCode(r.getCode());
+        if (amp == null) {
+            r.setReason("Item code not found");
+            return r;
+        }
+        r.setItemId(amp.getId());
+        r.setItemName(amp.getName());
+        if (r.getBatchNo() == null) {
+            r.setReason("No batch number");
+            return r;
+        }
+        if (r.getExpiryDate() == null) {
+            r.setReason("No or unreadable expiry date");
+            return r;
+        }
+        if (qty < 0) {
+            r.setReason("Negative quantity");
+            return r;
+        }
+        // Rates: the row's own columns first, else the item's most recent batch.
+        ItemBatch lastBatch = findLatestBatch(amp);
+        if (r.getRetailRate() == null && lastBatch != null) {
+            r.setRetailRate(positiveOrNull(lastBatch.getRetailsaleRate()));
+        }
+        if (r.getPurchaseRate() == null && lastBatch != null) {
+            r.setPurchaseRate(positiveOrNull(lastBatch.getPurcahseRate()));
+        }
+        if (r.getCostRate() == null && lastBatch != null) {
+            r.setCostRate(positiveOrNull(lastBatch.getCostRate()));
+        }
+        if (r.getRetailRate() == null) {
+            r.setReason("No retail rate (in the row or a previous batch)");
+            return r;
+        }
+        if (r.getPurchaseRate() == null) {
+            r.setPurchaseRate(r.getRetailRate() * 0.85); // same default as pharmacy_batches/create
+        }
+        if (r.getCostRate() == null) {
+            r.setCostRate(r.getPurchaseRate());
+        }
+        r.setResolvable(true);
+        r.setReason("Can be added as a new batch");
+        return r;
+    }
+
+    /**
+     * Creates (or reuses) the ItemBatch and department Stock for every ticked
+     * unmatched row and appends it to the physical count bill, so the counted
+     * quantity is adjusted with the rest of the stock take (#24337).
+     *
+     * @return false if nothing should be approved (an error was shown)
+     */
+    private boolean addTickedUnmatchedRowsAsNewBatches() {
+        if (unmatchedRows == null || unmatchedRows.isEmpty()) {
+            return true;
+        }
+        Department dept = physicalCountBill.getDepartment();
+        java.util.Set<Long> stockIdsInBill = new java.util.HashSet<>();
+        for (BillItem bi : physicalCountBill.getBillItems()) {
+            if (bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getStock() != null) {
+                stockIdsInBill.add(bi.getPharmaceuticalBillItem().getStock().getId());
+            }
+        }
+        int added = 0;
+        List<String> duplicates = new ArrayList<>();
+        List<String> invalidItems = new ArrayList<>();
+        java.util.Iterator<StockTakeUnmatchedRowDTO> it = unmatchedRows.iterator();
+        while (it.hasNext()) {
+            StockTakeUnmatchedRowDTO r = it.next();
+            if (!r.isResolvable() || !r.isAddAsNewBatch()) {
+                continue;
+            }
+            Item found = itemFacade.find(r.getItemId());
+            if (!(found instanceof Amp) || found.isRetired()) {
+                // The item was retired or removed after the upload.
+                invalidItems.add("row " + r.getRowNo());
+                continue;
+            }
+            Amp amp = (Amp) found;
+            ItemBatch batch = pharmacyBatchApiService.findOrCreateItemBatch(amp, r.getBatchNo(), r.getExpiryDate(),
+                    r.getRetailRate(), r.getPurchaseRate(), r.getCostRate());
+            Stock stock = pharmacyBatchApiService.findOrCreateDepartmentStock(batch, dept);
+            if (!stockIdsInBill.add(stock.getId())) {
+                duplicates.add("row " + r.getRowNo());
+                continue;
+            }
+            double current = stock.getStock() == null ? 0.0 : stock.getStock();
+
+            BillItem bi = new BillItem();
+            bi.setQty(roundQty(r.getQuantity()));
+            bi.setAdjustedValue(roundQty(r.getQuantity() - current));
+            bi.setItem(amp);
+            bi.setDescreption("Added from stock-take upload (sheet row " + r.getRowNo() + ", not in snapshot)");
+            bi.setBill(physicalCountBill);
+            PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
+            pbi.setBillItem(bi);
+            pbi.setItemBatch(batch);
+            pbi.setStock(stock);
+            pbi.setQty(roundQty(r.getQuantity()));
+            bi.setPharmaceuticalBillItem(pbi);
+            physicalCountBill.getBillItems().add(bi);
+            it.remove();
+            added++;
+        }
+        if (!invalidItems.isEmpty()) {
+            JsfUtil.addErrorMessage("Not added - the item is no longer active: " + String.join(", ", invalidItems));
+        }
+        if (!duplicates.isEmpty()) {
+            JsfUtil.addErrorMessage("Not added - the batch is already a line of this stock take: "
+                    + String.join(", ", duplicates));
+        }
+        if (added > 0) {
+            JsfUtil.addSuccessMessage(added + " row(s) not in the snapshot were added as batches.");
+        }
+        return true;
+    }
+
+    private Amp findAmpByCode(String code) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("code", code.trim());
+        Item item = itemFacade.findFirstByJpql(
+                "select a from Amp a where a.retired=false and a.code=:code order by a.id", params);
+        return item instanceof Amp ? (Amp) item : null;
+    }
+
+    private ItemBatch findLatestBatch(Amp amp) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("item", amp);
+        return itemBatchFacade.findFirstByJpql(
+                "select ib from ItemBatch ib where ib.item=:item and ib.retired=false order by ib.id desc", params);
+    }
+
+    private Date getDateNullable(Row row, int col) {
+        Cell cell = row.getCell(col);
+        if (cell == null) {
+            return null;
+        }
+        try {
+            if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+                return cell.getDateCellValue();
+            }
+        } catch (Exception ignored) {
+            // fall through to text parsing
+        }
+        String s = emptyToNull(getString(row, col));
+        if (s == null) {
+            return null;
+        }
+        for (String pattern : new String[]{"yyyy-MM-dd", "dd/MM/yyyy", "dd-MM-yyyy", "yyyy/MM/dd"}) {
+            try {
+                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(pattern);
+                f.setLenient(false);
+                return f.parse(s);
+            } catch (java.text.ParseException ignored) {
+                // try the next pattern
+            }
+        }
+        return null;
+    }
+
+    private static String emptyToNull(String s) {
+        return s == null || s.trim().isEmpty() ? null : s.trim();
+    }
+
+    private static Double positiveOrNull(Double d) {
+        return d != null && d > 0 ? d : null;
+    }
+
+    public List<StockTakeUnmatchedRowDTO> getUnmatchedRows() {
+        return unmatchedRows;
+    }
+
+    public int getUploadSkippedNoQtyCount() {
+        return uploadSkippedNoQtyCount;
     }
 
     /**
@@ -1753,6 +2033,34 @@ public class PharmacyStockTakeController implements Serializable {
 
     public List<com.divudi.core.light.common.PharmacyPhysicalCountLight> getPendingPhysicalCounts() {
         return pendingPhysicalCounts;
+    }
+
+    /**
+     * Reads a batch number as text. A numeric cell is written in plain digits,
+     * never in scientific format. A cell with a zero-padded number format
+     * (only 0 characters) keeps its padding. Leading zeros that Excel already
+     * dropped cannot be restored.
+     */
+    private String getBatchString(Row row, int col) {
+        Cell cell = row.getCell(col);
+        if (cell != null && cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+            String format = cell.getCellStyle() != null ? cell.getCellStyle().getDataFormatString() : null;
+            if (format != null && format.matches("^0+$")) {
+                // Zero-padded identifier format (e.g. 000000): keep the padding shown in Excel.
+                return THREAD_LOCAL_FORMATTER.get().formatCellValue(cell).trim();
+            }
+            return java.math.BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        }
+        return getString(row, col);
+    }
+
+    /**
+     * Value for the exportValue attribute of a Batch or item Code column. A non-String value
+     * makes the PrimeFaces xlsx exporter write a text cell, so a number-like value
+     * keeps its leading zeros and is not shown in scientific format.
+     */
+    public Object asExcelText(String text) {
+        return new StringBuilder(text == null ? "" : text);
     }
 
     private String getString(Row row, int col) {
@@ -2179,6 +2487,7 @@ public class PharmacyStockTakeController implements Serializable {
                 b.getNetTotal(),
                 b.isCompleted()
             );
+            snapshotBillDisplay.setDepartmentType(b.getDepartmentType());
         }
 
         // Keep existing behavior for backward compatibility
@@ -2320,10 +2629,10 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("No Bill ID");
             return null;
         }
-        // Use same 8-arg constructor as listSnapshotBillRows (proven to work), then patch departmentId
+        // Same constructor as the print page (includes departmentType), then patch departmentId
         String jpql = "select new com.divudi.core.light.common.PharmacySnapshotBillLight("
                 + "b.id, b.deptId, b.createdAt, ins.name, dept.name, "
-                + "0L, b.netTotal, b.completed) "
+                + "0L, b.netTotal, b.completed, b.departmentType) "
                 + "from Bill b left join b.institution ins left join b.department dept where b.id = :billId";
 
         HashMap<String, Object> params = new HashMap<>();
@@ -2480,6 +2789,65 @@ public class PharmacyStockTakeController implements Serializable {
         return "/pharmacy/pharmacy_stock_take_variance_detailed?faces-redirect=true";
     }
 
+    /**
+     * Loads the lines of the given approved physical-count bills that have no
+     * snapshot line (batches added during the stock take, #24337), grouped per
+     * department stock row in upload order (#24350).
+     */
+    private List<AddedBatchLines> loadAddedBatchLines(List<Long> physBillIds) {
+        List<AddedBatchLines> groups = new ArrayList<>();
+        if (physBillIds == null || physBillIds.isEmpty()) {
+            return groups;
+        }
+        String jpql = "SELECT bi.id, bi.qty, bi.adjustedValue, st.id, "
+                + "ib.batchNo, ib.purcahseRate, ib.retailsaleRate, ib.costRate, "
+                + "it.code, it.name, cat.name, df.name "
+                + "FROM BillItem bi "
+                + "LEFT JOIN bi.pharmaceuticalBillItem pbi "
+                + "LEFT JOIN pbi.stock st "
+                + "LEFT JOIN pbi.itemBatch ib "
+                + "LEFT JOIN ib.item it "
+                + "LEFT JOIN it.category cat "
+                + "LEFT JOIN it.dosageForm df "
+                + "WHERE bi.bill.id IN :pbs AND bi.referanceBillItem IS NULL AND bi.retired = false "
+                + "ORDER BY bi.bill.createdAt ASC, bi.bill.id ASC, bi.id ASC";
+        HashMap<String, Object> params = new HashMap<>();
+        params.put("pbs", physBillIds);
+        List<Object[]> rows = billItemFacade.findObjectArrayByJpql(jpql, params, javax.persistence.TemporalType.TIMESTAMP);
+        if (rows == null) {
+            return groups;
+        }
+        java.util.Map<Object, AddedBatchLines> byStock = new java.util.LinkedHashMap<>();
+        for (Object[] r : rows) {
+            Long lineId = r[0] instanceof Number ? ((Number) r[0]).longValue() : null;
+            Double qty = r[1] instanceof Number ? ((Number) r[1]).doubleValue() : null;
+            Double adjusted = r[2] instanceof Number ? ((Number) r[2]).doubleValue() : 0.0;
+            Long stockId = r[3] instanceof Number ? ((Number) r[3]).longValue() : null;
+            Object key = stockId != null ? (Object) ("S" + stockId) : (Object) ("L" + lineId);
+            AddedBatchLines g = byStock.get(key);
+            if (g == null) {
+                g = new AddedBatchLines();
+                g.firstLineId = lineId;
+                g.firstQty = qty;
+                g.firstAdjustedValue = adjusted;
+                g.batchNo = r[4] != null ? r[4].toString() : null;
+                g.purchaseRate = r[5] instanceof Number ? ((Number) r[5]).doubleValue() : null;
+                g.retailRate = r[6] instanceof Number ? ((Number) r[6]).doubleValue() : null;
+                g.costRate = r[7] instanceof Number ? ((Number) r[7]).doubleValue() : null;
+                g.code = r[8] != null ? r[8].toString() : null;
+                g.itemName = r[9] != null ? r[9].toString() : null;
+                g.category = r[10] != null ? r[10].toString() : null;
+                g.dosageForm = r[11] != null ? r[11].toString() : null;
+                byStock.put(key, g);
+            }
+            g.lastQty = qty;
+            g.lastLineId = lineId;
+            g.sumAdjustedValue += adjusted != null ? adjusted : 0.0;
+        }
+        groups.addAll(byStock.values());
+        return groups;
+    }
+
     // Build aggregated variance rows for the selected snapshot using scalar JPQL projections
     private void prepareVarianceRows() {
         varianceRows = new java.util.ArrayList<>();
@@ -2590,6 +2958,25 @@ public class PharmacyStockTakeController implements Serializable {
         // with multiple batches to appear twice: once with the real variance, once as a
         // zero-variance ghost row from the un-uploaded batch.
         varianceRows.removeIf(vr -> vr.getLastPhysicalQty() == null);
+
+        // Batches added during the stock take have no snapshot line; list them after the
+        // snapshot rows so the report covers every adjusted line (#24350).
+        for (AddedBatchLines g : loadAddedBatchLines(physBillIds)) {
+            VarianceRow vr = new VarianceRow();
+            vr.setAddedDuringStockTake(true);
+            vr.setItemName(g.itemName);
+            vr.setCode(g.code);
+            vr.setBatchNo(g.batchNo);
+            vr.setCategory(g.category);
+            vr.setDosageForm(g.dosageForm);
+            vr.setPurchaseRate(g.purchaseRate);
+            vr.setRetailRate(g.retailRate);
+            vr.setCostRate(g.costRate);
+            vr.setInitialQty(g.initialQty());
+            vr.setSumVariance(g.sumAdjustedValue);
+            vr.setLastPhysicalQty(g.lastQty);
+            varianceRows.add(vr);
+        }
     }
 
     // Build detailed before/after-adjustment rows for the selected snapshot. Same scope as
@@ -2628,6 +3015,7 @@ public class PharmacyStockTakeController implements Serializable {
                 Double qty = r[1] instanceof Number ? ((Number) r[1]).doubleValue() : 0.0;
 
                 VarianceDetailedRow vr = new VarianceDetailedRow();
+                vr.setBillItemId(id);
                 vr.setPurchaseRate(r[2] instanceof Number ? ((Number) r[2]).doubleValue() : 0.0);
                 vr.setRetailRate(r[3] instanceof Number ? ((Number) r[3]).doubleValue() : 0.0);
                 vr.setCostRate(r[4] instanceof Number ? ((Number) r[4]).doubleValue() : 0.0);
@@ -2675,7 +3063,8 @@ public class PharmacyStockTakeController implements Serializable {
         pp.put("pbs", physBillIds);
         List<Object[]> physRows = billItemFacade.findObjectArrayByJpql(jpqlPhys, pp, javax.persistence.TemporalType.TIMESTAMP);
 
-        java.util.Map<Long, Long> physToSnapshot = new java.util.HashMap<>();
+        // physical-count line id -> report row, for the adjustment overlay in Step 3
+        java.util.Map<Long, VarianceDetailedRow> physToRow = new java.util.HashMap<>();
         if (physRows != null) {
             for (Object[] pr : physRows) {
                 Long physId = pr[0] instanceof Number ? ((Number) pr[0]).longValue() : null;
@@ -2691,7 +3080,7 @@ public class PharmacyStockTakeController implements Serializable {
                 vr.setQtyAfter(physQty != null ? physQty : 0.0);
                 uploaded.put(snapId, true);
                 if (physId != null) {
-                    physToSnapshot.put(physId, snapId);
+                    physToRow.put(physId, vr);
                 }
             }
         }
@@ -2702,6 +3091,38 @@ public class PharmacyStockTakeController implements Serializable {
             if (Boolean.TRUE.equals(uploaded.get(e.getKey()))) {
                 varianceDetailedRows.add(e.getValue());
             }
+        }
+
+        // Batches added during the stock take have no snapshot line (#24350): before = stock
+        // before the first count, after = last count; Step 3 overrides both from the posted
+        // adjustment lines where those exist.
+        // For an added batch only the first count's adjustment may set Before and only the
+        // last count's may set After; a boundary with no adjustment keeps the counted value.
+        java.util.Set<Long> addedFirstLineIds = new java.util.HashSet<>();
+        java.util.Set<Long> addedLastLineIds = new java.util.HashSet<>();
+        for (AddedBatchLines g : loadAddedBatchLines(physBillIds)) {
+            VarianceDetailedRow vr = new VarianceDetailedRow();
+            vr.setAddedDuringStockTake(true);
+            vr.setBillItemId(g.firstLineId); // no snapshot line exists: show the first count line
+            vr.setPurchaseRate(g.purchaseRate);
+            vr.setRetailRate(g.retailRate);
+            vr.setCostRate(g.costRate);
+            vr.setBatchNo(g.batchNo);
+            vr.setCode(g.code);
+            vr.setItemName(g.itemName);
+            vr.setCategory(g.category);
+            vr.setDosageForm(g.dosageForm);
+            vr.setQtyBefore(g.initialQty());
+            vr.setQtyAfter(g.lastQty != null ? g.lastQty : 0.0);
+            if (g.firstLineId != null) {
+                physToRow.put(g.firstLineId, vr);
+                addedFirstLineIds.add(g.firstLineId);
+            }
+            if (g.lastLineId != null) {
+                physToRow.put(g.lastLineId, vr);
+                addedLastLineIds.add(g.lastLineId);
+            }
+            varianceDetailedRows.add(vr);
         }
 
         // --- Step 3: overlay authoritative before/after from the posted adjustment bill,
@@ -2725,7 +3146,8 @@ public class PharmacyStockTakeController implements Serializable {
         String jpqlAdj = "SELECT abi.referanceBillItem.id, pbi.beforeAdjustmentValue, pbi.afterAdjustmentValue "
                 + "FROM BillItem abi "
                 + "LEFT JOIN abi.pharmaceuticalBillItem pbi "
-                + "WHERE abi.bill.id IN :abs";
+                + "WHERE abi.bill.id IN :abs "
+                + "ORDER BY abi.bill.createdAt ASC, abi.bill.id ASC, abi.id ASC";
         HashMap<String, Object> adp = new HashMap<>();
         adp.put("abs", adjBillIds);
         List<Object[]> adjRows = billItemFacade.findObjectArrayByJpql(jpqlAdj, adp, javax.persistence.TemporalType.TIMESTAMP);
@@ -2737,20 +3159,17 @@ public class PharmacyStockTakeController implements Serializable {
             if (physId == null) {
                 continue;
             }
-            Long snapId = physToSnapshot.get(physId);
-            if (snapId == null) {
-                continue;
-            }
-            VarianceDetailedRow vr = map.get(snapId);
+            VarianceDetailedRow vr = physToRow.get(physId);
             if (vr == null) {
                 continue;
             }
             Double before = r[1] instanceof Number ? ((Number) r[1]).doubleValue() : null;
             Double after = r[2] instanceof Number ? ((Number) r[2]).doubleValue() : null;
-            if (before != null) {
+            boolean added = vr.isAddedDuringStockTake();
+            if (before != null && (!added || addedFirstLineIds.contains(physId))) {
                 vr.setQtyBefore(before);
             }
-            if (after != null) {
+            if (after != null && (!added || addedLastLineIds.contains(physId))) {
                 vr.setQtyAfter(after);
             }
         }
@@ -3098,6 +3517,7 @@ public class PharmacyStockTakeController implements Serializable {
                 dtos = new java.util.ArrayList<>(seen.values());
             }
 
+            sortSnapshotItems(dtos);
             snapshotItems = dtos;
             snapshotItemsLoadedForBillId = snapshotBill.getId();
             System.out.println("[LoadLazy] DONE. items=" + dtos.size()
@@ -3164,12 +3584,18 @@ public class PharmacyStockTakeController implements Serializable {
      */
     public int getSnapshotBillItemsCount() {
         // Use cached count from DTO first (no database hit)
-        if (snapshotBillDisplay != null && snapshotBillDisplay.getItemsCount() != null) {
+        if (snapshotBillDisplay != null && snapshotBillDisplay.getItemsCount() != null
+                && snapshotBillDisplay.getItemsCount() > 0L) {
             return snapshotBillDisplay.getItemsCount().intValue();
         }
 
-        // Fallback to DTO list size
-        return getSnapshotItems().size();
+        // Fallback to DTO list size (a zero cached count is not trusted)
+        List<com.divudi.core.data.dto.SnapshotBillItemDTO> items = getSnapshotItems();
+        int count = items != null ? items.size() : 0;
+        if (snapshotBillDisplay != null && count > 0) {
+            snapshotBillDisplay.setItemsCount((long) count);
+        }
+        return count;
     }
 
     public double getSnapshotRetailTotal() {
@@ -3612,8 +4038,10 @@ public class PharmacyStockTakeController implements Serializable {
      * of the large billItems collection.
      */
     public void completeStockTaking() {
-        Long billId = snapshotBill != null ? snapshotBill.getId()
-                : snapshotBillDisplay != null ? snapshotBillDisplay.getId() : null;
+        // The print page shows snapshotBillDisplay, so complete that one.
+        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? snapshotBillDisplay.getId()
+                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] completeStockTaking() called. billId={0}", billId);
 
         if (billId == null) {
@@ -3637,7 +4065,7 @@ public class PharmacyStockTakeController implements Serializable {
                 params);
 
         // Keep in-memory state consistent without re-loading entity
-        if (snapshotBill != null) {
+        if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
             snapshotBill.setCompleted(true);
         }
         if (snapshotBillDisplay != null) {
@@ -3654,8 +4082,10 @@ public class PharmacyStockTakeController implements Serializable {
      * Uses a targeted JPQL UPDATE — no entity load, no flush of billItems.
      */
     public void reverseStockTakingCompletion() {
-        Long billId = snapshotBill != null ? snapshotBill.getId()
-                : snapshotBillDisplay != null ? snapshotBillDisplay.getId() : null;
+        // The print page shows snapshotBillDisplay, so reverse that one.
+        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? snapshotBillDisplay.getId()
+                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] reverseStockTakingCompletion() called. billId={0}", billId);
 
         if (!webUserController.hasPrivilege(Privileges.Developers.toString())) {
@@ -3677,7 +4107,7 @@ public class PharmacyStockTakeController implements Serializable {
                 params);
 
         // Keep in-memory state consistent without re-loading entity
-        if (snapshotBill != null) {
+        if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
             snapshotBill.setCompleted(false);
         }
         if (snapshotBillDisplay != null) {
@@ -3747,6 +4177,15 @@ public class PharmacyStockTakeController implements Serializable {
         JsfUtil.addSuccessMessage("Physical count saved");
     }
 
+    /**
+     * Rounds a stock quantity to 4 decimals before it is stored or compared, so
+     * binary floating-point noise (0.008000000000000007) is not saved and does not
+     * make a line with no real change look like a variance.
+     */
+    private static double roundQty(double value) {
+        return com.divudi.core.util.CommonFunctions.round(value, 4);
+    }
+
     public void approvePhysicalCount() {
         if (physicalCountBill == null) {
             JsfUtil.addErrorMessage("No physical count available");
@@ -3769,7 +4208,7 @@ public class PharmacyStockTakeController implements Serializable {
         boolean hasVariance = false;
         if (physicalCountBill.getBillItems() != null && !physicalCountBill.getBillItems().isEmpty()) {
             for (BillItem bi : physicalCountBill.getBillItems()) {
-                if (bi.getAdjustedValue() != 0) {
+                if (roundQty(bi.getAdjustedValue()) != 0) {
                     hasVariance = true;
                     break;
                 }
@@ -3827,7 +4266,7 @@ public class PharmacyStockTakeController implements Serializable {
 
         if (billNumberGenerationStrategyForInstitutionIdIsPrefixInsYearCount) {
             if (adjustmentBill.getInsId() == null || adjustmentBill.getInsId().trim().equals("")) {
-                String insId = billNumberBean.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(dept, BillTypeAtomic.PHARMACY_STOCK_ADJUSTMENT_BILL);
+                String insId = (billNumberGenerationStrategyForDepartmentIdIsPrefixInsYearCount) ? adjustmentBill.getDeptId() : billNumberBean.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(dept, BillTypeAtomic.PHARMACY_STOCK_ADJUSTMENT_BILL);
                 adjustmentBill.setInsId(insId);
             }
         } else {
@@ -3848,7 +4287,7 @@ public class PharmacyStockTakeController implements Serializable {
         int expectedLines = 0;
         int appliedLines = 0;
         for (BillItem bi : physicalCountBill.getBillItems()) {
-            double variance = bi.getAdjustedValue();
+            double variance = roundQty(bi.getAdjustedValue());
             if (variance == 0) continue;
             expectedLines++;
             BillItem abi = new BillItem();
@@ -3864,11 +4303,15 @@ public class PharmacyStockTakeController implements Serializable {
             apbi.setItemBatch(bi.getPharmaceuticalBillItem().getItemBatch());
             Stock stock = bi.getReferanceBillItem() != null && bi.getReferanceBillItem().getPharmaceuticalBillItem() != null
                     ? bi.getReferanceBillItem().getPharmaceuticalBillItem().getStock() : null;
+            if (stock == null && bi.getPharmaceuticalBillItem() != null) {
+                // Rows added as new batches (#24337) have no snapshot line; their own Stock is set.
+                stock = bi.getPharmaceuticalBillItem().getStock();
+            }
             apbi.setStock(stock);
             apbi.setQty(variance);
             if (stock != null) {
                 double before = stock.getStock();
-                double target = bi.getQty();
+                double target = roundQty(bi.getQty());
                 apbi.setBeforeAdjustmentValue(before);
                 apbi.setAfterAdjustmentValue(target);
                 LOGGER.log(Level.INFO, "[StockTake] Setting target for adjustment: itemCode={0}, batch={1}, before={2}, physicalQty={3}, target={4}, variance={5}",
@@ -3884,6 +4327,15 @@ public class PharmacyStockTakeController implements Serializable {
                 boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
                 if (ok) {
                     appliedLines++;
+                    // Signed like the stock movement (#26965); saved only after the stock moved,
+                    // so a line whose reset failed has no finance details for the F15 reports.
+                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                    // create() the new finance details row, then edit() the line to write the link;
+                    // a merge alone would insert a second row when the bill is saved later.
+                    billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
+                    billItemFacade.edit(abi);
                 } else {
                     LOGGER.log(Level.SEVERE, "[StockTake] resetStock returned false - quantity NOT applied. refItemId={0}, stockId={1}, target={2}",
                             new Object[]{bi.getId(), stock.getId(), targetQty});
@@ -3895,10 +4347,20 @@ public class PharmacyStockTakeController implements Serializable {
                         new Object[]{bi.getId(), bi.getItem() != null ? bi.getItem().getName() : "null"});
             }
         }
+        // The stock moved above, so the adjustment bill carries the signed stock values and
+        // quantity for the F15 reports (#26965). Only lines with a stock row moved stock.
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
         physicalCountBill.setApproveUser(sessionController.getLoggedUser());
         physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // Save the adjustment header with its finance totals before marking the count approved, so a stop between the two saves leaves the count unapproved (#26965).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(physicalCountBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
                 new Object[]{physicalCountBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
         this.printPreview = true;
@@ -4086,6 +4548,85 @@ public class PharmacyStockTakeController implements Serializable {
         this.selectedDepartmentType = selectedDepartmentType;
     }
 
+    /**
+     * Row order for the stock count bill. One order is shared by the on-screen
+     * table, Print, Export PDF and every Guided/Blind sheet download, so the
+     * sheet the counters use matches what they see.
+     */
+    public enum SnapshotSortOrder {
+        CATEGORY_ITEM_EXPIRY("Category, Item, Expiry"),
+        ITEM_EXPIRY("Item, Expiry"),
+        DOSAGE_FORM_ITEM_EXPIRY("Dosage Form, Item, Expiry"),
+        EXPIRY_ITEM("Expiry Date (soonest first), Item"),
+        BILL_ITEM_ID("Bill Item ID");
+
+        private final String label;
+
+        SnapshotSortOrder(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+    }
+
+    public SnapshotSortOrder[] getSnapshotSortOrders() {
+        return SnapshotSortOrder.values();
+    }
+
+    public SnapshotSortOrder getSnapshotSortOrder() {
+        return snapshotSortOrder;
+    }
+
+    public void setSnapshotSortOrder(SnapshotSortOrder snapshotSortOrder) {
+        this.snapshotSortOrder = snapshotSortOrder != null ? snapshotSortOrder : SnapshotSortOrder.CATEGORY_ITEM_EXPIRY;
+    }
+
+    /** Re-sorts the already-loaded rows in memory after the user changes the sort order. */
+    public void applySnapshotSortOrder() {
+        if (snapshotItems != null) {
+            sortSnapshotItems(snapshotItems);
+        }
+    }
+
+    private void sortSnapshotItems(List<com.divudi.core.data.dto.SnapshotBillItemDTO> items) {
+        Comparator<String> text = Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER);
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byCategory = Comparator.comparing(d -> blankToNull(d.getCategoryName()), text);
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byDosageForm = Comparator.comparing(d -> blankToNull(d.getDosageForm()), text);
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byItem = Comparator.comparing(d -> blankToNull(d.getItemName()), text);
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byExpiry = Comparator.comparing(
+                com.divudi.core.data.dto.SnapshotBillItemDTO::getExpiryDate, Comparator.nullsLast(Comparator.naturalOrder()));
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byBatch = Comparator.comparing(d -> blankToNull(d.getBatchNo()), text);
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> byId = Comparator.comparing(
+                com.divudi.core.data.dto.SnapshotBillItemDTO::getBillItemId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+        Comparator<com.divudi.core.data.dto.SnapshotBillItemDTO> order;
+        switch (snapshotSortOrder != null ? snapshotSortOrder : SnapshotSortOrder.CATEGORY_ITEM_EXPIRY) {
+            case ITEM_EXPIRY:
+                order = byItem.thenComparing(byExpiry);
+                break;
+            case DOSAGE_FORM_ITEM_EXPIRY:
+                order = byDosageForm.thenComparing(byItem).thenComparing(byExpiry);
+                break;
+            case EXPIRY_ITEM:
+                order = byExpiry.thenComparing(byItem);
+                break;
+            case BILL_ITEM_ID:
+                order = byId;
+                break;
+            case CATEGORY_ITEM_EXPIRY:
+            default:
+                order = byCategory.thenComparing(byItem).thenComparing(byExpiry);
+                break;
+        }
+        items.sort(order.thenComparing(byBatch).thenComparing(byId));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.trim().isEmpty() ? null : s.trim();
+    }
+
     public java.util.List<com.divudi.core.data.DepartmentType> getAvailableDepartmentTypes() {
         return java.util.Arrays.asList(
                 com.divudi.core.data.DepartmentType.Pharmacy,
@@ -4180,6 +4721,7 @@ public class PharmacyStockTakeController implements Serializable {
             CellStyle textLocked = wb.createCellStyle();
             if (textLocked != null) {
                 textLocked.setLocked(true);
+                textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
             }
 
             CellStyle dateLocked = wb.createCellStyle();
@@ -4257,6 +4799,10 @@ public class PharmacyStockTakeController implements Serializable {
                 }
             }
 
+            if (textLocked != null) {
+                // Text format for the whole Batch column, so Excel keeps leading zeros after a save
+                sheet.setDefaultColumnStyle(col, textLocked);
+            }
             Cell hBatch = header.createCell(col++);
             if (hBatch != null) {
                 hBatch.setCellValue("Batch");
@@ -4578,6 +5124,7 @@ public class PharmacyStockTakeController implements Serializable {
 
             CellStyle textLocked = wb.createCellStyle();
             textLocked.setLocked(true);
+            textLocked.setDataFormat(dataFormat.getFormat("@")); // keep batch numbers as text
 
             CellStyle dateLocked = wb.createCellStyle();
             dateLocked.setLocked(true);
@@ -4614,6 +5161,8 @@ public class PharmacyStockTakeController implements Serializable {
                 c.setCellValue(h);
                 c.setCellStyle(headerStyle);
             }
+            // Text format for the whole Batch column (index 5), so Excel keeps leading zeros after a save
+            sheet.setDefaultColumnStyle(5, textLocked);
 
             // Filter the already-loaded snapshotItems DTO list in memory — no DB hit
             List<com.divudi.core.data.dto.SnapshotBillItemDTO> allItems = getSnapshotItems();
@@ -5049,6 +5598,7 @@ public class PharmacyStockTakeController implements Serializable {
         private Double initialQty;
         private Double sumVariance;
         private Double lastPhysicalQty;
+        private boolean addedDuringStockTake;
 
         public Long getBillItemId() { return billItemId; }
         public void setBillItemId(Long billItemId) { this.billItemId = billItemId; }
@@ -5088,11 +5638,17 @@ public class PharmacyStockTakeController implements Serializable {
 
         // Alias used in XHTML column: r.batch
         public String getBatch() { return batchNo; }
+
+        public boolean isAddedDuringStockTake() { return addedDuringStockTake; }
+        public void setAddedDuringStockTake(boolean addedDuringStockTake) { this.addedDuringStockTake = addedDuringStockTake; }
+
+        public String getSource() { return addedDuringStockTake ? SOURCE_ADDED : SOURCE_SNAPSHOT; }
     }
 
     // DTO for variance detailed report — before/after adjustment quantities & values, no entity references
     public static class VarianceDetailedRow implements Serializable {
 
+        private Long billItemId;
         private String code;
         private String itemName;
         private String category;
@@ -5103,6 +5659,10 @@ public class PharmacyStockTakeController implements Serializable {
         private Double costRate;
         private Double qtyBefore;
         private Double qtyAfter;
+        private boolean addedDuringStockTake;
+
+        public Long getBillItemId() { return billItemId; }
+        public void setBillItemId(Long billItemId) { this.billItemId = billItemId; }
 
         public String getCode() { return code; }
         public void setCode(String code) { this.code = code; }
@@ -5145,6 +5705,42 @@ public class PharmacyStockTakeController implements Serializable {
         public Double getValueVarianceAtCostRate() { return getValueAfterAtCostRate() - getValueBeforeAtCostRate(); }
         public Double getValueVarianceAtRetailRate() { return getValueAfterAtRetailRate() - getValueBeforeAtRetailRate(); }
         public Double getValueVarianceAtPurchaseRate() { return getValueAfterAtPurchaseRate() - getValueBeforeAtPurchaseRate(); }
+
+        public boolean isAddedDuringStockTake() { return addedDuringStockTake; }
+        public void setAddedDuringStockTake(boolean addedDuringStockTake) { this.addedDuringStockTake = addedDuringStockTake; }
+
+        public String getSource() { return addedDuringStockTake ? SOURCE_ADDED : SOURCE_SNAPSHOT; }
+    }
+
+    private static final String SOURCE_SNAPSHOT = "Snapshot";
+    private static final String SOURCE_ADDED = "Added (not in snapshot)";
+
+    /**
+     * Physical-count lines of one batch that was not in the snapshot but was
+     * added during the stock take (#24337), in upload order (#24350).
+     */
+    private static class AddedBatchLines {
+        Long firstLineId;
+        Long lastLineId;
+        Double firstQty;
+        Double firstAdjustedValue;
+        Double lastQty;
+        double sumAdjustedValue;
+        String batchNo;
+        Double purchaseRate;
+        Double retailRate;
+        Double costRate;
+        String code;
+        String itemName;
+        String category;
+        String dosageForm;
+
+        /** Stock before the first count: counted qty minus the posted variance. */
+        double initialQty() {
+            double q = firstQty != null ? firstQty : 0.0;
+            double a = firstAdjustedValue != null ? firstAdjustedValue : 0.0;
+            return q - a;
+        }
     }
 
     /** Scalar snapshot reference — replaces full BillItem entity pre-load. */

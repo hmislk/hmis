@@ -11,6 +11,7 @@
         <cc:attribute name="paymentMethodData"  type="com.divudi.core.data.dataStructure.PaymentMethodData" />
         <cc:attribute name="valueRequired" type="boolean" />
         <cc:attribute name="controller" type="com.divudi.bean.common.ControllerWithMultiplePayments" required="true"/>
+        <cc:attribute name="balanceDisplayId" />
         <cc:attribute name="componentDetail" type="com.divudi.core.data.dataStructure.ComponentDetail" />
     </cc:interface>
 
@@ -37,7 +38,7 @@
                         <p:ajax
                             event="keyup"
                             process="@this"
-                            update=":#{p:resolveFirstComponentWithId('balanceDisplay',view).clientId} welfareDetails"
+                            update=":#{empty cc.attrs.balanceDisplayId ? p:resolveFirstComponentWithId('balanceDisplay',view).clientId : cc.attrs.balanceDisplayId} welfareDetails"
                             listener="#{cc.attrs.controller.calculatRemainForMultiplePaymentTotal()}" />
                         <f:convertNumber pattern="#,##0.00" />
                     </p:inputText>
@@ -84,7 +85,7 @@
                         <p:ajax
                             event="itemSelect"
                             process="@this"
-                            update="welfareDetails :#{p:resolveFirstComponentWithId('balanceDisplay',view).clientId}" />
+                            update="welfareDetails :#{empty cc.attrs.balanceDisplayId ? p:resolveFirstComponentWithId('balanceDisplay',view).clientId : cc.attrs.balanceDisplayId}" />
                     </p:autoComplete>
                 </div>
             </div>

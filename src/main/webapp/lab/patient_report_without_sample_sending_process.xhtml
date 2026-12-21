@@ -69,7 +69,7 @@
                                                 class=" ui-button-success"
                                                 rendered="#{!patientReportController.currentPatientReport.approved}"
                                                 icon="fa-solid fa-check"
-                                                disabled ="#{patientReportController.currentPatientReport.dataEntered eq false}"   
+                                                disabled ="#{patientReportController.currentPatientReport.dataEntered eq false or !(webUserController.hasPrivilege('LabAutherizing') or webUserController.hasPrivilege('LabApproveBypassSampleTests'))}"   
                                                 value="Approve" 
                                                 action="#{patientReportController.approvePatientReport()}" 
                                                 ajax="false"   >
@@ -917,6 +917,7 @@
 
                                 </style>
 
+                                <h:outputScript library="js" name="lab-report-pdf.js" target="body"/>
                                 <script>
                                                     function downloadPdf() {
                                                         console.log("Downloading PDF...");
@@ -938,7 +939,7 @@
                                                         };
 
                                                         html2pdf().from(element).set(opt).toPdf().get('pdf').then(function (pdf) {
-                                                            pdf.deletePage(2); // Remove the second page if it exists
+                                                            return labReportTrimPdf(pdf, element); // Remove the second page if it exists
                                                         }).save().then(() => {
                                                             element.classList.add('print-only');
                                                         });

@@ -41,6 +41,8 @@ import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.RefundBill;
 import com.divudi.core.entity.WebUser;
@@ -73,6 +75,7 @@ import com.divudi.bean.pharmacy.PurchaseReturnController;
 import com.divudi.bean.pharmacy.TransferIssueController;
 import com.divudi.bean.pharmacy.TransferReceiveController;
 import com.divudi.bean.pharmacy.TransferRequestController;
+import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillTypeAtomic;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,6 +94,7 @@ import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.service.BillService;
+import com.divudi.service.LabSampleLockService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.ProfessionalPaymentService;
@@ -171,6 +175,9 @@ import com.google.gson.Gson;
 @SessionScoped
 public class BillSearch implements Serializable, ControllerWithMultiplePayments {
 
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+
     private static final Logger LOGGER = Logger.getLogger(BillSearch.class.getName());
 
     /**
@@ -219,6 +226,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     private PatientFacade patientFacade;
     @EJB
     BillService billService;
+    @EJB
+    LabSampleLockService labSampleLockService;
     @EJB
     ProfessionalPaymentService professionalPaymentService;
     @EJB
@@ -570,11 +579,15 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToBillPaymentOpdBill() {
+        billController.setPrintPreview(false);
         return "bill_payment_opd?faces-redirect=true";
     }
 
     @Deprecated // Use #{opdBillCancellationController.navigateToCancelBillView()}
     public String navigateToCancelBillView() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Bill is Missing..");
             return "";
@@ -592,8 +605,171 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return "/inward/inward_reprint_bill_service?faces-redirect=true";
     }
 
+    /**
+     * An inward batch service bill carries no items or fees; they are on its child
+     * service bills (each child's backwardReferenceBill is the batch). One child opens
+     * its service reprint page; several open a list of the children, each with Open.
+     */
+    public String navigateToViewInwardServiceBatchBill(Bill batch) {
+        if (batch == null || batch.getId() == null) {
+            JsfUtil.addErrorMessage("No Bill is Selected");
+            return "";
+        }
+        String jpql = "select b from Bill b"
+                + " where b.backwardReferenceBill.id = :batchId"
+                + " and b.retired = false"
+                + " order by b.id";
+        Map<String, Object> m = new HashMap<>();
+        m.put("batchId", batch.getId());
+        List<Bill> children = getBillFacade().findByJpql(jpql, m);
+        if (children == null || children.isEmpty()) {
+            JsfUtil.addErrorMessage("This batch bill has no service bills to show");
+            return "";
+        }
+        if (children.size() == 1) {
+            inwardSearch.setBill(children.get(0));
+            return navigateToInwardSearchService();
+        }
+        inwardBatchServiceBill = batch;
+        inwardBatchServiceChildBills = children;
+        return "/inward/inward_service_batch_bill_children?faces-redirect=true";
+    }
+
+    /**
+     * Opens a child. The list is held in this session-scoped bean, so another tab may
+     * have replaced it. The child id and batch id are request parameters rendered with
+     * the page the user saw; the child is reloaded and must belong to that batch, and
+     * that batch must still be the one held here.
+     */
+    public String openInwardServiceChild() {
+        Map<String, String> params = FacesContext.getCurrentInstance().getExternalContext().getRequestParameterMap();
+        Long childId = parseLongOrNull(params.get("childBillId"));
+        Long batchId = parseLongOrNull(params.get("batchBillId"));
+        Bill child = childId == null ? null : getBillFacade().find(childId);
+        if (child == null || batchId == null || inwardBatchServiceBill == null
+                || inwardBatchServiceBill.getId() == null
+                || !batchId.equals(inwardBatchServiceBill.getId())
+                || child.getBackwardReferenceBill() == null
+                || !batchId.equals(child.getBackwardReferenceBill().getId())) {
+            JsfUtil.addErrorMessage("This list is out of date; open the batch again");
+            return "";
+        }
+        inwardSearch.setBill(child);
+        return navigateToInwardSearchService();
+    }
+
+    private static Long parseLongOrNull(String s) {
+        try {
+            return s == null || s.trim().isEmpty() ? null : Long.valueOf(s.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private Bill firstInwardBatchChild() {
+        if (inwardBatchServiceChildBills == null || inwardBatchServiceChildBills.isEmpty()) {
+            return null;
+        }
+        return inwardBatchServiceChildBills.get(0);
+    }
+
+    public PatientEncounter getInwardBatchServiceAdmission() {
+        Bill first = firstInwardBatchChild();
+        if (first != null && first.getPatientEncounter() != null) {
+            return first.getPatientEncounter();
+        }
+        return inwardBatchServiceBill == null ? null : inwardBatchServiceBill.getPatientEncounter();
+    }
+
+    public Patient getInwardBatchServicePatient() {
+        if (inwardBatchServiceBill != null && inwardBatchServiceBill.getPatient() != null) {
+            return inwardBatchServiceBill.getPatient();
+        }
+        Bill first = firstInwardBatchChild();
+        if (first != null && first.getPatient() != null) {
+            return first.getPatient();
+        }
+        PatientEncounter pe = getInwardBatchServiceAdmission();
+        return pe == null ? null : pe.getPatient();
+    }
+
+    private Bill inwardBatchServiceBill;
+    private List<Bill> inwardBatchServiceChildBills;
+
+    public Bill getInwardBatchServiceBill() {
+        return inwardBatchServiceBill;
+    }
+
+    public List<Bill> getInwardBatchServiceChildBills() {
+        return inwardBatchServiceChildBills;
+    }
+
     public List<Payment> fetchBillPayments(Bill bill) {
         return billService.fetchBillPayments(bill);
+    }
+
+    /**
+     * Number of bills in the batch of an individual bill. The 5x5 Custom 4 OPD print
+     * shows the batch payment lines only when the batch has one bill. Cancellation
+     * and refund bills are not counted. Returns 0 for a bill without a batch.
+     */
+    public int batchBillCountOf(Bill individualBill) {
+        if (individualBill == null || individualBill.getBackwardReferenceBill() == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Bill b : billService.fetchIndividualBillsOfBatchBill(individualBill.getBackwardReferenceBill())) {
+            if (!b.isRetired() && !(b instanceof CancelledBill) && !(b instanceof RefundBill)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Individual bills of a batch bill, for the 5x5 Custom 4 print of a batch.
+     * A batch cancellation bill and the original batch bill are linked to their
+     * individual bills through different references, and the batch cancellation bill
+     * itself points at the original batch through the forward reference. So only
+     * one link is used for each case:
+     * - batch cancellation bill: its individual cancellation bills point to it
+     *   with the forward reference (OpdBatchBillCancellationController and
+     *   BillPackageController, individualCancelltionBill.setForwardReferenceBill);
+     * - any other batch bill: its individual bills point to it with the backward
+     *   reference (for example OpdBillController, b.setBackwardReferenceBill).
+     */
+    public List<Bill> individualBillsOfBatchBill(Bill batchBill) {
+        List<Bill> result = new ArrayList<>();
+        if (batchBill == null || batchBill.getId() == null) {
+            return result;
+        }
+        Map m = new HashMap();
+        m.put("id", batchBill.getId());
+        String j;
+        if (batchBill.getBillTypeAtomic() != null
+                && batchBill.getBillTypeAtomic().getBillCategory() == BillCategory.CANCELLATION) {
+            j = "select b from Bill b "
+                    + " left join b.forwardReferenceBill f "
+                    + " where b.retired=false "
+                    + " and f.id=:id "
+                    + " and b.billTypeAtomic in :types "
+                    + " order by b.id";
+            List<BillTypeAtomic> types = new ArrayList<>();
+            types.add(BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+            types.add(BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+            m.put("types", types);
+        } else {
+            j = "select b from Bill b "
+                    + " left join b.backwardReferenceBill bk "
+                    + " where b.retired=false "
+                    + " and bk.id=:id "
+                    + " order by b.id";
+        }
+        List<Bill> found = getBillFacade().findByJpql(j, m);
+        if (found != null) {
+            result.addAll(found);
+        }
+        return result;
     }
 
     public List<BillItem> groupBillItemByNameFromBill(Bill b) {
@@ -1278,12 +1454,12 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         if (billClassType == null) {
             j = "select new com.divudi.core.data.BillSummery(b.paymentMethod, sum(bf.feeGrossValue), sum(bf.feeDiscount), sum(bf.feeValue), sum(bf.feeVat), count(b), b.billType) "
                     + " from BillFee bf inner join bf.bill b "
-                    + " where b.retired=false "
+                    + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and b.retired=false "
                     + " and b.billTime between :fd and :td ";
         } else {
             j = "select new com.divudi.core.data.BillSummery(b.paymentMethod, b.billClassType, sum(bf.feeGrossValue), sum(bf.feeDiscount), sum(bf.feeValue), sum(bf.feeVat), count(b), b.billType) "
                     + " from BillFee bf inner join bf.bill b "
-                    + " where b.retired=false "
+                    + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and b.retired=false "
                     + " and b.billTime between :fd and :td ";
         }
 
@@ -1423,7 +1599,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             String jpql = "select sum(b.feeGrossValue) "
                     + " from BillFee b "
                     + " where b.retired = :ret "
-                    + " and b.billItem.id = :bid";
+                    + " and b.billItem.id = :bid"
+                    + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null)";
             Map<String, Object> params = new HashMap<>();
             params.put("ret", false);
             params.put("bid", bt.getId());
@@ -1433,7 +1610,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             jpql = "select sum(b.feeDiscount) "
                     + " from BillFee b "
                     + " where b.retired = :ret "
-                    + " and b.billItem.id = :bid";
+                    + " and b.billItem.id = :bid"
+                    + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null)";
             params = new HashMap<>();
             params.put("ret", false);
             params.put("bid", bt.getId());
@@ -1443,7 +1621,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             jpql = "select sum(b.feeValue) "
                     + " from BillFee b "
                     + " where b.retired = :ret "
-                    + " and b.billItem.id = :bid";
+                    + " and b.billItem.id = :bid"
+                    + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null)";
             params = new HashMap<>();
             params.put("ret", false);
             params.put("bid", bt.getId());
@@ -1735,8 +1914,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         double billHospitalTotal = 0.0;
         double billNetTotal = 0.0;
 
-        // We will collect items to remove after processing.
-        List<BillItem> itemsToRemove = new ArrayList<>();
+        // Items with a refund value to keep. Unsaved BillItems with the same serial number
+        // are equal(), so items are kept by identity and never removed with removeAll().
+        List<BillItem> itemsToKeep = new ArrayList<>();
 
         for (BillItem bi : refundingBill.getBillItems()) {
             double billItemStaffTotal = 0.0;
@@ -1745,7 +1925,6 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             double billItemNetTotal = 0.0;
 
             if (bi.getBillFees() == null) {
-                itemsToRemove.add(bi);
                 continue;
             }
 
@@ -1768,9 +1947,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 
             // If net total is zero, mark for removal
             if (billItemNetTotal == 0) {
-                itemsToRemove.add(bi);
                 continue;
             }
+            itemsToKeep.add(bi);
 
             bi.setCollectingCentreFee(billItemCcTotal);
             bi.setStaffFee(billItemStaffTotal);
@@ -1788,7 +1967,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
 
         // Remove items with zero value from the list
-        refundingBill.getBillItems().removeAll(itemsToRemove);
+        refundingBill.setBillItems(itemsToKeep);
 
         // Set bill totals
         refundingBill.setHospitalFee(billHospitalTotal);
@@ -2018,9 +2197,6 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     // Temporary test method to verify AJAX is working
-    
-
-
     public void testAjaxMethod() {
         // Retained for existing view bindings.
     }
@@ -2043,6 +2219,12 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             return "";
         }
         if (!calculateRefundTotal()) {
+            return "";
+        }
+
+        String labLockMessage = labSampleLockService.checkReturnBlocked(refundingItems, "refund");
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             return "";
         }
 
@@ -2103,12 +2285,42 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             JsfUtil.addErrorMessage("There is no Bill to Refund");
             return "";
         }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(bill);
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            return "";
+        }
         if (getRefundingBill() == null) {
             JsfUtil.addErrorMessage("There is no refund bill");
             return "";
         }
         if (refundingBill.getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("There are no items to Refund");
+            return "";
+        }
+
+        List<BillItem> itemsBeingRefunded = new ArrayList<>();
+        for (BillItem refundingItem : refundingBill.getBillItems()) {
+            if (refundingItem.getReferanceBillItem() == null) {
+                continue;
+            }
+            // Refund amounts are entered per fee; the item's net value is only totalled later.
+            boolean refundingThisItem = Math.abs(refundingItem.getNetValue()) > 0.0;
+            if (!refundingThisItem && refundingItem.getBillFees() != null) {
+                for (BillFee refundingFee : refundingItem.getBillFees()) {
+                    if (refundingFee != null && Math.abs(refundingFee.getFeeValue()) > 0.0) {
+                        refundingThisItem = true;
+                        break;
+                    }
+                }
+            }
+            if (refundingThisItem) {
+                itemsBeingRefunded.add(refundingItem.getReferanceBillItem());
+            }
+        }
+        String labLockMessage = labSampleLockService.checkReturnBlocked(itemsBeingRefunded, "refund");
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             return "";
         }
 
@@ -2132,14 +2344,11 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 }
             }
         }
-        if (!getWebUserController().hasPrivilege("LabBillRefundSpecial")) {
-            if (configOptionApplicationController.getBooleanValueByKey("Immediate Refund Request for OPO Bills of Any Status", true)) {
-                if (sampleHasBeenCollected(refundingBill)) {
-                    JsfUtil.addErrorMessage("One or more bill Item you are refunding has been already undersone process at the Lab. Can not return.");
-                    return "";
-                }
+        if (configOptionApplicationController.getBooleanValueByKey("Immediate Refund Request for OPO Bills of Any Status", true)) {
+            if (sampleHasBeenCollected(refundingBill)) {
+                JsfUtil.addErrorMessage("One or more bill Item you are refunding has been already undersone process at the Lab. Can not return.");
+                return "";
             }
-
         }
 
         if (billFeeIsAlreadyRefunded(refundingBill)) {
@@ -2193,7 +2402,22 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 //            return "";
 //        }
 
+        double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(bill, getPaymentMethod(), getPaymentMethodData());
+        }
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return "";
+        }
+
         saveRefundBill(refundingBill);
+
+        // Keep the credit batch bill's refundAmount, paidAmount and balance in step with
+        // the refund, as Return Items and individual cancellation already do (#16982).
+        // The method is a no-op for a bill with no batch bill or a non-credit batch bill.
+        updateBatchBillFinancialFieldsForIndividualCancellation(bill, refundingBill);
 
         Payment p = getOpdPreSettleController().createPaymentForCancellationsAndRefunds(refundingBill, paymentMethod);
 
@@ -2209,6 +2433,17 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             staffBean.updateStaffWelfare(getBill().getToStaff(), -Math.abs(getRefundingBill().getNetTotal()));
         }
         drawerController.updateDrawerForOuts(p);
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnReturn(bill, refundingBill, loyaltyRefundedValue,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on refund. Bill " + (bill == null ? null : bill.getId()), e);
+            JsfUtil.addErrorMessage("The refund is saved, but the loyalty points were not updated. Please inform the administrator.");
+        }
         printPreview = true;
         return "";
     }
@@ -2225,9 +2460,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     public boolean sampleHasBeenCollected(Bill rf) {
         boolean oneItemIsSampled = false;
         for (BillItem bi : rf.getBillItems()) {
-            double refVal = bi.getNetValue();
-            refVal = Math.abs(refVal);
-            if (refVal > 0.0) {
+            if (isItemBeingRefunded(bi)) {
                 boolean sampled = patientInvestigationController.sampledForBillItem(bi.getReferanceBillItem());
                 if (sampled) {
                     oneItemIsSampled = true;
@@ -2237,13 +2470,31 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return oneItemIsSampled;
     }
 
+    // Refund values are entered per fee. The item net value is totalled later,
+    // so the refund checks read the fee values and do not depend on the totals step.
+    private boolean isFeeBeingRefunded(BillFee bf) {
+        return bf != null && Math.abs(bf.getFeeValue()) > 0.0;
+    }
+
+    private boolean isItemBeingRefunded(BillItem bi) {
+        if (Math.abs(bi.getNetValue()) > 0.0) {
+            return true;
+        }
+        if (bi.getBillFees() != null) {
+            for (BillFee bf : bi.getBillFees()) {
+                if (isFeeBeingRefunded(bf)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public boolean billFeeIsAlreadyRefunded(Bill rf) {
         boolean oneItemIsAlreadyRefunded = false;
         for (BillItem bi : rf.getBillItems()) {
             for (BillFee bf : bi.getBillFees()) {
-                double refVal = bi.getNetValue();
-                refVal = Math.abs(refVal);
-                if (refVal > 0.0) {
+                if (isFeeBeingRefunded(bf)) {
                     boolean refunded = billController.hasRefunded(bf.getReferenceBillFee());
                     if (refunded) {
                         oneItemIsAlreadyRefunded = true;
@@ -2258,9 +2509,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         boolean oneItemIsAlreadyPaid = false;
         for (BillItem bi : rf.getBillItems()) {
             for (BillFee bf : bi.getBillFees()) {
-                double refVal = bi.getNetValue();
-                refVal = Math.abs(refVal);
-                if (refVal > 0.0) {
+                if (isFeeBeingRefunded(bf)) {
                     boolean refunded = billController.hasPaidToStaff(bf.getReferenceBillFee());
                     if (refunded) {
                         oneItemIsAlreadyPaid = true;
@@ -2832,13 +3081,29 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return error;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public void cancelOpdBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (getBill() == null) {
             JsfUtil.addErrorMessage("No Original Bill Selected To Cancel");
             return;
         }
         if (getBill().getId() == null) {
             JsfUtil.addErrorMessage("No Saved Original Bill");
+            return;
+        }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            return;
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             return;
         }
         if (getBill().getBackwardReferenceBill() == null) {
@@ -2893,26 +3158,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             }
         }
 
-        if (!configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling OPD Bills", false)) {
-            if (!checkCancelBill(getBill())) {
-                JsfUtil.addErrorMessage("This bill is processed in the laboratory.");
-                if (getWebUserController().hasPrivilege("BillCancel")) {
-                    JsfUtil.addErrorMessage("You have Special privilege to cancel This Bill");
-                } else {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    return;
-                }
-            } else {
-                if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    return;
-                }
-            }
-        } else {
-            if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
-                JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                return;
-            }
+        if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
+            JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
+            return;
         }
 
         // CRITICAL: Check if batch bill has been settled with credit company
@@ -2924,6 +3172,15 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 JsfUtil.addErrorMessage("Cannot cancel: Batch bill has been settled by credit company. Please process manual adjustment.");
                 return;
             }
+        }
+
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(getBill(), getPaymentMethod(), getPaymentMethodData());
+        }
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return;
         }
 
         CancelledBill cancellationBill = createOpdCancelBill(bill);
@@ -2974,7 +3231,20 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         // double-deduct from the drawer balance. See issue #19796.
         JsfUtil.addSuccessMessage("Cancelled");
 
-        if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit) {
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on cancel. Bill " + (getBill() == null ? null : getBill().getId()), e);
+            JsfUtil.addErrorMessage("The bill is cancelled, but the loyalty points were not updated. Please inform the administrator.");
+        }
+
+        if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit
+                || cancellationBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)
             //TODO: Manage Credit Balances for Company, Staff
             if (cancellationBill.getToStaff() != null) {
                 staffBean.updateStaffCredit(cancellationBill.getToStaff(), 0 - (getBill().getNetTotal() + getBill().getVat()));
@@ -3023,6 +3293,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     PatientReportController patientReportController;
 
     public void cancelCollectingCentreBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (!ccBillCancellingStarted.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Cancellation already Started");
             return;
@@ -3037,6 +3310,12 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             ccBillCancellingStarted.set(false);
             return;
         }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
+            ccBillCancellingStarted.set(false);
+            return;
+        }
 
         List<PatientInvestigation> investigations = billService.fetchPatientInvestigations(getBill(), PatientInvestigationStatus.SAMPLE_SENT_TO_OUTLAB);
 
@@ -3046,6 +3325,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             return;
         }
 
+        // Legacy report and sample-status checks (skipped for BillCancel holders). The lab sample
+        // lock above already blocks every user once the laboratory has accepted a sample.
         if (!getWebUserController().hasPrivilege("BillCancel")) {
 
             // check have PatientReport
@@ -3107,31 +3388,14 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             }
         }
 
-        if (!configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling CC Bills", false)) {
-            if (!checkCancelBill(getBill())) {
-                JsfUtil.addErrorMessage("This bill is processed in the laboratory.");
-                if (getWebUserController().hasPrivilege("BillCancel")) {
-                    JsfUtil.addErrorMessage("You have Special privilege to cancel This Bill");
-                } else {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    ccBillCancellingStarted.set(false);
-                    return;
-                }
-            } else {
-                if (!getWebUserController().hasPrivilege("OpdCancel")) {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    ccBillCancellingStarted.set(false);
-                    return;
-                }
-            }
-        } else {
+        if (sessionController.getInstitution().getInstitutionType() != InstitutionType.CollectingCentre && getBill().getInstitution().getInstitutionType() != InstitutionType.CollectingCentre) {
             if (!getWebUserController().hasPrivilege("OpdCancel")) {
                 JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
                 ccBillCancellingStarted.set(false);
                 return;
             }
         }
-        
+
         CancelledBill cancellationBill = createCollectingCenterCancelBill(bill);
         billController.save(cancellationBill);
 //        Payment p = getOpdPreSettleController().createPaymentForCancellationsforOPDBill(cancellationBill, paymentMethod);
@@ -3154,7 +3418,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 
         billController.save(getBill());
         JsfUtil.addSuccessMessage("Cancelled");
-        
+
 //        Institution collectingCentre,
 //            double hospitalFee,
 //            double collectingCentreFee,
@@ -3162,7 +3426,6 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 //            double transactionValue,
 //            HistoryType historyType,
 //            Bill bill
-
         collectingCentreApplicationController.updateCcBalance(
                 getBill().getCollectingCentre(),
                 bill.getTotalHospitalFee(),
@@ -3180,7 +3443,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 requestController.complteRequest(billRequest);
             }
         }
-        
+
         bill = billFacade.find(bill.getId());
         printPreview = true;
         comment = null;
@@ -3196,6 +3459,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public void cancelCashInBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             CancelledBill cb = createCahsInOutCancelBill(bill, BillNumberSuffix.CSINCAN);
@@ -3237,6 +3503,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public void cancelCashOutBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             CancelledBill cb = createCahsInOutCancelBill(bill, BillNumberSuffix.CSOUTCAN);
@@ -3309,6 +3578,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public void cancelProfessionalPaymentBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (bill == null || bill.getId() == null && bill.getId() == 0) {
             JsfUtil.addErrorMessage("No Professional Payment Bill to cancel");
             return;
@@ -3354,6 +3626,18 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             return;
         }
         for (Bill b : billsApproving) {
+
+            String openClaimMessage = creditCompanyClaimService.openClaimRefusal(b.getBilledBill());
+            if (openClaimMessage != null) {
+                JsfUtil.addErrorMessage(openClaimMessage);
+                continue;
+            }
+
+            String labLockMessage = labSampleLockService.checkCancelBlocked(b.getBilledBill());
+            if (labLockMessage != null) {
+                JsfUtil.addErrorMessage(labLockMessage);
+                continue;
+            }
 
             b.setApproveUser(getSessionController().getCurrent());
             b.setApproveAt(Calendar.getInstance().getTime());
@@ -3619,6 +3903,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             newCancellingBillFee.setSettleValue(0 - originalProfessionalPaymentFeeForBillItem.getSettleValue());
             newCancellingBillFee.setFeeVat(0 - originalProfessionalPaymentFeeForBillItem.getFeeVat());
             newCancellingBillFee.setFeeVatPlusValue(0 - originalProfessionalPaymentFeeForBillItem.getFeeVatPlusValue());
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#25731).
+            newCancellingBillFee.setCollectedByDoctorAtBilling(originalProfessionalPaymentFeeForBillItem.isCollectedByDoctorAtBilling());
 
             newCancellingBillFee.setCreatedAt(new Date());
             newCancellingBillFee.setCreater(getSessionController().getLoggedUser());
@@ -3722,7 +4008,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 } else {
                     sql = "select b from BilledBill b where b.retired=false and"
                             + " b.id in(Select bt.bill.id From BillItem bt Where bt.referenceBill.billType!=:btp and bt.referenceBill.billType!=:btp2) "
-                            + "and b.billType=:type and b.createdAt between :fromDate and :toDate and ((b.staff.person.name) like '%" + txtSearch.toUpperCase() + "%'  or (b.staff.person.phone) like '%" + txtSearch.toUpperCase() + "%'  or (b.insId) like '%" + txtSearch.toUpperCase() + "%') order by b.id desc  ";
+                            + "and b.billType=:type and b.createdAt between :fromDate and :toDate and ((b.staff.person.name) like :txt  or (b.staff.person.phone) like :txt  or (b.insId) like :txt) order by b.id desc  ";
                 }
 
                 temMap.put("toDate", getToDate());
@@ -3730,6 +4016,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 temMap.put("type", BillType.PaymentBill);
                 temMap.put("btp", BillType.ChannelPaid);
                 temMap.put("btp2", BillType.ChannelCredit);
+                if (!(txtSearch == null || txtSearch.trim().equals(""))) {
+                    temMap.put("txt", "%" + txtSearch.toUpperCase() + "%");
+                }
                 bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 100);
 
                 if (bills == null) {
@@ -3822,7 +4111,14 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         this.selectedBillId = selectedBillId;
     }
 
+    public boolean isBillACancellationBill() {
+        return com.divudi.core.util.CancellationBillCheck.isCancellationBill(getBill());
+    }
+
     public String navigateToCancelOpdBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -3910,7 +4206,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                     getPaymentMethodData().getSlip().setTotalValue(Math.abs(bill.getNetTotal()));
                     break;
                 case ewallet:
-                    getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                    getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                     getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -3997,7 +4293,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                         cd.getPaymentMethodData().getSlip().setTotalValue(refundAmount);
                         break;
                     case ewallet:
-                        cd.getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                        cd.getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                         cd.getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -4205,6 +4501,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToCancelIncomeBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -4237,6 +4536,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public void cancelIncomeBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No Bill Selected to Canel");
             return;
@@ -4325,6 +4627,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToCancelExpenseBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -4357,6 +4662,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public void cancelExpenseBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return;
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No Bill Selected to Canel");
             return;
@@ -4462,7 +4770,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             return "";
         }
         billReturnController.setNewlyReturnedBill(viewingBill);
-        
+
         return "/opd/bill_return_print?faces-redirect=true";
     }
 
@@ -4499,6 +4807,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToCancelOpdProfessionalPaymentBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -4548,6 +4859,20 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         cashRecieveBillController.setPrintPreview(true);
         cashRecieveBillController.setCurrent(getBill());
         return "/credit/credit_compnay_bill_opd?faces-redirect=true";
+    }
+
+    public String navigateToViewOpdCreditSettleByPatient() {
+        if (bill == null) {
+            JsfUtil.addErrorMessage("Nothing to view");
+            return null;
+        }
+        if (!(bill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("This bill cannot be viewed here");
+            return null;
+        }
+        billController.setOpdBill((BilledBill) bill);
+        billController.setPrintPreview(true);
+        return "/bill_payment_opd?faces-redirect=true";
     }
 
     public String navigateToViewInpatientCreditBatchBillSettle() {
@@ -5053,6 +5378,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:
@@ -5067,7 +5394,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             case PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_OPD_SERVICES_RETURN:
                 return navigateToViewOpdProfessionalPaymentCancelledBill();
             case CHANNEL_BOOKING_WITH_PAYMENT:
-                return "";
+                break;
             case CC_BILL:
                 return navigateToViewCcBill(bill);
 
@@ -5102,7 +5429,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewCcPaymentReceivedBill(bill);
 
             case CHANNEL_REFUND:
-                return "";
+                break;
 
             case PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_SESSION:
                 return navigateToViewChannelingProfessionalPaymentBill();
@@ -5161,11 +5488,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return pharmacyBillSearch.navigateToViewPharmacyBill();
 
             case PHARMACY_ORDER:
-            case PHARMACY_ORDER_APPROVAL:
-                return purchaseOrderNativeSqlController.viewByBillId(bill.getId());
-
             case PHARMACY_ORDER_PRE:
             case PHARMACY_ORDER_CANCELLED:
+            case PHARMACY_ORDER_APPROVAL:
             case PHARMACY_ORDER_APPROVAL_CANCELLED:
                 pharmacyBillSearch.setBill(bill);
                 return pharmacyBillSearch.navigatePharmacyReprintPo();
@@ -5332,6 +5657,14 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 inwardSearch.setBill(bill);
                 return "/inward/inward_reprint_bill_payment?faces-redirect=true";
 
+            case IOU_SETTLE:
+                // A Return on an IOU writes a RefundBill of this type: it is not a settlement
+                if (bill instanceof RefundBill) {
+                    JsfUtil.addErrorMessage("This is an IOU return, which has no view page");
+                    return "";
+                }
+                return "/cashier/iou_settle_bill_reprint?faces-redirect=true";
+
             case INWARD_APPOINTMENT_BILL:
             case INWARD_APPOINTMENT_CANCEL_BILL:
             case INWARD_APPOINTMENT_BILL_REFUND:
@@ -5345,8 +5678,30 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 inwardSearch.setAppointmentReceiptBillId(bill.getId());
                 return "/inward/inward_view_appointment_bill_receipt?faces-redirect=true";
 
+            case INWARD_PROFESSIONAL_FEE_BILL:
+                // Same page the inward professional fee search opens; it reads inwardSearch.bill.
+                inwardSearch.setBill(bill);
+                return "/inward/inward_reprint_bill_professional?faces-redirect=true";
+
+            case INWARD_SERVICE_BILL:
+                // Same page the inward service search opens; it reads inwardSearch.bill.
+                inwardSearch.setBill(bill);
+                return navigateToInwardSearchService();
+
+            case INWARD_SERVICE_BATCH_BILL:
+                return navigateToViewInwardServiceBatchBill(bill);
+
+            case INWARD_FINAL_BILL:
+                // Same preparation as inward_search_final.xhtml: set the bill, the admission
+                // context and the frozen PDF snapshot, then open the final bill reprint page.
+                inwardSearch.prepareFinalBillReprintFromSearch(bill);
+                return inwardSearch.navigateToReprintFinalBill(bill);
+
+            default:
+                break;
         }
 
+        JsfUtil.addErrorMessage("There is no view page for bill type " + billTypeAtomic.getLabel());
         return "";
     }
 
@@ -5386,6 +5741,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:
@@ -5710,6 +6067,10 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToPharmacyBhtIssueCancellationBillView() {
+        if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return null;
+        }
         prepareToPharmacyCancellationBill();
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
@@ -6315,6 +6676,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     RequestService requestService;
 
     public String navigateToCancelCollectingCentreBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -6389,6 +6753,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         refundingBill.setBillClassType(BillClassType.RefundBill);
         refundingBill.setBillDate(new Date());
         refundingBill.setBillTime(new Date());
+        refundingBill.setToDepartment(bill.getToDepartment());
+        refundingBill.setToInstitution(bill.getToInstitution());
         refundingBill.setBilledBill(bill);
         refundingBill.setReferenceBill(bill);
         refundingBill.setForwardReferenceBill(bill);
@@ -7535,17 +7901,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public PaymentMethodData getPaymentMethodData() {
-        // If we're viewing a bill that was paid with multiple payment methods,
-        // and we have stored original payment data, use that for the "Original Payment Details" section
-        if (this.bill != null
-                && this.bill.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods
-                && originalPaymentMethodData != null
-                && originalPaymentMethodData.getPaymentMethodMultiple() != null
-                && !originalPaymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().isEmpty()) {
-            return originalPaymentMethodData;
-        }
-
-        // Otherwise return the normal payment method data for editing
+        // Always the new bill's own payment data: the cancel/refund save code
+        // uses this object, so the page must edit it. The original bill's
+        // payments are read from getOriginalPaymentMethodData() instead.
         if (paymentMethodData == null) {
             paymentMethodData = new PaymentMethodData();
         }
@@ -7621,7 +7979,10 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 }
 
                 com.divudi.core.data.dataStructure.ComponentDetail pm
-                        = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+                        = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+                if (pm == null) {
+                    return;
+                }
 
                 if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
@@ -8172,10 +8533,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         // Update refundAmount - add the return amount
         batchBill.setRefundAmount(batchBill.getRefundAmount() + refundAmount);
 
-        // Update paidAmount - deduct the return amount (only if payment exists)
-        if (batchBill.getPaidAmount() > 0) {
-            batchBill.setPaidAmount(Math.max(0d, batchBill.getPaidAmount() - refundAmount));
-        }
+        // paidAmount is left unchanged: it records settlements only. Due = netTotal - refundAmount - paidAmount,
+        // the same definition the OPD Due Search uses, so the balance below agrees with it (#16982).
 
         // Update balance (due amount) - deduct the return amount (only if balance > 0)
         if (batchBill.getBalance() > 0) {

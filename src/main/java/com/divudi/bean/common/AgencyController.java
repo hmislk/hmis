@@ -133,8 +133,7 @@ public class AgencyController implements Serializable {
             agentHistory.setTransactionValue(b1);
             agentHistory.setHistoryType(HistoryType.ChannelBalanceReset);
             agentHistoryFacade.create(agentHistory);
-            i.setBallance(b1);
-            ejbFacade.edit(i);
+            ejbFacade.updateBalance(i, b1);
         }
 
         for (Institution i : b2s) {
@@ -147,8 +146,7 @@ public class AgencyController implements Serializable {
             agentHistory.setTransactionValue(b2);
             agentHistory.setHistoryType(HistoryType.ChannelBalanceReset);
             agentHistoryFacade.create(agentHistory);
-            i.setBallance(b2);
-            ejbFacade.edit(i);
+            ejbFacade.updateBalance(i, b2);
         }
 
 
@@ -162,11 +160,12 @@ public class AgencyController implements Serializable {
         } else {
             Map m = new HashMap();
             m.put("it", InstitutionType.Agency);
+            m.put("qry", "%" + query.toUpperCase() + "%");
             sql = "select p from Institution p where"
                     + "  p.retired=false and "
                     + " p.institutionType=:it "
-                    + " and (((p.name) like '%" + query.toUpperCase() + "%') "
-                    + " or ((p.institutionCode) like '%" + query.toUpperCase() + "%') ) "
+                    + " and (((p.name) like :qry) "
+                    + " or ((p.institutionCode) like :qry) ) "
                     + " order by p.name";
             //////// // System.out.println(sql);
             suggestions = getFacade().findByJpql(sql, m, 20);
@@ -175,7 +174,9 @@ public class AgencyController implements Serializable {
     }
 
     public List<Institution> getSelectedItems() {
-        selectedItems = getFacade().findByJpql("select c from Institution c where c.retired=false and i.institutionType = com.divudi.core.data.InstitutionType.Agency and (c.name) like '%" + getSelectText().toUpperCase() + "%' order by c.name");
+        Map<String, Object> m = new HashMap<>();
+        m.put("sel", "%" + getSelectText().toUpperCase() + "%");
+        selectedItems = getFacade().findByJpql("select c from Institution c where c.retired=false and i.institutionType = com.divudi.core.data.InstitutionType.Agency and (c.name) like :sel order by c.name", m);
         return selectedItems;
     }
 

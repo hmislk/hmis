@@ -14,9 +14,9 @@
             <h:panelGroup >
                 <p:panel rendered="#{!agentAndCcPaymentController.printPreview}" >
                     <f:facet name="header" >
-                        <h:panelGrid columns="15"  >
-                            <h:outputLabel value="Agent Payment Bills" />
-                            <h:outputLabel value="&nbsp;&nbsp;&nbsp;&nbsp;" style="min-width: 50px;" />
+                        <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                        <h:outputLabel value="Agent Payment Bills" />
+                        <h:panelGrid columns="5"  >
                             <p:selectOneMenu   id="cmbPs" value="#{agentAndCcPaymentController.current.paymentMethod}">                                                                     
                                 <f:selectItems value="#{enumController.paymentMethodsWithoutCredit}"/>
                                 <p:ajax process="cmbPs" update="creditCard cheque slip" event="change" />
@@ -24,25 +24,32 @@
 
                             <p:inputText value="#{agentAndCcPaymentController.comment}" id="comment"/>
                             
-                            <h:panelGroup id="creditCard" style="display: #{agentAndCcPaymentController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                <pa:creditCard paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="creditCard">
+                                <h:panelGroup layout="block" rendered="#{agentAndCcPaymentController.current.paymentMethod eq 'Card'}">
+                                    <pa:creditCard paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
 
-                            <h:panelGroup id="cheque" style="display: #{agentAndCcPaymentController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                <pa:cheque paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="cheque">
+                                <h:panelGroup layout="block" rendered="#{agentAndCcPaymentController.current.paymentMethod eq 'Cheque'}">
+                                    <pa:cheque paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
 
-                            <h:panelGroup id="slip" style="display: #{agentAndCcPaymentController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                <pa:slip paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                            <h:panelGroup id="slip">
+                                <h:panelGroup layout="block" rendered="#{agentAndCcPaymentController.current.paymentMethod eq 'Slip'}">
+                                    <pa:slip paymentMethodData="#{agentAndCcPaymentController.paymentMethodData}"/>
+                                </h:panelGroup>
                             </h:panelGroup>
-
-                            <p:commandButton id="btnSettle" value="Settle" action="#{agentAndCcPaymentController.channellAgencyPaymentRecieveSettleBill}" ajax="false"  style="width: 150px; padding: 1px;border: 1px solid ; margin: auto;" >
-                            </p:commandButton> 
-                            <p:defaultCommand target="btnSettle"/>
-
-                            <p:commandButton value="New Bill" ajax="false" action="#{agentAndCcPaymentController.prepareNewBill()}"  >
-                            </p:commandButton>
                         </h:panelGrid>
+                        <div class="d-flex gap-2">
+                            <p:commandButton value="New Bill" ajax="false" action="#{agentAndCcPaymentController.prepareNewBill()}" icon="fa fa-plus" class="ui-button-warning">
+                            </p:commandButton>
+                            <p:commandButton id="btnSettle" value="Settle" action="#{agentAndCcPaymentController.channellAgencyPaymentRecieveSettleBill}" ajax="false" style="min-width:120px" icon="fa fa-check" class="ui-button-success">
+                            </p:commandButton>
+                            <p:defaultCommand target="btnSettle"/>
+                        </div>
+                        </div>
                     </f:facet>
 
                     <p:panelGrid columns="2" style="min-width: 100%;">

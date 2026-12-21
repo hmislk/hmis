@@ -484,6 +484,50 @@ public class AnthropicApiService implements Serializable {
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
+        JsonObject maintenanceWindowTool = Json.createObjectBuilder()
+                .add("name", "manage_maintenance_windows")
+                .add("description",
+                        "List, schedule, or cancel maintenance windows that show a banner to users. "
+                        + "GET lists active and upcoming windows. POST creates one (the API key owner must hold the "
+                        + "Manage Maintenance Windows privilege). DELETE cancels one by id. "
+                        + "Always confirm title, message, start and end times with the user before POST or DELETE.")
+                .add("input_schema", Json.createObjectBuilder()
+                        .add("type", "object")
+                        .add("properties", Json.createObjectBuilder()
+                                .add("method", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("enum", Json.createArrayBuilder().add("GET").add("POST").add("DELETE"))
+                                        .add("description", "GET=list, POST=create, DELETE=cancel"))
+                                .add("id", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Window id. Required for DELETE."))
+                                .add("title", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Short title (optional)."))
+                                .add("message", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Message shown in the banner. Required for POST."))
+                                .add("startAt", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Maintenance start, yyyy-MM-dd HH:mm:ss. Required for POST."))
+                                .add("endAt", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Maintenance end, yyyy-MM-dd HH:mm:ss. Required for POST."))
+                                .add("showFromAt", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Banner start, yyyy-MM-dd HH:mm:ss. Defaults to 24 hours before startAt."))
+                                .add("institutionIds", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Comma-separated institution ids. Empty means all."))
+                                .add("departmentIds", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Comma-separated department ids. Empty means all."))
+                                .add("reference", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Optional reference such as a PR number or note.")))
+                        .add("required", Json.createArrayBuilder().add("method")))
+                .build();
+
         JsonObject itemRequestTool = Json.createObjectBuilder()
                 .add("name", "manage_item_requests")
                 .add("description",
@@ -625,8 +669,14 @@ public class AnthropicApiService implements Serializable {
                                         .add("description", "Operation to perform."))
                                 .add("scope", Json.createObjectBuilder()
                                         .add("type", "string")
-                                        .add("enum", Json.createArrayBuilder().add("service").add("pharmacy"))
-                                        .add("description", "Required for POST. Optional filter for LIST."))
+                                        .add("enum", Json.createArrayBuilder().add("service").add("pharmacy").add("room"))
+                                        .add("description", "Required for POST. Optional filter for LIST. 'room' = room charge types (room, linen, maintenance, nursing, MO, administration, medical care) optionally per room category."))
+                                .add("inwardChargeTypes", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "scope=room only: comma-separated InwardChargeType names, e.g. RoomCharges,LinenCharges,MaintainCharges. Required for a room POST. For LIST, a single value filters by that charge type."))
+                                .add("roomCategoryIds", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "scope=room only: comma-separated room category ids (see /api/inward/room-categories). Omit for all rooms; a row for a room's own category wins over an all-rooms row. For LIST, a single id filters by that room category."))
                                 .add("id", Json.createObjectBuilder()
                                         .add("type", "string")
                                         .add("description", "Entry id. Required for GET, PUT, DELETE."))
@@ -636,6 +686,9 @@ public class AnthropicApiService implements Serializable {
                                 .add("categoryId", Json.createObjectBuilder()
                                         .add("type", "string")
                                         .add("description", "Category id (service/investigation or pharmaceutical). Optional for POST/PUT/LIST."))
+                                .add("categoryIds", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Comma-separated category ids for a bulk POST (one row per category; existing identical rows are skipped and reported). Use instead of categoryId, e.g. to apply one discount to every pharmaceutical category."))
                                 .add("admissionTypeId", Json.createObjectBuilder()
                                         .add("type", "string")
                                         .add("description", "AdmissionType id. Optional."))
@@ -1878,6 +1931,33 @@ public class AnthropicApiService implements Serializable {
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
+        JsonObject manageItemSuppliersTool = Json.createObjectBuilder()
+                .add("name", "manage_item_suppliers")
+                .add("description",
+                        "Search, get, link, bulk-link, or retire pharmacy item-supplier links (an AMP linked to a Dealer institution), "
+                        + "the same links as Pharmacy → Pharmaceutical Management → Institutions → Item Suppliers.\n\n"
+                        + "method: SEARCH | GET | POST | BULK | DELETE. "
+                        + "SEARCH filters by supplierId and/or itemId with limit/offset. POST links one item (supplierId, itemId, optional orderNo). "
+                        + "BULK links many items to one supplier (supplierId + itemIds as comma-separated IDs, max 500) and returns a per-row outcome. "
+                        + "DELETE retires a link by id. Find supplier IDs with the institutions API and AMP IDs with the pharmaceutical_items API (type amp). "
+                        + "Always confirm with the user before POST, BULK, or DELETE.")
+                .add("input_schema", Json.createObjectBuilder()
+                        .add("type", "object")
+                        .add("properties", Json.createObjectBuilder()
+                                .add("method", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("enum", Json.createArrayBuilder().add("SEARCH").add("GET").add("POST").add("BULK").add("DELETE")))
+                                .add("id", Json.createObjectBuilder().add("type", "string").add("description", "Link ID — required for GET and DELETE"))
+                                .add("supplierId", Json.createObjectBuilder().add("type", "string").add("description", "Dealer institution ID"))
+                                .add("itemId", Json.createObjectBuilder().add("type", "string").add("description", "AMP item ID"))
+                                .add("itemIds", Json.createObjectBuilder().add("type", "string").add("description", "Comma-separated AMP IDs — required for BULK"))
+                                .add("orderNo", Json.createObjectBuilder().add("type", "string"))
+                                .add("limit", Json.createObjectBuilder().add("type", "string"))
+                                .add("offset", Json.createObjectBuilder().add("type", "string"))
+                                .add("retireComments", Json.createObjectBuilder().add("type", "string")))
+                        .add("required", Json.createArrayBuilder().add("method")))
+                .build();
+
         JsonObject manageChannelBookingTool = Json.createObjectBuilder()
                 .add("name", "manage_channel_booking")
                 .add("description",
@@ -1920,9 +2000,9 @@ public class AnthropicApiService implements Serializable {
                         + "  Clinical: {dx} {past-dx} {allergies} {routine-medicines} {rx} {drx} {ix} {procedures}\n"
                         + "  Vitals: {bp} {pr} {rr} {sat} {height} {weight} {bmi} {pfr}\n"
                         + "  Vital series: {temp-series} {bp-series} {pr-series} {rr-series} {sat-series}\n"
-                        + "  Credit company: {credit_company} {credit_company_address} {policy_no} {reference_no} {credit_limit}\n"
+                        + "  Credit company: {credit_company} {credit_company_address} {credit_company_contact} {policy_no} {reference_no} {credit_limit} {company_amount}\n"
                         + "  Institution: {institution} {department} {doctor} {letter_date}\n"
-                        + "  Billing: {final_bill} (admission net total) {patient_name} {patient_age} {patient_sex} (aliases of name/age/sex)\n"
+                        + "  Billing: {final_bill} (admission net total) {final_bill_no} (final bill number) {patient_name} {patient_age} {patient_sex} (aliases of name/age/sex)\n"
                         + "If the admission has more than one credit company, the user selects which one to use on the "
                         + "inward_letters page before generating; the credit company placeholders resolve to the selected company.\n"
                         + "InpatientDiagnosisCard uses the same placeholders (credit company fields resolve to empty if not applicable).")
@@ -2214,6 +2294,35 @@ public class AnthropicApiService implements Serializable {
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
+        JsonObject manageLoyaltyRatesTool = Json.createObjectBuilder()
+                .add("name", "manage_loyalty_rates")
+                .add("description",
+                        "Read or set loyalty point earning rates. method: LIST | LIST_SCHEMES | SET.\n\n"
+                        + "LIST: active rates (percent of the bill value) for each membership scheme and bill type. "
+                        + "Optional filter: membershipSchemeId.\n"
+                        + "LIST_SCHEMES: membership scheme ids and names.\n"
+                        + "SET: set one rate; required: membershipSchemeId, billTypeAtomic (only OPD_BILL_WITH_PAYMENT), "
+                        + "ratePercent (0 to 100, at most 3 decimals; 0 removes the rate). "
+                        + "The user's API key must be of type Finance, and SET needs the privilege LoyaltyRatesManage. "
+                        + "Always confirm with the user before SET.")
+                .add("input_schema", Json.createObjectBuilder()
+                        .add("type", "object")
+                        .add("properties", Json.createObjectBuilder()
+                                .add("method", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("enum", Json.createArrayBuilder().add("LIST").add("LIST_SCHEMES").add("SET")))
+                                .add("membershipSchemeId", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Membership scheme id: required for SET, optional filter for LIST"))
+                                .add("billTypeAtomic", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Bill type (SET), e.g. OPD_BILL_WITH_PAYMENT"))
+                                .add("ratePercent", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Percent of the bill value earned as points (SET), e.g. '0.5'")))
+                        .add("required", Json.createArrayBuilder().add("method")))
+                .build();
+
         JsonObject managePaymentSchemesTool = Json.createObjectBuilder()
                 .add("name", "manage_payment_schemes")
                 .add("description",
@@ -2226,7 +2335,8 @@ public class AnthropicApiService implements Serializable {
                         + "Supply only the fields to change (name, printingName, validForInpatientBills, "
                         + "validForPharmacy, validForBilledBills, validForChanneling, staffMemberRequired, "
                         + "membershipRequired, staffRequired, staffOrFamilyRequired, memberRequired, "
-                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo). "
+                        + "memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired, orderNo, minimumBillValue). "
+                        + "minimumBillValue is the minimum bill gross total to qualify for the scheme discount (0 or empty = no minimum; below 0 is refused). "
                         + "Always confirm with the user before UPDATE.")
                 .add("input_schema", Json.createObjectBuilder()
                         .add("type", "object")
@@ -2287,7 +2397,73 @@ public class AnthropicApiService implements Serializable {
                                         .add("description", "true or false (UPDATE)"))
                                 .add("orderNo", Json.createObjectBuilder()
                                         .add("type", "string")
-                                        .add("description", "Integer sort order (UPDATE)")))
+                                        .add("description", "Integer sort order (UPDATE)"))
+                                .add("minimumBillValue", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Minimum bill gross total to qualify for the scheme discount; 0 = no minimum (UPDATE)")))
+                        .add("required", Json.createArrayBuilder().add("method")))
+                .build();
+
+        JsonObject manageInpatientPackagesTool = Json.createObjectBuilder()
+                .add("name", "manage_inpatient_packages")
+                .add("description",
+                        "Create, list, fetch, update, or retire Inpatient Package master data — fixed-price "
+                        + "package headers (per AdmissionType + RoomCategory) with their component items "
+                        + "(services, timed items, professional-fee roles, outside charges, pharmacy items). "
+                        + "Distinct from admission charges (manage_admission_charges), which are additive "
+                        + "routine charges rather than a bundled package price. "
+                        + "POST creates a full package with its items in one call. PUT always overwrites header "
+                        + "fields — including fields you omit, which reset to their default (0 / empty) since "
+                        + "PUT has no partial-header mode, so always send the complete header; items, if "
+                        + "provided, fully replaces the component set (items with an id update that component, "
+                        + "items without an id create a new one, and any existing component missing from the "
+                        + "array is soft-retired) — omit items entirely on PUT to leave existing components "
+                        + "untouched. totalPrice and fixedRoomCharge are always server-computed from "
+                        + "chargeTypeAmounts and each item's fixedPrice and cannot be set directly. RETIRE "
+                        + "cannot be undone through this API — there is no restore endpoint. Always confirm "
+                        + "with the user before POST, PUT, or RETIRE.")
+                .add("input_schema", Json.createObjectBuilder()
+                        .add("type", "object")
+                        .add("properties", Json.createObjectBuilder()
+                                .add("method", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("enum", Json.createArrayBuilder()
+                                                .add("LIST").add("GET").add("POST").add("PUT").add("RETIRE"))
+                                        .add("description", "Operation to perform."))
+                                .add("id", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Package id. Required for GET, PUT and RETIRE."))
+                                .add("name", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Package name. Required for POST and PUT."))
+                                .add("admissionTypeId", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "AdmissionType id. Required for POST and PUT; optional filter for LIST."))
+                                .add("roomCategoryId", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "RoomCategory id. Required for POST and PUT; optional filter for LIST."))
+                                .add("includedRoomDurationHours", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "Room duration included in the package price, in hours. Optional on POST (defaults to 0); on PUT, omitting it resets it to 0 since PUT fully overwrites the header."))
+                                .add("chargeTypeAmounts", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "POST/PUT — the charge-type price map as a JSON object string keyed by "
+                                                + "InwardChargeType name, e.g. {\"RoomCharges\":5000,\"NursingCharges\":1000}. "
+                                                + "The RoomCharges entry becomes fixedRoomCharge; all entries are summed into "
+                                                + "totalPrice along with the items' fixedPrice."))
+                                .add("items", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "POST/PUT — the complete component item list as a JSON array string, e.g. "
+                                                + "[{\"componentType\":\"SERVICE\",\"itemId\":123,\"qty\":1,\"fixedPrice\":2000},"
+                                                + "{\"id\":45,\"componentType\":\"PROFESSIONAL_FEE_ROLE\",\"roleLabel\":\"Visiting Consultant\",\"qty\":1,\"fixedPrice\":3000}]. "
+                                                + "componentType is SERVICE, TIMED_ITEM, PROFESSIONAL_FEE_ROLE, OUTSIDE_CHARGE or "
+                                                + "PHARMACY_ITEM. Every type but PROFESSIONAL_FEE_ROLE requires itemId; "
+                                                + "PROFESSIONAL_FEE_ROLE requires specialityId or roleLabel. Include an id to "
+                                                + "update an existing component, omit it to add one. On PUT, omit this whole "
+                                                + "parameter to leave existing components untouched; pass [] to retire all of them."))
+                                .add("retireComments", Json.createObjectBuilder()
+                                        .add("type", "string")
+                                        .add("description", "RETIRE only — reason for retiring the package. Optional.")))
                         .add("required", Json.createArrayBuilder().add("method")))
                 .build();
 
@@ -2299,6 +2475,7 @@ public class AnthropicApiService implements Serializable {
                 .add(admissionNumberTool)
                 .add(admissionSearchTool)
                 .add(clinicalMetadataTool)
+                .add(maintenanceWindowTool)
                 .add(itemRequestTool)
                 .add(collectingCentreFeesTool)
                 .add(inwardDiscountMatrixTool)
@@ -2326,12 +2503,15 @@ public class AnthropicApiService implements Serializable {
                 .add(listUserRolesTool)
                 .add(setUserLoginPageTool)
                 .add(managePharmacyItemsTool)
+                .add(manageItemSuppliersTool)
                 .add(managePharmacyDiscountsTool)
                 .add(managePaymentSchemesTool)
+                .add(manageLoyaltyRatesTool)
                 .add(manageChannelBookingTool)
                 .add(manageInpatientTemplates)
                 .add(manageTimedItemsTool)
                 .add(manageAdmissionChargesTool)
+                .add(manageInpatientPackagesTool)
                 .add(lookupFinanceBillTool)
                 .build();
     }
@@ -2401,6 +2581,58 @@ public class AnthropicApiService implements Serializable {
                     return callClinicalMetadataApi(method, type, id, name, code, desc, query, page, size,
                             hmisBaseUrl, hmisApiKey);
                 }
+                case "manage_maintenance_windows": {
+                    String method = toolInput.getString("method", "GET");
+                    String id = toolInput.containsKey("id") ? toolInput.getString("id", "") : "";
+                    javax.json.JsonObjectBuilder body = Json.createObjectBuilder();
+                    for (String key : new String[]{"title", "message", "startAt", "endAt", "showFromAt", "reference"}) {
+                        if (toolInput.containsKey(key) && !toolInput.getString(key, "").isEmpty()) {
+                            body.add(key, toolInput.getString(key, ""));
+                        }
+                    }
+                    for (String key : new String[]{"institutionIds", "departmentIds"}) {
+                        if (!toolInput.containsKey(key) || toolInput.isNull(key)) {
+                            continue;
+                        }
+                        // Strict parse: a value that is not understood must never be dropped,
+                        // because an empty audience means every user.
+                        javax.json.JsonValue raw = toolInput.get(key);
+                        java.util.List<String> parts = new java.util.ArrayList<>();
+                        if (raw.getValueType() == javax.json.JsonValue.ValueType.STRING) {
+                            String s = ((javax.json.JsonString) raw).getString().trim();
+                            if (!s.isEmpty()) {
+                                parts.addAll(java.util.Arrays.asList(s.split(",", -1)));
+                            }
+                        } else if (raw.getValueType() == javax.json.JsonValue.ValueType.NUMBER) {
+                            parts.add(raw.toString());
+                        } else if (raw.getValueType() == javax.json.JsonValue.ValueType.ARRAY) {
+                            for (javax.json.JsonValue v : (javax.json.JsonArray) raw) {
+                                if (v.getValueType() == javax.json.JsonValue.ValueType.STRING) {
+                                    parts.add(((javax.json.JsonString) v).getString());
+                                } else if (v.getValueType() == javax.json.JsonValue.ValueType.NUMBER) {
+                                    parts.add(v.toString());
+                                } else {
+                                    return "Error: " + key + " must be numeric ids.";
+                                }
+                            }
+                        } else {
+                            return "Error: " + key + " must be comma-separated numeric ids.";
+                        }
+                        if (parts.isEmpty()) {
+                            continue;
+                        }
+                        javax.json.JsonArrayBuilder ids = Json.createArrayBuilder();
+                        for (String part : parts) {
+                            try {
+                                ids.add(Long.parseLong(part.trim()));
+                            } catch (NumberFormatException nfe) {
+                                return "Error: " + key + " must be comma-separated numeric ids.";
+                            }
+                        }
+                        body.add(key, ids);
+                    }
+                    return callMaintenanceWindowApi(method, id, body.build().toString(), hmisBaseUrl, hmisApiKey);
+                }
                 case "manage_item_requests": {
                     String method             = toolInput.getString("method", "GET");
                     String id                 = toolInput.containsKey("id") ? toolInput.getString("id", "") : "";
@@ -2441,6 +2673,9 @@ public class AnthropicApiService implements Serializable {
                     String id                = toolInput.containsKey("id")               ? toolInput.getString("id", "")               : "";
                     String departmentId      = toolInput.containsKey("departmentId")     ? toolInput.getString("departmentId", "")     : "";
                     String categoryId        = toolInput.containsKey("categoryId")       ? toolInput.getString("categoryId", "")       : "";
+                    String categoryIds       = toolInput.containsKey("categoryIds")      ? toolInput.getString("categoryIds", "")      : "";
+                    String inwardChargeTypes = toolInput.containsKey("inwardChargeTypes") ? toolInput.getString("inwardChargeTypes", "") : "";
+                    String roomCategoryIds   = toolInput.containsKey("roomCategoryIds")  ? toolInput.getString("roomCategoryIds", "")  : "";
                     String admissionTypeId   = toolInput.containsKey("admissionTypeId")  ? toolInput.getString("admissionTypeId", "")  : "";
                     String paymentSchemeId   = toolInput.containsKey("paymentSchemeId")  ? toolInput.getString("paymentSchemeId", "")  : "";
                     String paymentMethodStr  = toolInput.containsKey("paymentMethod")    ? toolInput.getString("paymentMethod", "")    : "";
@@ -2449,8 +2684,8 @@ public class AnthropicApiService implements Serializable {
                     String query             = toolInput.containsKey("query")            ? toolInput.getString("query", "")            : "";
                     String limit             = toolInput.containsKey("limit")            ? toolInput.getString("limit", "")            : "";
                     String retireComments    = toolInput.containsKey("retireComments")   ? toolInput.getString("retireComments", "")   : "";
-                    return callInwardDiscountMatrixApi(method, scope, id, departmentId, categoryId,
-                            admissionTypeId, paymentSchemeId, paymentMethodStr, discountPercent,
+                    return callInwardDiscountMatrixApi(method, scope, id, departmentId, categoryId, categoryIds,
+                            inwardChargeTypes, roomCategoryIds, admissionTypeId, paymentSchemeId, paymentMethodStr, discountPercent,
                             creditCompanyId, query, limit, retireComments, hmisBaseUrl, hmisApiKey);
                 }
                 case "manage_inward_price_adjustment": {
@@ -2748,11 +2983,17 @@ public class AnthropicApiService implements Serializable {
                 case "manage_pharmacy_items": {
                     return callPharmacyItemsApi(toolInput, hmisBaseUrl, hmisApiKey);
                 }
+                case "manage_item_suppliers": {
+                    return callItemSuppliersApi(toolInput, hmisBaseUrl, hmisApiKey);
+                }
                 case "manage_pharmacy_discounts": {
                     return callPharmacyDiscountsApi(toolInput, hmisBaseUrl, hmisApiKey);
                 }
                 case "manage_payment_schemes": {
                     return callPaymentSchemeApi(toolInput, hmisBaseUrl, hmisApiKey);
+                }
+                case "manage_loyalty_rates": {
+                    return callLoyaltyRatesApi(toolInput, hmisBaseUrl, hmisApiKey);
                 }
                 case "manage_channel_booking": {
                     return callChannelBookingApi(toolInput, hmisBaseUrl, hmisApiKey);
@@ -2823,6 +3064,20 @@ public class AnthropicApiService implements Serializable {
                     return manageAdmissionCharges(action, id, itemId, admissionTypeId, paymentMethod, price, qty,
                             orderNo, clearAdmissionType, clearPaymentMethod, includeRetired, retireComments,
                             size, offset, hmisApiKey);
+                }
+                case "manage_inpatient_packages": {
+                    String method              = toolInput.getString("method", "LIST");
+                    String id                  = toolInput.containsKey("id") ? toolInput.getString("id", "") : "";
+                    String name                = toolInput.containsKey("name") ? toolInput.getString("name", "") : "";
+                    String admissionTypeId     = toolInput.containsKey("admissionTypeId") ? toolInput.getString("admissionTypeId", "") : "";
+                    String roomCategoryId      = toolInput.containsKey("roomCategoryId") ? toolInput.getString("roomCategoryId", "") : "";
+                    String includedRoomDurationHours = toolInput.containsKey("includedRoomDurationHours") ? toolInput.getString("includedRoomDurationHours", "") : "";
+                    String chargeTypeAmountsJson = toolInput.containsKey("chargeTypeAmounts") ? toolInput.getString("chargeTypeAmounts", "") : "";
+                    String itemsJson           = toolInput.containsKey("items") ? toolInput.getString("items", "") : null;
+                    String retireComments      = toolInput.containsKey("retireComments") ? toolInput.getString("retireComments", "") : "";
+                    return callInpatientPackagesApi(method, id, name, admissionTypeId, roomCategoryId,
+                            includedRoomDurationHours, chargeTypeAmountsJson, itemsJson, retireComments,
+                            hmisBaseUrl, hmisApiKey);
                 }
                 default:
                     return "Unknown tool: " + toolName;
@@ -2972,7 +3227,7 @@ public class AnthropicApiService implements Serializable {
             sb.append(":\n\n");
 
             for (ConfigOption opt : options.subList(0, displayed)) {
-                String value = maskSensitiveValue(opt.getOptionKey(), opt.getOptionValue());
+                String value = com.divudi.bean.common.ConfigOptionController.maskForApi(opt);
                 if (value != null && value.length() > maxValueChars) {
                     value = value.substring(0, maxValueChars) + "... (truncated)";
                 }
@@ -3039,7 +3294,7 @@ public class AnthropicApiService implements Serializable {
             if (option == null) {
                 return "Config option not found: " + key;
             }
-            String value = maskSensitiveValue(option.getOptionKey(), option.getOptionValue());
+            String value = com.divudi.bean.common.ConfigOptionController.maskForApi(option);
             if (value != null && value.length() > 500) {
                 value = value.substring(0, 500) + "... (truncated)";
             }
@@ -3124,10 +3379,7 @@ public class AnthropicApiService implements Serializable {
         if (key == null || value == null || value.isEmpty()) {
             return value;
         }
-        String lk = key.toLowerCase();
-        if (lk.contains("password") || lk.contains("secret")
-                || lk.contains("api key") || lk.contains("token")
-                || lk.contains("apikey") || lk.contains("private")) {
+        if (com.divudi.bean.common.ConfigOptionController.isSecretKey(key)) {
             return "***masked***";
         }
         return value;
@@ -3342,6 +3594,49 @@ public class AnthropicApiService implements Serializable {
             return "Clinical metadata API call interrupted.";
         } catch (Exception e) {
             return "Clinical metadata API error: " + e.getMessage();
+        }
+    }
+
+    private String callMaintenanceWindowApi(String method, String id, String requestBody,
+            String hmisBaseUrl, String hmisApiKey) {
+        if (hmisBaseUrl == null || hmisBaseUrl.trim().isEmpty()) {
+            return "Error: HMIS base URL is not configured. Cannot call maintenance windows API.";
+        }
+        if (hmisApiKey == null || hmisApiKey.trim().isEmpty()) {
+            return "Error: No active HMIS API key found for the current user.";
+        }
+        try {
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(10))
+                    .build();
+            String base = hmisBaseUrl.trim().replaceAll("/+$", "") + "/api/maintenance_windows";
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Finance", hmisApiKey)
+                    .header("Content-Type", "application/json");
+            switch (method.toUpperCase()) {
+                case "GET":
+                    reqBuilder.uri(URI.create(base)).GET();
+                    break;
+                case "POST":
+                    reqBuilder.uri(URI.create(base)).POST(HttpRequest.BodyPublishers.ofString(requestBody));
+                    break;
+                case "DELETE":
+                    if (id == null || id.trim().isEmpty()) {
+                        return "Error: id is required for DELETE.";
+                    }
+                    reqBuilder.uri(URI.create(base + "/" + URLEncoder.encode(id.trim(), StandardCharsets.UTF_8))).DELETE();
+                    break;
+                default:
+                    return "Error: Unknown method: " + method;
+            }
+            HttpResponse<String> response = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+            return "HTTP " + response.statusCode() + "\n" + response.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Maintenance windows API call interrupted.";
+        } catch (Exception e) {
+            return "Maintenance windows API error: " + e.getMessage();
         }
     }
 
@@ -3708,8 +4003,8 @@ public class AnthropicApiService implements Serializable {
     }
 
     private String callInwardDiscountMatrixApi(
-            String method, String scope, String id, String departmentId, String categoryId,
-            String admissionTypeId, String paymentSchemeId, String paymentMethod,
+            String method, String scope, String id, String departmentId, String categoryId, String categoryIds,
+            String inwardChargeTypes, String roomCategoryIds, String admissionTypeId, String paymentSchemeId, String paymentMethod,
             String discountPercent, String creditCompanyId, String query, String limit,
             String retireComments, String hmisBaseUrl, String hmisApiKey) {
 
@@ -3746,6 +4041,17 @@ public class AnthropicApiService implements Serializable {
                     }
                     if (categoryId != null && !categoryId.isEmpty()) {
                         urlBuilder.append(first ? "?" : "&").append("categoryId=").append(categoryId);
+                        first = false;
+                    }
+                    // scope=room filters: GET takes one value each, so a single
+                    // charge type / room category is sent as a filter.
+                    if (inwardChargeTypes != null && !inwardChargeTypes.trim().isEmpty() && !inwardChargeTypes.contains(",")) {
+                        urlBuilder.append(first ? "?" : "&").append("inwardChargeType=")
+                                .append(URLEncoder.encode(inwardChargeTypes.trim(), StandardCharsets.UTF_8));
+                        first = false;
+                    }
+                    if (roomCategoryIds != null && !roomCategoryIds.trim().isEmpty() && !roomCategoryIds.contains(",")) {
+                        urlBuilder.append(first ? "?" : "&").append("roomCategoryId=").append(roomCategoryIds.trim());
                         first = false;
                     }
                     if (admissionTypeId != null && !admissionTypeId.isEmpty()) {
@@ -3786,6 +4092,27 @@ public class AnthropicApiService implements Serializable {
                     if (scope != null && !scope.isEmpty()) bodyBuilder.add("scope", scope);
                     if (departmentId != null && !departmentId.trim().isEmpty()) bodyBuilder.add("departmentId", Long.parseLong(departmentId.trim()));
                     if (categoryId != null && !categoryId.trim().isEmpty()) bodyBuilder.add("categoryId", Long.parseLong(categoryId.trim()));
+                    if (categoryIds != null && !categoryIds.trim().isEmpty()) {
+                        javax.json.JsonArrayBuilder ids = Json.createArrayBuilder();
+                        for (String cid : categoryIds.split(",")) {
+                            if (!cid.trim().isEmpty()) ids.add(Long.parseLong(cid.trim()));
+                        }
+                        bodyBuilder.add("categoryIds", ids);
+                    }
+                    if (inwardChargeTypes != null && !inwardChargeTypes.trim().isEmpty()) {
+                        javax.json.JsonArrayBuilder t = Json.createArrayBuilder();
+                        for (String ct : inwardChargeTypes.split(",")) {
+                            if (!ct.trim().isEmpty()) t.add(ct.trim());
+                        }
+                        bodyBuilder.add("inwardChargeTypes", t);
+                    }
+                    if (roomCategoryIds != null && !roomCategoryIds.trim().isEmpty()) {
+                        javax.json.JsonArrayBuilder r = Json.createArrayBuilder();
+                        for (String rid : roomCategoryIds.split(",")) {
+                            if (!rid.trim().isEmpty()) r.add(Long.parseLong(rid.trim()));
+                        }
+                        bodyBuilder.add("roomCategoryIds", r);
+                    }
                     if (admissionTypeId != null && !admissionTypeId.trim().isEmpty()) bodyBuilder.add("admissionTypeId", Long.parseLong(admissionTypeId.trim()));
                     if (paymentSchemeId != null && !paymentSchemeId.trim().isEmpty()) bodyBuilder.add("paymentSchemeId", Long.parseLong(paymentSchemeId.trim()));
                     if (paymentMethod != null && !paymentMethod.isEmpty()) bodyBuilder.add("paymentMethod", paymentMethod);
@@ -5875,6 +6202,67 @@ public class AnthropicApiService implements Serializable {
         }
     }
 
+    private String callItemSuppliersApi(JsonObject input, String hmisBaseUrl, String hmisApiKey) {
+        if (hmisBaseUrl == null || hmisBaseUrl.trim().isEmpty()) {
+            return "Error: HMIS base URL is not configured.";
+        }
+        if (hmisApiKey == null || hmisApiKey.trim().isEmpty()) {
+            return "Error: HMIS API key is not configured.";
+        }
+        String method = input.getString("method", "SEARCH").toUpperCase();
+        String id = jsonString(input, "id");
+        try {
+            String base = hmisBaseUrl.replaceAll("/$", "") + "/api/pharmacy/item_suppliers";
+            String url = base;
+            String httpMethod = "GET";
+            String body = null;
+            switch (method) {
+                case "SEARCH": {
+                    StringBuilder q = new StringBuilder();
+                    for (String key : new String[]{"supplierId", "itemId", "limit", "offset"}) {
+                        String value = jsonString(input, key);
+                        if (!value.isEmpty()) {
+                            q.append(q.length() == 0 ? "?" : "&").append(queryParam(key, value));
+                        }
+                    }
+                    url = base + q;
+                    break;
+                }
+                case "GET":
+                    url = base + "/" + requireText(id, "id");
+                    break;
+                case "POST": {
+                    httpMethod = "POST";
+                    javax.json.JsonObjectBuilder b = Json.createObjectBuilder()
+                            .add("supplierId", parseLongRequired(jsonString(input, "supplierId"), "supplierId"))
+                            .add("itemId", parseLongRequired(jsonString(input, "itemId"), "itemId"));
+                    addLong(b, "orderNo", jsonString(input, "orderNo"));
+                    body = b.build().toString();
+                    break;
+                }
+                case "BULK":
+                    httpMethod = "POST";
+                    url = base + "/bulk";
+                    body = Json.createObjectBuilder()
+                            .add("supplierId", parseLongRequired(jsonString(input, "supplierId"), "supplierId"))
+                            .add("itemIds", csvLongArray(jsonString(input, "itemIds")))
+                            .build().toString();
+                    break;
+                case "DELETE":
+                    httpMethod = "DELETE";
+                    url = base + "/" + requireText(id, "id");
+                    String retireComments = jsonString(input, "retireComments");
+                    if (!retireComments.isEmpty()) url += "?" + queryParam("retireComments", retireComments);
+                    break;
+                default:
+                    return "Unknown method: " + method;
+            }
+            return callHmisApi(url, httpMethod, body, hmisApiKey);
+        } catch (Exception e) {
+            return "Item suppliers API error: " + e.getMessage();
+        }
+    }
+
     private String callChannelBookingApi(JsonObject input, String hmisBaseUrl, String hmisApiKey) {
         if (hmisBaseUrl == null || hmisBaseUrl.trim().isEmpty()) {
             return "Error: HMIS base URL is not configured.";
@@ -6049,6 +6437,7 @@ public class AnthropicApiService implements Serializable {
                     addBoolean(b, "seniorCitizenRequired", jsonString(input, "seniorCitizenRequired"));
                     addBoolean(b, "pregnantMotherRequired", jsonString(input, "pregnantMotherRequired"));
                     addLong(b, "orderNo", jsonString(input, "orderNo"));
+                    addDouble(b, "minimumBillValue", minimumBillValueText(input));
                     body = b.build().toString();
                     break;
                 }
@@ -6059,6 +6448,63 @@ public class AnthropicApiService implements Serializable {
         } catch (Exception e) {
             return "Payment scheme API error: " + e.getMessage();
         }
+    }
+
+    private String callLoyaltyRatesApi(JsonObject input, String hmisBaseUrl, String hmisApiKey) {
+        if (hmisBaseUrl == null || hmisBaseUrl.trim().isEmpty()) {
+            return "Error: HMIS base URL is not configured.";
+        }
+        if (hmisApiKey == null || hmisApiKey.trim().isEmpty()) {
+            return "Error: HMIS API key is not configured.";
+        }
+        String method = input.getString("method", "LIST").toUpperCase(java.util.Locale.ROOT);
+        String base = hmisBaseUrl.replaceAll("/$", "") + "/api/loyalty-rates";
+        try {
+            switch (method) {
+                case "LIST":
+                    return callHmisApi(base + "?" + queryParam("membershipSchemeId", numberText(input, "membershipSchemeId")),
+                            "GET", null, hmisApiKey);
+                case "LIST_SCHEMES":
+                    return callHmisApi(base + "/membership-schemes", "GET", null, hmisApiKey);
+                case "SET": {
+                    javax.json.JsonObjectBuilder b = Json.createObjectBuilder();
+                    addLong(b, "membershipSchemeId", requireText(numberText(input, "membershipSchemeId"), "membershipSchemeId"));
+                    addString(b, "billTypeAtomic", requireText(jsonString(input, "billTypeAtomic"), "billTypeAtomic"));
+                    // A rate of 0 removes the rate, so a missing value must never become 0.
+                    b.add("ratePercent", exactRatePercent(input));
+                    return callHmisApi(base, "POST", b.build().toString(), hmisApiKey);
+                }
+                default:
+                    return "Unknown method: " + method + ". Use LIST, LIST_SCHEMES or SET.";
+            }
+        } catch (Exception e) {
+            return "Loyalty rates API error: " + e.getMessage();
+        }
+    }
+
+    /**
+     * The rate exactly as given. A conversion to double can turn a tiny value
+     * into 0, and 0 removes the rate.
+     */
+    static java.math.BigDecimal exactRatePercent(JsonObject input) {
+        String text = numberText(input, "ratePercent");
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("ratePercent is required");
+        }
+        try {
+            return new java.math.BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("ratePercent must be numeric");
+        }
+    }
+
+    /** The text of a field that may arrive as a string or a number; empty when absent. */
+    private static String numberText(JsonObject input, String key) {
+        javax.json.JsonValue raw = input.get(key);
+        if (raw instanceof javax.json.JsonString) {
+            return ((javax.json.JsonString) raw).getString().trim();
+        }
+        return raw instanceof javax.json.JsonNumber ? raw.toString() : "";
     }
 
     private String pharmacyItemBody(JsonObject input, boolean create) {
@@ -6107,6 +6553,22 @@ public class AnthropicApiService implements Serializable {
 
     private String jsonString(JsonObject input, String key) {
         return input.containsKey(key) && !input.isNull(key) ? input.getString(key, "").trim() : "";
+    }
+
+    // Absent field: null, so the field is not sent. Present but empty: "0", which means no minimum.
+    static String minimumBillValueText(JsonObject input) {
+        if (!input.containsKey("minimumBillValue") || input.isNull("minimumBillValue")) {
+            return null;
+        }
+        javax.json.JsonValue raw = input.get("minimumBillValue");
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.STRING) {
+            String value = ((javax.json.JsonString) raw).getString().trim();
+            return value.isEmpty() ? "0" : value;
+        }
+        if (raw.getValueType() == javax.json.JsonValue.ValueType.NUMBER) {
+            return raw.toString();
+        }
+        return null;
     }
 
     private String defaultString(String value, String defaultValue) {
@@ -6386,6 +6848,116 @@ public class AnthropicApiService implements Serializable {
         }
     }
 
+    private String callInpatientPackagesApi(String method, String id, String name, String admissionTypeId,
+            String roomCategoryId, String includedRoomDurationHours, String chargeTypeAmountsJson,
+            String itemsJson, String retireComments, String hmisBaseUrl, String hmisApiKey) {
+        if (hmisBaseUrl == null || hmisBaseUrl.trim().isEmpty()) {
+            return "Error: HMIS base URL is not configured.";
+        }
+        if (hmisApiKey == null || hmisApiKey.trim().isEmpty()) {
+            return "Error: HMIS API key is not configured.";
+        }
+        try {
+            String baseUrl = hmisBaseUrl.replaceAll("/$", "") + "/api/inpatient-packages";
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+            switch (method.toUpperCase()) {
+                case "LIST": {
+                    StringBuilder url = new StringBuilder(baseUrl);
+                    List<String> qp = new ArrayList<>();
+                    if (!admissionTypeId.isEmpty()) qp.add("admissionTypeId=" + URLEncoder.encode(admissionTypeId, StandardCharsets.UTF_8));
+                    if (!roomCategoryId.isEmpty()) qp.add("roomCategoryId=" + URLEncoder.encode(roomCategoryId, StandardCharsets.UTF_8));
+                    if (!qp.isEmpty()) url.append("?").append(String.join("&", qp));
+                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(url.toString()))
+                            .timeout(Duration.ofSeconds(15)).header("Finance", hmisApiKey).GET().build();
+                    return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+                }
+                case "GET": {
+                    if (id.isEmpty()) return "Error: id is required for GET.";
+                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(baseUrl + "/" + id))
+                            .timeout(Duration.ofSeconds(15)).header("Finance", hmisApiKey).GET().build();
+                    return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+                }
+                case "POST": {
+                    if (name.isEmpty()) return "Error: name is required for POST.";
+                    if (admissionTypeId.isEmpty()) return "Error: admissionTypeId is required for POST.";
+                    if (roomCategoryId.isEmpty()) return "Error: roomCategoryId is required for POST.";
+                    com.google.gson.JsonObject body = buildInpatientPackageBody(name, admissionTypeId, roomCategoryId,
+                            includedRoomDurationHours, chargeTypeAmountsJson, itemsJson);
+                    if (body == null) return "Error: chargeTypeAmounts and items, if provided, must be valid JSON.";
+                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(baseUrl))
+                            .timeout(Duration.ofSeconds(15)).header("Finance", hmisApiKey)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+                    return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+                }
+                case "PUT": {
+                    if (id.isEmpty()) return "Error: id is required for PUT.";
+                    if (name.isEmpty()) return "Error: name is required for PUT.";
+                    if (admissionTypeId.isEmpty()) return "Error: admissionTypeId is required for PUT.";
+                    if (roomCategoryId.isEmpty()) return "Error: roomCategoryId is required for PUT.";
+                    com.google.gson.JsonObject body = buildInpatientPackageBody(name, admissionTypeId, roomCategoryId,
+                            includedRoomDurationHours, chargeTypeAmountsJson, itemsJson);
+                    if (body == null) return "Error: chargeTypeAmounts and items, if provided, must be valid JSON.";
+                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(baseUrl + "/" + id))
+                            .timeout(Duration.ofSeconds(15)).header("Finance", hmisApiKey)
+                            .header("Content-Type", "application/json")
+                            .PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+                    return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+                }
+                case "RETIRE": {
+                    if (id.isEmpty()) return "Error: id is required for RETIRE.";
+                    com.google.gson.JsonObject body = new com.google.gson.JsonObject();
+                    if (!retireComments.isEmpty()) body.addProperty("retireComments", retireComments);
+                    HttpRequest req = HttpRequest.newBuilder().uri(URI.create(baseUrl + "/" + id + "/retire"))
+                            .timeout(Duration.ofSeconds(15)).header("Finance", hmisApiKey)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+                    return client.send(req, HttpResponse.BodyHandlers.ofString()).body();
+                }
+                default:
+                    return "Unknown method: " + method + ". Valid: LIST, GET, POST, PUT, RETIRE";
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Error: request interrupted.";
+        } catch (Exception e) {
+            return "Error calling Inpatient Packages API: " + e.getMessage();
+        }
+    }
+
+    /**
+     * @return the request body, or null if chargeTypeAmounts/items were supplied but are not
+     *         valid JSON — parsed rather than concatenated so a malformed payload is reported
+     *         here instead of reaching the API as an unparseable body.
+     */
+    private com.google.gson.JsonObject buildInpatientPackageBody(String name, String admissionTypeId,
+            String roomCategoryId, String includedRoomDurationHours, String chargeTypeAmountsJson, String itemsJson) {
+        com.google.gson.JsonObject body = new com.google.gson.JsonObject();
+        body.addProperty("name", name);
+        body.addProperty("admissionTypeId", Long.parseLong(admissionTypeId));
+        body.addProperty("roomCategoryId", Long.parseLong(roomCategoryId));
+        if (includedRoomDurationHours != null && !includedRoomDurationHours.isEmpty()) {
+            body.addProperty("includedRoomDurationHours", Double.parseDouble(includedRoomDurationHours));
+        }
+        if (chargeTypeAmountsJson != null && !chargeTypeAmountsJson.trim().isEmpty()) {
+            try {
+                body.add("chargeTypeAmounts", com.google.gson.JsonParser.parseString(chargeTypeAmountsJson.trim()).getAsJsonObject());
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+        if (itemsJson != null) {
+            String raw = itemsJson.trim().isEmpty() ? "[]" : itemsJson.trim();
+            try {
+                body.add("items", com.google.gson.JsonParser.parseString(raw).getAsJsonArray());
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+        return body;
+    }
+
     /**
      * Handles {@code manage_admission_charges}. Unlike the other manage_* tools, this one is
      * an in-process call to {@link AdmissionChargeApiService} rather than an HTTP round-trip
@@ -6617,6 +7189,9 @@ public class AnthropicApiService implements Serializable {
           .append("race, religion, blood_group, civil_status, employment, relationship). ")
           .append("Use this when the user wants to add or manage clinical master data without navigating the UI. ")
           .append("Always confirm with the user before creating or deleting entries.\n\n");
+        sb.append("### manage_maintenance_windows\n");
+        sb.append("List, schedule, or cancel maintenance windows that show a banner to users. ")
+          .append("Always confirm title, message and times with the user before creating or cancelling.\n\n");
         sb.append("### manage_collecting_centre_fees\n");
         sb.append("List, create, update, retire, or recalculate item fees for a collecting centre.\n\n");
         sb.append("### manage_inward_discount_matrix\n");
@@ -6629,7 +7204,11 @@ public class AnthropicApiService implements Serializable {
           .append("LIST_PAYMENT_METHODS, LOOKUP_CREDIT_COMPANIES), ")
           .append("then POST to create, PUT to update, or DELETE to retire. ")
           .append("Always confirm with the user before POST, PUT, or DELETE — these changes affect live inward billing discounts. ")
-          .append("POST returns 'already_exists' with the existing id when a duplicate combination already exists.\n\n");
+          .append("POST returns 'already_exists' with the existing id when a duplicate combination already exists. ")
+          .append("To apply one discount across many categories (e.g. every pharmaceutical category for a scheme), POST once with categoryIds ")
+          .append("(comma-separated) instead of categoryId; identical existing rows are skipped and listed in the response. ")
+          .append("Room charge discounts use scope='room' with inwardChargeTypes (e.g. RoomCharges) and optional roomCategoryIds; ")
+          .append("a row for a room's own category wins over an all-rooms row.\n\n");
         sb.append("### manage_inward_price_adjustment\n");
         sb.append("Manage Inward Price Adjustment (margin) Matrix entries for services/investigations and pharmacy. ")
           .append("Each row defines a gross-value price range (fromPrice, toPrice) and a margin percentage to apply. ")
@@ -6837,7 +7416,7 @@ public class AnthropicApiService implements Serializable {
           .append("method: LIST | GET | POST | PUT | DELETE. ")
           .append("LIST: browse templates by type and name. GET /{id}: retrieve a template including its full HTML contents. ")
           .append("POST: create a new template (name, type, contents required). PUT: update name, type, contents, defaultTemplate, or autoGenerate flags. DELETE: soft-retire. ")
-          .append("InpatientLetter placeholders available in contents: {credit_company} {credit_company_address} {policy_no} {reference_no} {credit_limit} ")
+          .append("InpatientLetter placeholders available in contents: {credit_company} {credit_company_address} {credit_company_contact} {policy_no} {reference_no} {credit_limit} {company_amount} {final_bill_no} ")
           .append("{institution} {department} {doctor} {letter_date} {final_bill} {patient_name} {patient_age} {patient_sex} — plus all Inpatient Diagnosis Card placeholders ")
           .append("({name} {age} {sex} {bht} {doa} {dod} {dx} {past-dx} {allergies} {rx} {drx} {ix} {procedures} {routine-medicines} vitals). ")
           .append("If an admission has multiple credit companies, the user picks one on the inward_letters page before generating. ")
@@ -6847,6 +7426,11 @@ public class AnthropicApiService implements Serializable {
           .append("Use method=LIST to retrieve all active schemes. Optionally filter by query (name substring). ")
           .append("Use method=UPDATE (with id) for a partial update — only include the fields you want to change. ")
           .append("Always confirm with the user before UPDATE — changes affect live inward and billing flows.\n\n");
+
+        sb.append("### manage_loyalty_rates\n");
+        sb.append("Read or set loyalty point earning rates (percent of the bill value) for each membership scheme and bill type. ")
+          .append("Use method=LIST for active rates, LIST_SCHEMES for scheme ids, and SET to set one rate (0 removes it). ")
+          .append("Always confirm with the user before SET.\n\n");
 
         sb.append("## How to Use the Tools\n");
         sb.append("- When a user describes a problem or asks why something behaves a certain way, search the source code first.\n");
@@ -6893,6 +7477,13 @@ public class AnthropicApiService implements Serializable {
                 githubUrl(branch, "developer_docs/api/using-apis/API_F15_REPORT.md"),
                 new String[][]{
                     {"GET", "/pharmacy_f15_report", "Retrieve F15 report data with date range and department filters"}
+                });
+
+        appendModule(sb, "Cache Warmup", "/warmup",
+                "Warm the server's entity cache after a deployment or restart so the first pharmacy bills open quickly.",
+                null,
+                new String[][]{
+                    {"GET", "/warmup/stocks", "Load all stock on hand with their item batches and items into the cache. Returns stocksLoaded and timeTakenMs"}
                 });
 
         appendModule(sb, "Pharmacy - Stock History", "/stock_history",
@@ -6942,6 +7533,18 @@ public class AnthropicApiService implements Serializable {
                     {"PUT", "/payment-scheme/{id}", "Partial update: supply only fields to change (e.g. validForInpatientBills, name)"}
                 });
 
+        appendModule(sb, "Loyalty Point Rates", "/loyalty-rates",
+                "Loyalty point earning rates: percent of the bill value, for each membership scheme and bill type. "
+                + "Only the bill type OPD_BILL_WITH_PAYMENT is supported. A rate of 0 removes the rate. "
+                + "The API key must be of type Finance. POST needs the privilege LoyaltyRatesManage. "
+                + "Always confirm with the user before POST.",
+                githubUrl(branch, "developer_docs/api/using-apis/API_LOYALTY_RATES.md"),
+                new String[][]{
+                    {"GET",  "/loyalty-rates",                    "List active rates. Optional: membershipSchemeId"},
+                    {"GET",  "/loyalty-rates/membership-schemes", "List membership scheme ids and names"},
+                    {"POST", "/loyalty-rates",                    "Set one rate. Body: membershipSchemeId, billTypeAtomic, ratePercent (0 to 100)"}
+                });
+
         appendModule(sb, "Pharmacy Items", "/pharmacy/items",
                 "Manage dispensable pharmacy PharmaceuticalItem records used by billing and dispensing. This is separate from the pharmaceutical hierarchy API.",
                 null,
@@ -6951,6 +7554,18 @@ public class AnthropicApiService implements Serializable {
                     {"POST",   "/pharmacy/items",        "Create a dispensable pharmacy item. Body: name, code, categoryId, dosageFormId, ampId, institutionId, departmentId, retailRate, allowFractions, discountAllowed"},
                     {"PUT",    "/pharmacy/items/{id}",   "Update a dispensable pharmacy item"},
                     {"DELETE", "/pharmacy/items/{id}",   "Retire a dispensable pharmacy item"}
+                });
+
+        appendModule(sb, "Pharmacy Item Suppliers", "/pharmacy/item_suppliers",
+                "Manage links between AMP items and Dealer suppliers (ItemsDistributors), as on Pharmacy → Pharmaceutical Management → Institutions → Item Suppliers. "
+                + "Use the manage_item_suppliers tool. Always confirm with the user before linking or retiring.",
+                githubUrl(branch, "developer_docs/api/using-apis/API_PHARMACY_ITEM_SUPPLIERS.md"),
+                new String[][]{
+                    {"GET",    "/pharmacy/item_suppliers",      "List active links. Filters: supplierId, itemId, limit, offset"},
+                    {"GET",    "/pharmacy/item_suppliers/{id}", "Get one link"},
+                    {"POST",   "/pharmacy/item_suppliers",      "Link one item to a Dealer. Body: supplierId, itemId, orderNo. 409 if an active link exists"},
+                    {"POST",   "/pharmacy/item_suppliers/bulk", "Bulk link (max 500). Body: {supplierId, itemIds:[...]} or [{supplierId, itemId}, ...]; per-row outcomes"},
+                    {"DELETE", "/pharmacy/item_suppliers/{id}", "Retire a link. Optional retireComments"}
                 });
 
         appendModule(sb, "Pharmaceutical Config", "/pharmaceutical_config",
@@ -6973,6 +7588,7 @@ public class AnthropicApiService implements Serializable {
                 new String[][]{
                     {"POST", "/pharmacy/backfill_bfd",      "Backfill missing BFD records for historical pharmacy adjustment bills"},
                     {"POST", "/pharmacy/backfill_grn_bifd", "Backfill missing BIFD/BFD records for historical Pharmacy GRN bills"},
+                    {"POST", "/pharmacy/backfill_transfer_bifd", "Backfill missing BIFD/BFD records for historical pharmacy stock transfer issue/receive bills"},
                     {"POST", "/pharmacy/backfill_transfer_department_type", "Backfill missing departmentType on historical pharmacy transfer bills (issue/receive/cancellations/returns). Dry-run by default (apply=false); resolution: unanimous item types, then backwardReferenceBill, then billedBill"}
                 });
 
@@ -6998,7 +7614,9 @@ public class AnthropicApiService implements Serializable {
                     {"PUT",    "/departments/{id}",   "Update a department"},
                     {"DELETE", "/departments/{id}",   "Retire a department"},
                     {"GET",    "/departments/{id}/preferences", "Get department UserPreference settings (item-listing strategies)"},
-                    {"PUT",    "/departments/{id}/preferences", "Update department UserPreference settings (partial; creates if absent)"}
+                    {"PUT",    "/departments/{id}/preferences", "Update department UserPreference settings (partial; creates if absent)"},
+                    {"GET",    "/departments/{id}/config", "List department-scoped ConfigOption key/value pairs"},
+                    {"PUT",    "/departments/{id}/config", "Set a department-scoped ConfigOption. Body: {configKey, configValue, configValueType?}; creates the key if it doesn't exist yet for this department (configValueType, an OptionValueType name like BOOLEAN, is only used on create — inferred from configValue when omitted)"}
                 });
 
         appendModule(sb, "Sites", "/sites",
@@ -7253,6 +7871,16 @@ public class AnthropicApiService implements Serializable {
                     {"DELETE", "/clinical/metadata/{id}",      "Soft-delete an entry by ID"}
                 });
 
+        appendModule(sb, "Maintenance Windows", "/maintenance_windows",
+                "Scheduled maintenance windows shown as a banner. Writing needs an API key whose owner holds the "
+                + "Manage Maintenance Windows privilege. Dates use yyyy-MM-dd HH:mm:ss.",
+                githubUrl(branch, "developer_docs/api/using-apis/API_MAINTENANCE_WINDOWS.md"),
+                new String[][]{
+                    {"GET",    "/maintenance_windows",      "List active and upcoming windows"},
+                    {"POST",   "/maintenance_windows",      "Create a window. Body: {title, message, startAt, endAt, showFromAt (optional, default start minus 24h), institutionIds, departmentIds, reference}"},
+                    {"DELETE", "/maintenance_windows/{id}", "Cancel (soft-retire) a window by ID"}
+                });
+
         appendModule(sb, "Clinical - Favourite Medicines", "/clinical/favourite_medicines",
                 "Manage clinician favourite medicine templates and favourite-diagnosis "
                 + "medicine suggestions (PrescriptionTemplate types FavouriteMedicine / FavouriteDiagnosis). "
@@ -7407,7 +8035,7 @@ public class AnthropicApiService implements Serializable {
                 new String[][]{
                     {"GET",    "/inward-discount-matrix?scope=X",                               "List entries. Filters: scope, departmentId, categoryId, admissionTypeId, paymentSchemeId, paymentMethod, creditCompanyId, limit"},
                     {"GET",    "/inward-discount-matrix/{id}",                                   "Fetch one entry"},
-                    {"POST",   "/inward-discount-matrix",                                         "Create. Body: scope (required), discountPercent (required), paymentSchemeId, departmentId, categoryId, admissionTypeId, paymentMethod, creditCompanyId"},
+                    {"POST",   "/inward-discount-matrix",                                         "Create. Body: scope (required), discountPercent (required), paymentSchemeId, departmentId, categoryId OR categoryIds (array, bulk: one row per category, duplicates skipped), admissionTypeId, paymentMethod, creditCompanyId. scope=room: inwardChargeType(s) + optional roomCategoryId(s) instead of categories"},
                     {"PUT",    "/inward-discount-matrix/{id}",                                   "Update. Body fields all optional; send null to clear a field"},
                     {"DELETE", "/inward-discount-matrix/{id}",                                   "Soft-retire entry. Optional: retireComments"},
                     {"GET",    "/inward-discount-matrix/admission-types/search?query=",          "AdmissionType name → id lookup"},
@@ -7551,6 +8179,23 @@ public class AnthropicApiService implements Serializable {
                     {"PATCH",  "/admission-charges/{id}/restore",  "Un-retire admission charge item"}
                 });
 
+        appendModule(sb, "Inpatient Packages", "/inpatient-packages",
+                "Manage fixed-price Inpatient Package headers (per AdmissionType + RoomCategory) and their "
+                + "component items (services, timed items, professional-fee roles, outside charges, pharmacy "
+                + "items). Distinct from Admission Charges, which are additive routine charges rather than a "
+                + "bundled package price. totalPrice and fixedRoomCharge are always server-computed from "
+                + "chargeTypeAmounts and each item's fixedPrice, and are ignored on input. PUT fully overwrites "
+                + "the header (an omitted field resets to its default, e.g. includedRoomDurationHours -> 0), "
+                + "and retire has no restore endpoint.",
+                githubUrl(branch, "developer_docs/api/using-apis/API_INPATIENT_PACKAGES.md"),
+                new String[][]{
+                    {"GET",  "/inpatient-packages?admissionTypeId=&roomCategoryId=", "List non-retired packages with their items"},
+                    {"GET",  "/inpatient-packages/{id}",       "Fetch one package with its items"},
+                    {"POST", "/inpatient-packages",            "Create a full package. Body: name, admissionTypeId, roomCategoryId (required); includedRoomDurationHours, chargeTypeAmounts, items[] optional"},
+                    {"PUT",  "/inpatient-packages/{id}",       "Full header overwrite (omitted fields reset to default) plus optional items[] full-replace (id=update, no id=create, missing=retire); omit items entirely to leave components untouched"},
+                    {"POST", "/inpatient-packages/{id}/retire","Soft-retire the whole package (irreversible via this API). Body: {retireComments}"}
+                });
+
         // ── Login History / Config ────────────────────────────────────────────
         appendModule(sb, "Login History", "/logins",
                 "Query user login history filtered by department, user, and date range.",
@@ -7562,7 +8207,8 @@ public class AnthropicApiService implements Serializable {
 
         appendModule(sb, "System Configuration", "/config",
                 "Search and set application configuration options at runtime. "
-                + "IMPORTANT: Uses the 'Config' header for authentication, not 'Finance'.",
+                + "IMPORTANT: Uses the 'Config' header for authentication, not 'Finance'. "
+                + "Every endpoint (read and write) requires an API key of type Config; other key types get 401.",
                 githubUrl(branch, "developer_docs/api/using-apis/API_CONFIG.md"),
                 new String[][]{
                     {"GET",  "/config?scope={tag}",  "List config options whose key contains {tag} (e.g. scope=inward); omit scope for all"},

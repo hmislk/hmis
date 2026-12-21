@@ -254,19 +254,21 @@ public class ChannelStaffPaymentBillController implements Serializable {
                 sql = " select pi.staff from PersonInstitution pi where pi.retired=false "
                         + " and pi.type=:typ "
                         + " and pi.institution=:ins "
-                        + " and ((pi.staff.person.name) like '%" + query.toUpperCase() + "%'or  (pi.staff.code) like '%" + query.toUpperCase() + "%' )"
+                        + " and ((pi.staff.person.name) like :q or  (pi.staff.code) like :q )"
                         + " and pi.staff.speciality=:spe "
                         + " order by pi.staff.person.name ";
 
                 m.put("ins", getSessionController().getInstitution());
                 m.put("spe", getSpeciality());
                 m.put("typ", PersonInstitutionType.Channelling);
+                m.put("q", "%" + query.toUpperCase() + "%");
             } else {
-                sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
+                sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
             }
         } else {
-            sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) order by p.person.name";
+            sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) order by p.person.name";
         }
+        m.put("q", "%" + query.toUpperCase() + "%");
         suggestions = getStaffFacade().findByJpql(sql, m);
 
         return suggestions;
@@ -477,7 +479,10 @@ public class ChannelStaffPaymentBillController implements Serializable {
             hm.put("ss", getSelectedServiceSession());
         }
 
-        sql += " and b.bill.singleBillSession.completed=true";
+        if (configOptionApplicationController.getBooleanValueByKey("Only Show Completed Channel Bookings On Doctor Payments")) {
+            sql += " and b.bill.singleBillSession.completed=:com ";
+            hm.put("com", true);
+        }
 
 //        sql += " and b.bill.singleBillSession.absent=false "
 //                + " order by b.bill.singleBillSession.serviceSession.sessionDate,"
@@ -492,7 +497,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
         hm.put("bt", bts);
         hm.put("ftp", FeeType.Staff);
         hm.put("class", BilledBill.class);
-        dueBillFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        dueBillFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, "b.bill.patient");
         //// // System.out.println("dueBillFees.size() = " + dueBillFees.size());
         //// // System.out.println("hm = " + hm);
         //// // System.out.println("sql = " + sql);
@@ -531,8 +537,14 @@ public class ChannelStaffPaymentBillController implements Serializable {
         m.put("ftp", FeeType.Staff);
         m.put("class", BilledBill.class);
         List<BillFee> nonRefundableBillFees = new ArrayList<>();
-        nonRefundableBillFees = billFeeFacade.findByJpql(sql, m, TemporalType.TIMESTAMP);
-        dueBillFees.addAll(nonRefundableBillFees);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        nonRefundableBillFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, m, TemporalType.TIMESTAMP, "b.bill.patient");
+        // Without the completed-only filter the first query already returns absent bookings
+        for (BillFee bf : nonRefundableBillFees) {
+            if (!dueBillFees.contains(bf)) {
+                dueBillFees.add(bf);
+            }
+        }
 
         for (BillFee bf : dueBillFees) {
             bf.setPayingAmount(bf.getFeeValue() - bf.getPaidValue());
@@ -624,7 +636,12 @@ public class ChannelStaffPaymentBillController implements Serializable {
         m.put("ftp", FeeType.Staff);
         m.put("class", BilledBill.class);
         List<BillFee> nonRefundableBillFees = billFeeFacade.findByJpql(sql, m, TemporalType.TIMESTAMP);
-        dueBillFees.addAll(nonRefundableBillFees);
+        // Without the completed-only filter the first query already returns absent bookings
+        for (BillFee bf : nonRefundableBillFees) {
+            if (!dueBillFees.contains(bf)) {
+                dueBillFees.add(bf);
+            }
+        }
 
     }
 
@@ -753,6 +770,35 @@ public class ChannelStaffPaymentBillController implements Serializable {
                 totalDue = totalDue + f.getFeeValue() - f.getPaidValue();
             }
         }
+    }
+
+    /**
+     * Warning text naming the absent patients among the currently selected
+     * fees; empty when none. Used for a non-blocking confirmation (#25047).
+     */
+    public String getAbsentPatientsWarning() {
+        if (payingBillFees == null) {
+            return "";
+        }
+        List<String> names = new ArrayList<>();
+        for (BillFee bf : payingBillFees) {
+            if (bf == null || bf.getBill() == null) {
+                continue;
+            }
+            BillSession bs = bf.getBill().getSingleBillSession();
+            if (bs == null || !bs.isAbsent()) {
+                continue;
+            }
+            String name = "";
+            if (bf.getBill().getPatient() != null && bf.getBill().getPatient().getPerson() != null) {
+                name = bf.getBill().getPatient().getPerson().getNameWithTitle();
+            }
+            names.add((name == null ? "" : name) + " (Appointment No " + bs.getSerialNo() + ")");
+        }
+        if (names.isEmpty()) {
+            return "";
+        }
+        return "Marked as absent: " + String.join(", ", names) + ". Are you sure you want to proceed with the payment?";
     }
 
     public void performCalculations() {

@@ -14,6 +14,7 @@ import com.divudi.bean.common.ControllerWithPatient;
 import com.divudi.bean.common.PageMetadataRegistry;
 import com.divudi.bean.common.TokenController;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.bean.common.PatientDepositController;
 import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SessionController;
@@ -127,6 +128,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     private StockFacade stockFacade;
     @EJB
     private ItemFacade itemFacade;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @EJB
     private ItemBatchFacade itemBatchFacade;
     @EJB
@@ -578,6 +581,12 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
             // legacy's real enforcement is this name-emptiness test. Equally important, an
             // anonymous sale must NOT persist an empty Person + Patient row - legacy attaches
             // null to the bill in that case.
+            // Stop before any write when the patient was merged or retired after it was selected (#26631)
+            String retiredRefusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+            if (retiredRefusal != null) {
+                JsfUtil.addErrorMessage(retiredRefusal);
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -720,9 +729,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
                 patient.setCreatedAt(new Date());
                 patient.getPerson().setCreater(sessionController.getLoggedUser());
                 patient.getPerson().setCreatedAt(new Date());
-                if (patient.getPerson().getId() == null) {
-                    personFacade.create(patient.getPerson());
-                }
+                // Patient.person is cascade = ALL, so creating the patient also saves its person.
+                // Persisting the person separately wrote a second, unreferenced PERSON row (#23900).
                 patientFacade.create(patient);
             } else {
                 // Deliberate divergence from legacy savePatient() (:1440-1462), which only ever
@@ -907,8 +915,7 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     private String generateInstitutionBillNumber(PreBill pb, String deptId) {
         if (configOptionApplicationController.getBooleanValueByKey(
                 "Bill Number Generation Strategy for Pharmacy Sale Cashier Pre Bill - Prefix + Institution Code + Year + Yearly Number", false)) {
-            return billNumberGenerator.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    sessionController.getDepartment(), BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
+            return deptId; // Same number as deptId: do not consume the yearly counter twice
         }
         if (configOptionApplicationController.getBooleanValueByKey(
                 "Bill Number Generation Strategy for Pharmacy Sale Cashier Pre Bill - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
@@ -1907,7 +1914,25 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     // Totals
     // -----------------------------------------------------------------------
 
+    // True for a line whose item may be discounted.
+    private boolean isDiscountableLine(BillItemData bid) {
+        if (bid.getItemId() == null) {
+            return false;
+        }
+        Item item = itemFacade.find(bid.getItemId());
+        return item != null && Boolean.TRUE.equals(item.isDiscountAllowed());
+    }
+
     public void calTotal() {
+        // The rate of a flat rate scheme depends on the bill total, so it is put on all lines here (#26591).
+        if (flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
+            flatRateDiscountService.applyToRetailLineData(billItemDataList, paymentScheme, paymentMethod, this::isDiscountableLine);
+        }
+        sumLineTotals();
+    }
+
+    // Adds up the lines as they are. It does not work out a discount again.
+    private void sumLineTotals() {
         double netTot = 0.0;
         double grossTot = 0.0;
         double discountTot = 0.0;
@@ -2149,6 +2174,20 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     public void setPatient(Patient patient) {
         this.patient = patient;
         allergyListOfPatient = null;
+        selectPaymentSchemeAsPerPatientMembership();
+    }
+
+    // A member's pharmacy discount scheme comes from their membership; a non-member clears it (same as PharmacySaleController).
+    private void selectPaymentSchemeAsPerPatientMembership() {
+        if (patient == null || patient.getPerson() == null) {
+            return;
+        }
+        if (patient.getPerson().getMembershipScheme() == null) {
+            paymentScheme = null;
+        } else {
+            paymentScheme = patient.getPerson().getMembershipScheme().getPaymentScheme();
+        }
+        listnerForPaymentMethodChange();
     }
 
     public Bill getPreBill() {
@@ -2285,7 +2324,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
 
     public void setCashPaid(double cashPaid) {
         this.cashPaid = cashPaid;
-        calTotal();
+        // The cash field refreshes only the net total and the balance, so the discounts must not change here (#26591).
+        sumLineTotals();
     }
 
     public double getBalance() {
@@ -2412,7 +2452,10 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }

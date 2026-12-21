@@ -62,6 +62,8 @@ import com.divudi.core.facade.SpecialityFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
+import com.divudi.service.ChannelBookingNotAvailableException;
+import com.divudi.service.ChannelSessionFullException;
 import com.divudi.service.ChannelService;
 import com.divudi.service.PatientService;
 import com.divudi.service.WebSocketService;
@@ -193,7 +195,8 @@ public class ChannelApi {
         }
 
         try {
-            validateAndFetchAgency(null, bookingChannel);
+            Institution keyAgency = validateAndFetchAgency(null, bookingChannel);
+            checkKeyAgency(keyAgency, "/specializations"); // API key must belong to the agency
         } catch (ValidationException e) {
             response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -331,7 +334,8 @@ public class ChannelApi {
         }
 
         try {
-            validateAndFetchAgency(null, bookingChannel);
+            Institution keyAgency = validateAndFetchAgency(null, bookingChannel);
+            checkKeyAgency(keyAgency, "/hospitals"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -466,7 +470,8 @@ public class ChannelApi {
         String name = (String) requestBody.get("name");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorAvailability"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -543,7 +548,7 @@ public class ChannelApi {
             doctorDetails.put("DocName", si.getOriginatingSession().getStaff().getPerson().getNameWithTitle());
             doctorDetails.put("DoctorNotes", si.getOriginatingSession().getSpecialNotice() == null ? "" : si.getOriginatingSession().getSpecialNotice());
             doctorDetails.put("DoctorNo", si.getStaff().getId().toString());
-            doctorDetails.put("SessionStart", timeFormat.format(si.getOriginatingSession().getStartingTime()));
+            doctorDetails.put("SessionStart", timeFormat.format(si.getStartingTime() != null ? si.getStartingTime() : si.getOriginatingSession().getStartingTime()));
             resultMap.add(doctorDetails);
         }
 
@@ -646,7 +651,8 @@ public class ChannelApi {
         String agencyCode = (String) requestBody.get("bookingChannel");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorSessions"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -811,7 +817,8 @@ public class ChannelApi {
         String agencyCode = requestBody.get("bookingChannel");
 
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/doctorSession"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject responseError = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(responseError.toString()).build();
@@ -862,7 +869,7 @@ public class ChannelApi {
         sessionData.put("vatDocCharge", null);
         sessionData.put("docFee", hosAndDocLocalFees != null ? hosAndDocLocalFees.get("docFee") : (Object) 0);
         sessionData.put("hosName", session.getInstitution().getName());
-        sessionData.put("startTime", forTime.format(session.getSessionTime()));
+        sessionData.put("startTime", forTime.format(session.getStartingTime()));
         sessionData.put("vatHosCharge", null);
         sessionData.put("amount", session.getOriginatingSession().getTotal());
         sessionData.put("hosForeignFee", hosAndDocForeignFees != null ? hosAndDocForeignFees.get("hosForeignFee") : 0);
@@ -986,6 +993,46 @@ public class ChannelApi {
         return session;
     }
 
+    private final java.util.Set<Long> strictKeyCheckedAgencies = new java.util.HashSet<>();
+
+    private boolean strictKeyRefused(Long agencyId, String endpoint, boolean linked, ApiKey k) {
+        Long checkId = agencyId == null ? Long.valueOf(-1L) : agencyId;
+        if (!strictKeyCheckedAgencies.add(checkId)) {
+            return false;
+        }
+        if (linked) {
+            return false;
+        }
+        LOGGER.log(Level.WARNING, "Channel API strict key check. keyId={0}, keyInstitutionId={1}, agencyId={2}, endpoint={3}",
+                new Object[]{k == null ? null : k.getId(), k == null || k.getInstitution() == null ? null : k.getInstitution().getId(), agencyId, endpoint});
+        return configOptionApplicationController.getBooleanValueByKey("Channel API - Strict key check", false);
+    }
+
+    private void checkKeyAgency(Institution agency, String endpoint) {
+        if (agency == null) {
+            return;
+        }
+        String key = servletRequest == null ? null : servletRequest.getHeader("Token");
+        ApiKey k = key == null ? null : apiKeyController.findApiKey(key);
+        boolean linked = k != null && k.getInstitution() != null && k.getInstitution().getId().equals(agency.getId());
+        if (strictKeyRefused(agency.getId(), endpoint, linked, k)) {
+            throw new ValidationException("Agency : ", "This API key cannot be used for this request.");
+        }
+    }
+
+    // Returns a JSON error string when refused, otherwise null.
+    private String strictLegacyCheck(String endpoint) {
+        String key = servletRequest == null ? null : servletRequest.getHeader("Token");
+        ApiKey k = key == null ? null : apiKeyController.findApiKey(key);
+        if (strictKeyRefused(null, endpoint, false, k)) {
+            JSONObject o = new JSONObject();
+            o.put("error", "1");
+            o.put("error_description", "This API key cannot be used for this request.");
+            return o.toString();
+        }
+        return null;
+    }
+
     private Institution validateAndFetchAgency(String agencyName, String agencyCode) {
         if ((agencyName == null || agencyName.isEmpty()) && (agencyCode == null || agencyCode.isEmpty())) {
             throw new ValidationException("Agency attributes : ", "Missing agency code and name. Check fields");
@@ -1027,7 +1074,8 @@ public class ChannelApi {
 
         String agencyCode = payment.get("paymentChannel");
         try {
-            validateAndFetchAgency(null, agencyCode);
+            Institution keyAgency = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(keyAgency, "/save"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1101,6 +1149,7 @@ public class ChannelApi {
         Institution bookingAgency;
         try {
             bookingAgency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(bookingAgency, "/save"); // API key must belong to the agency
             validateReferenceNumber(clientsReferanceNo, bookingAgency);
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
@@ -1129,13 +1178,11 @@ public class ChannelApi {
         // Serial number allocation and the booking insert must not interleave with another
         // booking for the same session; re-check capacity under the same lock (#24785).
         try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(session)) {
-            // The booked count is a stored figure; recompute it under the lock so the check sees bookings just saved.
-            channelService.fillBillSessionsAndUpdateBookingsCountInSessionInstance(session);
-            if (channelService.isFullyBookedSession(session)) {
-                JSONObject response = commonFunctionToErrorResponse("Session is Full. Can't add online bookings");
-                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-            }
-            bill = channelService.addToReserveAgentBookingThroughApi(false, newBooking, session, clientsReferanceNo, null, bookingAgency);
+            // The service recounts under a database row lock, so the maximum holds across servers too (#25050).
+            bill = channelService.reserveAgentBookingThroughApiWithinCapacity(newBooking, session, clientsReferanceNo, bookingAgency);
+        } catch (ChannelSessionFullException e) {
+            JSONObject response = commonFunctionToErrorResponse(e.getMessage());
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         try {
@@ -1162,7 +1209,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", session.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1278,6 +1325,7 @@ public class ChannelApi {
         try {
             validatePhoneNumber(patientPhoneNo);
             creditCompany = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(creditCompany, "/edit"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1339,7 +1387,7 @@ public class ChannelApi {
         sessionDetailsResponse.put("docId", temporaryBill.getStaff().getId().toString());
         sessionDetailsResponse.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetailsResponse.put("theDay", forDay.format(session.getSessionDate()));
-        sessionDetailsResponse.put("startTime", forTime.format(session.getSessionTime()));
+        sessionDetailsResponse.put("startTime", forTime.format(session.getStartingTime()));
         sessionDetailsResponse.put("arriveTime", null);
         sessionDetailsResponse.put("hosLocation", session.getInstitution().getAddress());
         sessionDetailsResponse.put("sessionStarted", session.isStarted());
@@ -1468,12 +1516,17 @@ public class ChannelApi {
         Map<String, String> paymentDetails = (Map<String, String>) requestBody.get("payment");
         String agencyCode = paymentDetails.get("paymentChannel");
         String agencyName = paymentDetails.get("paymentMode");
+        // price is the agency's own charge, added on top of the session fees. Doc990 and
+        // eChannelling send it this way, so its meaning must not change (#24968).
         String agentChargeString = (String) requestBody.get("price");
 
         double agencyCharge = 0;
 
         try {
             agencyCharge = Double.parseDouble(agentChargeString);
+            if (!Double.isFinite(agencyCharge) || agencyCharge < 0) {
+                throw new NumberFormatException("price is not a finite, non-negative number");
+            }
         } catch (Exception e) {
             JSONObject response = commonFunctionToErrorResponse("There is a error in the payment amount. Please check price field.");
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1482,6 +1535,7 @@ public class ChannelApi {
         Institution creditCompany = null;
         try {
             creditCompany = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(creditCompany, "/complete"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1503,26 +1557,48 @@ public class ChannelApi {
 
         //Bill temporarySavedBill = bookingData.getBill();
         Bill temporarySavedBill = channelService.findBillFromOnlineBooking(bookingData);
-
-        try {
-            validateBillForCompleteBooking(temporarySavedBill);
-            validateChannelingSession(temporarySavedBill.getSingleBillSession().getSessionInstance());
-        } catch (ValidationException e) {
-            JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        }
-        if (temporarySavedBill.getSingleBillSession().getSessionInstance().isDoctorHoliday()) {
-            JSONObject response = commonFunctionToErrorResponse("Doctor is on Holiday.");
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        } else if (!temporarySavedBill.getSingleBillSession().getSessionInstance().isAcceptOnlineBookings()) {
-            JSONObject response = commonFunctionToErrorResponse("Session is hold for online bookings");
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        } else if (channelService.isFullyBookedSession(temporarySavedBill.getSingleBillSession().getSessionInstance())) {
-            JSONObject response = commonFunctionToErrorResponse("Session is Full. Can't add online bookings");
+        if (temporarySavedBill == null || temporarySavedBill.getSingleBillSession() == null) {
+            JSONObject response = commonFunctionToErrorResponse("No Appoinment available for the RefNo : " + clientsReferanceNo);
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
-        Bill completedBill = channelService.settleOnlineAgentInitialBooking(temporarySavedBill.getSingleBillSession(), clientsReferanceNo, agencyCharge);
+        Bill completedBill;
+        long settleStartedAt = System.currentTimeMillis();
+        // Taken outside ChannelService's transaction so the settle is committed before the next request
+        // for the same session proceeds; the bill is re-read and re-validated under the lock so two
+        // concurrent /complete calls for the same ref no cannot both settle it.
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(temporarySavedBill.getSingleBillSession().getSessionInstance())) {
+            temporarySavedBill = channelService.findBillFromOnlineBooking(bookingData);
+            if (temporarySavedBill == null || temporarySavedBill.getSingleBillSession() == null) {
+                JSONObject response = commonFunctionToErrorResponse("No Appoinment available for the RefNo : " + clientsReferanceNo);
+                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+            }
+            try {
+                validateBillForCompleteBooking(temporarySavedBill);
+                validateChannelingSession(temporarySavedBill.getSingleBillSession().getSessionInstance());
+            } catch (ValidationException e) {
+                JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
+                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+            }
+            if (temporarySavedBill.getPaidBill() != null) {
+                JSONObject response = commonFunctionToErrorResponse("Booking is already completed for RefNo : " + clientsReferanceNo);
+                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+            }
+            if (temporarySavedBill.getSingleBillSession().getSessionInstance().isDoctorHoliday()) {
+                JSONObject response = commonFunctionToErrorResponse("Doctor is on Holiday.");
+                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+            } else if (!temporarySavedBill.getSingleBillSession().getSessionInstance().isAcceptOnlineBookings()) {
+                JSONObject response = commonFunctionToErrorResponse("Session is hold for online bookings");
+                return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+            }
+
+            // The stored booked count can be stale; the service recounts under a database row lock (#25050).
+            completedBill = channelService.settleOnlineAgentInitialBookingWithinCapacity(temporarySavedBill.getSingleBillSession(), clientsReferanceNo, agencyCharge);
+        } catch (ChannelSessionFullException | ChannelBookingNotAvailableException e) {
+            JSONObject response = commonFunctionToErrorResponse(e.getMessage());
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
+        LOGGER.log(Level.FINE, "Online booking complete: settle took {0} ms", System.currentTimeMillis() - settleStartedAt);
 
         OnlineBooking bookingDetails = bookingData;
         SessionInstance session = completedBill.getSingleBillSession().getSessionInstance();
@@ -1540,7 +1616,7 @@ public class ChannelApi {
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingDetails.getReferenceNo());
         appoinment.put("patientNo", Integer.parseInt(completedBill.getSingleBillSession().getSerialNoStr()));
-        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber"));
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
         appoinment.put("givenTime", null);
@@ -1554,7 +1630,7 @@ public class ChannelApi {
 
         sessionDetails.put("hosId", completedBill.getToInstitution().getId());
         sessionDetails.put("docname", session.getStaff().getPerson().getNameWithTitle());
-        sessionDetails.put("amount", completedBill.getNetTotal() + agencyCharge);
+        sessionDetails.put("amount", CommonFunctions.roundToTwoDecimals(completedBill.getNetTotal() + agencyCharge));
         sessionDetails.put("hosAmount", completedBill.getHospitalFee());
         sessionDetails.put("docAmount", completedBill.getStaffFee());
         sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
@@ -1577,7 +1653,7 @@ public class ChannelApi {
         patientDetails.put("nid", bookingDetails.getNic());
 
         Map<String, Object> priceDetails = new HashMap<>();
-        priceDetails.put("totalAmount", completedBill.getNetTotal() + agencyCharge);
+        priceDetails.put("totalAmount", CommonFunctions.roundToTwoDecimals(completedBill.getNetTotal() + agencyCharge));
         priceDetails.put("docCharge", completedBill.getStaffFee());
         priceDetails.put("hosCharge", completedBill.getHospitalFee());
 
@@ -1598,6 +1674,31 @@ public class ChannelApi {
         response.put("detailMessage", "Your booking is setted");
 
         return Response.status(Response.Status.ACCEPTED).entity(response).build();
+    }
+
+    private static String bookingStatusText(OnlineBooking booking) {
+        OnlineBookingStatus s = booking != null ? booking.getOnlineBookingStatus() : null;
+        if (s == OnlineBookingStatus.PATIENT_CANCELED) {
+            return "Patient Canceled";
+        } else if (s == OnlineBookingStatus.DOCTOR_CANCELED) {
+            return "Doctor Canceled";
+        } else if (s == OnlineBookingStatus.COMPLETED) {
+            return "Completed";
+        } else if (s == OnlineBookingStatus.ABSENT) {
+            return "Absent";
+        }
+        return "Active";
+    }
+
+    private static Integer appointmentNumberOrNull(BillSession billSession) {
+        if (billSession == null || billSession.getSerialNoStr() == null) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(billSession.getSerialNoStr().trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @POST
@@ -1622,6 +1723,7 @@ public class ChannelApi {
 
         try {
             agency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(agency, "/channelHistoryList"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1634,6 +1736,8 @@ public class ChannelApi {
             SimpleDateFormat formatter = new SimpleDateFormat("dd-MM-yyyy");
             startDate = formatter.parse(fromDate);
             endDate = formatter.parse(toDate);
+            // toDate is the whole day, so a one-day range (fromDate = toDate) returns that day's bookings.
+            endDate = CommonFunctions.getEndOfDay(endDate);
         } catch (Exception e) {
             JSONObject response = commonFunctionToErrorResponse("Check date format again.");
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1648,18 +1752,34 @@ public class ChannelApi {
 
         List<Map<String, Object>> result = new ArrayList<>();
 
+        List<Long> bookingIds = bookingList.stream().map(OnlineBooking::getId).collect(Collectors.toList());
+        Map<Long, Bill> billsByBookingId;
+        try {
+            billsByBookingId = channelService.findBillsByOnlineBookingIds(bookingIds);
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "channelHistoryList could not load the bills of the bookings: {0}", e.getClass().getName());
+            JSONObject response = commonFunctionToErrorResponse("Could not load the booking list. Please try again.");
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity(response.toString()).build();
+        }
+
         for (OnlineBooking ob : bookingList) {
-            Bill bill = ob.getBill();
+            Bill bill = billsByBookingId.get(ob.getId());
+
+            BillSession currentBillSession = bill != null ? BillSession.currentOfBooking(bill) : null;
+            com.divudi.core.entity.Staff doctor = currentBillSession != null && currentBillSession.getStaff() != null ? currentBillSession.getStaff() : (bill != null ? bill.getStaff() : null);
+            Institution hospital = bill != null ? bill.getToInstitution() : null;
 
             Map<String, Object> mapDetail = new HashMap<>();
-            mapDetail.put("DoctorName", bill.getStaff() != null ? bill.getStaff().getPerson() != null ? bill.getStaff().getPerson().getNameWithTitle() : bill.getStaff().getName() : "");
+            mapDetail.put("DoctorName", doctor != null ? doctor.getPerson() != null ? doctor.getPerson().getNameWithTitle() : doctor.getName() : "");
             mapDetail.put("PatientName", ob.getPatientName());
-            mapDetail.put("HosTelephone", bill.getToInstitution().getPhone());
+            mapDetail.put("HosTelephone", hospital != null && hospital.getPhone() != null ? hospital.getPhone() : "");
             mapDetail.put("NicNumber", ob.getNic());
-            mapDetail.put("HosName", bill.getToInstitution().getName());
-            mapDetail.put("RefNo", bill.getAgentRefNo());
-            mapDetail.put("HosLocation", bill.getToInstitution().getAddress());
-            mapDetail.put("AppointmentNumber", Integer.parseInt(bill.getSingleBillSession().getSerialNoStr()));
+            mapDetail.put("HosName", hospital != null && hospital.getName() != null ? hospital.getName() : "");
+            String refNo = ob.getReferenceNo() != null ? ob.getReferenceNo() : (bill != null && bill.getAgentRefNo() != null ? bill.getAgentRefNo() : "");
+            mapDetail.put("RefNo", refNo);
+            mapDetail.put("HosLocation", hospital != null && hospital.getAddress() != null ? hospital.getAddress() : "");
+            mapDetail.put("AppointmentNumber", appointmentNumberOrNull(currentBillSession));
+            mapDetail.put("Status", bookingStatusText(ob));
             result.add(mapDetail);
         }
 
@@ -1697,6 +1817,7 @@ public class ChannelApi {
 
         try {
             creditCompany = validateAndFetchAgency(null, agencyCode);
+            checkKeyAgency(creditCompany, "/channelHistoryByRef"); // API key must belong to the agency
         } catch (ValidationException e) {
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
@@ -1710,33 +1831,26 @@ public class ChannelApi {
         }
 
         Bill bookingBill = channelService.findBillFromOnlineBooking(bookingDetails);
+        // After a staff reschedule the booking follows the new session.
+        BillSession currentBillSession = BillSession.currentOfBooking(bookingBill);
 
         SimpleDateFormat forDate = new SimpleDateFormat("yyyy-MM-dd");
         SimpleDateFormat forTime = new SimpleDateFormat("HH:mm:ss");
         SimpleDateFormat forDay = new SimpleDateFormat("E");
 
-        String bookingStatus = "Active";
-        if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.PATIENT_CANCELED) {
-            bookingStatus = "Patient Canceled";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.DOCTOR_CANCELED) {
-            bookingStatus = "Doctor Canceled";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.COMPLETED) {
-            bookingStatus = "Completed";
-        } else if (bookingDetails.getOnlineBookingStatus() == OnlineBookingStatus.ABSENT) {
-            bookingStatus = "Absent";
-        }
+        String bookingStatus = bookingStatusText(bookingDetails);
 
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", bookingBill.getAgentRefNo());
-        appoinment.put("patientNo", bookingBill.getSingleBillSession().getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(bookingBill.getSingleBillSession().getSessionInstance()).get("nextNumber") - 1);
+        appoinment.put("patientNo", currentBillSession.getSerialNo());
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(currentBillSession.getSessionInstance()).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
-        appoinment.put("chRoom", bookingBill.getSingleBillSession().getSessionInstance().getRoomNo());
+        appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());
         appoinment.put("timeInterval", null);
         appoinment.put("status", bookingStatus);
 
-        SessionInstance session = bookingBill.getSingleBillSession().getSessionInstance();
+        SessionInstance session = currentBillSession.getSessionInstance();
 
         String sessionStatus = SessionStatusForOnlineBooking.Available.toString();
         if (session.isDoctorHoliday()) {
@@ -1752,13 +1866,14 @@ public class ChannelApi {
         }
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = bookingBill.getSingleBillSession().getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", session.getOriginatingSession().getStaff().getPerson().getNameWithTitle());
+        // A reschedule may move the booking to another doctor; read doctor and hospital from the current session.
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithTitle());
         sessionDetails.put("amount", bookingBill.getNetTotal());
         sessionDetails.put("hosAmount", bookingBill.getHospitalFee());
         sessionDetails.put("docAmount", bookingBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));
@@ -1814,6 +1929,59 @@ public class ChannelApi {
 
     }
 
+    /**
+     * Checks the cancel request body. Returns an error message, or null when the body is usable.
+     */
+    static String cancelRequestError(Map<String, Object> requestBody) {
+        if (requestBody == null) {
+            return "Request body is missing.";
+        }
+        Object refNo = requestBody.get("refNo");
+        if (!(refNo instanceof String) || ((String) refNo).trim().isEmpty()) {
+            return "Invalid Ref No";
+        }
+        if (!(requestBody.get("payment") instanceof Map)) {
+            return "Payment details are missing. Send the payment object with paymentChannel.";
+        }
+        return null;
+    }
+
+    /**
+     * Status text of the cancel response, built from the booking state after the cancel.
+     */
+    static String cancelResponseStatus(OnlineBookingStatus status) {
+        if (status == OnlineBookingStatus.DOCTOR_CANCELED) {
+            return "Doctor-canceled";
+        }
+        if (status == OnlineBookingStatus.PATIENT_CANCELED) {
+            return "Patient-canceled";
+        }
+        if (status == OnlineBookingStatus.COMPLETED) {
+            return "Completed";
+        }
+        if (status == OnlineBookingStatus.ABSENT) {
+            return "Absent";
+        }
+        return "Active";
+    }
+
+    private static String cleanForLog(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length() && sb.length() < maxLength; i++) {
+            char c = value.charAt(i);
+            sb.append(Character.isISOControl(c) ? '_' : c);
+        }
+        return sb.toString();
+    }
+
+    private static void logCancelRefused(String reason, String refNo, String agencyCode) {
+        LOGGER.log(Level.INFO, "Channel cancel refused. reason={0}, refNo={1}, agencyCode={2}",
+                new Object[]{cleanForLog(reason, 200), cleanForLog(refNo, 64), cleanForLog(agencyCode, 64)});
+    }
+
     @POST
     @Path("/cancellation")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -1824,65 +1992,106 @@ public class ChannelApi {
             JSONObject responseError = new JSONObject();
             responseError = errorMessageNotValidKey();
             String json = responseError.toString();
-            return Response.status(Response.Status.ACCEPTED).entity(responseError.toString()).build();
+            return Response.status(Response.Status.UNAUTHORIZED).entity(responseError.toString()).build();
+        }
+
+        String requestError = cancelRequestError(requestBody);
+        if (requestError != null) {
+            String logRefNo = null;
+            String logAgency = null;
+            if (requestBody != null) {
+                Object rawRefNo = requestBody.get("refNo");
+                logRefNo = rawRefNo instanceof String ? (String) rawRefNo : "<non-string>";
+                Object rawPayment = requestBody.get("payment");
+                if (rawPayment instanceof Map && ((Map) rawPayment).get("paymentChannel") instanceof String) {
+                    logAgency = (String) ((Map) rawPayment).get("paymentChannel");
+                }
+            }
+            logCancelRefused("invalid request: " + requestError, logRefNo, logAgency);
+            JSONObject response = commonFunctionToErrorResponse(requestError);
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         String refNo = (String) requestBody.get("refNo");
         Map paymentDetails = (Map) requestBody.get("payment");
 
-        String agencyCode = (String) paymentDetails.get("paymentChannel");
-        String agencyName = (String) paymentDetails.get("paymentMode");
-
-        if (refNo.isEmpty() || refNo == null) {
-            JSONObject response = commonFunctionToErrorResponse("Invalid Ref No");
-            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
-        }
+        String agencyCode = paymentDetails.get("paymentChannel") instanceof String ? (String) paymentDetails.get("paymentChannel") : null;
+        String agencyName = paymentDetails.get("paymentMode") instanceof String ? (String) paymentDetails.get("paymentMode") : null;
 
         Institution agency = null;
 
         try {
             agency = validateAndFetchAgency(agencyName, agencyCode);
+            checkKeyAgency(agency, "/cancellation"); // API key must belong to the agency
         } catch (ValidationException e) {
+            logCancelRefused("agency validation failed: " + e.getField() + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
+        // Look up the refNo exactly as sent first, because a stored refNo may itself hold spaces.
+        // Only if nothing is found, try the trimmed value.
         OnlineBooking bookingData = channelService.findOnlineBookingFromRefNo(refNo, false, agency);
+        if (bookingData == null && !refNo.trim().equals(refNo)) {
+            bookingData = channelService.findOnlineBookingFromRefNo(refNo.trim(), false, agency);
+        }
 
         if (bookingData == null) {
+            logCancelRefused("booking not found for refNo", refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse("No Appoinment available for the RefNo : " + refNo);
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         } else {
             if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.PENDING) {
+                logCancelRefused("temporary booking", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Temporary Bookings no need to cancel. They are cancelled automatically if not completed.");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             } else if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.PATIENT_CANCELED || bookingData.getOnlineBookingStatus() == OnlineBookingStatus.DOCTOR_CANCELED) {
+                logCancelRefused("already cancelled", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Appoinment available for : " + refNo + " is already cancelled");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             } else if (bookingData.getOnlineBookingStatus() == OnlineBookingStatus.COMPLETED) {
+                logCancelRefused("already completed", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Appoinment available for : " + refNo + " patient alredy visited and completed the appoinment");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
         }
 
         Bill completedSaveBill = channelService.findBillFromOnlineBooking(bookingData).getPaidBill();
+        // After a staff reschedule the patient cancels the new appointment.
+        BillSession currentBillSession = BillSession.followReschedule(completedSaveBill.getSingleBillSession());
 
         try {
-            validateChannelingSession(completedSaveBill.getSingleBillSession().getSessionInstance());
+            validateChannelingSession(currentBillSession.getSessionInstance());
         } catch (ValidationException e) {
+            logCancelRefused("session not valid: " + e.getField() + e.getMessage(), refNo, agencyCode);
             JSONObject response = commonFunctionToErrorResponse(e.getField() + e.getMessage());
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
         if (!configOptionApplicationController.getBooleanValueByKey("Enable Online Bookings cancellation after session is started.", true)) {
-            if (completedSaveBill != null && completedSaveBill.getSingleBillSession().getSessionInstance().isStarted()) {
+            if (completedSaveBill != null && currentBillSession.getSessionInstance().isStarted()) {
+                logCancelRefused("hospital setting blocks cancel after session start", refNo, agencyCode);
                 JSONObject response = commonFunctionToErrorResponse("Can't cancel the appoinment due to hospital restriction. Please contact hospital.");
                 return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
             }
 
         }
 
-        BillSession bs = channelService.cancelBookingBill(completedSaveBill, bookingData);
+        if (channelService.isStaffFeePaidForCurrentBooking(completedSaveBill)) {
+            logCancelRefused("doctor already paid", refNo, agencyCode);
+            JSONObject response = commonFunctionToErrorResponse("Doctor already paid. Contact hospital.");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
+
+        // Cancel the same bill session that was validated above, and build the response from it.
+        BillSession bs;
+        try {
+            bs = channelService.cancelBookingBill(completedSaveBill, bookingData, currentBillSession);
+        } catch (com.divudi.service.ChannelBookingChangedException e) {
+            logCancelRefused("booking changed: " + e.getMessage(), refNo, agencyCode);
+            JSONObject response = commonFunctionToErrorResponse(e.getMessage());
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
+        }
 
         SessionInstance session = bs.getSessionInstance();
 
@@ -1911,22 +2120,24 @@ public class ChannelApi {
 
         Map<String, Object> appoinment = new HashMap<>();
         appoinment.put("refNo", completedSaveBill.getAgentRefNo());
-        appoinment.put("patientNo", completedSaveBill.getSingleBillSession().getSerialNo());
-        appoinment.put("allPatientNo", (Integer) channelService.nextAvailableAppoinmentNumberForSession(session).get("nextNumber") - 1);
+        appoinment.put("patientNo", currentBillSession.getSerialNo());
+        appoinment.put("allPatientNo", channelService.nextAvailableAppoinmentNumberForSession(session).get("activePatients"));
         appoinment.put("showPno", true);
         appoinment.put("showTime", true);
-        appoinment.put("chRoom", completedSaveBill.getSingleBillSession().getSessionInstance().getRoomNo());
+        appoinment.put("chRoom", currentBillSession.getSessionInstance().getRoomNo());
         appoinment.put("timeInterval", null);
-        appoinment.put("status", "Patient-canceled");
+        OnlineBooking cancelledBooking = completedSaveBill.getReferenceBill() != null && completedSaveBill.getReferenceBill().getOnlineBooking() != null
+                ? completedSaveBill.getReferenceBill().getOnlineBooking() : bookingData;
+        appoinment.put("status", cancelResponseStatus(cancelledBooking.getOnlineBookingStatus()));
 
         Map<String, Object> sessionDetails = new HashMap<>();
-        Item i = completedSaveBill.getSingleBillSession().getItem();
-        sessionDetails.put("hosId", i.getInstitution().getId().toString());
-        sessionDetails.put("docname", i.getStaff().getPerson().getNameWithInitials());
+        com.divudi.core.entity.Staff sessionDoctor = session.getOriginatingSession().getStaff();
+        sessionDetails.put("hosId", session.getInstitution().getId().toString());
+        sessionDetails.put("docname", sessionDoctor.getPerson().getNameWithInitials());
         sessionDetails.put("amount", completedSaveBill.getNetTotal());
         sessionDetails.put("hosAmount", completedSaveBill.getHospitalFee());
         sessionDetails.put("docAmount", completedSaveBill.getStaffFee());
-        sessionDetails.put("specialization", i.getStaff().getSpeciality().getName());
+        sessionDetails.put("specialization", sessionDoctor.getSpeciality().getName());
         sessionDetails.put("theDate", forDate.format(session.getSessionDate()));
         sessionDetails.put("theDay", forDay.format(session.getSessionDate()));
         sessionDetails.put("startTime", forTime.format(session.getStartingTime()));
@@ -2382,6 +2593,10 @@ public class ChannelApi {
             @PathParam("hospital_id") String hospital_id, @PathParam("session_id") String session_id, @PathParam("doc_code") String doc_code,
             @PathParam("agent_id") String agent_id, @PathParam("agent_reference_no") String agent_reference_no) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/makeBooking/{name}/{phone}/{hospital_id}/{session_id}/{doc_code}/{agent_id}/{agent_reference_no}");
+        if (strictError != null) {
+            return strictError;
+        }
         JSONArray bill = new JSONArray();
         String json = new String();
         List<Object[]> list = new ArrayList<>();
@@ -2449,6 +2664,10 @@ public class ChannelApi {
             @PathParam("agent_id") String agent_id, @PathParam("agent_reference_no") String agent_reference_no,
             @PathParam("foriegn") String st_foriegn) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/makeBooking/{name}/{phone}/{hospital_id}/{session_id}/{doc_code}/{agent_id}/{agent_reference_no}/{foriegn}");
+        if (strictError != null) {
+            return strictError;
+        }
         JSONArray bill = new JSONArray();
         String json = new String();
         List<Object[]> list = new ArrayList<>();
@@ -2526,6 +2745,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getBookings(@PathParam("bill_id") String bill_id) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/bookings/{bill_id}");
+        if (strictError != null) {
+            return strictError;
+        }
 //        /bookings/20058204
         //        /bookings/20058204
         JSONObject jSONObjectOut = new JSONObject();
@@ -2558,6 +2781,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getAllBookings(@PathParam("agent_id") String agent_id, @PathParam("from_date") String from_date, @PathParam("to_date") String to_date) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/bookings/{agent_id}/{from_date}/{to_date}");
+        if (strictError != null) {
+            return strictError;
+        }
 //        /bookings/20058554/2016-08-01/2016-08-15
         //        /bookings/20058554/2016-08-01/2016-08-15
         JSONObject jSONObjectOut = new JSONObject();
@@ -2728,6 +2955,10 @@ public class ChannelApi {
     @Produces("application/json")
     public String getBillSessions(@PathParam("ses_id") String ses_id) {
         requireValidKey();
+        String strictError = strictLegacyCheck("/apps/{ses_id}/");
+        if (strictError != null) {
+            return strictError;
+        }
         long sp_id = Long.parseLong(ses_id);
         List<BillSession> billSessions = fillBillSessions(sp_id);
         JSONArray array = new JSONArray();
@@ -2832,9 +3063,11 @@ public class ChannelApi {
                 + " and bs.serviceSession.id=:ss "
                 + " and bs.bill.billType in :bt"
                 + " and type(bs.bill)=:class "
+                + " and (bs.bill.billTypeAtomic is null or bs.bill.billTypeAtomic != :bta)"
                 //                + " and bs.sessionDate= :ssDate "
                 + " order by bs.serialNo ";
         m.put("bt", bts);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         m
                 .put("class", BilledBill.class
                 );
@@ -3330,7 +3563,8 @@ public class ChannelApi {
         p.setPerson(new Person());
         p.getPerson().setName(name);
         p.getPerson().setPhone(phone.substring(0, 3) + "-" + phone.substring(3, 10));
-        getPersonFacade().create(p.getPerson());
+        // The person is persisted by the cascade from Patient.person (cascade = ALL);
+        // persisting it separately leaves an unreferenced duplicate PERSON row (#23900).
         bill.setPatient(p);
         getPatientFacade().create(p);
 
@@ -3730,10 +3964,12 @@ public class ChannelApi {
         agentHistory.setTransactionValue(transactionValue);
         agentHistory.setReferenceNumber(refNo);
         agentHistory.setHistoryType(historyType);
+        double[] balances = getInstitutionFacade().adjustBalance(ins, transactionValue);
+        if (balances != null) {
+            agentHistory.setBalanceBeforeTransaction(balances[0]);
+            agentHistory.setBalanceAfterTransaction(balances[1]);
+        }
         agentHistoryFacade.create(agentHistory);
-
-        ins.setBallance(ins.getBallance() + transactionValue);
-        getInstitutionFacade().edit(ins);
 
     }
 

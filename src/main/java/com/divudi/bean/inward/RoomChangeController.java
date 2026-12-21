@@ -10,6 +10,7 @@ package com.divudi.bean.inward;
 
 import com.divudi.bean.common.NotificationController;
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.core.entity.Institution;
 
 import com.divudi.core.data.inward.AdmissionTypeEnum;
@@ -17,6 +18,7 @@ import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.Consultant;
 import com.divudi.core.entity.inward.Admission;
 import com.divudi.core.entity.inward.GuardianRoom;
+import com.divudi.core.entity.inward.TheatreRoom;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.entity.inward.RoomFacilityCharge;
@@ -61,6 +63,8 @@ public class RoomChangeController implements Serializable {
     @Inject
     SessionController sessionController;
     @Inject
+    WebUserController webUserController;
+    @Inject
     private RoomFacilityChargeController roomFacilityChargeController;
     @Inject
     BhtSummeryController bhtSummeryController;
@@ -76,6 +80,8 @@ public class RoomChangeController implements Serializable {
     private AdmissionFacade ejbFacade;
     @EJB
     private PatientEncounterFacade patientEncounterFacade;
+    @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
     @EJB
     private PersonFacade personFacade;
     @EJB
@@ -205,8 +211,99 @@ public class RoomChangeController implements Serializable {
         }
     }
 
+    /**
+     * Refuses a step that adds room charges when the latest database state of
+     * the admission is discharged or has a saved final bill (issue #26407).
+     * After a refusal the page loads the fresh admission.
+     */
+    private boolean refuseNewRoomCharges(Admission admission) {
+        return refuseNewRoomCharges(admission, false);
+    }
+
+    private boolean refuseNewRoomCharges(Admission admission, boolean guardianRooms) {
+        if (!inwardBean.refuseChargesOnLatestState(admission)) {
+            return false;
+        }
+        if (isShownAs(current, admission)) {
+            reloadCurrent();
+            // The room tables and the Admit Room page's current room come from the same reload.
+            if (guardianRooms) {
+                createGuardianRoom();
+            } else {
+                createPatientRoom();
+            }
+            if (currentPatientRoom != null && current != null && current.getCurrentPatientRoom() != null) {
+                setCurrentPatientRoom(current.getCurrentPatientRoom());
+            }
+        }
+        return true;
+    }
+
+    private static boolean isShownAs(PatientEncounter shown, PatientEncounter refused) {
+        return shown != null && refused != null && shown.getId() != null
+                && shown.getId().equals(refused.getId());
+    }
+
+    private void reloadCurrent() {
+        PatientEncounter fresh = inwardBean.reloadAdmission(current);
+        if (fresh instanceof Admission) {
+            current = (Admission) fresh;
+        }
+    }
+
+    /**
+     * After a refused room step, loads the admission and its rooms again on the
+     * room change pages and on the pages that list rooms from the BHT summary.
+     */
+    private void reloadAfterRefusal(PatientRoom pR) {
+        PatientEncounter own = pR.getPatientEncounter();
+        PatientEncounter parent = own.getParentEncounter();
+        if (isShownAs(current, own) || isShownAs(current, parent)) {
+            reloadCurrent();
+            if (pR instanceof GuardianRoom) {
+                createGuardianRoom();
+            } else {
+                createPatientRoom();
+            }
+        }
+        PatientEncounter summary = bhtSummeryController.getPatientEncounter();
+        if (isShownAs(summary, own) || isShownAs(summary, parent)) {
+            // Read-only: a null room list would make the getter recalculate and save rooms.
+            try {
+                bhtSummeryController.showAdmissionRoomsReadOnly(inwardBean.reloadAdmission(summary));
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(RoomChangeController.class.getName())
+                        .log(java.util.logging.Level.WARNING, "Reload after a refused room step failed", e);
+                bhtSummeryController.clearRoomListsKeepAdmission();
+            }
+        }
+    }
+
+    /**
+     * Refuses a step that closes, edits or removes a room when the final bill
+     * is saved. Closing a room after the patient is discharged stays allowed,
+     * because it is part of the discharge flow (issue #26407).
+     */
+    private boolean refuseRoomStepAfterFinalBill(PatientRoom pR, String step) {
+        if (pR == null || pR.getPatientEncounter() == null) {
+            return false;
+        }
+        PatientEncounter encounter = pR.getPatientEncounter();
+        if (encounter.getParentEncounter() != null) {
+            encounter = encounter.getParentEncounter();
+        }
+        if (!admissionFinalBillCheck.refuseAfterFinalBill(encounter, step)) {
+            return false;
+        }
+        reloadAfterRefusal(pR);
+        return true;
+    }
+
     public void update(PatientRoom pR) {
         if (pR == null || pR.getRoomFacilityCharge() == null) {
+            return;
+        }
+        if (refuseRoomStepAfterFinalBill(pR, "change the room charges")) {
             return;
         }
 
@@ -257,6 +354,10 @@ public class RoomChangeController implements Serializable {
             return;
         }
 
+        if (refuseNewRoomCharges(current)) {
+            return;
+        }
+
         inwardBean.admitPatientRoom(getCurrentPatientRoom(), getCurrentPatientRoom().getRoomFacilityCharge(), getCurrentPatientRoom().getAdmittedAt(), getSessionController().getWebUser());
 
         current.setRoomAdmitted(true);
@@ -280,6 +381,9 @@ public class RoomChangeController implements Serializable {
     public void remove(PatientRoom pR) {
         if (pR == null) {
             JsfUtil.addErrorMessage("No Patient Room Detected");
+            return;
+        }
+        if (refuseRoomStepAfterFinalBill(pR, "remove a room")) {
             return;
         }
 
@@ -337,8 +441,15 @@ public class RoomChangeController implements Serializable {
     }
 
     public void discharge(PatientRoom pR) {
+        if (refuseRoomStepAfterFinalBill(pR, "discharge the room")) {
+            return;
+        }
         if (pR.getDischargedAt() == null) {
             JsfUtil.addErrorMessage("Please Select Discharge Date");
+            return;
+        }
+
+        if (isTheatreOpenForLastWardRoom(pR)) {
             return;
         }
 
@@ -362,6 +473,13 @@ public class RoomChangeController implements Serializable {
     }
 
     public void dischargeWithCurrentTime(PatientRoom pR) {
+        if (refuseRoomStepAfterFinalBill(pR, "discharge the room")) {
+            return;
+        }
+        if (isTheatreOpenForLastWardRoom(pR)) {
+            return;
+        }
+
         if (pR.getDischargedAt() == null) {
             pR.setDischargedAt(new Date());
         }
@@ -404,8 +522,33 @@ public class RoomChangeController implements Serializable {
         JsfUtil.addSuccessMessage("Successfully Discharged from Room");
     }
 
+    /**
+     * Discharging the patient's last ward room while a theatre stay is still
+     * open would leave theatre charges running after the patient left (#24718).
+     * Theatre and guardian stays themselves can still be discharged here.
+     */
+    private boolean isTheatreOpenForLastWardRoom(PatientRoom pR) {
+        // A removed (retired) next room leaves the link in place, so only an
+        // active next room means this is not the last ward room.
+        if (pR == null || (pR.getNextRoom() != null && !pR.getNextRoom().isRetired()) || pR.getPatientEncounter() == null
+                || pR instanceof TheatreRoom || pR instanceof GuardianRoom) {
+            return false;
+        }
+        PatientEncounter admission = pR.getPatientEncounter().getParentEncounter() != null
+                ? pR.getPatientEncounter().getParentEncounter() : pR.getPatientEncounter();
+        PatientRoom openTheatreRoom = inwardBean.findOpenTheatreRoom(admission);
+        if (openTheatreRoom == null) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(inwardBean.openTheatreRoomMessage(openTheatreRoom, "room discharge"));
+        return true;
+    }
+
     public void dischargeCancel(PatientRoom pR) {
         if (pR == null) {
+            return;
+        }
+        if (refuseRoomStepAfterFinalBill(pR, "cancel the room discharge")) {
             return;
         }
         // Capture state before cancel for audit
@@ -471,8 +614,15 @@ public class RoomChangeController implements Serializable {
     }
 
     public void removeRoom(PatientRoom pR) {
+        if (!webUserController.hasPrivilege("InwardRoomRoomChange")) {
+            JsfUtil.addErrorMessage("You are not authorized to remove a patient room.");
+            return;
+        }
         if (pR == null) {
             JsfUtil.addErrorMessage("No Patient Room Detected");
+            return;
+        }
+        if (refuseRoomStepAfterFinalBill(pR, "remove a room")) {
             return;
         }
 
@@ -521,6 +671,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void removeGuardianRoom(PatientRoom pR) {
+        if (refuseRoomStepAfterFinalBill(pR, "remove a room")) {
+            return;
+        }
 
         if (pR.getNextRoom() != null && !pR.getNextRoom().isRetired()) {
             JsfUtil.addErrorMessage("To Delete Patient Room There next Room Should Be Empty");
@@ -587,6 +740,9 @@ public class RoomChangeController implements Serializable {
             JsfUtil.addErrorMessage("There is No Room Selected");
             return;
         }
+        if (refuseNewRoomCharges(getCurrent())) {
+            return;
+        }
 
         PatientRoom oldPatientRoom = updatePatientRoom(getCurrent().getCurrentPatientRoom());
 
@@ -630,7 +786,7 @@ public class RoomChangeController implements Serializable {
     }
 
     public void addNewRoom() {
-        if (getInwardBean().blockIfDischarged(current)) {
+        if (refuseNewRoomCharges(current)) {
             return;
         }
         if (sessionController.getApplicationPreference().isInwardMoChargeCalculateInitialTime()) {
@@ -688,6 +844,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void changeGurdianRoom() {
+        if (refuseNewRoomCharges(current, true)) {
+            return;
+        }
 
         PatientRoom oldGaurdianRoom = updatePatientRoom(getLastGuardianRoom());
 
@@ -711,7 +870,7 @@ public class RoomChangeController implements Serializable {
     }
 
     public void addNewGuardianRoom() {
-        if (getInwardBean().blockIfDischarged(current)) {
+        if (refuseNewRoomCharges(current, true)) {
             return;
         }
         if (getNewRoomFacilityCharge() == null) {
@@ -739,7 +898,7 @@ public class RoomChangeController implements Serializable {
     }
 
     public List<Admission> getSelectedItems() {
-        selectedItems = getFacade().findByJpql("select c from Admission c where c.retired=false and c.discharged!=true and (c.bhtNo) like '%" + getSelectText().toUpperCase() + "%' or (c.patient.person.name) like '%" + getSelectText().toUpperCase() + "%' order by c.bhtNo");
+        selectedItems = getFacade().findByJpql("select c from Admission c where c.retired=false and c.discharged!=true and (c.bhtNo) like :q or (c.patient.person.name) like :q order by c.bhtNo", java.util.Map.of("q", "%" + getSelectText().toUpperCase() + "%"));
         return selectedItems;
     }
 

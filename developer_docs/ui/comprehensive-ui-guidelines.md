@@ -234,6 +234,30 @@ Reference implementations:
 - `src/main/webapp/inward/report_admission_by_consultant.xhtml` (location filters as the last row)
 - `src/main/webapp/reports/inventoryReports/cost_of_goods_sold.xhtml` (Institution/Site/Department aligned on one row in an inventory report)
 
+### Report Page Layout (all report pages look the same)
+
+**🚨 Every report page uses one layout, top to bottom: panel header → filter grid → action-button row → results table, each spanning the full width of the content area.** This is a web application, not a website: no decorative whitespace, and the results table gets all the width there is.
+
+Reference implementation for the layout: `src/main/webapp/pharmacy/reports/summary_reports/pharmacy_income_report.xhtml`.
+
+**Rules:**
+
+1. **Filters go on top, never in a side column.** Do not split the page into `col-md-2` (filters) + `col-md-10` (table), and do not stack one filter per line. Use the 8-column filter grid above, three label/input pairs per row.
+
+2. **Action buttons sit in one horizontal row directly under the filter grid, left-aligned, at their natural width** (`m-1`, never `w-100`), in this order: **Process** (`ui-button-success`), then exports: **Download**/Excel (`ui-button-info`), **Print** (`ui-button-warning`), **PDF** (`ui-button-danger`). Every button has an icon. An export button that is shown must work (`p:dataExporter` or an action); do not ship a placeholder.
+
+3. **The results table starts directly under the button row and spans the full panel width.** Use the compact style (`styleClass="p-datatable-sm"`, or `ui-datatable-sm compact-datatable` as in the reference), `paginatorPosition="bottom"`, a `rowsPerPageTemplate`, and footer totals for every count and value column. Follow § DataTable Compact Size for column widths.
+
+4. **Offer the standard filters, not only Department.** A bill-based report has From / To (date and time, both honoured by the query), then Institution / Site / Department on one row (rule 6 above), then the report-specific filters (e.g. Referring Doctor, Payment Method, Discount Scheme, Admission Type). Each filter dropdown has an "All ..." first item; a selector that must have a value (e.g. a Report View chooser) is not a filter, so it keeps a "-- Select ... --" first item instead.
+
+5. **Open with a useful default range** (start of today to end of today) and let an empty result say "No records found" under a filter set the user can read at a glance.
+
+6. **Add `p:defaultCommand` pointing at Process** (see [Data-Dense Page Patterns § Keyboard-First Data Entry](data-dense-page-patterns.md#3-keyboard-first-data-entry)).
+
+7. **Take the layout from the reference, not its inline styles.** Do not copy the repeated `style="padding: 0px!important; ..."` attributes; use the compact style classes instead.
+
+When touching an older report that uses the side-column layout, move it to this layout in the same change.
+
 ---
 
 ## Buttons and Workflow Actions
@@ -399,6 +423,8 @@ Always add `styleClass="p-datatable-sm"` to `p:dataTable` components on data-ent
 
 If the sum of all column widths exceeds the table container, add `scrollable="true"` to enable horizontal scroll rather than letting columns collapse to zero.
 
+**Never key a `p:column`'s `rendered` on the table's row variable** (e.g. `rendered="#{row.total > 0}"` where `row` is the `var` of the enclosing `p:dataTable`). PrimeFaces evaluates a column's `rendered` when it encodes the header and again for each body row — so when it depends on row-scoped state, it can suppress the header and omit that cell from rows where the condition is false, which can misalign the table. This is easy to miss in review because the data often looks completely right at a glance; only the header (or an occasional row) is wrong. If a column needs to be conditionally shown, key it on table-level or user-level state only (privileges, config options, aggregate totals computed in the backing bean) — never on the per-row loop variable. To hide specific *rows* instead, filter the backing list or use a `rowStyleClass` pattern, not `p:column rendered`. (Found fixing hmislk/hmis#24219 — a table had rendered with no header since it was first written, because every column's `rendered` referenced the row var.)
+
 ### Badge Usage for Status Indicators
 - **ALWAYS use PrimeFaces `p:badge`** instead of HTML/Bootstrap badge classes (`badge`, `badge-*`)
 - PrimeFaces badges provide better visibility and theming support
@@ -551,9 +577,9 @@ Do NOT use `dropdown="true"` on `p:autoComplete`. It renders a dropdown toggle b
     inputStyleClass="w-100 form-control"
     value="#{myController.institution}"
     completeMethod="#{institutionController.completeCreditCompany}"
-    var="cc"
-    itemLabel="#{cc.name}"
-    itemValue="#{cc}"
+    var="crCo"
+    itemLabel="#{crCo.name}"
+    itemValue="#{crCo}"
     forceSelection="true" />
 
 <!-- WRONG — both issues shown -->
@@ -565,6 +591,8 @@ Do NOT use `dropdown="true"` on `p:autoComplete`. It renders a dropdown toggle b
 ```
 
 This applies to all entity-backed autocompletes: `Institution`, `Department`, `Item`, `Patient`, etc.
+
+**Never use `cc` as an EL `var` name** (`f:selectItems`, `p:autoComplete`, `ui:repeat`, `p:dataTable`). `cc` is the JSF composite-component implicit object, so `#{cc.name}` renders blank or as `Institution[ id=... ]`.
 
 ---
 

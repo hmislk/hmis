@@ -82,6 +82,8 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
     @EJB
     PaymentService paymentService;
     @EJB
+    private com.divudi.service.inward.InwardPaymentService inwardPaymentService;
+    @EJB
     CashTransactionBean cashTransactionBean;
     @EJB
     PatientFacade patientFacade;
@@ -90,6 +92,8 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
     // <editor-fold defaultstate="collapsed" desc="Controllers">
     @Inject
     private InwardBeanController inwardBean;
+    @Inject
+    private AdmissionController admissionController;
     @Inject
     private BillBeanController billBean;
     @Inject
@@ -116,6 +120,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
     private Patient patient;
     private PaymentMethodData paymentMethodData;
     private List<Bill> eligiblePostFinalPaymentBills;
+    private List<Bill> postFinalPaymentBillsForCurrentEncounter;
     private Bill originalBillToRefund;
     private Map<Long, Double> remainingRefundableAmountCache;
     // </editor-fold>
@@ -179,6 +184,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
             current.setPatientEncounter(null);
             return;
         }
+        postFinalPaymentBillsForCurrentEncounter = null;
         paymentListener();
     }
 
@@ -197,17 +203,30 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
      *                 bills for this patientEncounter)
      */
     public double getLiveBalanceDue() {
+        return Math.max(0.0, getLiveBalance());
+    }
+
+    /**
+     * The same live balance, not clamped: below 0 the patient has paid more
+     * than the final bill needs and a refund is due (#26159).
+     */
+    public double getLiveBalance() {
         if (getCurrent().getPatientEncounter() == null) {
             return 0.0;
         }
         PatientEncounter pe = getCurrent().getPatientEncounter();
-        Bill finalBill = pe.getFinalBill();
+        Bill finalBill = currentFinalBill(pe);
         if (finalBill == null) {
             return 0.0;
         }
+        // The final bill's paid amount carries part of the post final payments
+        // (#26125). Take that part out, so the other paid amounts (inward
+        // payments, company receipts) stay in and the post final payments are
+        // subtracted once, live, from the database.
         double alreadyPaidPostFinal = getPostFinalPaymentTotal(pe);
-        double balance = finalBill.getNetTotal() - finalBill.getPaidAmount() - alreadyPaidPostFinal;
-        return Math.max(0.0, balance);
+        double paidWithoutPostFinal = finalBill.getPaidAmount() - getInwardBean().getPostFinalPaymentTotalIncludedIn(finalBill);
+        double balance = finalBill.getNetTotal() - paidWithoutPostFinal - alreadyPaidPostFinal;
+        return balance;
     }
 
     /**
@@ -252,9 +271,17 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
         if (bill == null || bill.getPatientEncounter() == null) {
             return 0.0;
         }
-        Bill finalBill = resolveFinalBill(bill);
-        double finalBillPaidAmount = finalBill != null ? finalBill.getPaidAmount() : 0.0;
-        return finalBillPaidAmount + getPostFinalPaymentTotalBefore(bill.getPatientEncounter(), bill.getId());
+        if (bill.getCreatedAt() == null) {
+            // Not saved yet: nothing is later than it, so the stored figure is right.
+            Bill finalBill = resolveFinalBill(bill);
+            double stored = finalBill != null
+                    ? finalBill.getPaidAmount() - getInwardBean().getPostFinalPaymentTotalIncludedIn(finalBill) : 0.0;
+            return stored + getPostFinalPaymentTotalBefore(bill.getPatientEncounter(), bill.getId());
+        }
+        // Counted as of this receipt's creation time, so a payment or company receipt made
+        // later does not change a reprint (#26152); post final payments are id-scoped below.
+        return getInwardBean().getPaidExcludingPostFinalBefore(bill.getPatientEncounter(), bill.getCreatedAt())
+                + getPostFinalPaymentTotalBefore(bill.getPatientEncounter(), bill.getId());
     }
 
     /** Balance outstanding immediately before this payment was made. */
@@ -274,7 +301,21 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
         if (bill == null || bill.getPatientEncounter() == null) {
             return null;
         }
-        return bill.getPatientEncounter().getFinalBill();
+        return currentFinalBill(bill.getPatientEncounter());
+    }
+
+    /**
+     * The final bill as stored now. The copy on the encounter can be older than
+     * the recount that follows a pay, cancel or refund (#26152), so its paid
+     * amount is not used for the receipt or the live balance.
+     */
+    private Bill currentFinalBill(PatientEncounter pe) {
+        Bill cached = pe == null ? null : pe.getFinalBill();
+        if (cached == null || cached.getId() == null) {
+            return cached;
+        }
+        Bill fresh = getBillFacade().findWithoutCache(cached.getId());
+        return fresh != null ? fresh : cached;
     }
 
     private double getPostFinalPaymentTotalBefore(PatientEncounter pe, Long billId) {
@@ -292,7 +333,8 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
     // </editor-fold>
 
     public String navigateToInpationDashbord() {
-        return "/inward/admission_profile?faces-redirect=true";
+        return admissionController.navigateToInpatientDashboard(
+                current == null ? null : current.getPatientEncounter());
     }
 
     private boolean errorCheck() {
@@ -606,7 +648,8 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
 
     public synchronized void pay() {
         if (getCurrent() != null && getCurrent().getId() != null) {
-            // Already saved: refuse a repeated save of the same bill (#25641).
+            // Already saved: a repeated click must not reach the service, whose
+            // rejection would clear the id of a committed bill (#25641).
             JsfUtil.addErrorMessage("This bill is already saved.");
             return;
         }
@@ -614,23 +657,87 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
             return;
         }
 
-        saveBill();
-        saveBillItem();
+        // Bill, bill item and Payment rows are saved in ONE transaction
+        // (#25641): if any step fails, nothing is saved. No drawer update,
+        // as before.
+        prepareBill();
+        try {
+            inwardPaymentService.savePaymentBillWithPayments(
+                    current,
+                    paymentMethodData,
+                    sessionController.getInstitution(),
+                    sessionController.getDepartment(),
+                    sessionController.getLoggedUser(),
+                    false);
+        } catch (RuntimeException e) {
+            // Rolled back: nothing was saved. Clear the id the failed attempt
+            // gave the bill, and reload deposit balances, so the user can submit again.
+            current.setId(null);
+            inwardPaymentService.reloadPatientDeposits(paymentMethodData);
+            Throwable cause = e instanceof javax.ejb.EJBException && e.getCause() != null ? e.getCause() : e;
+            String detail = cause.getMessage() != null ? " " + cause.getMessage() : "";
+            JsfUtil.addErrorMessage("Payment was not saved. Nothing has been recorded." + detail);
+            return;
+        }
 
-        paymentService.createPayment(
-                current,
-                current.getPaymentMethod(),
-                paymentMethodData,
-                sessionController.getInstitution(),
-                sessionController.getDepartment(),
-                sessionController.getLoggedUser());
-
+        refreshFinalBillPaidAmount(current.getPatientEncounter(), current);
         JsfUtil.addSuccessMessage("Payment Bill Saved");
         paymentMethod = null;
+        postFinalPaymentBillsForCurrentEncounter = null;
         printPreview = true;
     }
 
+    /**
+     * Opens the Post Final Bill Payment Reprint page (View / Cancel / Refund /
+     * Print) for one post-final payment bill. Lets the cashier reach those
+     * actions from the Post Final Payment page itself (issue #24163) - before
+     * this, the only route was the Interim Bill's "Post Final Payment" tab,
+     * which is no longer offered once the final bill is confirmed.
+     */
+    public String navigateToViewPostFinalPayment(Bill bill) {
+        if (bill == null || bill.getId() == null) {
+            JsfUtil.addErrorMessage("No bill is selected");
+            return "";
+        }
+        if (!(bill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("Only a post final payment bill can be viewed here");
+            return "";
+        }
+        current = (BilledBill) bill;
+        printPreview = false;
+        postFinalPaymentBillsForCurrentEncounter = null;
+        return "/inward/inward_reprint_bill_post_final_payment?faces-redirect=true";
+    }
+
+    /**
+     * The current encounter's post-final payment bills (originals only, not
+     * their cancellation/refund rows), newest first, for the "Previous Post
+     * Final Payments" list on the Post Final Payment page.
+     */
+    public List<Bill> getPostFinalPaymentBillsForCurrentEncounter() {
+        if (postFinalPaymentBillsForCurrentEncounter == null) {
+            postFinalPaymentBillsForCurrentEncounter = new ArrayList<>();
+            PatientEncounter pe = getCurrent().getPatientEncounter();
+            if (pe != null) {
+                for (Bill b : getInwardBean().fetchPostFinalPaymentBill(pe, null)) {
+                    if (b instanceof BilledBill) {
+                        postFinalPaymentBillsForCurrentEncounter.add(b);
+                    }
+                }
+                postFinalPaymentBillsForCurrentEncounter.sort((a, b) -> Long.compare(b.getId(), a.getId()));
+            }
+        }
+        return postFinalPaymentBillsForCurrentEncounter;
+    }
+
     private void saveBill() {
+        prepareBill();
+        if (getCurrent().getId() == null) {
+            getBilledBillFacade().create(getCurrent());
+        }
+    }
+
+    private void prepareBill() {
         getCurrent().setInstitution(getSessionController().getInstitution());
         getCurrent().setDepartment(getSessionController().getDepartment());
         getCurrent().setBillType(BillType.PostFinalBillInwardPayment);
@@ -659,10 +766,6 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
         getCurrent().setCreatedAt(new Date());
         getCurrent().setCreater(getSessionController().getLoggedUser());
         getCurrent().setComments(comment);
-
-        if (getCurrent().getId() == null) {
-            getBilledBillFacade().create(getCurrent());
-        }
     }
 
     /**
@@ -735,6 +838,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
 
         WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(cb, getSessionController().getLoggedUser());
         getSessionController().setLoggedUser(wb);
+        refreshFinalBillPaidAmount(getCurrent().getPatientEncounter(), cb);
         JsfUtil.addSuccessMessage("Cancelled");
 
         printPreview = true;
@@ -820,7 +924,24 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
 
         WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(getRefundCurrent(), getSessionController().getLoggedUser());
         getSessionController().setLoggedUser(wb);
+        refreshFinalBillPaidAmount(getRefundCurrent().getPatientEncounter(), getRefundCurrent());
         JsfUtil.addSuccessMessage("Payment Bill Saved");
+    }
+
+    /**
+     * Adds the saved, cancelled or refunded post final payment to (or takes it
+     * out of) the final bill's paid amount, so the final bill, its prints and
+     * the reports agree with the receipt (#26125). The payment is already
+     * saved at this point, so a failure here is reported and not rolled back.
+     */
+    private void refreshFinalBillPaidAmount(PatientEncounter pe, Bill row) {
+        try {
+            getBillBean().addPostFinalPaymentToFinalBill(pe, row);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(PostFinalBillInwardPaymentController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Final bill paid amount refresh failed after a post final payment", e);
+            JsfUtil.addErrorMessage("The payment is saved, but the final bill's paid amount could not be updated.");
+        }
     }
 
     /**
@@ -1134,6 +1255,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
     public void makeNull() {
         current = null;
         printPreview = false;
+        postFinalPaymentBillsForCurrentEncounter = null;
         comment = null;
         paymentMethod = null;
         total = 0.0;
@@ -1179,7 +1301,10 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
             }
 
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
 
             switch (pm.getPaymentMethod()) {
                 case Cash:

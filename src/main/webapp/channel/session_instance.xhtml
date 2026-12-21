@@ -5,7 +5,8 @@
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
-      xmlns:c="http://xmlns.jcp.org/jsp/jstl/core">
+      xmlns:c="http://xmlns.jcp.org/jsp/jstl/core"
+      xmlns:of="http://omnifaces.org/functions">
 
     <h:body>
 
@@ -83,12 +84,12 @@
 
                             <p:commandButton action="#{bookingControllerViewScope.markSessionInstanceAsStarted()}"
                                              value="Start Session"
-                                             disabled="#{bookingControllerViewScope.selectedSessionInstance.completed}"
+                                             disabled="#{bookingControllerViewScope.selectedSessionInstance.completed or bookingControllerViewScope.selectedSessionInstance.cancelled}"
                                              rendered="#{bookingControllerViewScope.selectedSessionInstance.started ne true}"
                                              ajax="false"
                                              styleClass="ui-button-success mx-1"
                                              icon="fa fa-check"
-                                             onclick="return confirm('Are you sure you want to complete this session?');" />
+                                             onclick="return confirm('Are you sure you want to start this session?');" />
 
                             <p:commandButton action="/channel/channel_booking?faces-redirect=true"
                                              value="Back to Booking view"
@@ -131,7 +132,7 @@
                                                      selectionMode="single"
                                                      scrollable="true"
                                                      scrollWidth="100%"
-                                                     styleClass="w-100 fullHeightListbox">
+                                                     styleClass="p-datatable-sm w-100 fullHeightListbox">
 
 
                                             <p:column headerText="Serial No" width="5em">
@@ -141,19 +142,19 @@
                                             <p:column 
                                                 filterPlaceholder="Patient's Name"
                                                 filterMatchMode="contains"
-                                                filterBy="#{bs.bill.patient.person.name ne null ? bs.bill.patient.person.name : bs.bill.referenceBill.onlineBooking.patientName}"
+                                                filterBy="#{bs.onlineBookingOfBillSession ne null ? bs.onlineBookingOfBillSession.patientName : bs.bill.patient.person.name}"
                                                 width="25em">
 
                                                 <p:panel header="(#{bs.bill.patient.person.smsNumber})" collapsed="true" 
                                                          toggleOrientation="vertical" toggleable="true"  >
-                                                    <p:tooltip for="@parent" value="(R-#{bs.bill.referenceBill.onlineBooking.referenceNo}) - #{bs.bill.referenceBill.onlineBooking.agency.name}" rendered="#{bs.bill.referenceBill.onlineBooking ne null}"/>
+                                                    <p:tooltip for="@parent" value="(R-#{bs.onlineBookingOfBillSession.referenceNo}) - #{bs.onlineBookingOfBillSession.agency.name}" rendered="#{bs.onlineBookingOfBillSession ne null}"/>
                                                     <f:facet name="header" >
-                                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking eq null}" class="mr-5" value="#{bs.bill.patient.person.nameWithTitle}" />
-                                                        <h:outputText rendered="#{bs.bill.referenceBill.onlineBooking ne null}" class="mr-5" value="#{bs.bill.referenceBill.onlineBooking.title}. #{bs.bill.referenceBill.onlineBooking.patientName}" />
+                                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession eq null}" class="mr-5" value="#{bs.bill.patient.person.nameWithTitle}" />
+                                                        <h:outputText rendered="#{bs.onlineBookingOfBillSession ne null}" class="mr-5" value="#{bs.onlineBookingOfBillSession.title}. #{bs.onlineBookingOfBillSession.patientName}" />
                                                         <p:spacer width="12" ></p:spacer>
-                                                        <h:outputText class="ml-5" rendered="#{bs.bill.referenceBill.onlineBooking eq null}" style="font-size: 0.9em" value="(#{bs.bill.patient.person.smsNumber})" />
-                                                        <h:outputText class="ml-5" rendered="#{bs.bill.referenceBill.onlineBooking ne null}" style="font-size: 0.9em" value="(#{bs.bill.referenceBill.onlineBooking.phoneNo})" />
-                                                        <p:tag class="mr-2 mx-2 " style="font-size: 0.8rem" severity="warning" value="OB" rendered="#{bs.bill.referenceBill.onlineBooking ne null}"/>
+                                                        <h:outputText class="ml-5" rendered="#{bs.onlineBookingOfBillSession eq null}" style="font-size: 0.9em" value="(#{bs.bill.patient.person.smsNumber})" />
+                                                        <h:outputText class="ml-5" rendered="#{bs.onlineBookingOfBillSession ne null}" style="font-size: 0.9em" value="(#{bs.onlineBookingOfBillSession.phoneNo})" />
+                                                        <p:tag class="mr-2 mx-2 " style="font-size: 0.8rem" severity="warning" value="OB" rendered="#{bs.onlineBookingOfBillSession ne null}"/>
 
                                                     </f:facet>
 
@@ -296,7 +297,7 @@
                                                     disabled="#{!(bs.bill.paidAmount eq 0 or (!(bs.bill.paymentMethod eq 'OnCall') or bs.bill.paidBill.paymentMethod ne 'OnCall'))}"
                                                     value="Change Patient"
                                                     ajax="false" 
-                                                    action="#{bookingControllerViewScope.navigateToManageBooking(bs)}" 
+                                                    action="#{bookingControllerViewScope.navigateToChangePatient(bs)}" 
                                                     class="ui-button-secondary">
                                                 </p:commandButton>
 
@@ -321,7 +322,7 @@
                                                      rowKey="#{bs.id}"
                                                      value="#{bookingControllerViewScope.temporaryBillSessions}" 
                                                      var="bs" 
-                                                     styleClass="w-100 fullHeightListbox">
+                                                     styleClass="p-datatable-sm w-100 fullHeightListbox">
 
                                             <p:column headerText="Temporary Serial No" width="5em">
                                                 <h:outputLabel value="#{bs.serialNoStr}" ></h:outputLabel>
@@ -383,7 +384,7 @@
                                                     disabled="#{!(bs.bill.paidAmount eq 0 and bs.bill.paymentMethod eq 'OnCall')}"
                                                     value="Change Patient"
                                                     ajax="false" 
-                                                    action="#{bookingControllerViewScope.navigateToManageBooking(bs)}" 
+                                                    action="#{bookingControllerViewScope.navigateToChangePatient(bs)}" 
                                                     class="ui-button-secondary">
                                                 </p:commandButton>
 
@@ -537,11 +538,15 @@
                                                 <p:outputLabel value="#{bs.serialNo}" style="font-size: 12px;" />
                                             </p:column>
 
-                                            <p:column headerText="Patient Name" style="font-size: 12px; width: 70%; padding: 1px" >
+                                            <p:column headerText="Patient Name" style="font-size: 12px; width: 70%; padding: 1px"
+                                                      exportValue="#{bs.onlineBookingOfBillSession ne null ? bs.onlineBookingOfBillSession.patientName : bs.bill.patient.person.nameWithTitle}#{bs.recheduledSession ? ' (Rescheduled)' : ''}#{bs.rescheduledFromBillSession ne null ? ' (Rescheduled From No. ' += bs.rescheduledFromBillSession.serialNo += ', ' += of:formatDate(bs.rescheduledFromBillSession.sessionInstance.sessionDate, 'EEE dd-MM-yyyy') += ')' : ''}" >
                                                 <div class="d-flex align-items-center justify-content-between">
-                                                    <p:outputLabel rendered="#{bs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 12px;" />
-                                                    <p:outputLabel rendered="#{bs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.referenceBill.onlineBooking.patientName}" style="font-size: 12px;" />
-                                                    <p:badge rendered="#{bs.recheduledSession}" value="Resheduled" class="m-1" severity="warning">
+                                                    <p:outputLabel rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 12px;" />
+                                                    <p:outputLabel rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.patientName}" style="font-size: 12px;" />
+                                                    <p:badge rendered="#{bs.recheduledSession}" value="Rescheduled" class="m-1" severity="warning">
+
+                                                    </p:badge>
+                                                    <p:badge rendered="#{bs.rescheduledFromBillSession ne null}" value="Rescheduled From No. #{bs.rescheduledFromBillSession.serialNo} (#{of:formatDate(bs.rescheduledFromBillSession.sessionInstance.sessionDate, 'EEE dd-MM-yyyy')})" class="m-1" severity="info">
 
                                                     </p:badge>
                                                 </div>
@@ -553,8 +558,8 @@
 
                                             </p:column>
                                             <p:column headerText="Mobile Number" style="font-size: 12px; width: 28%!important; padding: 1px">
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.patient.person.phone}" style="font-size: 12px;" />
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.referenceBill.onlineBooking.phoneNo}" style="font-size: 12px;" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.phone}" style="font-size: 12px;" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.phoneNo}" style="font-size: 12px;" />
                                             </p:column>
                                             <p:column headerText="Remarks" style="font-size: 12px; width: 20%!important; padding: 1px" >
                                                 <p:outputLabel rendered="#{bs.bill.paymentMethod eq 'OnCall' and empty bs.bill.paidBill}" value="Not Paid" style="color: red;font-size: 12px;font-weight: bold" />
@@ -664,9 +669,18 @@
                                                 <p:outputLabel value="#{bs.serialNo}" style="font-size: 12px;" />
                                             </p:column>
 
-                                            <p:column headerText="Patient Name" style="font-size: 12px; width: 30%; padding: 1px" >
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 12px;" />
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.referenceBill.onlineBooking.patientName}" style="font-size: 12px;" />
+                                            <p:column headerText="Patient Name" style="font-size: 12px; width: 30%; padding: 1px"
+                                                      exportValue="#{bs.onlineBookingOfBillSession ne null ? bs.onlineBookingOfBillSession.patientName : bs.bill.patient.person.nameWithTitle}#{bs.recheduledSession ? ' (Rescheduled)' : ''}#{bs.rescheduledFromBillSession ne null ? ' (Rescheduled From No. ' += bs.rescheduledFromBillSession.serialNo += ', ' += of:formatDate(bs.rescheduledFromBillSession.sessionInstance.sessionDate, 'EEE dd-MM-yyyy') += ')' : ''}" >
+                                                <div class="d-flex align-items-center justify-content-between">
+                                                    <p:outputLabel rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 12px;" />
+                                                    <p:outputLabel rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.patientName}" style="font-size: 12px;" />
+                                                    <p:badge rendered="#{bs.recheduledSession}" value="Rescheduled" class="m-1" severity="warning">
+
+                                                    </p:badge>
+                                                    <p:badge rendered="#{bs.rescheduledFromBillSession ne null}" value="Rescheduled From No. #{bs.rescheduledFromBillSession.serialNo} (#{of:formatDate(bs.rescheduledFromBillSession.sessionInstance.sessionDate, 'EEE dd-MM-yyyy')})" class="m-1" severity="info">
+
+                                                    </p:badge>
+                                                </div>
                                             </p:column>
                                             <!--                            <p:column headerText="Booked At" style="font-size: 12px; width: 23%!important; padding: 1px" >
                                                                             <p:outputLabel value="#{bs.createdAt}" style="font-size: 12px;" >
@@ -675,17 +689,19 @@
                                             
                                                                         </p:column>-->
                                             <p:column headerText="Mobile Number" style="font-size: 12px; width: 18%!important; padding: 1px">
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.patient.person.phone}" style="font-size: 12px;" />
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.referenceBill.onlineBooking.phoneNo}" style="font-size: 12px;" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.phone}" style="font-size: 12px;" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.phoneNo}" style="font-size: 12px;" />
                                             </p:column>
 
-                                            <p:column headerText="Items" style="font-size: 12px; width: 50%!important; padding: 1px">
+                                            <p:column headerText="Items" style="font-size: 12px; width: 50%!important; padding: 1px"
+                                                      exportValue="#{bs.bill.billItems.stream().map(bi -&gt; bi.item.name).reduce((a, b) -&gt; a += ', ' += b).orElse('')}">
                                                 <ui:repeat value="#{bs.bill.billItems}" var="bi" varStatus="loop">
                                                     <p:outputLabel value="#{bi.item.name}" style="font-size: 12px;" /><br/>
                                                 </ui:repeat>
                                             </p:column>
 
-                                            <p:column headerText="Value" style="font-size: 12px; width: 10%!important; padding: 1px">
+                                            <p:column headerText="Value" style="font-size: 12px; width: 10%!important; padding: 1px"
+                                                      exportValue="#{bs.bill.billItems.stream().map(bi -&gt; bi.netValue).reduce((a, b) -&gt; a += ', ' += b).orElse('')}">
                                                 <ui:repeat value="#{bs.bill.billItems}" var="bi" varStatus="loop">
                                                     <p:outputLabel value="#{bi.netValue}" style="font-size: 12px;"  /><br/>
                                                 </ui:repeat>
@@ -798,8 +814,8 @@
                                                 <p:outputLabel value="#{bs.serialNo}" />
                                             </p:column>               
                                             <p:column headerText="Patient Name" width="8em">
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 8pt;font-weight: bold" />
-                                                <p:outputLabel rendered="#{bs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bs.bill.referenceBill.onlineBooking.title}. #{bs.bill.referenceBill.onlineBooking.patientName} " style="font-size: 8pt;font-weight: bold" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession eq null}" value="#{bs.bill.patient.person.nameWithTitle}" style="font-size: 8pt;font-weight: bold" />
+                                                <p:outputLabel rendered="#{bs.onlineBookingOfBillSession ne null}" value="#{bs.onlineBookingOfBillSession.title}. #{bs.onlineBookingOfBillSession.patientName} " style="font-size: 8pt;font-weight: bold" />
                                             </p:column>
                                             <p:column headerText="Bill No" exportable="false" width="6em">
                                                 <p:outputLabel value="#{bs.bill.deptId}" rendered="#{bs.bill.paidBill eq null}"  style="font-size: 8pt;font-weight: bold"/>
@@ -1065,7 +1081,7 @@
 
 
                                             <h:panelGrid columns="1">
-                                                <p:dataTable value="#{bookingControllerViewScope.selectedItemFees}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScope.selectedItemFees}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.name}"/> 
                                                     </p:column>
@@ -1159,7 +1175,7 @@
                                                     id="tblAdditionalItems"
                                                     value="#{channelScheduleController.additionalItemsAddedForCurrentSession}" 
                                                     var="ii" 
-                                                    class="my-3"
+                                                    styleClass="p-datatable-sm my-3"
                                                     rowKey="#{ii.id}">
                                                     <p:column headerText="Item">
                                                         <p:outputLabel value="#{ii.childItem.name}" ></p:outputLabel>>

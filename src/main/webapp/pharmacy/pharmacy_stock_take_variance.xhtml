@@ -6,53 +6,60 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core">
     <h:head>
-        <style type="text/css">
-            @media print {
-                /* Hide navigation, header, sidebar, buttons */
-                .layout-topbar, .layout-sidebar, .layout-menu,
-                .no-print, .card-header, .ui-paginator,
-                button, .ui-button { display: none !important; }
-
-                body, .layout-content, .container-fluid { margin: 0 !important; padding: 0 !important; }
-
-                /* Print header shown only when printing */
-                .print-header { display: block !important; margin-bottom: 12px; border-bottom: 2px solid #333; padding-bottom: 8px; }
-
-                /* Compact table for print */
-                .ui-datatable th, .ui-datatable td {
-                    font-size: 9pt !important;
-                    padding: 3px 5px !important;
-                }
-                .ui-datatable { width: 100% !important; }
-
-                /* Show footer totals */
-                .ui-datatable tfoot td { font-weight: bold; border-top: 1px solid #999; }
-
-                /* Force all pages to landscape */
-                @page { size: A4 landscape; margin: 10mm; }
-            }
-
-            /* Hide print header on screen */
-            .print-header { display: none; }
-        </style>
     </h:head>
     <h:body>
         <ui:composition template="/pharmacy/adjustments/pharmacy_adjustment_index.xhtml">
             <ui:define name="subcontent">
+            <style type="text/css">
+                @media print {
+                    /* Hide navigation, header, sidebar, buttons */
+                    .layout-topbar, .layout-sidebar, .layout-menu,
+                    .no-print, .card-header, .ui-paginator,
+                    button, .ui-button { display: none !important; }
+
+                    body, .layout-content, .container-fluid { margin: 0 !important; padding: 0 !important; }
+
+                    /* Print header shown only when printing */
+                    .print-header { display: block !important; margin-bottom: 12px; border-bottom: 2px solid #333; padding-bottom: 8px; }
+
+                    /* Compact table for print */
+                    .ui-datatable th, .ui-datatable td {
+                        font-size: 9pt !important;
+                        padding: 3px 5px !important;
+                    }
+                    .ui-datatable { width: 100% !important; }
+
+                    /* Show footer totals */
+                    .ui-datatable tfoot td { font-weight: bold; border-top: 1px solid #999; }
+
+                    /* Force all pages to landscape */
+                    @page { size: A4 landscape; margin: 10mm; }
+                    /* On-screen copy of the header is replaced by .print-header when printing */
+                    .screen-header { display: none !important; }
+                }
+
+                /* Hide print header on screen */
+                .print-header { display: none; }
+            </style>
                 <h:form>
                     <div class="container-fluid">
                         <div class="card">
                             <div class="card-header d-flex justify-content-between align-items-center">
                                 <h2 class="mb-0">Stock Take Variance Report</h2>
 
-                                <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print" ajax="false" style="margin-right: 8px;">
-                                    <p:printer target="variancePanel" />
-                                </p:commandButton>
-                                <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print" ajax="false" style="margin-right: 8px;">
-                                    <p:dataExporter type="xlsx" target="tblVariance" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
-                                </p:commandButton>
-                                <p:commandButton value="Variance Detailed Report" icon="fa fa-list-alt" styleClass="no-print" ajax="false"
-                                                  action="#{pharmacyStockTakeController.gotoViewVarianceDetailed(pharmacyStockTakeController.snapshotBill)}"/>
+                                <div>
+                                    <p:commandButton value="Variance Detailed Report" icon="fa fa-list-alt" styleClass="no-print ui-button-info ui-button-outlined" ajax="false"
+                                                      action="#{pharmacyStockTakeController.gotoViewVarianceDetailed(pharmacyStockTakeController.snapshotBill)}"/>
+                                </div>
+
+                                <div class="d-flex gap-2">
+                                    <p:commandButton value="Print" icon="fa fa-print" styleClass="no-print ui-button-secondary" ajax="false">
+                                        <p:printer target="variancePanel" />
+                                    </p:commandButton>
+                                    <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print ui-button-success" ajax="false" style="min-width:120px">
+                                        <p:dataExporter type="xlsx" target="tblVariance" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
+                                    </p:commandButton>
+                                </div>
 
                             </div>
                             <div class="card-body">
@@ -80,7 +87,7 @@
                                             </table>
                                         </div>
 
-                                        <p:panelGrid columns="2" styleClass="ui-panelgrid-blank" columnClasses="text-right pr-3 font-weight-bold,text-left">
+                                        <p:panelGrid columns="2" styleClass="ui-panelgrid-blank screen-header" columnClasses="text-right pr-3 font-weight-bold,text-left">
                                             <h:outputText value="Institution:"/>
                                             <h:outputText value="#{pharmacyStockTakeController.snapshotBill.institution.name}"/>
                                             <h:outputText value="Department:"/>
@@ -102,11 +109,11 @@
                                             paginatorPosition="both"
                                             paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                             rowsPerPageTemplate="10,25,50,100"
-                                            styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                            styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm">
                                             <p:column headerText="BillItem ID" width="8em" class="text-end">
                                                 <h:outputText value="#{r.billItemId}"/>
                                             </p:column>
-                                            <p:column headerText="Code" width="8em">
+                                            <p:column headerText="Code" width="8em" exportValue="#{pharmacyStockTakeController.asExcelText(r.code)}">
                                                 <h:outputText value="#{r.code}"/>
                                             </p:column>
                                             <p:column headerText="Category" sortBy="#{r.category}" filterBy="#{r.category}" filterMatchMode="contains" width="8em">
@@ -118,8 +125,13 @@
                                             <p:column headerText="Item" width="16em">
                                                 <h:outputText value="#{r.itemName}"/>
                                             </p:column>
-                                            <p:column headerText="Batch" width="8em" class="text-center">
+                                            <p:column headerText="Batch" width="8em" class="text-center" exportValue="#{pharmacyStockTakeController.asExcelText(r.batchNo)}">
                                                 <h:outputText value="#{r.batchNo}"/>
+                                            </p:column>
+                                            <p:column headerText="Source" sortBy="#{r.source}" filterBy="#{r.source}" filterMatchMode="contains" width="10em">
+                                                <h:outputText value="#{r.source}"
+                                                              styleClass="#{r.addedDuringStockTake ? 'badge bg-warning text-dark' : ''}"
+                                                              title="#{r.addedDuringStockTake ? 'Counted batch that was not in the snapshot, added during this stock take' : 'Line of the stock take snapshot'}"/>
                                             </p:column>
                                             <p:column headerText="Purchase Rate" width="8em" class="text-end">
                                                 <h:outputText value="#{r.purchaseRate}">

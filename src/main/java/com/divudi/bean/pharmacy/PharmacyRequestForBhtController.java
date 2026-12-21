@@ -40,6 +40,7 @@ import com.divudi.core.entity.Item;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.inward.RoomCategory;
+import com.divudi.core.entity.inward.RoomFacilityCharge;
 import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.PriceMatrix;
 import com.divudi.core.entity.pharmacy.Amp;
@@ -213,15 +214,15 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getBatchBill().getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return;
         }
 
         settleBhtIssue(BillType.PharmacyBhtPre, getBatchBill().getFromDepartment(), BillNumberSuffix.PHISSUE);
 
         getBillBean().saveEncounterComponents(getPrintBill(), getBatchBill(), getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
     }
 
@@ -237,7 +238,7 @@ public class PharmacyRequestForBhtController implements Serializable {
         settleBhtIssue(BillType.StoreBhtPre, getBatchBill().getFromDepartment(), BillNumberSuffix.PHISSUE);
 
         getBillBean().saveEncounterComponents(getPrintBill(), getBatchBill(), getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
     }
 
@@ -256,6 +257,8 @@ public class PharmacyRequestForBhtController implements Serializable {
         replaceableStocks = null;
         itemsWithoutStocks = null;
         patientEncounter = null;
+        // The cached allergies belong to the previous patient
+        allergyListOfPatient = null;
         batchBill = null;
     }
 
@@ -983,13 +986,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return;
         }
 
@@ -1024,6 +1022,21 @@ public class PharmacyRequestForBhtController implements Serializable {
         clearBillItem();
         comment = "";
         billPreview = true;
+    }
+
+    private String roomLabelForMessage() {
+        try {
+            RoomFacilityCharge rfc = getPatientEncounter().getCurrentPatientRoom().getRoomFacilityCharge();
+            if (rfc.getRoom() != null && rfc.getRoom().getName() != null) {
+                return rfc.getRoom().getName();
+            }
+            if (rfc.getName() != null) {
+                return rfc.getName();
+            }
+        } catch (NullPointerException e) {
+            // fall through to generic label
+        }
+        return "current room";
     }
 
     /**
@@ -1073,8 +1086,14 @@ public class PharmacyRequestForBhtController implements Serializable {
         // From: ward (patient's current room department)
         Department fromDept = getPatientEncounter().getCurrentPatientRoom().getRoomFacilityCharge().getDepartment();
 
-        if (fromDept == null || fromDept.getInstitution() == null) {
-            JsfUtil.addErrorMessage("Please set the department and institution for the patient's current room.");
+        if (fromDept == null) {
+            JsfUtil.addErrorMessage("Room '" + roomLabelForMessage()
+                    + "' has no department. Please set it in Inward, Administration, Room Fees.");
+            return false;
+        }
+        if (fromDept.getInstitution() == null) {
+            JsfUtil.addErrorMessage("Department '" + fromDept.getName()
+                    + "' of the patient's current room has no institution. Please set it in Administration, Department.");
             return false;
         }
 
@@ -1141,13 +1160,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return true;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return true;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return true;
         }
 
@@ -1409,51 +1423,17 @@ public class PharmacyRequestForBhtController implements Serializable {
         return false;
     }
 
-    private Double resolvePackageOverrideRate(com.divudi.core.entity.Item item, double requestedQty) {
-        if (patientEncounter == null || patientEncounter.getInpatientPackage() == null || item == null) {
-            return null;
+    /**
+     * Adds the current item and quantity to the dispense request without
+     * prescription details (Case 3 on ward_pharmacy_bht_issue_request_bill.xhtml).
+     * Clears any prescription details so that no stale directions from an earlier
+     * line or from an unsubmitted prescription panel are attached.
+     */
+    public void addBillItemDispenseOnly() {
+        if (billItem != null) {
+            billItem.setPrescription(null);
         }
-        java.util.Map<String, Object> m = new java.util.HashMap<>();
-        m.put("pkg", patientEncounter.getInpatientPackage());
-        m.put("item", item);
-        m.put("type", com.divudi.core.data.inward.InpatientPackageComponentType.PHARMACY_ITEM);
-        java.util.List<com.divudi.core.entity.inward.InpatientPackageItem> matches = inpatientPackageItemFacade.findByJpql(
-                "SELECT i FROM InpatientPackageItem i"
-                        + " WHERE i.retired = false"
-                        + " AND i.inpatientPackage = :pkg"
-                        + " AND i.item = :item"
-                        + " AND i.componentType = :type",
-                m);
-        if (matches.isEmpty()) {
-            return null;
-        }
-        com.divudi.core.entity.inward.InpatientPackageItem packageItem = matches.get(0);
-
-        java.util.Map<String, Object> qm = new java.util.HashMap<>();
-        qm.put("pe", patientEncounter);
-        qm.put("item", item);
-        Double alreadyIssued = getBillItemFacade().findDoubleByJpql(
-                "SELECT SUM(bi.qty) FROM BillItem bi"
-                        + " WHERE bi.retired = false"
-                        + " AND bi.fromPackage = true"
-                        + " AND bi.patientEncounter = :pe"
-                        + " AND bi.item = :item",
-                qm);
-        double consumed = alreadyIssued != null ? alreadyIssued : 0.0;
-
-        if (getPreBill() != null && getPreBill().getBillItems() != null) {
-            for (BillItem existing : getPreBill().getBillItems()) {
-                if (existing.getId() == null && existing.isFromPackage() && item.equals(existing.getItem())) {
-                    consumed += existing.getQty() != null ? existing.getQty() : 0.0;
-                }
-            }
-        }
-
-        if (consumed + requestedQty > packageItem.getQty()) {
-            return null; // Beyond allocation — bill remaining/extra qty at live rate.
-        }
-
-        return packageItem.getFixedPrice() / packageItem.getQty();
+        addBillItem();
     }
 
     public void addBillItem() {
@@ -1507,8 +1487,6 @@ public class PharmacyRequestForBhtController implements Serializable {
         newBillItem.setInwardChargeType(InwardChargeType.Medicine);
         newBillItem.setBill(getPreBill());
         newBillItem.setInstructions(billItem.getInstructions());
-        // Required so resolvePackageOverrideRate()'s cumulative-quantity JPQL (bi.patientEncounter = :pe)
-        // can find this row on subsequent dispenses of the same package-listed item.
         newBillItem.setPatientEncounter(patientEncounter);
 
         // Handle prescription only if prescription data is available
@@ -1572,13 +1550,6 @@ public class PharmacyRequestForBhtController implements Serializable {
                     return;
                 }
             }
-        }
-
-        Double packageRate = resolvePackageOverrideRate(newBillItem.getItem(), getQty());
-        if (packageRate != null) {
-            newBillItem.setOverriddenRate(packageRate);
-            newBillItem.setRate(packageRate);
-            newBillItem.setFromPackage(true);
         }
 
         newBillItem.setSearialNo(getPreBill().getBillItems().size() + 1);
@@ -2280,13 +2251,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return;
         }
 
@@ -2737,6 +2703,8 @@ public class PharmacyRequestForBhtController implements Serializable {
 
     public void setPatientEncounter(PatientEncounter patientEncounter) {
         this.patientEncounter = patientEncounter;
+        // Session-scoped: never check this patient's items against another patient's allergies
+        this.allergyListOfPatient = null;
     }
 
     public BillFeeFacade getBillFeeFacade() {

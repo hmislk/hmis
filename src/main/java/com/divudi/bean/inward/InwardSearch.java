@@ -19,6 +19,7 @@ import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.data.dataStructure.YearMonthDay;
 import com.divudi.core.data.dto.InwardBillReceiptDTO;
+import com.divudi.core.data.inward.SurgeryBillType;
 import com.divudi.core.data.EmailAttachment;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.data.hr.ReportKeyWord;
@@ -28,6 +29,7 @@ import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 
 import com.divudi.ejb.EjbApplication;
+import com.divudi.core.entity.PatientItem;
 import com.divudi.core.entity.*;
 import com.divudi.core.entity.inward.Admission;
 import com.divudi.core.entity.inward.AdmissionType;
@@ -40,18 +42,25 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.EncounterComponentFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
+import com.divudi.core.facade.PatientItemFacade;
 import com.divudi.core.facade.PersonFacade;
+import com.divudi.core.util.FinalBillPdfSnapshotCacheEntry;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.DepartmentType;
+import com.divudi.core.data.RequestStatus;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
-import com.divudi.core.entity.cashTransaction.Drawer;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.util.CommonFunctions;
-import com.divudi.service.DrawerService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.RequestService;
-import java.io.ByteArrayOutputStream;
+import com.divudi.service.ProfessionalPaymentService;
+import com.divudi.core.data.ProfessionalPaymentVoucherGroup;
+import org.primefaces.model.DefaultStreamedContent;
+import org.primefaces.model.StreamedContent;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,6 +72,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
+import javax.persistence.TemporalType;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -106,11 +116,15 @@ public class InwardSearch implements Serializable {
     @EJB
     private PaymentFacade paymentFacade;
     @EJB
+    private ProfessionalPaymentService professionalPaymentService;
+    @EJB
     PaymentService paymentService;
     @EJB
-    DrawerService drawerService;
-    @EJB
     private com.divudi.service.AuditService auditService;
+    @EJB
+    private PatientItemFacade patientItemFacade;
+    @Inject
+    private NotificationController notificationController;
     @Inject
     private InwardRawTextReceiptController inwardRawTextReceiptController;
     @EJB
@@ -119,6 +133,8 @@ public class InwardSearch implements Serializable {
     private com.divudi.ejb.EmailManagerEjb emailManagerEjb;
     @EJB
     private com.divudi.service.BillService billService;
+    @Inject
+    private com.divudi.service.FinalBillPdfSnapshotService finalBillPdfSnapshotService;
 
     /**
      * JSF Controllers
@@ -151,11 +167,14 @@ public class InwardSearch implements Serializable {
     InwardPaymentController inwardPaymentController;
     @Inject
     InwardDepositController inwardDepositController;
+    @Inject
+    private AdmissionController admissionController;
 
     /**
      * Properties
      */
     private Bill bill;
+    private String postedBillId;
     private boolean printPreview = false;
 
     /**
@@ -169,6 +188,7 @@ public class InwardSearch implements Serializable {
      */
     private Long appointmentReceiptBillId;
     private InwardBillReceiptDTO appointmentBillReceipt;
+    private InwardBillReceiptDTO cancelledBillReceipt;
     @Temporal(TemporalType.TIME)
     private Date fromDate;
     @Temporal(TemporalType.TIME)
@@ -178,12 +198,41 @@ public class InwardSearch implements Serializable {
     ////////////////////
     List<BillEntry> billEntrys;
     List<BillItem> billItems;
+    // Individual per-BHT vouchers for the professional payment reprint (issue #25999)
+    private List<ProfessionalPaymentVoucherGroup> individualVoucherGroups;
+    private Bill individualVoucherGroupsBill;
     List<BillComponent> billComponents;
     List<BillFee> billFees;
     List<BillItem> refundingItems;
     private List<Bill> bills;
     private List<BillItem> tempbillItems;
     private List<Bill> finalBillVersions;
+    /**
+     * Cached PDF snapshot (bill id + bytes, as one atomic pair - see
+     * {@link FinalBillPdfSnapshotCacheEntry}) for the currently loaded final
+     * bill ({@link #bill}), populated by
+     * {@code refreshFinalBillPdfSnapshot()} in whichever navigation method
+     * routed into {@code inward_reprint_bill_final.xhtml}. Served as-is
+     * (pure read, no DB writes) by {@link #getFinalBillPdfSnapshotStream()}.
+     * Must be refreshed (to a freshly-fetched entry, or explicitly to null)
+     * on every such navigation, since this bean is {@code @SessionScoped}
+     * and a stale value here would leak a previously-viewed bill's PDF into
+     * a later view. Several places in this class also assign {@link #bill}
+     * directly rather than through {@link #setBill(Bill)} (which clears
+     * this field), so the cache cannot be trusted to have been invalidated
+     * on every possible {@code bill} reassignment; checking this entry's
+     * {@code billId} against {@code bill.getId()} in
+     * {@link #getFinalBillPdfSnapshotStream()} makes the cache
+     * self-correcting for any current or future direct {@code bill = ...}
+     * assignment site, without needing to find and patch each one. Always
+     * assigned in a single statement from a single freshly-constructed
+     * {@link FinalBillPdfSnapshotCacheEntry} - never updated by mutating an
+     * existing entry or by separately assigning a bytes field and an id
+     * field - so a concurrent request refreshing this same session-scoped
+     * field for a different bill can only ever leave either the old or the
+     * new (billId, bytes) pair here, never a mix of the two.
+     */
+    private FinalBillPdfSnapshotCacheEntry finalBillPdfSnapshotCacheEntry;
     /////////////////////
 
     PaymentMethod paymentMethod;
@@ -339,9 +388,41 @@ public class InwardSearch implements Serializable {
 
     private List<PaymentMethod> inwardDepositCancelationPaymentMethods;
     
+    private boolean isCancellationBill(Bill b) {
+        if (b == null) {
+            return false;
+        }
+        return b instanceof CancelledBill
+                || (b.getBillTypeAtomic() != null && b.getBillTypeAtomic().getBillCategory() == BillCategory.CANCELLATION);
+    }
+
+    private boolean isRefundBill(Bill b) {
+        if (b == null) {
+            return false;
+        }
+        return b instanceof RefundBill
+                || (b.getBillTypeAtomic() != null && b.getBillTypeAtomic().getBillCategory() == BillCategory.REFUND);
+    }
+
+    private boolean refuseIfCancellationBill(Bill b) {
+        if (isCancellationBill(b)) {
+            JsfUtil.addErrorMessage("This is a cancellation bill and cannot be cancelled. To reverse it, create the charge again.");
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isBillACancellationBill() {
+        return isCancellationBill(bill);
+    }
+
     public String navigateToPaymentBillCancellation() {
         if (bill == null) {
             JsfUtil.addErrorMessage("No bill is selected");
+            return "";
+        }
+        if (isCancellationBill(bill)) {
+            JsfUtil.addErrorMessage("This is a cancellation bill and cannot be cancelled. To reverse it, take the payment again.");
             return "";
         }
         if (bill.getCheckeAt() != null) {
@@ -369,7 +450,10 @@ public class InwardSearch implements Serializable {
                 
                 return "inward_deposit_cancel_bill_payment?faces-redirect=true";
             case INWARD_PAYMENT_REFUND:
-                return "inward_deposit_refund_cancel_bill_payment?faces-redirect=true";
+                // Same page the refund reprint's Cancel opens; cancelBillRefund() works on this bill.
+                paymentMethodData = new PaymentMethodData();
+                printPreview = false;
+                return "inward_cancel_bill_refund?faces-redirect=true";
             default:
                 return "inward_cancel_bill_payment?faces-redirect=true";
         }
@@ -378,6 +462,10 @@ public class InwardSearch implements Serializable {
     public String navigateToDepositBillCancellation() {
         if (bill == null) {
             JsfUtil.addErrorMessage("No bill is selected");
+            return "";
+        }
+        if (isCancellationBill(bill)) {
+            JsfUtil.addErrorMessage("This is a cancellation bill and cannot be cancelled. To reverse it, take the payment again.");
             return "";
         }
         if (bill.getCheckeAt() != null) {
@@ -405,6 +493,9 @@ public class InwardSearch implements Serializable {
     }
 
     public String navigateToCancelInwardServiceBillFromReprint() {
+        if (refuseIfCancellationBill(getBill())) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No bill is selected");
             return "";
@@ -413,10 +504,18 @@ public class InwardSearch implements Serializable {
             JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
             return "";
         }
+        if (bill.getPatientEncounter() != null && bill.getPatientEncounter().isNursingDischarged()
+                && !webUserController.hasPrivilege("InwardProcessCancelAfterNursingDischarge")) {
+            JsfUtil.addErrorMessage("Cannot cancel services: nursing discharge has been confirmed for this patient.");
+            return "";
+        }
         return "/inward/inward_cancel_bill_service?faces-redirect=true";
     }
 
     public String navigateToCancelInwardProfessionalBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No bill is selected");
             return "";
@@ -505,6 +604,9 @@ public class InwardSearch implements Serializable {
     private Request currentRequest;
 
     public String navigateToCancelInpatientBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No bill is selected");
             return "";
@@ -521,37 +623,75 @@ public class InwardSearch implements Serializable {
             return "";
         }
 
+        CancelApprovalGate gate = cancelApprovalGateOf(bill);
+        if (gate.state != CancelApprovalState.NOT_REQUIRED) {
+            currentRequest = gate.request;
+        }
+        switch (gate.state) {
+            case NOT_REQUIRED:
+                return "/inward/inward_cancel_bill_service?faces-redirect=true";
+            case NO_REQUEST:
+                return requestController.navigateToCreateRequest(bill);
+            case PENDING:
+            case UNDER_REVIEW:
+                requestController.setCurrentRequest(currentRequest);
+                return "/common/request/request_status?faces-redirect=true";
+            case APPROVED:
+                requestController.getBills().add(currentRequest.getBill());
+                setComment(currentRequest.getRequestReason());
+                return "/inward/inward_cancel_bill_service?faces-redirect=true";
+            default:
+                return "";
+        }
+    }
+
+    /** Where a bill stands against the cancel-approval rule. */
+    public enum CancelApprovalState {
+        NOT_REQUIRED, NO_REQUEST, PENDING, UNDER_REVIEW, APPROVED, OTHER
+    }
+
+    /** The cancel-approval state of a bill, with the request found for it, if any. */
+    public static class CancelApprovalGate {
+
+        public final CancelApprovalState state;
+        public final Request request;
+
+        CancelApprovalGate(CancelApprovalState state, Request request) {
+            this.state = state;
+            this.request = request;
+        }
+    }
+
+    /**
+     * The one place that decides whether cancelling an inward service bill needs
+     * an approved request. The single cancel and Batch Cancel both use it, so they
+     * apply the same options and the same department type rule.
+     */
+    public CancelApprovalGate cancelApprovalGateOf(Bill b) {
         DepartmentType toBillDepartmentType = DepartmentType.Other;
 
-        if (bill.getToDepartment() != null && bill.getToDepartment().getDepartmentType() != null) {
-            toBillDepartmentType = bill.getToDepartment().getDepartmentType();
+        if (b.getToDepartment() != null && b.getToDepartment().getDepartmentType() != null) {
+            toBillDepartmentType = b.getToDepartment().getDepartmentType();
         }
 
         boolean allowType = configOptionApplicationController.getBooleanValueByKey("Inward Billing - Mandatory permission to cancel " + toBillDepartmentType.getLabel() + " type bills", false);
 
-        if (configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false) && allowType) {
-            currentRequest = requestService.findRequest(bill);
-
-            if (currentRequest == null) {
-                return requestController.navigateToCreateRequest(bill);
-            } else {
-                switch (currentRequest.getStatus()) {
-                    case PENDING:
-                        requestController.setCurrentRequest(currentRequest);
-                        return "/common/request/request_status?faces-redirect=true";
-                    case UNDER_REVIEW:
-                        requestController.setCurrentRequest(currentRequest);
-                        return "/common/request/request_status?faces-redirect=true";
-                    case APPROVED:
-                        requestController.getBills().add(currentRequest.getBill());
-                        setComment(currentRequest.getRequestReason());
-                        return "/inward/inward_cancel_bill_service?faces-redirect=true";
-                    default:
-                        return "";
-                }
-            }
-        } else {
-            return "/inward/inward_cancel_bill_service?faces-redirect=true";
+        if (!(configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false) && allowType)) {
+            return new CancelApprovalGate(CancelApprovalState.NOT_REQUIRED, null);
+        }
+        Request found = requestService.findRequest(b);
+        if (found == null) {
+            return new CancelApprovalGate(CancelApprovalState.NO_REQUEST, null);
+        }
+        switch (found.getStatus()) {
+            case PENDING:
+                return new CancelApprovalGate(CancelApprovalState.PENDING, found);
+            case UNDER_REVIEW:
+                return new CancelApprovalGate(CancelApprovalState.UNDER_REVIEW, found);
+            case APPROVED:
+                return new CancelApprovalGate(CancelApprovalState.APPROVED, found);
+            default:
+                return new CancelApprovalGate(CancelApprovalState.OTHER, found);
         }
     }
 
@@ -564,11 +704,29 @@ public class InwardSearch implements Serializable {
             return;
         }
 
-        patientEncounterFacade.edit(getBill().getPatientEncounter());
-
-        if (getBill().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-            getInwardBean().updateCreditDetail(getBill().getPatientEncounter(), getBill().getPatientEncounter().getFinalBill().getNetTotal());
+        PatientEncounter pageCopy = getBill().getPatientEncounter();
+        if (pageCopy.getId() == null) {
+            patientEncounterFacade.edit(pageCopy);
+            return;
         }
+        // This page only edits the credit limit. The admission held in the
+        // session predates any final bill settle or cancel since the page
+        // opened, so saving it whole would undo that (#25521): save only the
+        // credit limit onto the admission as it is in the database now.
+        getFinalBillLockBean().withFinalBillVersionLock(pageCopy, () -> {
+            PatientEncounter fresh = patientEncounterFacade.findWithoutCache(pageCopy.getId());
+            if (fresh == null) {
+                fresh = pageCopy;
+            } else {
+                fresh.setCreditLimit(pageCopy.getCreditLimit());
+            }
+            patientEncounterFacade.edit(fresh);
+            if (fresh.getPaymentMethod() == PaymentMethod.Credit && fresh.getFinalBill() != null) {
+                getInwardBean().updateCreditDetail(fresh, fresh.getFinalBill().getNetTotal());
+            }
+            getBill().setPatientEncounter(fresh);
+            return null;
+        });
     }
 
     public PaymentMethod getPaymentMethod() {
@@ -658,10 +816,43 @@ public class InwardSearch implements Serializable {
         }
     }
 
-    public String fromBhtFinalBillSearchToBillReprint() {
+    /**
+     * ActionListener chokepoint for the two remaining entry routes into
+     * {@code inward_reprint_bill_final.xhtml} that select a bill from a row
+     * in a search results table rather than through a dedicated navigation
+     * method: {@code inward_search_final.xhtml} and
+     * {@code inward_search_final_check.xhtml} (see the routes listed in that
+     * page's header comment). Takes the selected bill directly as a
+     * parameter instead of relying on a sibling
+     * {@code f:setPropertyActionListener} (target={@link #bill}) on the same
+     * command component to have already run first: that ordering is NOT
+     * guaranteed — observed live, {@link #bill} was still null here when
+     * invoked from {@code inward_search_final.xhtml}'s non-ajax
+     * {@code p:commandLink}, so the caller must pass the bill explicitly.
+     * Deliberately not merged into
+     * {@link #refreshFinalBillBackwordReferenceBills()}, which is also used
+     * by {@code inward_search_provisional.xhtml} to navigate to an unrelated
+     * page ({@code inward_provisional_bill_edit}) where snapshot generation
+     * would be pointless.
+     */
+    public void prepareFinalBillReprintFromSearch(Bill selectedBill) {
+        // Takes the bill directly rather than relying on a sibling
+        // f:setPropertyActionListener (target=#{inwardSearch.bill}) on the
+        // same command component to have already run first: PrimeFaces does
+        // not reliably fire this actionListener attribute after nested
+        // f:setPropertyActionListener children for every command/ajax
+        // combination (observed live: bill was still null here on
+        // inward_search_final.xhtml's non-ajax p:commandLink, contradicting
+        // the plain-JSF UICommand.broadcast() bytecode order). Setting it
+        // here first makes this method self-contained regardless of
+        // listener ordering.
+        this.bill = selectedBill;
+        if (selectedBill != null && selectedBill.getPatientEncounter() instanceof Admission) {
+            admissionController.setCurrent((Admission) selectedBill.getPatientEncounter());
+            admissionController.setPatient(selectedBill.getPatientEncounter().getPatient());
+        }
         refreshFinalBillBackwordReferenceBills();
-        bhtSummeryFinalizedController.setPatientEncounter(bill.getPatientEncounter());
-        return "/inward/inward_reprint_bill_final";
+        refreshFinalBillPdfSnapshot();
     }
 
     public void makeNull() {
@@ -679,6 +870,7 @@ public class InwardSearch implements Serializable {
         bills = null;
         tempbillItems = null;
         sentEmailsForBill = null;
+        finalBillPdfSnapshotCacheEntry = null;
     }
 
     public WebUser getUser() {
@@ -753,6 +945,7 @@ public class InwardSearch implements Serializable {
         }
         setBill(b);
         withProfessionalFee = true;
+        refreshFinalBillPdfSnapshot();
         return "/inward/inward_reprint_bill_final?faces-redirect=true";
     }
 
@@ -816,6 +1009,16 @@ public class InwardSearch implements Serializable {
      * Navigates to the approval page for the given final bill version,
      * mirroring {@link #prepareEmailFinalBillVersion(Bill)}'s use of the
      * shared {@link #bill} session field for the target page.
+     *
+     * Also refreshes the frozen PDF snapshot cache ({@link #refreshFinalBillPdfSnapshot()})
+     * so that when this route lands on an already-approved bill (the row is
+     * still reachable from inward_final_bill_list.xhtml after approval, and
+     * inward_final_bill_approve.xhtml shows a "This bill has already been
+     * approved" panel in that case), the page can render the same frozen
+     * snapshot PDF instead of the live, recomputable {@code bi:finalBill}
+     * composite (issue #23848 I4). refreshFinalBillPdfSnapshot() itself is a
+     * no-op for an unapproved bill, so this is safe to call unconditionally
+     * here, same as every other navigation route into the reprint page.
      */
     public String navigateToApproveFinalBill(Bill b) {
         if (b == null) {
@@ -823,6 +1026,7 @@ public class InwardSearch implements Serializable {
             return "";
         }
         bill = b;
+        refreshFinalBillPdfSnapshot();
         return "/inward/inward_final_bill_approve?faces-redirect=true";
     }
 
@@ -851,12 +1055,212 @@ public class InwardSearch implements Serializable {
         b.setApproveAt(new Date());
         getBillFacade().edit(b);
 
+        try {
+            byte[] snapshotBytes = finalBillPdfSnapshotService.getOrCreateSnapshot(b);
+            // Only cache into the session-scoped field if b is the same bill
+            // instance currently loaded into the session; approveFinalBillVersion
+            // could theoretically be called with a different Bill than whatever
+            // this session's `bill` field currently holds, and we must not
+            // cross-contaminate the cache with a snapshot for a different bill.
+            if (b == bill) {
+                finalBillPdfSnapshotCacheEntry = new FinalBillPdfSnapshotCacheEntry(b.getId(), snapshotBytes);
+            }
+        } catch (Exception ex) {
+            // Widened from IOException: the snapshot call can also throw an
+            // unchecked PersistenceException/EJBException (e.g. the
+            // FINALBILLPDFSNAPSHOT table not yet existing if the WAR is
+            // deployed before DDL is applied). The bill approval above has
+            // already been committed via getBillFacade().edit(b), so any
+            // snapshot failure here must degrade gracefully rather than
+            // propagate and give the user a scary error page for an
+            // approval that actually succeeded.
+            java.util.logging.Logger.getLogger(InwardSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Final bill PDF snapshot generation failed on approval", ex);
+            JsfUtil.addErrorMessage("Final bill approved, but the PDF snapshot could not be generated: " + ex.getMessage());
+        }
+
         auditService.logEncounterAudit(b.getPatientEncounter(), "Final Bill Version Approved",
                 null, b.getId(), sessionController.getLoggedUser(),
                 "Bill", b.getId());
+        notificationController.createInwardFinalBillNotification(b, "FinalBillApproved");
 
         JsfUtil.addSuccessMessage("Final Bill Approved");
         finalBillVersions = null;
+    }
+
+    /**
+     * Pure read: serves the PDF bytes already fetched/generated by whichever
+     * navigation method routed into this reprint page (see
+     * {@link #refreshFinalBillPdfSnapshot()}). A JSF getter is evaluated
+     * multiple times per render (and again separately by PrimeFaces' dynamic
+     * content resource request), so it must never itself call a service
+     * method that can PERSIST a new snapshot row — that both violates the
+     * "getters are pure reads" rule and caused a documented concurrency race
+     * where two near-simultaneous evaluations could both see "no snapshot
+     * yet" and both try to create one.
+     *
+     * <p>Resolved the PR #23848 review finding #1 cross-tab/cross-session
+     * leak: {@code p:media} is wired with {@code cache="false"}, which makes
+     * PrimeFaces re-invoke this whole getter completely fresh - guard
+     * included - on the actual async dynamic-resource fetch request, which
+     * is a genuinely separate, later HTTP request from the page's initial
+     * render. If this session's {@link #bill} / cache fields had since moved
+     * on to a different bill (a second tab, or a fast subsequent
+     * navigation), reading only session state here would legitimately (and
+     * wrongly) serve that other bill's bytes. The XHTML pages now nest
+     * {@code <f:param name="finalBillId" value="#{inwardSearch.bill.id}" />}
+     * inside the {@code p:media}, which PrimeFaces appends to the generated
+     * resource URL, making the fetch self-describing: this getter reads that
+     * id from the request parameter map first and, when present, resolves
+     * the response for THAT id independently of whatever the session's
+     * mutable fields currently hold (see
+     * {@link #buildFinalBillPdfSnapshotStreamForBillId(Long)}). Only when no
+     * such parameter is present (e.g. a direct getter invocation from some
+     * other code path) does it fall back to the previous session-cache-based
+     * behavior below, as a safety net.
+     */
+    public StreamedContent getFinalBillPdfSnapshotStream() {
+        Long requestedBillId = readFinalBillIdRequestParam();
+        if (requestedBillId != null) {
+            return buildFinalBillPdfSnapshotStreamForBillId(requestedBillId);
+        }
+
+        // Fallback: no request-scoped bill id was supplied (e.g. a direct
+        // getter invocation outside the p:media dynamic-resource fetch).
+        // Capture the single cache entry as a local, right at entry, before
+        // doing the guard check against it, so everything below - the guard
+        // AND the lambda passed to the builder - reads only this local,
+        // never the instance field again.
+        FinalBillPdfSnapshotCacheEntry entry = this.finalBillPdfSnapshotCacheEntry;
+        if (entry == null || entry.getBytes() == null) {
+            return null;
+        }
+        if (bill == null || bill.getId() == null || !bill.getId().equals(entry.getBillId())) {
+            return null;
+        }
+        byte[] bytes = entry.getBytes();
+        String fileName = sanitizedFinalBillPdfFileName(bill.getDeptId(), bill.getId());
+        return DefaultStreamedContent.builder()
+                .name(fileName)
+                .contentType("application/pdf")
+                .stream(() -> new ByteArrayInputStream(bytes))
+                .build();
+    }
+
+    /**
+     * Same sanitization {@code streamReprintReceiptAsRawText()} already
+     * applies to {@code deptId} before using it in a downloaded file name:
+     * a raw {@code deptId} like {@code "Inward/INWFINAL/192/1"} contains
+     * {@code /}, which is not valid inside a file name and would otherwise
+     * truncate or corrupt the browser's saved/displayed name.
+     */
+    private String sanitizedFinalBillPdfFileName(String deptId, Long billId) {
+        String safeName = deptId == null ? String.valueOf(billId) : deptId.replaceAll("[^A-Za-z0-9._-]", "_");
+        return safeName + ".pdf";
+    }
+
+    /**
+     * Reads the {@code finalBillId} request parameter that {@code p:media}
+     * appends to its dynamic-resource fetch URL (via the nested
+     * {@code f:param} in the XHTML), if present and parseable. Returns
+     * {@code null} when absent or malformed so callers can fall back to the
+     * legacy session-cache-based behavior.
+     */
+    private Long readFinalBillIdRequestParam() {
+        try {
+            String param = javax.faces.context.FacesContext.getCurrentInstance()
+                    .getExternalContext().getRequestParameterMap().get("finalBillId");
+            if (param == null || param.isEmpty()) {
+                return null;
+            }
+            return Long.valueOf(param);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves the PDF stream for a specific, explicitly-requested bill id,
+     * independent of this session's mutable {@link #bill} /
+     * {@link #finalBillPdfSnapshotCacheEntry} fields. Serves the session cache
+     * only when it happens to already match the requested id (the common,
+     * non-racing case); otherwise returns {@code null} rather than looking
+     * the requested id up independently.
+     *
+     * <p>{@code finalBillId} is a plain, client-editable URL query parameter
+     * (PrimeFaces' {@code DynamicContentSrcBuilder} just string-concatenates
+     * it onto the generated resource URL; the URL's other component,
+     * {@code pfdrid}, is a hash of the fixed EL expression string and is
+     * constant across all sessions/bills, not a per-render secret). An
+     * earlier version of this method treated a mismatch as "resolve the
+     * requested id directly" - {@code getBillFacade().find(requestedBillId)}
+     * followed by serving that bill's PDF once approved - which let any
+     * authenticated user download any other patient's approved final bill by
+     * hand-editing the id in the URL (no ownership/authorization check
+     * beyond "is it approved"). Returning {@code null} on mismatch still
+     * closes the original cross-tab/cross-session race (a mismatched request
+     * never gets served the WRONG bill's data - it just gets nothing, which
+     * the page already renders as its existing "could not be loaded"
+     * fallback panel) without that unauthorized lookup-and-serve path.
+     */
+    private StreamedContent buildFinalBillPdfSnapshotStreamForBillId(Long requestedBillId) {
+        FinalBillPdfSnapshotCacheEntry entry = this.finalBillPdfSnapshotCacheEntry;
+        if (entry != null && entry.getBytes() != null && requestedBillId.equals(entry.getBillId())) {
+            byte[] cachedBytes = entry.getBytes();
+            String fileName = (bill != null && requestedBillId.equals(bill.getId()))
+                    ? sanitizedFinalBillPdfFileName(bill.getDeptId(), bill.getId())
+                    : sanitizedFinalBillPdfFileName(null, requestedBillId);
+            return DefaultStreamedContent.builder()
+                    .name(fileName)
+                    .contentType("application/pdf")
+                    .stream(() -> new ByteArrayInputStream(cachedBytes))
+                    .build();
+        }
+
+        // Session cache is absent or belongs to a different bill than the
+        // one this resource request was generated for. Do NOT perform an
+        // independent, unauthorized lookup of the requested id - that would
+        // let a client-edited finalBillId serve any other patient's PDF.
+        return null;
+    }
+
+    /**
+     * Generates/fetches the final bill PDF snapshot for the currently loaded
+     * {@link #bill} and caches it in {@link #finalBillPdfSnapshotCacheEntry}
+     * for {@link #getFinalBillPdfSnapshotStream()} to serve as a pure read.
+     * Must be called by every navigation method that routes into
+     * {@code inward_reprint_bill_final.xhtml} right after {@code bill} is
+     * set, so the cached bytes always reflect whichever bill is currently
+     * loaded — this bean is {@code @SessionScoped}, so failing to refresh
+     * this field on every such navigation could leak a stale PDF from a
+     * previously-viewed bill into a later view.
+     *
+     * <p>Captures {@link #bill} into a local at entry and uses only that
+     * local for every check, the service call, and the cache entry's id -
+     * never re-reading the {@link #bill} field partway through. Without
+     * this, a concurrent request in the same {@code @SessionScoped} bean
+     * reassigning {@link #bill} to a different bill between the service
+     * call and the cache-entry construction could still produce a
+     * mismatched (billId, bytes) pair even with
+     * {@link FinalBillPdfSnapshotCacheEntry} making each individual
+     * assignment atomic.
+     */
+    private void refreshFinalBillPdfSnapshot() {
+        Bill snapshotBill = bill;
+        finalBillPdfSnapshotCacheEntry = null;
+        if (snapshotBill == null || snapshotBill.getApproveAt() == null) {
+            return;
+        }
+        try {
+            byte[] bytes = finalBillPdfSnapshotService.getOrCreateSnapshot(snapshotBill);
+            finalBillPdfSnapshotCacheEntry = new FinalBillPdfSnapshotCacheEntry(snapshotBill.getId(), bytes);
+        } catch (Exception ex) {
+            // Degrade gracefully (widened from IOException, same rationale
+            // as approveFinalBillVersion): a snapshot failure must not block
+            // navigation to the reprint page.
+            java.util.logging.Logger.getLogger(InwardSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Final bill PDF snapshot fetch/generation failed", ex);
+        }
     }
 
     /**
@@ -887,6 +1291,25 @@ public class InwardSearch implements Serializable {
         });
 
         relinkPaymentBillsToConfirmedVersion(pe, newConfirmed);
+
+        // The new version carries the admission's paid figures and company shares (#26163).
+        // Its own locked transaction after the switch has committed; a failure is logged
+        // and the next payment, receipt or admin reset recounts again.
+        try {
+            getFinalBillLockBean().withFinalBillVersionLock(pe, () -> {
+                Bill fresh = getBillFacade().findWithoutCache(newConfirmed.getId());
+                if (fresh == null || fresh.isRetired() || fresh.isCancelled() || !fresh.isConfirmedFinalBill()) {
+                    return null;
+                }
+                getInwardBean().recountFinalBillPaid(fresh);
+                getBillFacade().edit(fresh);
+                getInwardBean().recountCreditCompanyShares(fresh);
+                return null;
+            });
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(InwardSearch.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Recount after confirming a final bill version failed", e);
+        }
 
         auditService.logEncounterAudit(pe, "Final Bill Version Confirmed",
                 previousFinalBillId, newConfirmed.getId(), sessionController.getLoggedUser(),
@@ -1192,7 +1615,11 @@ public class InwardSearch implements Serializable {
 
         boolean success = false;
         try {
-            byte[] pdfBytes = buildFinalBillPdf(b);
+            // Use the same frozen snapshot bytes served on the reprint page
+            // (issue #23848 I5) instead of a second, divergent PDF generator -
+            // b is already confirmed approved above, which is exactly
+            // getOrCreateSnapshot's contract.
+            byte[] pdfBytes = finalBillPdfSnapshotService.getOrCreateSnapshot(b);
             EmailAttachment attachment = new EmailAttachment(
                     "FinalBill_" + b.getFinalBillVersionSerial() + ".pdf",
                     "application/pdf",
@@ -1233,51 +1660,6 @@ public class InwardSearch implements Serializable {
 
         sentEmailsForBill = null;
         return success;
-    }
-
-    private byte[] buildFinalBillPdf(Bill b) throws Exception {
-        String html = buildFinalBillHtml(b);
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            com.itextpdf.kernel.pdf.PdfWriter writer = new com.itextpdf.kernel.pdf.PdfWriter(out);
-            com.itextpdf.kernel.pdf.PdfDocument pdfDoc = new com.itextpdf.kernel.pdf.PdfDocument(writer);
-            pdfDoc.setDefaultPageSize(com.itextpdf.kernel.geom.PageSize.A4);
-            com.itextpdf.html2pdf.HtmlConverter.convertToPdf(html, pdfDoc, new com.itextpdf.html2pdf.ConverterProperties());
-            return out.toByteArray();
-        }
-    }
-
-    private String buildFinalBillHtml(Bill b) {
-        PatientEncounter pe = b.getPatientEncounter();
-        String patientName = pe != null && pe.getPatient() != null && pe.getPatient().getPerson() != null
-                ? pe.getPatient().getPerson().getNameWithTitle() : "";
-        String bhtNo = pe != null ? pe.getBhtNo() : "";
-        java.text.DecimalFormat df = new java.text.DecimalFormat("#,##0.00");
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("<html><body style='font-family:sans-serif;font-size:12px;'>");
-        sb.append("<h2>Final Bill</h2>");
-        sb.append("<table style='width:100%;margin-bottom:10px;'>");
-        sb.append("<tr><td><b>Bill Number</b></td><td>").append(escapeHtml(b.getDeptId())).append("</td></tr>");
-        sb.append("<tr><td><b>Version</b></td><td>").append(b.getFinalBillVersionSerial()).append("</td></tr>");
-        sb.append("<tr><td><b>Patient</b></td><td>").append(escapeHtml(patientName)).append("</td></tr>");
-        sb.append("<tr><td><b>BHT No</b></td><td>").append(escapeHtml(bhtNo)).append("</td></tr>");
-        sb.append("</table>");
-        sb.append("<table style='width:100%;border-collapse:collapse;' border='1' cellpadding='4'>");
-        sb.append("<tr><th style='text-align:left;'>Description</th><th style='text-align:right;'>Amount</th></tr>");
-        sb.append("<tr><td>Gross Total</td><td style='text-align:right;'>").append(df.format(b.getGrantTotal())).append("</td></tr>");
-        sb.append("<tr><td>Discount</td><td style='text-align:right;'>").append(df.format(b.getDiscount())).append("</td></tr>");
-        sb.append("<tr><td>Net Total</td><td style='text-align:right;'>").append(df.format(b.getNetTotal())).append("</td></tr>");
-        sb.append("<tr><td>Claimable Total</td><td style='text-align:right;'>").append(df.format(b.getClaimableTotal())).append("</td></tr>");
-        sb.append("</table>");
-        sb.append("</body></html>");
-        return sb.toString();
-    }
-
-    private String escapeHtml(String s) {
-        if (s == null) {
-            return "";
-        }
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     public List<AppEmail> getSentEmailsForBill() {
@@ -1415,11 +1797,6 @@ public class InwardSearch implements Serializable {
         this.yearMonthDay = yearMonthDay;
     }
 
-    public String inwardReprintBillFinal() {
-
-        return "inward/inward_reprint_bill_final";
-    }
-
     public List<BillItem> getRefundingItems() {
         return refundingItems;
     }
@@ -1495,11 +1872,43 @@ public class InwardSearch implements Serializable {
         sentEmailsForBill = null;
     }
 
-    private void cancelBillComponents(Bill can, BillItem bt) {
-        cancelBillComponents(can, bt, getBillComponents());
+    /** Components of the source bill that belong to the given original item (matched by id, #25843). */
+    static List<BillComponent> componentsForItem(List<BillComponent> all, BillItem original) {
+        List<BillComponent> out = new ArrayList<>();
+        if (all == null || original == null) {
+            return out;
+        }
+        for (BillComponent c : all) {
+            BillItem owner = c.getBillItem();
+            if (owner == null) {
+                continue;
+            }
+            if (owner == original || (owner.getId() != null && owner.getId().equals(original.getId()))) {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
-    private void cancelBillComponents(Bill can, BillItem bt, List<BillComponent> sourceComponents) {
+    /** Components of the source bill that have no bill item; they are reversed once, not once per item. */
+    static List<BillComponent> componentsWithoutItem(List<BillComponent> all) {
+        List<BillComponent> out = new ArrayList<>();
+        if (all == null) {
+            return out;
+        }
+        for (BillComponent c : all) {
+            if (c.getBillItem() == null) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    private void cancelBillComponents(Bill can, BillItem bt, BillItem original, List<BillComponent> sourceComponents) {
+        copyReversedComponents(can, bt, componentsForItem(sourceComponents, original));
+    }
+
+    private void copyReversedComponents(Bill can, BillItem bt, List<BillComponent> sourceComponents) {
         for (BillComponent nB : sourceComponents) {
             BillComponent bC = new BillComponent();
             bC.setCatId(nB.getCatId());
@@ -1586,6 +1995,11 @@ public class InwardSearch implements Serializable {
     }
 
     private boolean check() {
+        if (isCancellationBill(getBill())) {
+            JsfUtil.addErrorMessage("This is a cancellation bill and cannot be cancelled. To reverse it, take the payment again.");
+            return true;
+        }
+
         if (getBill().isCancelled()) {
             JsfUtil.addErrorMessage("Already Cancelled. Can not cancel again");
             return true;
@@ -1620,8 +2034,12 @@ public class InwardSearch implements Serializable {
     }
 
     private boolean checkInvestigation() {
+        return checkInvestigation(getBill());
+    }
+
+    private boolean checkInvestigation(Bill forBill) {
         String sql = "SELECT p FROM PatientInvestigation p where p.retired=false "
-                + " and p.billItem.bill.id=" + getBill().getId();
+                + " and p.billItem.bill.id=" + forBill.getId();
         List<PatientInvestigation> tmp = getPatientInvestigationFacade().findByJpql(sql);
 
         for (PatientInvestigation p : tmp) {
@@ -1671,73 +2089,205 @@ public class InwardSearch implements Serializable {
 
     }
 
-    public void cancelBillService() {
-        if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
+    /**
+     * Re-reads the bill with the given id (and its admission) fresh from the database,
+     * for the locked cancel steps, which work only on this copy and never on the
+     * session-scoped page state. The page's bill is refreshed only when it is still
+     * the same bill, so another tab's selection is not replaced.
+     *
+     * @return the fresh bill, or null after an error message when it cannot be found,
+     * is already cancelled or retired, or no longer belongs to the locked admission.
+     */
+    private Bill loadFreshBillOrRefuse(Long billId, Long lockEncounterId) {
+        Bill freshBill = getBillFacade().findWithoutCache(billId);
+        if (freshBill == null) {
+            JsfUtil.addErrorMessage("This bill could not be found. Please search it again.");
+            return null;
+        }
+        if (freshBill.getPatientEncounter() != null && freshBill.getPatientEncounter().getId() != null) {
+            if (lockEncounterId != null && !lockEncounterId.equals(freshBill.getPatientEncounter().getId())) {
+                JsfUtil.addErrorMessage("This bill's admission has changed. Please search it again.");
+                return null;
+            }
+            PatientEncounter freshEncounter = getPatientEncounterFacade().findWithoutCache(freshBill.getPatientEncounter().getId());
+            if (freshEncounter != null) {
+                freshBill.setPatientEncounter(freshEncounter);
+            }
+        } else if (lockEncounterId != null) {
+            JsfUtil.addErrorMessage("This bill's admission has changed. Please search it again.");
+            return null;
+        }
+        if (lockEncounterId == null && freshBill.getPatientEncounter() != null) {
+            // The bill had no admission when selected, so no lock was taken; it has one now.
+            JsfUtil.addErrorMessage("This bill's admission has changed. Please search it again.");
+            return null;
+        }
+        if (this.bill != null && billId.equals(this.bill.getId())) {
+            this.bill = freshBill;
+            this.billItems = null;
+        }
+        if (refuseIfCancellationBill(freshBill)) {
+            return null;
+        }
+        if (freshBill.isCancelled() || freshBill.isRetired()) {
+            JsfUtil.addErrorMessage("This bill was already cancelled, possibly by another user. It was not cancelled again.");
+            return null;
+        }
+        return freshBill;
+    }
 
-            if (getBill().getCheckedBy() != null) {
+    public void cancelBillService() {
+        final Bill selected = billMatchingPostedIdOrRefuse(CancelPageKind.SERVICE);
+        if (selected == null) {
+            return;
+        }
+        if (refuseIfCancellationBill(selected)) {
+            return;
+        }
+        if (selected == null || selected.getId() == null || selected.getId() == 0) {
+            JsfUtil.addErrorMessage("No Bill to cancel");
+            return;
+        }
+        // Bind the target now. This bean is session scoped, so another tab can replace the
+        // selected bill while this request waits for the lock; the locked part must only
+        // use these captured values, never the page state.
+        final Long targetBillId = selected.getId();
+        final PatientEncounter lockEncounter = selected.getPatientEncounter();
+        final Long lockEncounterId = lockEncounter == null ? null : lockEncounter.getId();
+        final String targetComment = getComment();
+        final PaymentMethod targetPaymentMethod = paymentMethod;
+        // Check and cancellation writes run under the admission's lock and commit before it
+        // is released, so two sessions cancelling the same bill cannot both pass the check.
+        if (lockEncounter == null || lockEncounterId == null) {
+            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod, false);
+            return;
+        }
+        getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
+            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod, false);
+        });
+    }
+
+    /**
+     * Cancels one inward service bill for a caller that holds the bill itself, such
+     * as the Batch Cancel button on the theatre surgery service page. It runs the
+     * same locked checks and the same reversal as {@link #cancelBillService()}, and
+     * it needs no payment method, because inward service bills are charged to the
+     * admission and not paid.
+     *
+     * <p>It also applies the cancel-approval rule of
+     * {@link #cancelApprovalGateOf(Bill)}. A bill that needs an approved request
+     * and has none is skipped with a message naming it. This path never creates a
+     * request and never navigates.</p>
+     */
+    public boolean cancelBillServiceOf(Bill target, String comments) {
+        if (target == null || target.getId() == null || target.getId() == 0) {
+            JsfUtil.addErrorMessage("No Bill to cancel");
+            return false;
+        }
+        if (refuseIfCancellationBill(target)) {
+            return false;
+        }
+        CancelApprovalGate gate = cancelApprovalGateOf(target);
+        if (gate.state != CancelApprovalState.NOT_REQUIRED && gate.state != CancelApprovalState.APPROVED) {
+            JsfUtil.addErrorMessage("Bill " + target.getDeptId() + " was not cancelled. It needs an approved cancel request. Cancel it with the single cancel.");
+            return false;
+        }
+        final Long targetBillId = target.getId();
+        final PatientEncounter lockEncounter = target.getPatientEncounter();
+        final Long lockEncounterId = lockEncounter == null ? null : lockEncounter.getId();
+        // The locked cancel opens the print preview of this page; a batch must not.
+        final boolean printPreviewBefore = printPreview;
+        try {
+            if (lockEncounter == null || lockEncounterId == null) {
+                cancelBillServiceUnderLock(targetBillId, lockEncounterId, comments, null, true);
+            } else {
+                getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
+                    cancelBillServiceUnderLock(targetBillId, lockEncounterId, comments, null, true);
+                });
+            }
+        } finally {
+            printPreview = printPreviewBefore;
+        }
+        Bill after = getBillFacade().findWithoutCache(targetBillId);
+        boolean cancelled = after != null && after.isCancelled();
+        if (!cancelled) {
+            JsfUtil.addErrorMessage("Bill " + target.getDeptId() + " was not cancelled.");
+        }
+        return cancelled;
+    }
+
+    private void cancelBillServiceUnderLock(Long billId, Long lockEncounterId, String c, PaymentMethod pm, boolean completeApprovedRequestOnly) {
+        {
+
+            Bill b = loadFreshBillOrRefuse(billId, lockEncounterId);
+            if (b == null) {
+                return;
+            }
+
+            if (b.getCheckedBy() != null) {
                 JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
                 return;
             }
 
-            if (getBill().isCancelled()) {
+            if (b.isCancelled()) {
                 JsfUtil.addErrorMessage("Already Cancelled. Can not cancel again");
                 return;
             }
-            if (getBill().isRefunded()) {
+            if (b.isRefunded()) {
                 JsfUtil.addErrorMessage("Already Returned. Can not cancel.");
                 return;
             }
 
-            if (getBill().getPatientEncounter() == null) {
+            if (b.getPatientEncounter() == null) {
                 JsfUtil.addErrorMessage("You can't cancel Because this Bill has no BHT");
                 return;
             }
 
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
+            if (b.getPatientEncounter().isPaymentFinalized()) {
                 JsfUtil.addErrorMessage("Final Payment is Finalized You can't Cancel");
                 return;
             }
 
-            if (getBill().getPatientEncounter().isDischarged()) {
+            if (b.getPatientEncounter().isDischarged()) {
                 JsfUtil.addErrorMessage("Sorry, patient is discharged.");
                 return;
             }
 
-            if (getBill().getPatientEncounter().isNursingDischarged()
+            if (b.getPatientEncounter().isNursingDischarged()
                     && !getWebUserController().hasPrivilege("InwardProcessCancelAfterNursingDischarge")) {
                 JsfUtil.addErrorMessage("Cannot cancel services: nursing discharge has been confirmed for this patient.");
                 return;
             }
 
-            if (checkPaid()) {
+            if (checkPaid(b)) {
                 JsfUtil.addErrorMessage("Doctor Payment Already Paid So Cant Cancel Bill");
                 return;
             }
 
-            if (!configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling Inward Service Bills", false)) {
+            if (!checkCancelBill(b)) {
+                JsfUtil.addErrorMessage("This bill is processed in the Laboratory.");
+                return;
+            }
 
-                if (!checkCancelBill(getBill())) {
-                    JsfUtil.addErrorMessage("This bill is processed in the Laboratory.");
-                    return;
-                }
+            if (checkInvestigation(b)) {
+                JsfUtil.addErrorMessage("Lab Report was already Entered .you cant Cancel");
+                return;
+            }
 
-                if (checkInvestigation()) {
-                    JsfUtil.addErrorMessage("Lab Report was already Entered .you cant Cancel");
-                    return;
-                }
-            } else {
+            if (configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling Inward Service Bills", false)) {
                 if (!getWebUserController().hasPrivilege("LabBillCancelSpecial")) {
                     JsfUtil.addErrorMessage("You have no privilege to cancel This Bill");
+                    return;
                 }
             }
 
             // Same reversal the admission-cancel path runs, so the two cannot drift.
-            CancelledBill cb = reverseInwardServiceBill(getBill(), comment, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
+            CancelledBill cb = reverseInwardServiceBill(b, c, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
 
             try {
                 if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
-                    for (PatientInvestigation pi : patientInvestigationController.getPatientInvestigationsFromBill(getBill())) {
-                        labTestHistoryController.addCancelHistory(pi, sessionController.getDepartment(), comment);
+                    for (PatientInvestigation pi : patientInvestigationController.getPatientInvestigationsFromBill(b)) {
+                        labTestHistoryController.addCancelHistory(pi, sessionController.getDepartment(), c);
                     }
                 }
             } catch (Exception e) {
@@ -1746,24 +2296,27 @@ public class InwardSearch implements Serializable {
             JsfUtil.addSuccessMessage("Cancelled");
 
             if (configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false)) {
-                Request billRequest = requestService.findRequest(getBill());
-                if (billRequest != null) {
+                Request billRequest = requestService.findRequest(b);
+                if (billRequest != null
+                        && (!completeApprovedRequestOnly || billRequest.getStatus() == RequestStatus.APPROVED)) {
 
-                    requestController.getBills().add(getBill());
+                    List<Bill> requestBills = new ArrayList<>();
+                    requestBills.add(b);
+                    requestController.setBills(requestBills);
                     requestController.complteRequest(billRequest);
                 }
             }
 
             printPreview = true;
 
-        } else {
-            JsfUtil.addErrorMessage("No Bill to cancel");
-            return;
         }
 
     }
 
     public void cancelInwardProfessionalFeeBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             if (getBill().getCheckedBy() != null) {
@@ -1814,7 +2367,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().edit(cb);
             getBillFacade().edit((BilledBill) getBill());
-            getBillBean().updateBatchBillExcludingCancelled(getBill().getForwardReferenceBill());
+            getBillBean().updateSurgeryServiceBatchBillAfterSave(getBill().getForwardReferenceBill());
             JsfUtil.addSuccessMessage("Cancelled");
 
             printPreview = true;
@@ -1825,6 +2378,9 @@ public class InwardSearch implements Serializable {
     }
 
     public void cancelTheatreProfessionalFeeBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             if (getBill().getCheckedBy() != null) {
@@ -1882,7 +2438,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().edit(cb);
             getBillFacade().edit((BilledBill) getBill());
-            getBillBean().updateBatchBillExcludingCancelled(getBill().getForwardReferenceBill());
+            getBillBean().updateSurgeryServiceBatchBillAfterSave(getBill().getForwardReferenceBill());
             JsfUtil.addSuccessMessage("Cancelled");
 
             printPreview = true;
@@ -1971,6 +2527,11 @@ public class InwardSearch implements Serializable {
                 return;
             }
 
+            if (isRefundBill(getBill())) {
+                JsfUtil.addErrorMessage("This is a refund bill and cannot be cancelled here.");
+                return;
+            }
+
             if (getBill().getCheckedBy() != null) {
                 JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
                 return;
@@ -1995,21 +2556,16 @@ public class InwardSearch implements Serializable {
             getBill().setCancelledBill(cb);
             getBillFacade().edit((BilledBill) getBill());
 
-            getBillBean().updateInwardDipositList(getBill().getPatientEncounter(), cb);
+            BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
+            if (!link.isLinked()) {
+                JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this cancellation was not added to it. Please check the admission's final bill.");
+            }
 
             List<Payment> payments = createReversalPayments(cb, getBill(), cb.getPaymentMethod());
             if (payments == null) {
                 return;
             }
             paymentService.updateBalances(payments);
-
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
-                getInwardBean().updateFinalFill(getBill().getPatientEncounter());
-                if (getBill().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-                    getInwardBean().updateCreditDetail(getBill().getPatientEncounter(), getBill().getPatientEncounter().getFinalBill().getNetTotal());
-                }
-
-            }
 
             WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(cb, getSessionController().getLoggedUser());
             getSessionController().setLoggedUser(wb);
@@ -2028,6 +2584,11 @@ public class InwardSearch implements Serializable {
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             if (check()) {
+                return;
+            }
+
+            if (isRefundBill(getBill())) {
+                JsfUtil.addErrorMessage("This is a refund bill and cannot be cancelled here.");
                 return;
             }
 
@@ -2060,7 +2621,10 @@ public class InwardSearch implements Serializable {
             getBill().setCancelledBill(cb);
             getBillFacade().edit((BilledBill) getBill());
 
-            getBillBean().updateInwardDipositList(getBill().getPatientEncounter(), cb);
+            BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
+            if (!link.isLinked()) {
+                JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this cancellation was not added to it. Please check the admission's final bill.");
+            }
 
             List<Payment> reversalPayments = createReversalPayments(cb, getBill(), cb.getPaymentMethod());
             if (reversalPayments == null) {
@@ -2069,14 +2633,6 @@ public class InwardSearch implements Serializable {
             // These two paths do not call updateBalances (it would also touch staff and
             // credit rows), so restore only the patient deposit balance (#25178).
             paymentService.restorePatientDepositBalances(reversalPayments, getBill());
-
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
-                getInwardBean().updateFinalFill(getBill().getPatientEncounter());
-                if (getBill().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-                    getInwardBean().updateCreditDetail(getBill().getPatientEncounter(), getBill().getPatientEncounter().getFinalBill().getNetTotal());
-                }
-
-            }
 
             WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(cb, getSessionController().getLoggedUser());
             getSessionController().setLoggedUser(wb);
@@ -2095,6 +2651,11 @@ public class InwardSearch implements Serializable {
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
             if (check()) {
+                return;
+            }
+
+            if (isRefundBill(getBill())) {
+                JsfUtil.addErrorMessage("This is a refund bill and cannot be cancelled here.");
                 return;
             }
 
@@ -2123,7 +2684,10 @@ public class InwardSearch implements Serializable {
             getBill().setCancelledBill(cb);
             getBillFacade().edit((BilledBill) getBill());
 
-            getBillBean().updateInwardDipositList(getBill().getPatientEncounter(), cb);
+            BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
+            if (!link.isLinked()) {
+                JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this cancellation was not added to it. Please check the admission's final bill.");
+            }
 
             List<Payment> reversalPayments = createReversalPayments(cb, getBill(), cb.getPaymentMethod());
             if (reversalPayments == null) {
@@ -2132,14 +2696,6 @@ public class InwardSearch implements Serializable {
             // These two paths do not call updateBalances (it would also touch staff and
             // credit rows), so restore only the patient deposit balance (#25178).
             paymentService.restorePatientDepositBalances(reversalPayments, getBill());
-
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
-                getInwardBean().updateFinalFill(getBill().getPatientEncounter());
-                if (getBill().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-                    getInwardBean().updateCreditDetail(getBill().getPatientEncounter(), getBill().getPatientEncounter().getFinalBill().getNetTotal());
-                }
-
-            }
 
             WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(cb, getSessionController().getLoggedUser());
             getSessionController().setLoggedUser(wb);
@@ -2196,14 +2752,9 @@ public class InwardSearch implements Serializable {
             }
             paymentService.updateBalances(payments);
 
-            getBillBean().updateInwardDipositList(getBill().getPatientEncounter(), cb);
-
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
-                getInwardBean().updateFinalFill(getBill().getPatientEncounter());
-                if (getBill().getPatientEncounter().getPaymentMethod() == PaymentMethod.Credit) {
-                    getInwardBean().updateCreditDetail(getBill().getPatientEncounter(), getBill().getPatientEncounter().getFinalBill().getNetTotal());
-                }
-
+            BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
+            if (!link.isLinked()) {
+                JsfUtil.addErrorMessage("The final bill of this admission is cancelled, so this cancellation was not added to it. Please check the admission's final bill.");
             }
 
             WebUser wb = getCashTransactionBean().saveBillCashInTransaction(cb, getSessionController().getLoggedUser());
@@ -2285,6 +2836,16 @@ public class InwardSearch implements Serializable {
                 return true;
             }
 
+            if (isCancellationBill(bill)) {
+                JsfUtil.addErrorMessage("This is a cancellation bill and cannot be cancelled. To reverse it, take the payment again.");
+                return true;
+            }
+            if (isRefundBill(bill)) {
+                JsfUtil.addErrorMessage("This is a refund bill and cannot be cancelled here.");
+                return true;
+            }
+
+
             CancelledBill cb = createCancelBill();
             //Copy & paste
             getBillFacade().create(cb);
@@ -2302,9 +2863,16 @@ public class InwardSearch implements Serializable {
     }
 
     public void cancelFinalBillPayment() {
-        if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
+        final Bill selected = billMatchingPostedIdOrRefuse(CancelPageKind.FINAL);
+        if (selected == null) {
+            return;
+        }
+        if (refuseIfCancellationBill(selected)) {
+            return;
+        }
+        if (selected.getId() != null && selected.getId() != 0) {
 
-            long dayCount = CommonFunctions.getDayCount(getBill().getCreatedAt(), new Date());
+            long dayCount = CommonFunctions.getDayCount(selected.getCreatedAt(), new Date());
             boolean disableTimeLimit = configOptionApplicationController.getBooleanValueByKey("Disable Time Limit on Final Bill Cancellation", false);
             boolean hasPrivilege = getWebUserController().hasPrivilege("InwardFinalBillCancel");
 
@@ -2314,16 +2882,16 @@ public class InwardSearch implements Serializable {
                 return;
             }
 
-            if (getBill().isCancelled()) {
+            if (selected.isCancelled()) {
                 JsfUtil.addErrorMessage("Already Cancelled. Can not cancel again");
                 return;
             }
-            if (getBill().isRefunded()) {
+            if (selected.isRefunded()) {
                 JsfUtil.addErrorMessage("Already Returned. Can not cancel.");
                 return;
             }
 
-            if (getBill().getPatientEncounter() == null) {
+            if (selected.getPatientEncounter() == null) {
                 JsfUtil.addErrorMessage("You can't cancel Because this Bill has no BHT");
                 return;
             }
@@ -2333,69 +2901,23 @@ public class InwardSearch implements Serializable {
                 return;
             }
 
-            if (hasPaidCreditCompanyBill(getBill())) {
+            if (hasPaidCreditCompanyBill(selected)) {
                 JsfUtil.addErrorMessage("Cannot cancel: a credit company has paid against this final bill");
                 return;
             }
 
-            boolean wasConfirmedFinalBill = getBill().isConfirmedFinalBill();
-
-            retireCreditCompanyBills(getBill());
-
-            CancelledBill cb = createCancelBill();
-            //Copy & paste
-            if (cb.getId() == null) {
-                getBillFacade().create(cb);
-            }
-            cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBill().setConfirmedFinalBill(false);
-            getBillFacade().edit((BilledBill) getBill());
-
-            // Only the cancellation of the *confirmed* version affects the encounter's
-            // totals/paymentFinalized/finalBill — cancelling an already-superseded,
-            // non-confirmed version must leave the confirmed version's state untouched.
-            if (wasConfirmedFinalBill) {
-                List<Bill> remainingVersions = fetchFinalBillVersions(getBill().getPatientEncounter());
-                List<Bill> nonCancelled = new ArrayList<>();
-                if (remainingVersions != null) {
-                    for (Bill v : remainingVersions) {
-                        if (!v.isCancelled()) {
-                            nonCancelled.add(v);
-                        }
-                    }
-                }
-                if (nonCancelled.isEmpty()) {
-                    getBill().getPatientEncounter().setGrantTotal(0);
-                    getBill().getPatientEncounter().setDiscount(0);
-                    getBill().getPatientEncounter().setNetTotal(0);
-                    getBill().getPatientEncounter().setAdjustedTotal(0);
-                    getBill().getPatientEncounter().setPaymentFinalized(false);
-                    getBill().getPatientEncounter().setCreditUsedAmount(0);
-                    getBill().getPatientEncounter().setFinalBill(null);
-                    getPatientEncounterFacade().edit(getBill().getPatientEncounter());
-                } else {
-                    Bill nextConfirmed = nonCancelled.get(0);
-                    for (Bill v : nonCancelled) {
-                        if (v.getFinalBillVersionSerial() != null
-                                && (nextConfirmed.getFinalBillVersionSerial() == null
-                                || v.getFinalBillVersionSerial() > nextConfirmed.getFinalBillVersionSerial())) {
-                            nextConfirmed = v;
-                        }
-                    }
-                    // nextConfirmed was loaded by a separate query, so its patientEncounter
-                    // association is a distinct (though same-row) managed instance from
-                    // getBill().getPatientEncounter(). Force identity before promoting so
-                    // setAsConfirmedFinalBillInternal's edit() is the single, authoritative
-                    // persist for this encounter — otherwise a second edit() on the stale
-                    // getBill().getPatientEncounter() instance would silently clobber the
-                    // finalBill repoint this call just made.
-                    nextConfirmed.setPatientEncounter(getBill().getPatientEncounter());
-                    setAsConfirmedFinalBillInternal(nextConfirmed);
-                }
-            } else {
-                getPatientEncounterFacade().edit(getBill().getPatientEncounter());
+            // The bill and admission held by this session-scoped page can be older than
+            // the database: another user may have cancelled this final bill, paid
+            // against it or settled a newer version since the page opened. Re-read
+            // both under the final bill lock and decide on those copies, so a stale
+            // page never cancels twice or writes old admission totals back (#25544).
+            PatientEncounter pageEncounter = selected.getPatientEncounter();
+            final Long targetBillId = selected.getId();
+            final Long targetEncounterId = pageEncounter.getId();
+            boolean cancelled = getFinalBillLockBean().withFinalBillVersionLock(pageEncounter,
+                    () -> cancelFinalBillPaymentUnderLock(targetBillId, targetEncounterId));
+            if (!cancelled) {
+                return;
             }
 
             JsfUtil.addSuccessMessage("Cancelled");
@@ -2409,10 +2931,145 @@ public class InwardSearch implements Serializable {
 
     }
 
-    public void cancelProvisionalBillPayment() {
-        if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
+    /**
+     * The cancel itself, run while holding the final bill lock of the admission.
+     * Works on fresh copies of the final bill and the admission.
+     *
+     * @return true when the bill was cancelled; false after an error message.
+     */
+    private boolean cancelFinalBillPaymentUnderLock(Long billId, Long encounterId) {
+        Bill freshBill = getBillFacade().findWithoutCache(billId);
+        if (freshBill == null) {
+            JsfUtil.addErrorMessage("This final bill could not be found. Please search it again.");
+            return false;
+        }
+        PatientEncounter freshEncounter = encounterId == null ? null : getPatientEncounterFacade().findWithoutCache(encounterId);
+        if (freshEncounter != null) {
+            freshBill.setPatientEncounter(freshEncounter);
+        }
+        // Show the current state from here on, whatever the outcome.
+        this.bill = freshBill;
 
-            long dayCount = CommonFunctions.getDayCount(getBill().getCreatedAt(), new Date());
+        if (freshBill.isCancelled()) {
+            JsfUtil.addErrorMessage("This final bill was already cancelled, possibly by another user. It was not cancelled again.");
+            return false;
+        }
+        if (freshBill.isRefunded()) {
+            JsfUtil.addErrorMessage("Already Returned. Can not cancel.");
+            return false;
+        }
+        if (freshBill.getPatientEncounter() == null) {
+            JsfUtil.addErrorMessage("You can't cancel Because this Bill has no BHT");
+            return false;
+        }
+        if (hasPaidCreditCompanyBill(freshBill)) {
+            JsfUtil.addErrorMessage("Cannot cancel: a credit company has paid against this final bill");
+            return false;
+        }
+
+        boolean wasConfirmedFinalBill = getBill().isConfirmedFinalBill();
+
+        retireCreditCompanyBills(getBill());
+
+        CancelledBill cb = createCancelBill();
+        //Copy & paste
+        if (cb.getId() == null) {
+            getBillFacade().create(cb);
+        }
+        cancelBillItems(cb);
+        getBill().setCancelled(true);
+        getBill().setCancelledBill(cb);
+        getBill().setConfirmedFinalBill(false);
+        getBillFacade().edit((BilledBill) getBill());
+
+        // Only the cancellation of the *confirmed* version affects the encounter's
+        // totals/paymentFinalized/finalBill — cancelling an already-superseded,
+        // non-confirmed version must leave the confirmed version's state untouched.
+        if (wasConfirmedFinalBill) {
+            List<Bill> remainingVersions = fetchFinalBillVersions(getBill().getPatientEncounter());
+            List<Bill> nonCancelled = new ArrayList<>();
+            if (remainingVersions != null) {
+                for (Bill v : remainingVersions) {
+                    if (!v.isCancelled()) {
+                        nonCancelled.add(v);
+                    }
+                }
+            }
+            if (nonCancelled.isEmpty()) {
+                getBill().getPatientEncounter().setGrantTotal(0);
+                getBill().getPatientEncounter().setDiscount(0);
+                getBill().getPatientEncounter().setNetTotal(0);
+                getBill().getPatientEncounter().setAdjustedTotal(0);
+                getBill().getPatientEncounter().setPaymentFinalized(false);
+                getBill().getPatientEncounter().setCreditUsedAmount(0);
+                getBill().getPatientEncounter().setFinalBill(null);
+                getPatientEncounterFacade().edit(getBill().getPatientEncounter());
+            } else {
+                Bill nextConfirmed = nonCancelled.get(0);
+                for (Bill v : nonCancelled) {
+                    if (v.getFinalBillVersionSerial() != null
+                            && (nextConfirmed.getFinalBillVersionSerial() == null
+                            || v.getFinalBillVersionSerial() > nextConfirmed.getFinalBillVersionSerial())) {
+                        nextConfirmed = v;
+                    }
+                }
+                // nextConfirmed was loaded by a separate query, so its patientEncounter
+                // association is a distinct (though same-row) managed instance from
+                // getBill().getPatientEncounter(). Force identity before promoting so
+                // setAsConfirmedFinalBillInternal's edit() is the single, authoritative
+                // persist for this encounter — otherwise a second edit() on the stale
+                // getBill().getPatientEncounter() instance would silently clobber the
+                // finalBill repoint this call just made.
+                nextConfirmed.setPatientEncounter(getBill().getPatientEncounter());
+                setAsConfirmedFinalBillInternal(nextConfirmed);
+            }
+        } else {
+            getPatientEncounterFacade().edit(getBill().getPatientEncounter());
+        }
+
+        return true;
+    }
+
+    public void cancelProvisionalBillPayment() {
+        final Bill selected = billMatchingPostedIdOrRefuse(CancelPageKind.PROVISIONAL);
+        if (selected == null) {
+            return;
+        }
+        if (refuseIfCancellationBill(selected)) {
+            return;
+        }
+        if (selected == null || selected.getId() == null || selected.getId() == 0) {
+            JsfUtil.addErrorMessage("No Bill to cancel");
+            return;
+        }
+        // Bind the target now. This bean is session scoped, so another tab can replace the
+        // selected bill while this request waits for the lock; the locked part must only
+        // use these captured values, never the page state.
+        final Long targetBillId = selected.getId();
+        final PatientEncounter lockEncounter = selected.getPatientEncounter();
+        final Long lockEncounterId = lockEncounter == null ? null : lockEncounter.getId();
+        final String targetComment = getComment();
+        final PaymentMethod targetPaymentMethod = paymentMethod;
+        // Check and cancellation writes run under the admission's lock and commit before it
+        // is released, so two sessions cancelling the same bill cannot both pass the check.
+        if (lockEncounter == null || lockEncounterId == null) {
+            cancelProvisionalBillPaymentUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+            return;
+        }
+        getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
+            cancelProvisionalBillPaymentUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+        });
+    }
+
+    private void cancelProvisionalBillPaymentUnderLock(Long billId, Long lockEncounterId, String c, PaymentMethod pm) {
+        {
+
+            Bill b = loadFreshBillOrRefuse(billId, lockEncounterId);
+            if (b == null) {
+                return;
+            }
+
+            long dayCount = CommonFunctions.getDayCount(b.getCreatedAt(), new Date());
             boolean disableTimeLimit = configOptionApplicationController.getBooleanValueByKey("Disable Time Limit on Provisional Bill Cancellation", false);
             boolean hasPrivilege = true;
 
@@ -2422,50 +3079,48 @@ public class InwardSearch implements Serializable {
                 return;
             }
 
-            if (getBill().isCancelled()) {
+            if (b.isCancelled()) {
                 JsfUtil.addErrorMessage("Already Cancelled. Can not cancel again");
                 return;
             }
-            if (getBill().isRefunded()) {
+            if (b.isRefunded()) {
                 JsfUtil.addErrorMessage("Already Returned. Can not cancel.");
                 return;
             }
 
-            if (getBill().getPatientEncounter() == null) {
+            if (b.getPatientEncounter() == null) {
                 JsfUtil.addErrorMessage("You can't cancel Because this Bill has no BHT");
                 return;
             }
 
-            if (getComment() == null || getComment().trim().equals("")) {
+            if (c == null || c.trim().equals("")) {
                 JsfUtil.addErrorMessage("Please enter a comment");
                 return;
             }
 
-            CancelledBill cb = createCancelBill();
+            SourceRows rows = loadSourceRowsForCancel(b);
+            CancelledBill cb = createCancelBill(b, c, pm, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
             cb.setBillTypeAtomic(BillTypeAtomic.INWARD_PROVISIONAL_BILL_CANCELLATION);
             //Copy & paste
             if (cb.getId() == null) {
                 getBillFacade().create(cb);
             }
-            cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit((BilledBill) getBill());
+            cancelBillItems(cb, rows);
+            b.setCancelled(true);
+            b.setCancelledBill(cb);
+            getBillFacade().edit((BilledBill) b);
 
-//            getBill().getPatientEncounter().setGrantTotal(0);
-//            getBill().getPatientEncounter().setDiscount(0);
-//            getBill().getPatientEncounter().setNetTotal(0);
-//            getBill().getPatientEncounter().setAdjustedTotal(0);
-//            getBill().getPatientEncounter().setPaymentFinalized(false);
-//            getBill().getPatientEncounter().setCreditUsedAmount(0);
-//            getPatientEncounterFacade().edit(getBill().getPatientEncounter());
+//            b.getPatientEncounter().setGrantTotal(0);
+//            b.getPatientEncounter().setDiscount(0);
+//            b.getPatientEncounter().setNetTotal(0);
+//            b.getPatientEncounter().setAdjustedTotal(0);
+//            b.getPatientEncounter().setPaymentFinalized(false);
+//            b.getPatientEncounter().setCreditUsedAmount(0);
+//            getPatientEncounterFacade().edit(b.getPatientEncounter());
             JsfUtil.addSuccessMessage("Cancelled");
 
             printPreview = true;
 
-        } else {
-            JsfUtil.addErrorMessage("No Bill to cancel");
-            return;
         }
 
     }
@@ -2526,6 +3181,9 @@ public class InwardSearch implements Serializable {
     }
 
     public void cancelSurgeryBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
 
 //            if (check()) {
@@ -2537,6 +3195,17 @@ public class InwardSearch implements Serializable {
             }
             if (getBill().getPatientEncounter() != null && getBill().getPatientEncounter().isDischarged()) {
                 JsfUtil.addErrorMessage("Sorry, patient is discharged.");
+                return;
+            }
+
+            if (getBill().isCompleted()) {
+                JsfUtil.addErrorMessage("This surgery has been validated and is locked. Cannot cancel.");
+                return;
+            }
+
+            if (getBill().getPatientEncounter() != null && getBill().getPatientEncounter().isNursingDischarged()
+                    && !webUserController.hasPrivilege("InwardProcessCancelAfterNursingDischarge")) {
+                JsfUtil.addErrorMessage("Cannot cancel services: nursing discharge has been confirmed for this patient.");
                 return;
             }
 
@@ -2590,8 +3259,8 @@ public class InwardSearch implements Serializable {
         cb.setDepartment(getSessionController().getDepartment());
         cb.setInstitution(getSessionController().getInstitution());
 
-        cb.setDeptId(getBillNumberBean().departmentBillNumberGenerator(getSessionController().getDepartment(), source.getBillType(), BillClassType.CancelledBill, BillNumberSuffix.INWCAN));
-        cb.setInsId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getInstitution(), source.getBillType(), BillClassType.CancelledBill, BillNumberSuffix.INWCAN));
+        cb.setDeptId(getBillNumberBean().departmentBillNumberGeneratorInNewTransaction(getSessionController().getDepartment(), source.getBillType(), BillClassType.CancelledBill, BillNumberSuffix.INWCAN));
+        cb.setInsId(getBillNumberBean().institutionBillNumberGeneratorInNewTransaction(getSessionController().getInstitution(), source.getBillType(), BillClassType.CancelledBill, BillNumberSuffix.INWCAN));
 //        cb.setBillType(BillType.InwardProfessional);
         cb.setBillTypeAtomic(cancellationAtomic);
         return cb;
@@ -2612,12 +3281,14 @@ public class InwardSearch implements Serializable {
      * assumes the bill may be reversed.</p>
      */
     public CancelledBill reverseInwardServiceBill(Bill source, String comments, BillTypeAtomic cancellationAtomic) {
+        SourceRows rows = loadSourceRowsForCancel(source);
         CancelledBill cb = createCancelBill(source, comments, null, cancellationAtomic);
         if (cb.getId() == null) {
             getBillFacade().create(cb);
         }
 
-        cancelBillItems(cb, source);
+        cancelBillItems(cb, rows);
+        retireTimedServicesOfCancelledBill(source);
 
         source.setCancelled(true);
         source.setCancelledBill(cb);
@@ -2628,9 +3299,49 @@ public class InwardSearch implements Serializable {
         getBillFacade().edit(cb);
         getBillFacade().edit(source);
 
-        getBillBean().updateBatchBill(source.getForwardReferenceBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(source.getForwardReferenceBill());
 
         return cb;
+    }
+
+    /**
+     * Retires the timed services whose charge sits on a bill being cancelled,
+     * the same way the Timed Services page's Remove does. The bill and its
+     * contra-bill already net the charge to zero; without this the service
+     * itself kept running, so the interim bill and the Invoice Journal added
+     * live accrual for it, nursing discharge was blocked by it, and the
+     * discharge auto-stop re-priced it onto the cancelled bill (#24548).
+     */
+    private void retireTimedServicesOfCancelledBill(Bill source) {
+        String jpql = "select i from PatientItem i"
+                + " where i.retired = false"
+                + " and type(i.item) = :cls"
+                + " and i.billItem.bill = :bill";
+        Map<String, Object> params = new HashMap<>();
+        params.put("cls", com.divudi.core.entity.inward.TimedItem.class);
+        params.put("bill", source);
+        List<PatientItem> items = patientItemFacade.findByJpql(jpql, params);
+        if (items == null) {
+            return;
+        }
+        Date now = new Date();
+        for (PatientItem pi : items) {
+            Map<String, Object> before = new java.util.LinkedHashMap<>();
+            before.put("item", pi.getItem() != null ? pi.getItem().getName() : null);
+            before.put("fromTime", pi.getFromTime());
+            before.put("toTime", pi.getToTime());
+            before.put("serviceValue", pi.getServiceValue());
+            pi.setRetired(true);
+            pi.setRetiredAt(now);
+            pi.setRetirer(getSessionController().getLoggedUser());
+            pi.setRetireComments("Bill " + source.getDeptId() + " cancelled");
+            patientItemFacade.edit(pi);
+            Map<String, Object> after = new java.util.LinkedHashMap<>();
+            after.put("retired", true);
+            after.put("cancelledBill", source.getDeptId());
+            auditService.logEncounterAudit(pi.getPatientEncounter(), "Timed Service Retired With Cancelled Bill",
+                    before, after, getSessionController().getLoggedUser(), "PatientItem", pi.getId());
+        }
     }
 
     /**
@@ -2786,61 +3497,100 @@ public class InwardSearch implements Serializable {
     }
 
     public void cancelProfessional() {
-        if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
+        final Bill selected = billMatchingPostedIdOrRefuse(CancelPageKind.PROFESSIONAL);
+        if (selected == null) {
+            return;
+        }
+        if (refuseIfCancellationBill(selected)) {
+            return;
+        }
+        if (selected == null || selected.getId() == null || selected.getId() == 0) {
+            JsfUtil.addErrorMessage("No Bill to cancel");
+            return;
+        }
+        // Bind the target now. This bean is session scoped, so another tab can replace the
+        // selected bill while this request waits for the lock; the locked part must only
+        // use these captured values, never the page state.
+        final Long targetBillId = selected.getId();
+        final PatientEncounter lockEncounter = selected.getPatientEncounter();
+        final Long lockEncounterId = lockEncounter == null ? null : lockEncounter.getId();
+        final String targetComment = getComment();
+        final PaymentMethod targetPaymentMethod = paymentMethod;
+        // Check and cancellation writes run under the admission's lock and commit before it
+        // is released, so two sessions cancelling the same bill cannot both pass the check.
+        if (lockEncounter == null || lockEncounterId == null) {
+            cancelProfessionalUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+            return;
+        }
+        getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
+            cancelProfessionalUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+        });
+    }
 
-            if (getBill().getCheckedBy() != null) {
+    private void cancelProfessionalUnderLock(Long billId, Long lockEncounterId, String c, PaymentMethod pm) {
+        {
+
+            Bill b = loadFreshBillOrRefuse(billId, lockEncounterId);
+            if (b == null) {
+                return;
+            }
+
+            if (c == null || c.trim().isEmpty()) {
+                JsfUtil.addErrorMessage("Please enter a comment");
+                return;
+            }
+
+            if (b.getCheckedBy() != null) {
                 JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
                 return;
             }
 
-            if (getBill().isCancelled()) {
+            if (b.isCancelled()) {
                 JsfUtil.addErrorMessage("Already Cancelled. Can not cancel again");
                 return;
             }
-            if (getBill().isRefunded()) {
+            if (b.isRefunded()) {
                 JsfUtil.addErrorMessage("Already Returned. Can not cancel.");
                 return;
             }
 
-            if (getBill().getPatientEncounter() == null) {
+            if (b.getPatientEncounter() == null) {
                 JsfUtil.addErrorMessage("You can't cancel Because this Bill has no BHT");
                 return;
             }
 
-            if (getBill().getPatientEncounter().isPaymentFinalized()) {
+            if (b.getPatientEncounter().isPaymentFinalized()) {
                 JsfUtil.addErrorMessage("Final Payment is Finalized You can't Cancel");
                 return;
             }
 
-            if (getBill().getPatientEncounter().isDischarged()) {
+            if (b.getPatientEncounter().isDischarged()) {
                 JsfUtil.addErrorMessage("Sorry, patient is discharged.");
                 return;
             }
 
-            if (checkPaid()) {
+            if (checkPaid(b)) {
                 JsfUtil.addErrorMessage("Doctor Payment Already Paid So Cant Cancel Bill");
                 return;
             }
 
-            CancelledBill cb = createCancelBill();
+            SourceRows rows = loadSourceRowsForCancel(b);
+            CancelledBill cb = createCancelBill(b, c, pm, BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL_CANCELLATION);
 
             //Copy & paste
             if (cb.getId() == null) {
                 getBillFacade().create(cb);
             }
-            cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit((BilledBill) getBill());
+            cancelBillItems(cb, rows);
+            b.setCancelled(true);
+            b.setCancelledBill(cb);
+            getBillFacade().edit((BilledBill) b);
             JsfUtil.addSuccessMessage("Cancelled");
 
             WebUser wb = getCashTransactionBean().saveBillCashInTransaction(cb, getSessionController().getLoggedUser());
             getSessionController().setLoggedUser(wb);
             printPreview = true;
 
-        } else {
-            JsfUtil.addErrorMessage("No Bill to cancel");
-            return;
         }
 
     }
@@ -2901,27 +3651,44 @@ public class InwardSearch implements Serializable {
         for (BillItem nB : getBillItems()) {
             copyCancelledBillItem(can, nB, getBillComponents());
         }
+        copyReversedComponents(can, null, componentsWithoutItem(getBillComponents()));
+    }
+
+    /** Items and components of a source bill, read before anything is saved. */
+    private static class SourceRows {
+
+        final List<BillItem> items;
+        final List<BillComponent> components;
+
+        SourceRows(List<BillItem> items, List<BillComponent> components) {
+            this.items = items;
+            this.components = components;
+        }
     }
 
     /**
-     * Same as {@link #cancelBillItems(Bill)} but reading the rows to reverse
-     * from an explicit source bill instead of this bean's page state, so
-     * {@link #reverseInwardServiceBill(Bill, String, BillTypeAtomic)} can run
-     * without a bill being selected on screen.
+     * Reads the rows to reverse from an explicit source bill (not this bean's
+     * page state). Call it BEFORE the cancellation bill is saved: a read failure
+     * then propagates with nothing persisted, instead of leaving a saved
+     * cancellation bill while the original stays uncancelled.
      */
-    private void cancelBillItems(Bill can, Bill source) {
+    private SourceRows loadSourceRowsForCancel(Bill source) {
         Map<String, Object> hm = new HashMap<>();
         hm.put("b", source);
         List<BillItem> sourceItems = getBillItemFacede().findByJpql(
-                "SELECT b FROM BillItem b WHERE b.retired=false and b.bill=:b ", hm);
+                "SELECT b FROM BillItem b WHERE b.retired=false and b.bill=:b ", hm, TemporalType.TIMESTAMP);
         List<BillComponent> sourceComponents = getBillCommponentFacade().findByJpql(
-                "SELECT b FROM BillComponent b WHERE b.retired=false and b.bill=:b ", hm);
-        if (sourceItems == null) {
-            return;
+                "SELECT b FROM BillComponent b WHERE b.retired=false and b.bill=:b ", hm, TemporalType.TIMESTAMP);
+        return new SourceRows(sourceItems == null ? new ArrayList<>() : sourceItems,
+                sourceComponents == null ? new ArrayList<>() : sourceComponents);
+    }
+
+    /** Writes the reversal rows, read earlier by {@link #loadSourceRowsForCancel(Bill)}, onto the contra-bill. */
+    private void cancelBillItems(Bill can, SourceRows rows) {
+        for (BillItem nB : rows.items) {
+            copyCancelledBillItem(can, nB, rows.components);
         }
-        for (BillItem nB : sourceItems) {
-            copyCancelledBillItem(can, nB, sourceComponents == null ? new ArrayList<>() : sourceComponents);
-        }
+        copyReversedComponents(can, null, componentsWithoutItem(rows.components));
     }
 
     /**
@@ -2942,7 +3709,7 @@ public class InwardSearch implements Serializable {
             getBillItemFacede().create(b);
         }
 
-        cancelBillComponents(can, b, sourceComponents);
+        cancelBillComponents(can, b, nB, sourceComponents);
 
         String sql = "Select bf From BillFee bf where bf.retired=false and bf.billItem.id=" + nB.getId();
         List<BillFee> tmp = getBillFeeFacade().findByJpql(sql);
@@ -3005,25 +3772,19 @@ public class InwardSearch implements Serializable {
     }
 
     public void cancelPaymentBill() {
+        if (refuseIfCancellationBill(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (errorCheck()) {
                 return;
             }
-            if (paymentMethod == PaymentMethod.Cash) {
-                Drawer userDrawer = drawerService.getUsersDrawer(sessionController.getLoggedUser());
-                if (userDrawer == null) {
-                    JsfUtil.addErrorMessage("Your drawer could not be found. Please contact your administrator.");
-                    return;
-                }
-                double drawerBalance = userDrawer.getCashInHandValue() != null ? userDrawer.getCashInHandValue() : 0.0;
-                double paymentAmount = getBill().getNetTotal();
-                if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
-                    if (drawerBalance < paymentAmount) {
-                        JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
-                        return;
-                    }
-                }
-            }
+            // No drawer balance check here on purpose. Cancelling a staff payment
+            // reverses an outgoing payment, so cash moves *into* the drawer - see the
+            // saveBillCashInTransaction() call below. Requiring the drawer to already
+            // hold the bill value is the precondition for paying money out, and it
+            // blocked cancellations whenever the cashier had since handed cash over.
+            // (Issue #23926)
             CancelledBill cb = createCancelBill();
             //Copy & paste
 
@@ -3066,6 +3827,8 @@ public class InwardSearch implements Serializable {
             BillFee bf = new BillFee();
             bf.copy(nB);
             bf.invertValue(nB);
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#17490).
+            bf.setCollectedByDoctorAtBilling(nB.isCollectedByDoctorAtBilling());
 
             bf.setBill(can);
             bf.setBillItem(bt);
@@ -3103,7 +3866,7 @@ public class InwardSearch implements Serializable {
             ////// // System.out.println("nB.getPaidForBillFee() = " + nB.getPaidForBillFee());
             getBillItemFacede().create(b);
 
-            cancelBillComponents(can, b);
+            cancelBillComponents(can, b, nB, getBillComponents());
 
             String sql = "Select bf From BillFee bf where bf.retired=false and bf.billItem.id=" + nB.getId();
             List<BillFee> tmp = getBillFeeFacade().findByJpql(sql);
@@ -3111,6 +3874,7 @@ public class InwardSearch implements Serializable {
             cancelBillFee(can, b, tmp);
 
         }
+        copyReversedComponents(can, null, componentsWithoutItem(getBillComponents()));
     }
 
     private void cancelBillFee(Bill can, BillItem bt) {
@@ -3118,6 +3882,8 @@ public class InwardSearch implements Serializable {
             BillFee bf = new BillFee();
             bf.copy(nB);
             bf.invertValue(nB);
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#17490).
+            bf.setCollectedByDoctorAtBilling(nB.isCollectedByDoctorAtBilling());
 
             bf.setBill(can);
             bf.setBillItem(bt);
@@ -3134,12 +3900,85 @@ public class InwardSearch implements Serializable {
         this.bills = bills;
     }
 
+    /**
+     * Id of the bill this cancel page displayed when it was rendered. The page posts it back
+     * with the Cancel action so a stale tab cannot cancel a bill opened in another tab.
+     */
+    public String getExpectedBillId() {
+        Bill b = getBill();
+        return b.getId() == null ? null : b.getId().toString();
+    }
+
+    public void setExpectedBillId(String expectedBillId) {
+        this.postedBillId = expectedBillId;
+    }
+
+    /**
+     * The kind of bill each inward cancel page cancels.
+     */
+    private enum CancelPageKind {
+        SERVICE, PROFESSIONAL, PROVISIONAL, FINAL
+    }
+
+    /**
+     * Returns the bill this cancel page showed, or null after an error message when the page is
+     * stale: the posted id is not the session's bill (another tab opened a different bill), or
+     * the session's bill is not the kind this page cancels. The cancel action must use the
+     * returned bill and not read {@link #getBill()} again.
+     */
+    private Bill billMatchingPostedIdOrRefuse(CancelPageKind kind) {
+        String posted = postedBillId;
+        postedBillId = null;
+        Bill b = getBill();
+        if (posted == null || b == null || b.getId() == null
+                || !posted.trim().equals(b.getId().toString())
+                || !isBillOfCancelPageKind(b, kind)) {
+            JsfUtil.addErrorMessage("This page is out of date. Open the bill again.");
+            return null;
+        }
+        return b;
+    }
+
+    /**
+     * Whether the bill is one the given cancel page is opened for. Final, provisional and
+     * professional pages are opened only from lists filtered on their bill type. The service
+     * page is opened from many lists (service, theatre, lab, refunds), so it accepts any bill
+     * except the kinds that have their own cancel page.
+     */
+    private boolean isBillOfCancelPageKind(Bill b, CancelPageKind kind) {
+        BillType bt = b.getBillType();
+        boolean professional = bt == BillType.InwardProfessional || bt == BillType.InwardProfessionalEstimates;
+        switch (kind) {
+            case FINAL:
+                return bt == BillType.InwardFinalBill;
+            case PROVISIONAL:
+                return bt == BillType.InwardProvisionalBill;
+            case PROFESSIONAL:
+                return professional;
+            case SERVICE:
+                return bt != BillType.InwardFinalBill
+                        && bt != BillType.InwardProvisionalBill
+                        && !professional;
+            default:
+                return false;
+        }
+    }
+
     public Bill getBill() {
         //recreateModel();
         if (bill == null) {
             bill = new BilledBill();
         }
         return bill;
+    }
+
+    public List<ProfessionalPaymentVoucherGroup> getIndividualVoucherGroups() {
+        if (individualVoucherGroups == null || individualVoucherGroupsBill != getBill()) {
+            individualVoucherGroups = professionalPaymentService
+                    .groupPaymentBillItemsByPatientOrBht(getBill());
+            individualVoucherGroupsBill = getBill();
+        }
+        return individualVoucherGroups;
     }
 
     public Long getAppointmentReceiptBillId() {
@@ -3168,6 +4007,30 @@ public class InwardSearch implements Serializable {
         return appointmentBillReceipt;
     }
 
+    /**
+     * DTO of the cancellation bill of {@link #bill}, for the 5x5 and A4
+     * cancellation receipts on the inward deposit/payment cancel pages.
+     * Cached per cancellation bill id, because the receipt templates read it
+     * many times per render.
+     */
+    public InwardBillReceiptDTO getCancelledBillReceipt() {
+        Bill cb = bill == null ? null : bill.getCancelledBill();
+        if (cb == null || cb.getId() == null) {
+            return null;
+        }
+        if (cancelledBillReceipt == null || !cb.getId().equals(cancelledBillReceipt.getBillId())) {
+            cancelledBillReceipt = billFacade.findInwardBillReceiptDTO(cb.getId());
+            if (cancelledBillReceipt != null) {
+                // A cancellation bill points at its original through billedBill, not
+                // referenceBill.
+                if (cancelledBillReceipt.getReferenceBillDeptId() == null && cb.getBilledBill() != null) {
+                    cancelledBillReceipt.setReferenceBillDeptId(cb.getBilledBill().getDeptId());
+                }
+            }
+        }
+        return cancelledBillReceipt;
+    }
+
     public void markAsChecked() {
         Bill b = bill;
         if (b == null) {
@@ -3180,6 +4043,18 @@ public class InwardSearch implements Serializable {
 
         if (b.getPatientEncounter().isPaymentFinalized()) {
             return;
+        }
+
+        // A running timed service has no final amount yet, so checking its
+        // bill would verify a figure that is still growing - the same rule
+        // BhtSummeryController.markTimedServiceAsChecked applies per service.
+        if (b.getSurgeryBillType() == SurgeryBillType.TimedService) {
+            long runningTimedServices = getBillBean().countRunningTimedServices(b);
+            if (runningTimedServices > 0) {
+                JsfUtil.addErrorMessage("Cannot check: " + runningTimedServices
+                        + " timed service(s) on this bill are still running. Enter an End Time and press Update first.");
+                return;
+            }
         }
 
         b.setCheckeAt(new Date());
@@ -3228,6 +4103,7 @@ public class InwardSearch implements Serializable {
 
     public void setBill(Bill bill) {
         recreateModel();
+        finalBillPdfSnapshotCacheEntry = null;
         if (bill == null) {
             return;
         }
@@ -3301,20 +4177,20 @@ public class InwardSearch implements Serializable {
     public InwardSearch() {
     }
 
-    public FinalBillLockBean getFinalBillLockBean() {
-        return finalBillLockBean;
-    }
-
-    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
-        this.finalBillLockBean = finalBillLockBean;
-    }
-
     public BillNumberGenerator getBillNumberBean() {
         return billNumberBean;
     }
 
     public void setBillNumberBean(BillNumberGenerator billNumberBean) {
         this.billNumberBean = billNumberBean;
+    }
+
+    public FinalBillLockBean getFinalBillLockBean() {
+        return finalBillLockBean;
+    }
+
+    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
+        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillItemFacade getBillItemFacede() {
@@ -3386,6 +4262,12 @@ public class InwardSearch implements Serializable {
     }
 
     public void saveProvisionalBill(Bill b) {
+        if (b.getDiscount() > 0
+                && (b.getDiscountCommentText() == null || b.getDiscountCommentText().isEmpty())
+                && configOptionApplicationController.getBooleanValueByKey("Inward Final Bill - Discount Comment Required", false)) {
+            JsfUtil.addErrorMessage("Please enter a Discount Comment (reason or approver) before saving a bill with a discount.");
+            return;
+        }
         b.setEditor(sessionController.getLoggedUser());
         b.setEditedAt(new Date());
         billFacade.edit(b);

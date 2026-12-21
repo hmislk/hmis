@@ -1,16 +1,6 @@
 ---
 name: demonstrate-issues
-description: >
-  Run a live bug-demonstration capture session before filing GitHub issues.
-  The user drives the browser and narrates bugs one after another ("see
-  this — clicking X should do Y but does Z"); this skill captures each demo
-  (snapshot + screenshot + description + environment context) without
-  investigating, only after the user signals the session is over does it
-  investigate root causes, then only after the user reviews the write-ups
-  does it file issues. Use when asked to "demonstrate some bugs", "show you
-  issues before filing them", or via `/demonstrate-issues`. Never fixes
-  anything — it ends at filing GitHub issue(s); any actual fix is separate,
-  later `dev-issue` work.
+description: 'Capture bug demos the user drives and narrates, before filing issues. Use for "demonstrate some bugs", "show you issues before filing them", /demonstrate-issues. Never fixes; ends at filing issues.'
 allowed-tools: Read, Glob, Grep, Bash, PowerShell, mcp__playwright__browser_navigate,
   mcp__playwright__browser_navigate_back, mcp__playwright__browser_click,
   mcp__playwright__browser_type, mcp__playwright__browser_fill_form,
@@ -73,6 +63,8 @@ picture of each one is understood.
 
 ## Non-goals
 
+- For the reverse, where Claude drives and the user watches and decides, use
+  `show-and-ask`.
 - **No development or fixing ever happens inside this skill.** It ends at
   filing GitHub issue(s). Any actual fix is separate, later work — hand the
   filed issue number(s) to `dev-issue`.
@@ -106,7 +98,7 @@ picture of each one is understood.
   local credentials file for this machine (`C:\Credentials\credentials.txt`
   or equivalent) — never assume the defaults (4848 / 8080). Multiple Payara
   installs can coexist on one box on non-default ports (see
-  [playwright-e2e-workflow §27](../../../developer_docs/testing/playwright-e2e-workflow.md#27-multi-payara-machines-asadmin-without---port-may-hit-another-users-domain)).
+  [playwright-e2e-workflow §27](../../../developer_docs/testing/playwright-e2e/environment-db.md#27-multi-payara-machines-asadmin-without---port-may-hit-another-users-domain)).
   **Don't `Read` the whole credentials file into context** — it may hold
   passwords/tokens alongside the ports. Extract just the port line(s) (e.g.
   `grep`/`findstr` for the admin-port/http-port keys) and use only those
@@ -328,6 +320,14 @@ following a standard template:
   URLs (`https://raw.githubusercontent.com/wiki/hmislk/hmis/images/<name>.png`)
   in the issue body — see
   [playwright-e2e-workflow §8](../../../developer_docs/testing/playwright-e2e-workflow.md#8-publishing-screenshot-evidence).
+
+Before filing, re-read the assembled body against
+[What May Go Into a GitHub Issue, PR, or Comment](../../../developer_docs/git/github-public-content-policy.md)
+— the repo is public, so the body must carry no patient/doctor/staff names,
+production record identifiers (bill/BHT/PHN numbers, entity IDs),
+affected-record counts, production schema names, cutover dates or per-staff
+statistics. A demo session collects exactly those things, so this pass is not
+a formality.
 
 File with `gh issue create --repo hmislk/hmis --title "<title>" --body-file
 <file>` (use `--body-file` for the multiline body assembled above). Verify

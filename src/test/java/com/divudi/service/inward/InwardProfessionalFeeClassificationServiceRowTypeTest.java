@@ -39,6 +39,8 @@ class InwardProfessionalFeeClassificationServiceRowTypeTest {
         for (boolean merged : new boolean[]{true, false}) {
             InwardProfessionalFeeClassificationService s = service(merged);
             assertEquals(InwardChargeType.ProfessionalCharge, s.rowTypeFor(InwardChargeType.ProfessionalCharge));
+            assertEquals(InwardChargeType.TechnicianAndParamedicalCharge,
+                    s.rowTypeFor(InwardChargeType.TechnicianAndParamedicalCharge));
             assertEquals(InwardChargeType.Laboratory, s.rowTypeFor(InwardChargeType.Laboratory));
             assertNull(s.rowTypeFor(null));
         }

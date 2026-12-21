@@ -21,6 +21,7 @@ import com.divudi.core.data.inward.SurgeryBillType;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
@@ -115,6 +116,8 @@ public class SurgeryBillController implements Serializable {
     @Inject
     BhtSummeryController bhtSummeryController;
     @Inject
+    AdmissionController admissionController;
+    @Inject
     AuditEventController auditEventController;
     @Inject
     com.divudi.service.inward.InwardProfessionalFeeClassificationService professionalFeeClassificationService;
@@ -187,6 +190,7 @@ public class SurgeryBillController implements Serializable {
     private List<Bill> blockingBillsForDelete;
     private List<BillFee> surgeryProfessionalFees;
     private List<BillFee> surgeryAssistingFees;
+    private List<BillFee> surgeryTechnicianFees;
     private List<DepartmentBillItems> surgeryServiceDepartmentItems;
     private List<Bill> surgeryMedicineIssues;
     private List<Bill> surgeryStoreIssues;
@@ -231,7 +235,8 @@ public class SurgeryBillController implements Serializable {
 
         // Safe to retire
         retireSurgeryBill(surgery);
-        getBillBean().updateBatchBill(surgery);
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(surgery);
+        logSurgeryDeletionAudit(surgery);
         surgeryList = null; // refresh list
         JsfUtil.addSuccessMessage("Surgery removed successfully.");
     }
@@ -281,6 +286,27 @@ public class SurgeryBillController implements Serializable {
             surgeryAssistingFees = getBillFeeFacade().findByJpql(jpql, hm);
         }
         return surgeryAssistingFees;
+    }
+
+    /**
+     * Technician/paramedical fees for this surgery — their own bucket in merged
+     * and unmerged mode alike, so neither list above contains them (issue #23982).
+     */
+    public List<BillFee> getSurgeryTechnicianFees() {
+        if (surgeryTechnicianFees == null && getSurgeryBill().getId() != null) {
+            HashMap<String, Object> hm = new HashMap<>();
+            String jpql = "SELECT bt FROM BillFee bt WHERE bt.retired=false "
+                    + professionalFeeClassificationService.staffCondition("bt", InwardChargeType.TechnicianAndParamedicalCharge, hm)
+                    + " and bt.fee.feeType=:ftp "
+                    + " and bt.bill.billType=:btp "
+                    + " and bt.bill.cancelled=false "
+                    + " and bt.bill.forwardReferenceBill=:surg";
+            hm.put("ftp", FeeType.Staff);
+            hm.put("btp", BillType.InwardProfessional);
+            hm.put("surg", getSurgeryBill());
+            surgeryTechnicianFees = getBillFeeFacade().findByJpql(jpql, hm);
+        }
+        return surgeryTechnicianFees;
     }
 
     public List<DepartmentBillItems> getSurgeryServiceDepartmentItems() {
@@ -362,6 +388,29 @@ public class SurgeryBillController implements Serializable {
         return getBillBean().fetchByForwardBill(getSurgeryBill(), SurgeryBillType.TimedService);
     }
 
+    /**
+     * Records the deletion of a surgery on the encounter's audit trail (#22253).
+     * Called only after the surgery has been retired, never for a refused delete.
+     */
+    private void logSurgeryDeletionAudit(Bill surgery) {
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("surgeryName", surgery.getProcedure() != null && surgery.getProcedure().getItem() != null
+                ? surgery.getProcedure().getItem().getName() : null);
+        before.put("billNo", surgery.getDeptId());
+        before.put("fromTime", surgery.getProcedure() != null ? surgery.getProcedure().getFromTime() : null);
+        before.put("toTime", surgery.getProcedure() != null ? surgery.getProcedure().getToTime() : null);
+        before.put("netTotal", surgery.getNetTotal());
+
+        WebUser loggedUser = getSessionController().getLoggedUser();
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("retired", true);
+        after.put("deletedBy", loggedUser.getWebUserPerson() != null
+                ? loggedUser.getWebUserPerson().getName() : loggedUser.getName());
+
+        auditService.logEncounterAudit(surgery.getPatientEncounter(), "Delete Surgery",
+                before, after, loggedUser, "Bill", surgery.getId());
+    }
+
     private void retireSurgeryBill(Bill surgery) {
         surgery.setRetired(true);
         surgery.setRetiredAt(new Date());
@@ -390,7 +439,7 @@ public class SurgeryBillController implements Serializable {
         getBillFeeFacade().edit(bf);
         updateBillItem(bf.getBillItem());
         updateBill(bf.getBill());
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
     }
 
     public void removeTimeService(PatientItem patientItem) {
@@ -417,6 +466,26 @@ public class SurgeryBillController implements Serializable {
         // no screen still listed. No-ops for surgery-added services, whose
         // PatientItem carries no BillItem of its own.
         inwardTimedItemController.retireTimedServiceBill(patientItem);
+        // Reuses InwardTimedItemController's audit helper rather than
+        // duplicating it, same as retireTimedServiceBill above (#23722).
+        PatientEncounter pe = surgeryBill != null ? surgeryBill.getPatientEncounter() : patientItem.getPatientEncounter();
+        inwardTimedItemController.logTimedServiceRemovalAudit(patientItem, pe);
+        BillFee timedServiceBillFee = findActiveBillFeeForTimedServicePatientItem(patientItem);
+        if (timedServiceBillFee != null) {
+            timedServiceBillFee.setRetired(true);
+            timedServiceBillFee.setRetiredAt(new Date());
+            timedServiceBillFee.setRetirer(getSessionController().getLoggedUser());
+            getBillFeeFacade().edit(timedServiceBillFee);
+            // Re-total the sub-bill and surgery bill so their stored values
+            // drop the deleted charge, as removeTimedEncFromDbase does (#23940).
+            if (timedServiceBillFee.getBillItem() != null) {
+                updateBillItem(timedServiceBillFee.getBillItem());
+            }
+            if (timedServiceBillFee.getBill() != null) {
+                updateBill(timedServiceBillFee.getBill());
+            }
+            getBillBean().updateSurgeryServiceBatchBillAfterSave(surgeryBill);
+        }
         refreshTimedEncounterComponents();
     }
 
@@ -443,6 +512,15 @@ public class SurgeryBillController implements Serializable {
         return getBillFacade().findFirstByJpql(jpql, params);
     }
 
+    private BillFee findActiveBillFeeForTimedServicePatientItem(PatientItem patientItem) {
+        String jpql = "SELECT bf FROM BillFee bf "
+                + "WHERE bf.patientItem = :pi AND bf.retired = false "
+                + "ORDER BY bf.createdAt DESC";
+        Map<String, Object> params = new HashMap<>();
+        params.put("pi", patientItem);
+        return getBillFeeFacade().findFirstByJpql(jpql, params);
+    }
+
     public void removeProEncFromList(EncounterComponent encounterComponent) {
         removeEncounterComponentFromList(encounterComponent, getProEncounterComponents());
     }
@@ -462,7 +540,7 @@ public class SurgeryBillController implements Serializable {
 
         updateBillItem(encounterComponent.getBillItem());
         updateBill(encounterComponent.getBillItem().getBill());
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
 
     }
 
@@ -517,7 +595,7 @@ public class SurgeryBillController implements Serializable {
 
         updateBillItem(encounterComponent.getBillItem());
         updateBill(encounterComponent.getBillItem().getBill());
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
 
     }
 
@@ -563,6 +641,7 @@ public class SurgeryBillController implements Serializable {
         clinicalSpeciality = null;
         surgeryProfessionalFees = null;
         surgeryAssistingFees = null;
+        surgeryTechnicianFees = null;
         surgeryServiceDepartmentItems = null;
         surgeryMedicineIssues = null;
         surgeryStoreIssues = null;
@@ -778,7 +857,7 @@ public class SurgeryBillController implements Serializable {
 
         saveProcedure();
         saveSurgeryBill();
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
 
         String afterName = (surgeryBill != null && surgeryBill.getProcedure() != null
                 && surgeryBill.getProcedure().getItem() != null)
@@ -1101,6 +1180,7 @@ public class SurgeryBillController implements Serializable {
         String jpql = "SELECT COUNT(b) FROM Bill b WHERE b.retired=false "
                 + " and b.cancelled=false "
                 + " and b.forwardReferenceBill=:surg "
+                + " and not exists (select o.id from Bill o where o.cancelledBill=b) "
                 + " and b.checkeAt IS NULL";
         HashMap<String, Object> hm = new HashMap<>();
         hm.put("surg", getSurgeryBill());
@@ -1114,37 +1194,16 @@ public class SurgeryBillController implements Serializable {
      * for a surgery is billed on the single TimedService Bill found via
      * {@code fetchByForwardBill}, the same lookup
      * {@code InwardTimedItemController.selectSurgeryBillListener()} uses.
-     * <p>
-     * Joined through {@code EncounterComponent} rather than
-     * {@code PatientItem.billItem} - the surgery Add flow
-     * ({@code InwardTimedItemController.saveTimeServiceBill()}) links a
-     * timed service's BillItem onto its {@code EncounterComponent}, never
-     * onto the {@code PatientItem} itself, so {@code PatientItem.billItem}
-     * is always null here.
-     * <p>
-     * Filters on {@code patientItem.retired} in addition to
-     * {@code ec.retired} - {@link #removeTimeService(PatientItem)} (the
-     * Remove action on the Surgery Dashboard's Timed Services tab) only
-     * retires the {@code PatientItem}, not its {@code EncounterComponent},
-     * so a removed-but-never-stopped service would otherwise still count as
-     * running here and permanently block validation.
+     * The count itself is {@link BillBeanController#countRunningTimedServices(Bill)},
+     * shared with {@code InwardSearch.markAsChecked()} so a running timed
+     * service bill can neither be checked nor validated.
      */
     public long getRunningTimedServiceCount() {
         if (getSurgeryBill().getId() == null) {
             return 0;
         }
         Bill timedServiceBill = getBillBean().fetchByForwardBill(getSurgeryBill(), SurgeryBillType.TimedService);
-        if (timedServiceBill == null) {
-            return 0;
-        }
-        String jpql = "SELECT COUNT(ec) FROM EncounterComponent ec"
-                + " WHERE ec.retired = false"
-                + " AND ec.billItem.bill = :bill"
-                + " AND ec.billFee.patientItem.retired = false"
-                + " AND ec.billFee.patientItem.toTime IS NULL";
-        HashMap<String, Object> hm = new HashMap<>();
-        hm.put("bill", timedServiceBill);
-        return getEncounterComponentFacade().findLongByJpql(jpql, hm);
+        return getBillBean().countRunningTimedServices(timedServiceBill);
     }
 
     public void validateSurgery() {
@@ -1323,12 +1382,11 @@ public class SurgeryBillController implements Serializable {
         if (!getProEncounterComponents().isEmpty()) {
             saveProfessionalBill();
         }
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
         JsfUtil.addSuccessMessage("Surgery Detail Added");
         PatientEncounter pe = getSurgeryBill().getPatientEncounter();
-        bhtSummeryController.setPatientEncounter(pe);
         resetSurgeryBillValues();
-        String outcome = bhtSummeryController.navigateToInpatientProfile();
+        String outcome = admissionController.navigateToInpatientDashboard(pe);
         try {
             FacesContext fc = FacesContext.getCurrentInstance();
             String viewId = outcome.replace("?faces-redirect=true", "");
@@ -1348,11 +1406,11 @@ public class SurgeryBillController implements Serializable {
         if (!getProEncounterComponents().isEmpty()) {
             saveProfessionalBill();
         }
-        getBillBean().updateBatchBill(getSurgeryBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getSurgeryBill());
         JsfUtil.addSuccessMessage("Surgery Detail Added");
-        bhtSummeryController.setPatientEncounter(getSurgeryBill().getPatientEncounter());
+        PatientEncounter pe = getSurgeryBill().getPatientEncounter();
         resetSurgeryBillValues();
-        return bhtSummeryController.navigateToInpatientProfile();
+        return admissionController.navigateToInpatientDashboard(pe);
     }
 
     public boolean isDuplicateConfirmationPending() {

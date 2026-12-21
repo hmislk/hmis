@@ -1,5 +1,6 @@
 package com.divudi.core.facade;
 
+import com.divudi.core.data.ClientAccountApprovalStatus;
 import com.divudi.core.entity.ClientAccount;
 import com.divudi.core.entity.Person;
 import java.util.HashMap;
@@ -62,6 +63,14 @@ public class ClientAccountFacade extends AbstractFacade<ClientAccount> {
         String jpql = "select c from ClientAccount c where c.retired=false and (c.verifiedPhone=:v or c.verifiedEmail=:v)";
         Map<String, Object> params = new HashMap<>();
         params.put("v", phoneOrEmail);
+        return findByJpql(jpql, params);
+    }
+
+    /** Active accounts whose registration waits for staff approval, oldest first. */
+    public List<ClientAccount> findPendingApproval() {
+        String jpql = "select c from ClientAccount c where c.retired=false and c.approvalStatus=:st order by c.createdAt";
+        Map<String, Object> params = new HashMap<>();
+        params.put("st", ClientAccountApprovalStatus.PENDING);
         return findByJpql(jpql, params);
     }
 }

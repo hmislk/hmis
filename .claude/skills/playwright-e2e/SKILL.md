@@ -103,6 +103,10 @@ risk the user should know about upfront.
 
 ## Workflow
 
+A coordinating session may hand the browser work (steps 3-7) to the
+`hmis-qa-verifier` subagent, which preloads this skill and returns a PASS/FAIL
+table. If you are that subagent, skip this paragraph.
+
 1. **Confirm the target** with the user: which feature/page, which local
    deployment URL, and whether the code under test is already deployed.
 2. **If not yet deployed**, rebuild and redeploy — see
@@ -112,28 +116,50 @@ risk the user should know about upfront.
    [§1](../../../developer_docs/testing/playwright-e2e-workflow.md#1-login-and-department-selection).
    Then reach the page under test **through the menus only** — never by URL
    (see above).
+   **Login route.** The brief gives it: the approved loader puts the one value
+   into a variable with one command, or a SQL hash reset of the local test user
+   on a local DB. Never run grep, sed, cat, head, loops or any read on files in
+   the credentials folder. Never print a masked or shaped form of any line. If
+   the login fails or a check refuses a step, stop and return BLOCKED. Do not
+   work round it, even for a deadline.
 4. **Drive the feature** using accessibility snapshots (`browser_snapshot`)
    to locate elements, real key events for PrimeFaces inputs (§3), and
    `browser_handle_dialog` for `confirm()` guards (§4). Wait on the expected
    result (`browser_wait_for`) rather than fixed sleeps (§5a). Watch for
-   [§12](../../../developer_docs/testing/playwright-e2e-workflow.md#12-jsf-form-validation-blocks-navigation-buttons)
+   [§12](../../../developer_docs/testing/playwright-e2e/primefaces-widgets.md#12-jsf-form-validation-blocks-navigation-buttons)
    (required-field validation blocking unrelated nav buttons),
-   [§13](../../../developer_docs/testing/playwright-e2e-workflow.md#13-primefaces-pselectonemenu-is-not-a-native-select)
+   [§13](../../../developer_docs/testing/playwright-e2e/primefaces-widgets.md#13-primefaces-pselectonemenu-is-not-a-native-select)
    (`p:selectOneMenu` click-option pattern), and
-   [§14](../../../developer_docs/testing/playwright-e2e-workflow.md#14-non-ajax-search-buttons-can-timeout-on-click)
+   [§14](../../../developer_docs/testing/playwright-e2e/navigation-session.md#14-non-ajax-search-buttons-can-timeout-on-click)
    (non-AJAX search clicks that time out but still succeed).
+   If a click "succeeds" but nothing happens (no POST, menu/accordion
+   won't open), check `devicePixelRatio` first — a zoomed MCP profile
+   makes clicks no-ops. Switch to the local Node rig; see
+   [§146](../../../developer_docs/testing/playwright-e2e/environment-db.md#146-clicks-register-as-no-ops-the-mcp-browser-profile-is-zoomed-devicepixelratio-075).
 5. **If the DB lacks suitable test data, generate it through the app** — see
    [§15](../../../developer_docs/testing/playwright-e2e-workflow.md#15-always-generate-test-data--never-fall-back-to-code-only-verification).
    Never fall back to "code looks correct" as evidence.
+   **Then leave it there.** Test records are not litter — do not clean up, and
+   do not offer to, unless explicitly asked; just say what you created. A
+   request to test is also never a request to test in production: if a
+   verification step is about to write to a production environment, stop and
+   confirm the target. See
+   [§15a](../../../developer_docs/testing/playwright-e2e-workflow.md#15a-leave-test-data-where-it-is--never-clean-up-unasked).
 6. **Verify in the database** — read-only `mysql` queries against the local
    DB per [§6](../../../developer_docs/testing/playwright-e2e-workflow.md#6-verify-against-the-database).
    Credentials come from `C:\Credentials\` (outside the repo).
-7. **Capture evidence** into the project `tmp/` folder, then follow
+7. **Capture evidence** outside the repo: pass `browser_take_screenshot` an
+   absolute `filename` in the machine's out-of-repo directory (two-tier temp
+   policy in CLAUDE.md), since Playwright MCP otherwise writes to
+   `.playwright-mcp/` inside the repo. Then follow
    [§8](../../../developer_docs/testing/playwright-e2e-workflow.md#8-publishing-screenshot-evidence)
    for anything destined for the wiki/issue. Remove temp screenshots from the
    repo afterward.
 8. If Playwright can't find a control, treat it as a product accessibility gap
    (§7) — fix the page, not the test.
+9. If a report is slow or times out while you test, file a GitHub issue for it
+   (fast DTO-based report as the default, legacy report kept for cross-check).
+   See the [performance-optimization skill](../performance-optimization/SKILL.md#-found-a-slow-report-file-an-issue).
 
 ## Required permissions
 

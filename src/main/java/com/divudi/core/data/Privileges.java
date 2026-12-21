@@ -58,6 +58,7 @@ public enum Privileges {
     ChangeProfessionalFee("Change Professional Fee"),
     OpdPackageBillCancel("OPD Package Bill Cancel"),
     OpdEditPatientDetails("OPD Edit Patient Details"),
+    RestrictPatientSearchToOwnRegistrations("Restrict Patient Search To Own Registrations"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Inpatient">
@@ -68,6 +69,7 @@ public enum Privileges {
     InwardAdmissionsInwardAppoinment("Inward Admissions Inward Appointment"),
     InwardRoom("Inward Room"),
     InwardRoomRoomOccupency("Inward Room Occupancy"),
+    InwardRoomOccupancyAnyInstitute("Inward Room Occupancy - Any Institute"),
     InwardRoomRoomChange("Inward Room Change"),
     
     // IP Appointment
@@ -166,11 +168,14 @@ public enum Privileges {
     InwardPhysicalDischarge("Inward Physical Discharge"),
     InwardDocumentUpload("Inward Document Upload"),
     InpatientLetter("Inpatient Letter"),
+    CoveringLetters("Covering Letters"),
     InwardSendEmail("Inward Send Email"),
     InwardPackageAdministration("Inward Package Administration"),
     InwardPackageAdmission("Inward Package Admission"),
+    InwardPackageChange("Inward Package Change"),
     InwardEditPatientDetailsFromAdmission("Inward Edit Patient Details From Admission"),
     InwardEditPaymentDetails("Inward Edit Payment Details"),
+    InwardChangeAdmissionType("Inward Change Admission Type"),
     InwardManageAllergies("Inward Manage Allergies"),
     InwardDoctorPaymentAccess("Inward Doctor Payment Access"),
     InwardMakeDepositAccess("Inward Make Deposit Access"),
@@ -194,6 +199,7 @@ public enum Privileges {
     InpatientDashboardPanelBilling("Inpatient Dashboard - Billing Panel"),
     InpatientDashboardPanelServices("Inpatient Dashboard - Services Panel"),
     InpatientDashboardPanelRoomManagement("Inpatient Dashboard - Room Management Panel"),
+    InpatientDashboardPanelPackage("Inpatient Dashboard - Package Panel"),
     InpatientDashboardPanelOperationTheatre("Inpatient Dashboard - Operation Theatre Panel"),
     InpatientDashboardPanelClinicalData("Inpatient Dashboard - Clinical Data Panel"),
     InpatientDashboardPanelPharmaceuticals("Inpatient Dashboard - Pharmaceuticals Panel"),
@@ -232,6 +238,7 @@ public enum Privileges {
     CashierHandoverStatusReport("Cashier Handover Status Report"),
     SettleHandoverProofMissing("Settle Handover Proof Missing"),
     SettleNonCashPayments("Settle Non-Cash Payments"),
+    ApproveNonCashSettlement("Approve Non-Cash Settlement"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Lab">
@@ -425,6 +432,7 @@ public enum Privileges {
     StoreSummery("Store Summary"),
     StoreAdministration("Store Administration"),
     PharmacyItemNameEdit("Pharmacy Item Name Edit"),
+    PharmacyItemUnretire("Pharmacy Item Un-retire"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Channel">
@@ -585,6 +593,7 @@ public enum Privileges {
     ClinicalPatientPhoneNumberEdit("Clinical Patient Phone Number Edit"),
     ClinicalPatientBlacklist("Clinical Patient Blacklist"),
     ClinicalPatientPseudonymise("Clinical Patient Pseudonymise"),
+    EmrVisitsByDiagnosisReport("EMR Visits by Diagnosis Report"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Pharmacy">
@@ -605,6 +614,7 @@ public enum Privileges {
     PharmacyReceiveApprove("Pharmacy Receive Approve"),
     PharmacyTransferIssueCancel("Pharmacy Transfer Issue Cancel"),
     PharmacyTransferReceiveCancel("Pharmacy Transfer Receive Cancel"),
+    PharmacyTransferRequestCancel("Pharmacy Transfer Request Cancel"),
     // Pharmacy Inpatient medication management
     InpatientMedicationManagementMenue("Inpatient Medication Management Menu"),
     PharmacyDirectIssueToBht("Pharmacy Direct Issue to BHT"),
@@ -669,6 +679,9 @@ public enum Privileges {
     PharmacyAdjustmentSearchAdjustmentBills("Pharmacy Adjustment Search Adjustment Bills"),
     PharmacyAdjustmentTransferAllStock("Pharmacy Adjustment Transfer All Stock"),
     PharmacyAdjustmentCreateBatch("Pharmacy Adjustment Create Batch"),
+    PharmacyStockAdjustmentApproval("Pharmacy Stock Adjustment Approval"),
+    PharmacyPriceAdjustmentApproval("Pharmacy Price Adjustment Approval"),
+    PharmacyExpiryDateAdjustmentApproval("Pharmacy Expiry Date Adjustment Approval"),
     PharmacyPhysicalCountApprove("Pharmacy Physical Count Approve"),
     PharmacyStockTakeApprove("Pharmacy Stock Take Approve"),
     ArchiveOldStockHistory("Archive Old StockHistory Records"),
@@ -799,6 +812,25 @@ public enum Privileges {
     ChangeCollectingCentre("Change Collecting Centre"),
     //</editor-fold>
 
+    //<editor-fold defaultstate="collapsed" desc="Collecting Centre Self Billing">
+    CcSelfBillingMenu("CC Self Billing Menu"),
+    CcSelfBilling("CC Self - Create Bill"),
+    CcSelfSearchBills("CC Self - Search Bills"),
+    CcSelfBillReprint("CC Self - Bill Reprint"),
+    CcSelfBillCancel("CC Self - Bill Cancel"),
+    CcSelfBillRefund("CC Self - Bill Refund"),
+    CcSelfStatement("CC Self - Statement"),
+    CcSelfReports("CC Self - Reports"),
+    CcSelfReceiptReport("CC Self - Receipt Report"),
+    CcSelfSampleManagement("CC Self - Sample Management"),
+    CcSelfSampleBarcodePrint("CC Self - Generate/Print Barcodes"),
+    CcSelfSampleCollect("CC Self - Collect Samples"),
+    CcSelfSampleSend("CC Self - Send Samples"),
+    CcSelfSampleEditSendingDepartment("CC Self - Edit Sample Sending Department"),
+    CcSelfSampleReject("CC Self - Reject Samples"),
+    CcSelfSampleRegenerate("CC Self - Re-Generate Samples"),
+    //</editor-fold>
+
     //<editor-fold defaultstate="collapsed" desc="User">
     UserMenu("User Menu"),
     ChangeMyPassword("Change My Password"),
@@ -821,6 +853,7 @@ public enum Privileges {
     MergePatients("Merge Patients"),
     ManageCreditCompany("Manage Credit Company"),
     AdminFilterWithoutDepartment("Admin Filter Without Department"),
+    ReversePharmacyBhtIssue("Reverse Pharmacy BHT Issue"),
     //</editor-fold>
     
     //<editor-fold defaultstate="collapsed" desc="Approval">
@@ -858,6 +891,7 @@ public enum Privileges {
     BillRefund("Bill Refund"), //</editor-fold>
     AiChat("AI Chat"),
     ClientPortalCreateAccount("Create Client Portal Account"),
+    ClientPortalApproveRegistrations("Approve Client Portal Registrations"),
     //<editor-fold defaultstate="collapsed" desc="Pharmacy Analytics Reports">
     PharmacyAnalyticsPharmacyIncomeReport("Pharmacy Analytics - Pharmacy Income Report"),
     PharmacyAnalyticsIncomeSummaryCategory("Pharmacy Analytics - Income Summary Category"),
@@ -957,6 +991,7 @@ public enum Privileges {
     PharmacyAnalyticsPurcharseBillWithSupplier("Pharmacy Analytics - Purcharse Bill with Supplier"),
     PharmacyAnalyticsPharmacyGRNReport("Pharmacy Analytics - Pharmacy GRN Report"),
     PharmacyAnalyticsPharmacyGRNAndPurchaseReport("Pharmacy Analytics - Pharmacy GRN and purchase Report"),
+    PharmacyAnalyticsBillSearchByItem("Pharmacy Analytics - Pharmacy Bill Search by Item"),
     PharmacyAnalyticsGRNPurchaseItemsBySupplier("Pharmacy Analytics - GRN Purchase Items by Supplier"),
     PharmacyAnalyticsGRNSummaryBySupplier("Pharmacy Analytics - GRN Summary By Supplier"),
     PharmacyAnalyticsGRNBillItemReport("Pharmacy Analytics - GRN Bill Item Report"),
@@ -1188,6 +1223,7 @@ public enum Privileges {
     ReportsConsumption("Reports Page - 2. Consumption (Legacy)"),
     ReportsConsumptionDto("Reports Page - 2. Consumption"),
     ReportsStockTransferReport("Reports Page - 3. Stock Transfers"),
+    ReportsInpatientDirectIssue("Reports Page - 3.1 Inpatient Direct Issue"),
     ReportsCostOfGoodsSold("Reports Page - 4. Cost Of Good Sold"),
     ReportsGoodInTransit("Reports Page - 5. Good in Transit"),
     ReportsGrnReport("Reports Page - 6. GRN Report"),
@@ -1262,6 +1298,33 @@ public enum Privileges {
     ReportsPatientJourney("Reports Page - 1. Patient Journey"),
     ReportsPatientLedger("Reports Page - 2. Patient Ledger"),
     ReportsSpecialityWiseDemograhicData("Reports Page - 3. Speciality Wise Demographic Data"),
+    ReportsVisitHistory("Reports Page - 4. Visit History"),
+    ManageMaintenanceWindows("Manage Maintenance Windows"),
+    ErrorLog("Error Log"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="OPD Credit Company Claims (#25847)">
+    OpdCreditClaimCreate("OPD Credit Claim - Create"),
+    OpdCreditClaimSubmit("OPD Credit Claim - Submit"),
+    OpdCreditClaimReject("OPD Credit Claim - Record Rejection"),
+    OpdCreditClaimResubmit("OPD Credit Claim - Resubmit"),
+    OpdCreditClaimSettle("OPD Credit Claim - Settle"),
+    OpdCreditClaimReports("OPD Credit Claim - Reports"),
+    OpdCreditWriteOffRequest("OPD Credit - Request Write-off"),
+    OpdCreditWriteOffApprove("OPD Credit - Approve Write-off"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="OPD Quotation (#25885)">
+    OpdQuotationCreate("OPD Quotation - Create, Search and Print"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Patient Complaints (#25886)">
+    PatientComplaintHandle("Patient Complaints - Handle (view register, assign, respond, change status, close)"),
+    PatientComplaintCreate("Patient Complaints - Record On-site Complaint"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
+    LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
+    LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
+    LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
+    LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
+    LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
     //</editor-fold>
     ;
 
@@ -1309,6 +1372,7 @@ public enum Privileges {
             case OpdReprint:
             case OpdBillSearch:
             case OpdPreBilling:
+            case OpdQuotationCreate:
             case OpdReactivate:
             case OpdBillItemSearch:
             case OpdBillSearchEdit:
@@ -1335,6 +1399,7 @@ public enum Privileges {
             case LabReportEdit:
             case LabReprinting:
             case LabAutherizing:
+            case LabApproveBypassSampleTests:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:
@@ -1476,6 +1541,7 @@ public enum Privileges {
             case PharmacyReceiveApprove:
             case PharmacyTransferIssueCancel:
             case PharmacyTransferReceiveCancel:
+            case PharmacyTransferRequestCancel:
 
             // Retail Transactions
             case PharmacyRetailTransaction:
@@ -1528,6 +1594,9 @@ public enum Privileges {
             case PharmacyAdjustmentSearchAdjustmentBills:
             case PharmacyAdjustmentTransferAllStock:
             case PharmacyAdjustmentCreateBatch:
+            case PharmacyStockAdjustmentApproval:
+            case PharmacyPriceAdjustmentApproval:
+            case PharmacyExpiryDateAdjustmentApproval:
             case PharmacyPhysicalCountApprove:
             case PharmacyStockTakeApprove:
             case ArchiveOldStockHistory:
@@ -1552,6 +1621,7 @@ public enum Privileges {
             case PrintOriginalPoBillFromReprint:
             case PrintOriginalGrnBillFromReprint:
             case PharmacyItemNameEdit:
+            case PharmacyItemUnretire:
 
                 return "Pharmacy";
 
@@ -1615,6 +1685,25 @@ public enum Privileges {
             case CollectingCentreReports:
             case ChangeCollectingCentre:
                 return "Collecting Centre";
+
+            // Collecting Centre Self Billing Privileges
+            case CcSelfBillingMenu:
+            case CcSelfBilling:
+            case CcSelfSearchBills:
+            case CcSelfBillReprint:
+            case CcSelfBillCancel:
+            case CcSelfBillRefund:
+            case CcSelfStatement:
+            case CcSelfReports:
+            case CcSelfReceiptReport:
+            case CcSelfSampleManagement:
+            case CcSelfSampleBarcodePrint:
+            case CcSelfSampleCollect:
+            case CcSelfSampleSend:
+            case CcSelfSampleEditSendingDepartment:
+            case CcSelfSampleReject:
+            case CcSelfSampleRegenerate:
+                return "Collecting Centre Self Billing";
             
             // Approval Privileges
             case RequestManager:
@@ -1629,6 +1718,7 @@ public enum Privileges {
             case CashierHandoverStatusReport:
             case SettleHandoverProofMissing:
             case SettleNonCashPayments:
+            case ApproveNonCashSettlement:
                 return "Finance";
 
             case IssueFundTransfer:
@@ -1673,9 +1763,11 @@ public enum Privileges {
             case InwardPayProfessionalFeesWhileOnHold:
             case InwardDocumentUpload:
             case InpatientLetter:
+            case CoveringLetters:
             case InwardSendEmail:
             case InwardPackageAdministration:
             case InwardPackageAdmission:
+            case InwardPackageChange:
             case InwardFormTemplateAdmin:
             case InwardFormFill:
             case InwardSettleFinalBill:
@@ -1700,6 +1792,7 @@ public enum Privileges {
             case InpatientDashboardPanelBilling:
             case InpatientDashboardPanelServices:
             case InpatientDashboardPanelRoomManagement:
+            case InpatientDashboardPanelPackage:
             case InpatientDashboardPanelOperationTheatre:
             case InpatientDashboardPanelClinicalData:
             case InpatientDashboardPanelPharmaceuticals:
@@ -1715,6 +1808,7 @@ public enum Privileges {
             case InwardReportPharmacyIssueSummaryLegacy:
             case InwardEditPatientDetailsFromAdmission:
             case InwardEditPaymentDetails:
+            case InwardChangeAdmissionType:
             case InwardManageAllergies:
             case InwardDoctorPaymentAccess:
             case InwardMakeDepositAccess:
@@ -1737,6 +1831,7 @@ public enum Privileges {
             case AdminInactivePatients:
             case MergePatients:
             case ClientPortalCreateAccount:
+            case ClientPortalApproveRegistrations:
                 return "Admin";
 
             case PharmacyAnalyticsPharmacyIncomeReport:
@@ -1837,6 +1932,7 @@ public enum Privileges {
             case PharmacyAnalyticsPurcharseBillWithSupplier:
             case PharmacyAnalyticsPharmacyGRNReport:
             case PharmacyAnalyticsPharmacyGRNAndPurchaseReport:
+            case PharmacyAnalyticsBillSearchByItem:
             case PharmacyAnalyticsGRNPurchaseItemsBySupplier:
             case PharmacyAnalyticsGRNSummaryBySupplier:
             case PharmacyAnalyticsGRNBillItemReport:
@@ -2068,6 +2164,7 @@ public enum Privileges {
             case ReportsConsumption:
             case ReportsConsumptionDto:
             case ReportsStockTransferReport:
+            case ReportsInpatientDirectIssue:
             case ReportsCostOfGoodsSold:
             case ReportsGoodInTransit:
             case ReportsGrnReport:
@@ -2142,6 +2239,7 @@ public enum Privileges {
             case ReportsPatientJourney:
             case ReportsPatientLedger:
             case ReportsSpecialityWiseDemograhicData:
+            case ReportsVisitHistory:
                 return "Reports";
 
             default:

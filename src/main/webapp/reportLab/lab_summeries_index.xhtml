@@ -13,17 +13,17 @@
                 <p:panel header="Lab Analytics">
                     <div class="row">
                         <div class="col-2">
+                            <h:form id="labAnalyticsForm">
                             <p:accordionPanel id="accPanel" activeIndex="#{laborataryReportController.activeIndex}">
-                                <p:ajax process="accPanel" ></p:ajax>
+                                <p:ajax process="@this" ></p:ajax>
 
                                 <p:tab title="⭐ Favorites">
-                                    <h:form>
                                         <h:panelGroup layout="block" styleClass="text-muted p-2" rendered="#{not userFavoriteReportController.hasAnyFavoriteWithKeyPrefix('labAnalytics_')}">
                                             <h:outputText value="No favorite reports yet — click the star next to any report to add it here." />
                                         </h:panelGroup>
                                         <div class="d-grid gap-2">
                                             <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('LabAnalyticsInvestigationList') and userFavoriteReportController.isFavorite('labAnalytics_investigationList')}">
-                                                <p:commandButton ajax="false" class="w-100 ui-button-success" value="Investigation List" action="investigation_counts?faces-redirect=true" />
+                                                <p:commandButton ajax="false" class="w-100 ui-button-success" value="Investigation List" action="#{analyzerInvestigationCountController.navigateToReport()}" />
                                                 <fav:favoriteStar reportKey="labAnalytics_investigationList" label="Investigation List" category="Performance" accordionId="accPanel" />
                                             </h:panelGroup>
                                             <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('LabAnalyticsBillList') and userFavoriteReportController.isFavorite('labAnalytics_billList')}">
@@ -325,11 +325,9 @@
                                                 <fav:favoriteStar reportKey="labAnalytics_priceList" label="Price List" category="Reference" accordionId="accPanel" />
                                             </h:panelGroup>
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Performance"  >
-                                    <h:form>
 
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100">
@@ -337,7 +335,7 @@
                                                     ajax="false"
                                                     class="w-100 ui-button-success"
                                                     value="Investigation List"
-                                                    action="investigation_counts?faces-redirect=true">
+                                                    action="#{analyzerInvestigationCountController.navigateToReport()}">
                                                 </p:commandButton>
                                                 <fav:favoriteStar reportKey="labAnalytics_investigationList" label="Investigation List" category="Performance" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsInvestigationList')}"/>
                                             </div>
@@ -391,37 +389,29 @@
                                                 <fav:favoriteStar reportKey="labAnalytics_cancelledLabBillList" label="List of Cancelled Lab Bills" category="Performance" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCancelledLabBillList')}"/>
                                             </div>
                                         </div>
-                                    </h:form>
                                 </p:tab>
                                 <p:tab title="Institutions" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsByOrderingInstitution')}" ajax="false" class="w-100" value="By Ordering Institution" action="ix_count_by_billed_institution?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_byOrderingInstitution" label="By Ordering Institution" category="Institutions" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsByOrderingInstitution')}"/></div>
 
                                         </div>
-                                    </h:form>
                                 </p:tab>
                                 <p:tab title="Collecting Centres" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreDetail')}" ajax="false" class="w-100" value="Report by Collection Centre(Detail)" action="report_lab_collection_centre?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_collectionCentreDetail" label="Report by Collection Centre(Detail)" category="Collecting Centres" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreDetail')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreSummary')}" ajax="false" class="w-100" value="Report by Collection Centre(Summary)" action="report_lab_collection_centre_summery?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_collectionCentreSummary" label="Report by Collection Centre(Summary)" category="Collecting Centres" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreSummary')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreCount')}" ajax="false" class="w-100" value="Report by Collection Centre Count" action="report_lab_by_collection_centre_investigation_count?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_collectionCentreCount" label="Report by Collection Centre Count" category="Collecting Centres" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreCount')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreCountSummary')}" ajax="false" class="w-100" value="Report by Collection Centre Count(Summary)" action="report_lab_by_collection_centre_investigation_count_summery?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_collectionCentreCountSummary" label="Report by Collection Centre Count(Summary)" category="Collecting Centres" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCollectionCentreCountSummary')}"/></div>
                                         </div>
-                                    </h:form>
                                 </p:tab>
                                 <p:tab title="Referring Doctors" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsReferringDoctorDetail')}" ajax="false" class="w-100" value="Report by Referring Doctor(Details)" action="report_lab_by_refering_doctor?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_referringDoctorDetail" label="Report by Referring Doctor(Details)" category="Referring Doctors" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsReferringDoctorDetail')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsReferringDoctorSummary')}" ajax="false" class="w-100" value="Report by Referring Doctor(Summary)" action="report_lab_by_refering_doctor_summery?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_referringDoctorSummary" label="Report by Referring Doctor(Summary)" category="Referring Doctors" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsReferringDoctorSummary')}"/></div>
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Inward" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsInwardSummaryByAddedDate')}" ajax="false" class="w-100" value="Inward Lab Summary by Added Date" action="report_inward_service_detail_added_lab?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_inwardSummaryByAddedDate" label="Inward Lab Summary by Added Date" category="Inward" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsInwardSummaryByAddedDate')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsInwardSummaryByAddedDateWithMargin')}" ajax="false" class="w-100" value="Inward Lab Summary by Added Date With Margin" action="report_inward_service_detail_added_lab_feeMargin?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_inwardSummaryByAddedDateWithMargin" label="Inward Lab Summary by Added Date With Margin" category="Inward" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsInwardSummaryByAddedDateWithMargin')}"/></div>
@@ -429,11 +419,9 @@
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsInvestigationSummaryInwardByDate')}" ajax="false" class="w-100" value="Investigation Summary Inward by Date" action="report_lab_by_date_summery_inward?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_investigationSummaryInwardByDate" label="Investigation Summary Inward by Date" category="Inward" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsInvestigationSummaryInwardByDate')}"/></div>
 
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Income" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsIncomeSummary')}" ajax="false" class="w-100" value="Income Summary" action="income_summery?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_incomeSummary" label="Income Summary" category="Income" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsIncomeSummary')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsReportSummaryDepartment')}" ajax="false" class="w-100" value="Report Summary Department" action="report_cashier_detailed_by_department?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_reportSummaryDepartment" label="Report Summary Department" category="Income" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsReportSummaryDepartment')}"/></div>
@@ -476,11 +464,9 @@
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton ajax="false" class="w-100" value="Lab Bill-wise Income (A4)" action="#{labBillWiseIncomeReportController.navigateToReport()}"/> <fav:favoriteStar reportKey="labAnalytics_billWiseIncomeA4" label="Lab Bill-wise Income (A4)" category="Income" accordionId="accPanel" /></div>
 
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Lab Summary" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100">
                                                 <p:commandButton
@@ -545,11 +531,9 @@
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsDailySummaryInwardOpdCount')}" ajax="false" class="w-100" value="Daily Summary Inward and Opd Count" action="report_investigation_summery_by_inward_opd_count?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_dailySummaryInwardOpdCount" label="Daily Summary Inward and Opd Count" category="Lab Summary" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsDailySummaryInwardOpdCount')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsAllIncomeSummary')}" ajax="false" class="w-100" value="Laboratory All Income Summary" action="laboratory_all_income_summary?faces-redirect=true;"/> <fav:favoriteStar reportKey="labAnalytics_allIncomeSummary" label="Laboratory All Income Summary" category="Lab Summary" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsAllIncomeSummary')}"/></div>
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Auditing" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100">
                                                 <p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsCancelledBillSearch')}"
@@ -561,22 +545,18 @@
                                                 <fav:favoriteStar reportKey="labAnalytics_cancelledBillSearch" label="Bills Cancelled after Approving Reports" category="Auditing" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsCancelledBillSearch')}"/>
                                             </div>
                                         </div>
-                                    </h:form>
 
                                 </p:tab>
 
                                 <p:tab title="Clinical" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsTestResultsSingle')}" ajax="false" class="w-100" value="Test Results - Single" action="test_results_single?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_testResultsSingle" label="Test Results - Single" category="Clinical" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsTestResultsSingle')}"/></div>
                                             <div class="d-flex align-items-center gap-1 w-100"><p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsTestResults')}" ajax="false" class="w-100" value="Test Results" action="/lab/clinical_result_values?faces-redirect=true"/> <fav:favoriteStar reportKey="labAnalytics_testResults" label="Test Results" category="Clinical" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsTestResults')}"/></div>
 
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                                 <p:tab title="Reference" >
-                                    <h:form>
                                         <div class="d-grid gap-2">
                                             <div class="d-flex align-items-center gap-1 w-100">
                                                 <p:commandButton rendered="#{webUserController.hasPrivilege('LabAnalyticsPriceList')}"
@@ -588,10 +568,10 @@
                                                 <fav:favoriteStar reportKey="labAnalytics_priceList" label="Price List" category="Reference" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsPriceList')}"/>
                                             </div>
                                         </div>
-                                    </h:form>
                                 </p:tab>
 
                             </p:accordionPanel>
+                            </h:form>
                         </div>
 
                         <div class="col-10">

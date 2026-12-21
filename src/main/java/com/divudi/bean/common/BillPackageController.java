@@ -62,6 +62,7 @@ import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.facade.BillFeePaymentFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.service.BillService;
+import com.divudi.service.LabSampleLockService;
 import com.divudi.service.PaymentService;
 import com.divudi.bean.common.PageMetadataRegistry;
 import com.divudi.core.data.OptionScope;
@@ -92,11 +93,18 @@ import javax.inject.Named;
 @SessionScoped
 public class BillPackageController implements Serializable, ControllerWithPatient, ControllerWithMultiplePayments {
 
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     // <editor-fold defaultstate="collapsed" desc="EJBs">
     @EJB
     private BillFacade billFacade;
     @EJB
     BillService billService;
+    @EJB
+    LabSampleLockService labSampleLockService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -218,7 +226,25 @@ public class BillPackageController implements Serializable, ControllerWithPatien
     private boolean originalBillCredit;
 
     //</editor-fold>
-    private void savePatient() {
+
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    private boolean savePatient() {
         if (getPatient().getId() == null) {
             if (getPatient().getPerson().getName() != null) {
                 String updatedPatientName;
@@ -236,7 +262,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 getPatient().getPerson().setCreater(getSessionController().getLoggedUser());
                 getPatient().getPerson().setCreatedAt(new Date());
 //                getPatientFacade().create(getPatient());
-                getPersonFacade().create(getPatient().getPerson());
+                // Patient.person is cascade = ALL, so creating the patient below also saves its person (#23900).
             }
             try {
                 getPatientFacade().create(getPatient());
@@ -244,6 +270,10 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 getPatientFacade().edit(getPatient());
             }
         } else {
+            // Do not write a patient that was merged or retired after it was selected (#26631)
+            if (patientRetiredOrUnchecked()) {
+                return false;
+            }
             if (getPatient().getPerson().getId() != null) {
 //                getPatientFacade().edit(getPatient());
                 getPersonFacade().edit(getPatient().getPerson());
@@ -254,6 +284,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 getPersonFacade().create(getPatient().getPerson());
             }
         }
+        return true;
     }
 
     @Override
@@ -554,6 +585,18 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             batchBillCancellationStarted = false;
             return "";
         }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
 
         if (getBill().getBackwardReferenceBill().getPaymentMethod() == PaymentMethod.Credit) {
             List<BillItem> items = billService.checkCreditBillPaymentReciveFromCreditCompany(getBill().getBackwardReferenceBill());
@@ -635,12 +678,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
 
             List<BillFee> originalBillItemFees = getBillBean().fetchBillFees(bi);
 
-            double hospitalFee = 0.0;
-            double ccFee = 0.0;
-            double staffFee = 0.0;
-            double reagentFee = 0.0;
-            double otherFee = 0.0;
-
+            List<BillFee> cancelBillItemFees = new ArrayList<>();
             for (BillFee fee : originalBillItemFees) {
                 BillFee cancelBillItemFee = new BillFee();
                 cancelBillItemFee.copy(fee);
@@ -655,19 +693,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                     billFeeFacade.edit(cancelBillItemFee);
                 }
 
-                if (cancelBillItemFee.getFee().getFeeType() == FeeType.CollectingCentre) {
-                    ccFee += cancelBillItemFee.getFeeValue();
-                } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Staff) {
-                    staffFee += cancelBillItemFee.getFeeValue();
-                } else {
-                    hospitalFee += cancelBillItemFee.getFeeValue();
-                }
-
-                if (cancelBillItemFee.getFee().getFeeType() == FeeType.Chemical) {
-                    reagentFee += cancelBillItemFee.getFeeValue();
-                } else if (cancelBillItemFee.getFee().getFeeType() == FeeType.Additional) {
-                    otherFee += cancelBillItemFee.getFeeValue();
-                }
+                cancelBillItemFees.add(cancelBillItemFee);
 
                 //update Original BillItemFee
                 fee.setReferenceBillFee(cancelBillItemFee);
@@ -678,11 +704,13 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 }
             }
 
-            cancelBillItem.setHospitalFee(hospitalFee);
-            cancelBillItem.setStaffFee(staffFee);
-            cancelBillItem.setCollectingCentreFee(ccFee);
-            cancelBillItem.setReagentFee(reagentFee);
-            cancelBillItem.setOtherFee(otherFee);
+            // Same layout as settle: hospital fee includes reagent and other, which are its breakdown.
+            PackageFeeBreakdown breakdown = calculatePackageFeeBreakdown(cancelBillItemFees);
+            cancelBillItem.setHospitalFee(breakdown.hospitalFee);
+            cancelBillItem.setStaffFee(breakdown.staffFee);
+            cancelBillItem.setCollectingCentreFee(breakdown.collectingCentreFee);
+            cancelBillItem.setReagentFee(breakdown.reagentFee);
+            cancelBillItem.setOtherFee(breakdown.otherFee);
 
             if (cancelBillItem.getId() == null) {
                 billItemFacade.create(cancelBillItem);
@@ -763,6 +791,18 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         }
         if (getBatchBill().getId() == null) {
             JsfUtil.addErrorMessage("No Saved bill");
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBatchBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBatchBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             batchBillCancellationStarted = false;
             return "";
         }
@@ -1006,7 +1046,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                     break;
                 case ewallet:
                     paymentMethodData.getEwallet().setInstitution(
-                        originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                        originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                     paymentMethodData.getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                     paymentMethodData.getEwallet().setNo(originalPayment.getReferenceNo());
                     paymentMethodData.getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -1099,7 +1139,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                         break;
                     case ewallet:
                         cd.getPaymentMethodData().getEwallet().setInstitution(
-                            originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                            originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                         cd.getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -1198,7 +1238,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                     break;
                 case ewallet:
                     paymentMethodData.getEwallet().setInstitution(
-                        originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                        originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                     paymentMethodData.getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                     paymentMethodData.getEwallet().setNo(originalPayment.getReferenceNo());
                     paymentMethodData.getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -1497,6 +1537,48 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         }
     }
 
+    /**
+     * Fee breakdown of a package bill item. CC, staff and hospital are split by
+     * fee type on the fee value, as before. Chemical and Additional fees are
+     * added into the hospital fee and also shown as reagent fee and other fee
+     * (the same inclusive layout as OPD). Doctor-collected fees are left out.
+     * Used by package settle and package cancel so the two cannot differ.
+     */
+    public static class PackageFeeBreakdown {
+
+        public double hospitalFee;
+        public double staffFee;
+        public double collectingCentreFee;
+        public double reagentFee;
+        public double otherFee;
+    }
+
+    public static PackageFeeBreakdown calculatePackageFeeBreakdown(List<BillFee> fees) {
+        PackageFeeBreakdown r = new PackageFeeBreakdown();
+        if (fees == null) {
+            return r;
+        }
+        for (BillFee bf : fees) {
+            if (bf.isCollectedByDoctorAtBilling()) {
+                continue;
+            }
+            FeeType ft = bf.getFee().getFeeType();
+            if (ft == FeeType.CollectingCentre) {
+                r.collectingCentreFee += bf.getFeeValue();
+            } else if (ft == FeeType.Staff) {
+                r.staffFee += bf.getFeeValue();
+            } else {
+                r.hospitalFee += bf.getFeeValue();
+                if (ft == FeeType.Chemical) {
+                    r.reagentFee += bf.getFeeValue();
+                } else if (ft == FeeType.Additional) {
+                    r.otherFee += bf.getFeeValue();
+                }
+            }
+        }
+        return r;
+    }
+
     public void cancelSingleBillWhenCancellingPackageBatchBill(Bill originalBill, Bill cancellationBatchBill) {
         if (originalBill == null && originalBill == null) {
             JsfUtil.addErrorMessage("No Bill to cancel");
@@ -1520,6 +1602,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         individualCancelltionBill.setDepartment(getSessionController().getDepartment());
         individualCancelltionBill.setInstitution(getSessionController().getInstitution());
         individualCancelltionBill.setForwardReferenceBill(cancellationBatchBill);
+        individualCancelltionBill.setReferenceBill(originalBill);
         individualCancelltionBill.setComments(comment);
         billService.saveBill(individualCancelltionBill);
 
@@ -1547,6 +1630,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
             newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
             newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
+            newBillItem.setReagentFee(0 - originalBillItem.getReagentFee());
+            newBillItem.setOtherFee(0 - originalBillItem.getOtherFee());
             newBillItem.setRate(0 - originalBillItem.getRate());
             newBillItem.setVat(0 - originalBillItem.getVat());
             newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
@@ -1694,6 +1779,11 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         if (checkPatientDetails()) {
             return true;
         }
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return true;
+        }
         BillValidation bv = paymentService.checkForErrorsInPaymentDetailsForInBills(getPaymentMethod(), getPaymentMethodData(), netTotal, getPatient(), sessionController.getDepartment());
 
         if (bv.isErrorPresent()) {
@@ -1722,6 +1812,10 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         if (performErrorChecks()) {
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        if (patientRetiredOrUnchecked()) {
+            return;
+        }
 
         if(configOptionApplicationController.getBooleanValueByKey("Package bill – Reloading of Packages with Consideration of Gender")){
             if(getPatient() == null){
@@ -1743,7 +1837,9 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             }
         }
 
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         if (getBillBean().calculateNumberOfBillsPerOrder(getLstBillEntries()) == 1) {
             BilledBill temp = new BilledBill();
             Bill b = saveBill(lstBillEntries.get(0).getBillItem().getItem().getTransDepartment(), temp);
@@ -1757,6 +1853,22 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         }
 
         saveBatchBill();
+
+        // Chemical and Additional fees are part of the hospital fee; reagent and other fee are their breakdown.
+        for (Bill settledBill : getBills()) {
+            if (settledBill.getBillItems() == null) {
+                continue;
+            }
+            for (BillItem settledItem : settledBill.getBillItems()) {
+                PackageFeeBreakdown fb = calculatePackageFeeBreakdown(getBillBean().fetchBillFees(settledItem));
+                settledItem.setHospitalFee(fb.hospitalFee);
+                settledItem.setStaffFee(fb.staffFee);
+                settledItem.setCollectingCentreFee(fb.collectingCentreFee);
+                settledItem.setReagentFee(fb.reagentFee);
+                settledItem.setOtherFee(fb.otherFee);
+                billItemFacade.edit(settledItem);
+            }
+        }
 
         // Transfer staff member data to paymentMethodData before payment creation
         transferStaffDataToPaymentMethodData();
@@ -1874,11 +1986,14 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
                         break;
                     case ewallet:
-
+                        break;
                     case Agent:
+                        break;
                     case Credit:
                         p.setReferenceNo(cd.getPaymentMethodData().getCredit().getReferralNo());
                         p.setComments(cd.getPaymentMethodData().getCredit().getComment());
+                        p.setPaidValue(cd.getPaymentMethodData().getCredit().getTotalValue());
+                        break;
                     case PatientDeposit:
                         if (getPatient().getRunningBalance() != null) {
                             getPatient().setRunningBalance(getPatient().getRunningBalance() - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
@@ -1886,19 +2001,32 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                             getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         }
                         getPatientFacade().edit(getPatient());
+                        p.setPaidValue(cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
+                        break;
                     case Slip:
                         p.setPaidValue(cd.getPaymentMethodData().getSlip().getTotalValue());
                         p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
                         p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
-                    case OnCall:
+                        break;
                     case OnlineSettlement:
+                        p.setPaidValue(cd.getPaymentMethodData().getOnlineSettlement().getTotalValue());
+                        p.setBank(cd.getPaymentMethodData().getOnlineSettlement().getInstitution());
+                        p.setPaymentDate(cd.getPaymentMethodData().getOnlineSettlement().getDate());
+                        p.setReferenceNo(cd.getPaymentMethodData().getOnlineSettlement().getReferenceNo());
+                        p.setComments(cd.getPaymentMethodData().getOnlineSettlement().getComment());
+                        break;
+                    case OnCall:
                     case Staff:
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
+                        if (cd.getPaymentMethod() == PaymentMethod.OnCall
+                                && cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
                             staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
                         }
-                    case YouOweMe:
+                        if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null
+                                && cd.getPaymentMethod() == PaymentMethod.Staff) {
+                            p.setToStaff(cd.getPaymentMethodData().getStaffCredit().getToStaff());
+                        }
+                        break;
                     case MultiplePaymentMethods:
                 }
 
@@ -1975,12 +2103,12 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 // Fixed: Sum only the selected payment method's value for this component
                 multiplePaymentMethodTotalValue += calculateSelectedPaymentTotal(cd);
             }
-            remainAmount = total - multiplePaymentMethodTotalValue;
-            return total - multiplePaymentMethodTotalValue;
+            remainAmount = netTotal - multiplePaymentMethodTotalValue;
+            return netTotal - multiplePaymentMethodTotalValue;
 
         }
-        remainAmount = total;
-        return total;
+        remainAmount = netTotal;
+        return netTotal;
     }
 
     @Override
@@ -1989,7 +2117,10 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         System.out.println("paymentMethod = " + paymentMethod);
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             switch (pm.getPaymentMethod()) {
                 case Cash:
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);

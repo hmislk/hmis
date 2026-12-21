@@ -14,7 +14,7 @@
         <h:form id="bill">
 
             <p:growl id="panelErrorMsg" showDetail="true" life="4000" />
-            <p:messages id="globalMessages" showSummary="true" showDetail="false" autoUpdate="true"
+            <p:messages id="globalMessages" showSummary="true" showDetail="false"
                         style="margin-bottom:0.5rem;" />
 
             <!-- Blocking overlay shown during settle -->
@@ -25,18 +25,6 @@
                     <p class="text-muted mb-0 small">Please wait, do not close this page...</p>
                 </div>
             </div>
-
-            <!-- QA ONLY: temporary link back to the old entity-based page for side-by-side comparison -->
-            <h:panelGroup rendered="#{webUserController.hasPrivilege('SystemAdmin')}">
-                <div class="row mb-2">
-                    <div class="col-12">
-                        <p class="text-muted small mb-0">
-                            <i class="fa-solid fa-flask me-1"></i>
-                            QA: <h:link value="Old entity-based page" outcome="/inward/pharmacy_bill_issue_bht_old" />
-                        </p>
-                    </div>
-                </div>
-            </h:panelGroup>
 
             <!-- ===================== PATIENT SELECTION ===================== -->
             <h:panelGroup rendered="#{inpatientDirectIssueNativeSqlController.patientEncounter eq null}" class="row">
@@ -381,7 +369,7 @@
 
                             <!-- Bill items table -->
                             <p:panel header="Bill Items" id="pBillItems" class="my-1">
-                                <p:dataTable
+                                <p:dataTable styleClass="p-datatable-sm"
                                     id="tblBillItems"
                                     value="#{inpatientDirectIssueNativeSqlController.billItemDataList}"
                                     var="bid"
@@ -392,7 +380,6 @@
                                     <p:column headerText="Item" style="width: 26em;">
                                         <h:outputText value="#{bid.itemName}"></h:outputText>
                                         <p:commandButton
-                                            rendered="#{!bid.fromPackage}"
                                             id="btnSelectSubstitute"
                                             icon="pi pi-refresh"
                                             title="Select a Substitute"
@@ -401,10 +388,6 @@
                                             oncomplete="PF('substituteDialog').show();"
                                             process="@this"
                                             styleClass="ui-button-warning ui-button-icon-only mx-1" />
-                                        <h:outputText
-                                            rendered="#{bid.fromPackage}"
-                                            styleClass="pi pi-lock mx-1 text-muted"
-                                            title="Package-priced item — substitution not available" />
                                     </p:column>
                                     <p:column headerText="Quantity" width="8em" class="text-end">
                                         <p:inputText
@@ -507,8 +490,8 @@
                                         paginator="true"
                                         rows="10"
                                         paginatorPosition="bottom"
-                                        emptyMessage="No substitute stocks found"
-                                        styleClass="table-striped">
+                                        emptyMessage="No other brand of this medicine is in stock"
+                                        styleClass="table-striped p-datatable-sm">
                                         <p:column headerText="Item">
                                             <h:outputText value="#{sStock.itemName}"/>
                                         </p:column>
@@ -531,7 +514,7 @@
                                             </h:outputText>
                                         </p:column>
                                         <p:column headerText="Action" style="width: 8em;">
-                                            <p:commandButton
+                                            <p:commandButton icon="fa fa-exchange-alt" styleClass="ui-button-warning"
                                                 id="btnReplace"
                                                 value="Replace"
                                                 action="#{inpatientDirectIssueNativeSqlController.replaceSelectedSubstitute}"
@@ -687,7 +670,8 @@
                                           rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Inward Direct Issue Bill is PosHeaderPaper',false)}">
                                 <phi:saleBill_Header_Inward_native
                                     bill="#{inpatientDirectIssueNativeSqlController.printBill}"
-                                    items="#{inpatientDirectIssueNativeSqlController.printBillItems}"/>
+                                    items="#{inpatientDirectIssueNativeSqlController.printBillItems}"
+                                    showRate="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Bill Sent to Ward - Show Rate and Value', true) and webUserController.hasPrivilege('NursingIPBillingViewRates')}"/>
                             </h:panelGroup>
                         </h:panelGroup>
                     </p:panel>

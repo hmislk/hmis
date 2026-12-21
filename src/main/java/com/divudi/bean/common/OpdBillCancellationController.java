@@ -56,6 +56,7 @@ import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.service.BillService;
+import com.divudi.service.LabSampleLockService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.ProfessionalPaymentService;
@@ -67,6 +68,7 @@ import com.divudi.core.data.admin.PrivilegeInfo;
 import javax.annotation.PostConstruct;
 
 import java.io.Serializable;
+import com.divudi.service.MultiplePaymentSplitService;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -90,6 +92,9 @@ import org.primefaces.model.LazyDataModel;
 @Named
 @SessionScoped
 public class OpdBillCancellationController implements Serializable, ControllerWithMultiplePayments {
+
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
 
     /**
      * EJBs
@@ -137,6 +142,8 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
     private PatientFacade patientFacade;
     @EJB
     BillService billService;
+    @EJB
+    LabSampleLockService labSampleLockService;
     @EJB
     ProfessionalPaymentService professionalPaymentService;
     @EJB
@@ -432,6 +439,11 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
      * method.
      */
     public void onPaymentMethodChange() {
+        if (isMultiplePaymentCancellation() && paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            // Back to Multiple Payment Methods: restore the paid methods as the default; the cashier may still change them
+            applyOriginalMethodsOfMultiplePaymentBill();
+            return;
+        }
         try {
             System.out.println("onPaymentMethodChange: Method started");
             System.out.println("onPaymentMethodChange: Payment method changed to " + this.paymentMethod);
@@ -693,13 +705,29 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         return error;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public void cancelOpdBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (getBill() == null) {
             JsfUtil.addErrorMessage("No Original Bill Selected To Cancel");
             return;
         }
         if (getBill().getId() == null) {
             JsfUtil.addErrorMessage("No Saved Original Bill");
+            return;
+        }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            return;
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             return;
         }
         if (getBill().getBackwardReferenceBill() == null) {
@@ -719,6 +747,17 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         // Validate payment method data
         if (validatePaymentMethodData()) {
             return;
+        }
+
+        // Multiple Payment Methods refund: no credit method, and the lines add up to the refund
+        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+            String multipleRefundError = MultiplePaymentSplitService.refundComponentsError(
+                    getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(),
+                    Math.abs(getBill().getNetTotal()));
+            if (multipleRefundError != null) {
+                JsfUtil.addErrorMessage(multipleRefundError);
+                return;
+            }
         }
 
         if (getBill().getBackwardReferenceBill().getPaymentMethod() == PaymentMethod.Credit) {
@@ -759,26 +798,9 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             }
         }
 
-        if (!configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling OPD Bills", false)) {
-            if (!checkCancelBill(getBill())) {
-                JsfUtil.addErrorMessage("This bill is processed in the laboratory.");
-                if (getWebUserController().hasPrivilege("BillCancel")) {
-                    JsfUtil.addErrorMessage("You have Special privilege to cancel This Bill");
-                } else {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    return;
-                }
-            } else {
-                if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
-                    JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                    return;
-                }
-            }
-        } else {
-            if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
-                JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                return;
-            }
+        if (!getWebUserController().hasPrivilege("OpdIndividualCancel")) {
+            JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
+            return;
         }
 
         // CRITICAL: Check if batch bill has been settled with credit company
@@ -790,6 +812,15 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                 JsfUtil.addErrorMessage("Cannot cancel: Batch bill has been settled by credit company. Please process manual adjustment.");
                 return;
             }
+        }
+
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(getBill(), getPaymentMethod(), getPaymentMethodData());
+        }
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return;
         }
 
         CancelledBill cancellationBill = createOpdCancelBill(bill);
@@ -840,7 +871,20 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         // double-deduct from the drawer balance. See issue #19796.
         JsfUtil.addSuccessMessage("Cancelled");
 
-        if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit) {
+        try {
+            String loyaltyMessage = loyaltyPointService.reverseOnCancel(getBill(), cancellationBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                    "Loyalty points were not reversed on cancel. Bill " + (getBill() == null ? null : getBill().getId()), e);
+            JsfUtil.addErrorMessage("The bill is cancelled, but the loyalty points were not updated. Please inform the administrator.");
+        }
+
+        if (cancellationBill.getPaymentMethod() == PaymentMethod.Credit
+                || cancellationBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)
             //TODO: Manage Credit Balances for Company, Staff
             if (cancellationBill.getToStaff() != null) {
                 staffBean.updateStaffCredit(cancellationBill.getToStaff(), 0 - (getBill().getNetTotal() + getBill().getVat()));
@@ -862,6 +906,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         if (cancellationBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
             PatientDeposit pd = patientDepositService.getDepositOfThePatient(cancellationBill.getPatient(), sessionController.getDepartment());
             patientDepositService.updateBalance(cancellationBill, pd);
+            patientDepositService.restoreRunningBalanceOnCancel(cancellationBill);
         }
 
         notificationController.createNotification(cancellationBill);
@@ -1048,6 +1093,8 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             newCancellingBillFee.setSettleValue(0 - originalProfessionalPaymentFeeForBillItem.getSettleValue());
             newCancellingBillFee.setFeeVat(0 - originalProfessionalPaymentFeeForBillItem.getFeeVat());
             newCancellingBillFee.setFeeVatPlusValue(0 - originalProfessionalPaymentFeeForBillItem.getFeeVatPlusValue());
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#25731).
+            newCancellingBillFee.setCollectedByDoctorAtBilling(originalProfessionalPaymentFeeForBillItem.isCollectedByDoctorAtBilling());
 
             newCancellingBillFee.setCreatedAt(new Date());
             newCancellingBillFee.setCreater(getSessionController().getLoggedUser());
@@ -1084,7 +1131,39 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         this.selectedBillId = selectedBillId;
     }
 
+    /**
+     * True when the bill being cancelled was paid by Multiple Payment Methods.
+     * Such a bill defaults to the paid methods and amounts. The cashier may
+     * change them.
+     */
+    public boolean isMultiplePaymentCancellation() {
+        return bill != null
+                && bill.getBackwardReferenceBill() != null
+                && bill.getBackwardReferenceBill().getPaymentMethod() == PaymentMethod.MultiplePaymentMethods;
+    }
+
+    /**
+     * Sets the default cancellation method and amounts from the original
+     * payments of the batch, by the share of this bill. The cashier may change
+     * them. Does nothing for other bills.
+     */
+    private void applyOriginalMethodsOfMultiplePaymentBill() {
+        if (!isMultiplePaymentCancellation()) {
+            return;
+        }
+        Bill batchBill = bill.getBackwardReferenceBill();
+        billPayments = billBean.fetchBillPayments(batchBill);
+        paymentMethod = PaymentMethod.MultiplePaymentMethods;
+        paymentMethodData = new PaymentMethodData();
+        if (billPayments != null && !billPayments.isEmpty()) {
+            initializePaymentDataFromOriginalPayments(billPayments);
+        }
+    }
+
     public String navigateToCancelOpdBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -1116,6 +1195,9 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             if (billPayments != null && !billPayments.isEmpty()) {
                 initializePaymentDataFromOriginalPayments(billPayments);
             }
+
+            // Multiple Payment Methods: default to the paid methods (the cashier may change them)
+            applyOriginalMethodsOfMultiplePaymentBill();
 
             // Load and store original payment details for UI compatibility (card picker, etc.)
             loadOriginalPaymentDetails();
@@ -1202,7 +1284,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                     getPaymentMethodData().getSlip().setTotalValue(Math.abs(bill.getNetTotal()));
                     break;
                 case ewallet:
-                    getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                    getPaymentMethodData().getEwallet().setInstitution(eWalletProvider(originalPayment));
                     getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -1286,12 +1368,21 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             // Initialize multiple payment method structure with original payment details
             getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().clear();
 
+            // Refund each original method by this bill's share of the batch payments (#26211).
+            // A batch can hold more than one bill, so the original amounts are for the whole batch.
+            List<Double> originalPaidValues = new ArrayList<>();
+            for (Payment originalPayment : originalPayments) {
+                originalPaidValues.add(originalPayment.getPaidValue());
+            }
+            List<Double> refundAmounts = MultiplePaymentSplitService.amountsByShare(Math.abs(bill.getNetTotal()), originalPaidValues);
+            int refundAmountIndex = 0;
+
             for (Payment originalPayment : originalPayments) {
                 ComponentDetail cd = new ComponentDetail();
                 cd.setPaymentMethod(originalPayment.getPaymentMethod());
 
                 // Set payment details based on method - use absolute value for UI display
-                double refundAmount = Math.abs(originalPayment.getPaidValue());
+                double refundAmount = refundAmounts.get(refundAmountIndex++);
 
                 switch (originalPayment.getPaymentMethod()) {
                     case Cash:
@@ -1318,7 +1409,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                         cd.getPaymentMethodData().getSlip().setTotalValue(refundAmount);
                         break;
                     case ewallet:
-                        cd.getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                        cd.getPaymentMethodData().getEwallet().setInstitution(eWalletProvider(originalPayment));
                         cd.getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -1417,7 +1508,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                 getPaymentMethodData().getSlip().setTotalValue(Math.abs(bill.getNetTotal()));
                 break;
             case ewallet:
-                getPaymentMethodData().getEwallet().setInstitution(payment.getBank() != null ? payment.getBank() : payment.getInstitution());
+                getPaymentMethodData().getEwallet().setInstitution(eWalletProvider(payment));
                 getPaymentMethodData().getEwallet().setReferenceNo(payment.getReferenceNo());
                 getPaymentMethodData().getEwallet().setNo(payment.getReferenceNo());
                 getPaymentMethodData().getEwallet().setReferralNo(payment.getPolicyNo());
@@ -1829,17 +1920,9 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
 
     @Override
     public PaymentMethodData getPaymentMethodData() {
-        // If we're viewing a bill that was paid with multiple payment methods,
-        // and we have stored original payment data, use that for the "Original Payment Details" section
-        if (this.bill != null
-                && this.bill.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods
-                && originalPaymentMethodData != null
-                && originalPaymentMethodData.getPaymentMethodMultiple() != null
-                && !originalPaymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().isEmpty()) {
-            return originalPaymentMethodData;
-        }
-
-        // Otherwise return the normal payment method data for editing
+        // Always the cancellation's own payment data: cancelOpdBill() saves this
+        // object, so the page must edit it. The original bill's payments are
+        // shown from getOriginalPaymentMethodData()/billPayments instead.
         if (paymentMethodData == null) {
             paymentMethodData = new PaymentMethodData();
         }
@@ -1902,7 +1985,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                     && paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
                 for (com.divudi.core.data.dataStructure.ComponentDetail cd
                         : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                    multiplePaymentMethodTotalValue += Math.abs(cd.getTotalValue());
+                    multiplePaymentMethodTotalValue += Math.abs(MultiplePaymentSplitService.lineAmount(cd));
                 }
             }
         }
@@ -1923,7 +2006,10 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
                 }
 
                 com.divudi.core.data.dataStructure.ComponentDetail pm
-                        = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+                        = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+                if (pm == null) {
+                    return;
+                }
 
                 if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
@@ -2078,10 +2164,8 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         // Update refundAmount - add the return amount
         batchBill.setRefundAmount(batchBill.getRefundAmount() + refundAmount);
 
-        // Update paidAmount - deduct the return amount (only if payment exists)
-        if (batchBill.getPaidAmount() > 0) {
-            batchBill.setPaidAmount(Math.max(0d, batchBill.getPaidAmount() - refundAmount));
-        }
+        // paidAmount is left unchanged: it records settlements only. Due = netTotal - refundAmount - paidAmount,
+        // the same definition the OPD Due Search uses, so the balance below agrees with it (#16982).
 
         // Update balance (due amount) - deduct the return amount (only if balance > 0)
         if (batchBill.getBalance() > 0) {
@@ -2345,6 +2429,19 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
         }
 
         return filteredPayments;
+    }
+
+    /**
+     * The e-Wallet provider of a payment. Single-method bills store it in
+     * bank; multiple-payment bills store it in creditCompany (#18082).
+     * Payment.institution is the hospital that took the payment, never the
+     * provider, so it is not used here.
+     */
+    private Institution eWalletProvider(Payment payment) {
+        if (payment == null) {
+            return null;
+        }
+        return payment.getBank() != null ? payment.getBank() : payment.getCreditCompany();
     }
 
     /**

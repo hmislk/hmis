@@ -17,6 +17,7 @@ public class PaymentSchemeUpdateDto {
     private Boolean seniorCitizenRequired;
     private Boolean pregnantMotherRequired;
     private Integer orderNo;
+    private Double minimumBillValue;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -62,4 +63,7 @@ public class PaymentSchemeUpdateDto {
 
     public Integer getOrderNo() { return orderNo; }
     public void setOrderNo(Integer orderNo) { this.orderNo = orderNo; }
+
+    public Double getMinimumBillValue() { return minimumBillValue; }
+    public void setMinimumBillValue(Double minimumBillValue) { this.minimumBillValue = minimumBillValue; }
 }

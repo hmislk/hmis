@@ -151,7 +151,7 @@
                                     <p:selectOneMenu class="mx-4 my-1" style="width: 400px;"
                                                      value="#{inwardProfessionalBillController.proEncounterComponent.patientEncounterComponentType}">
                                         <f:selectItem itemLabel="Please select Role"/>
-                                        <f:selectItems value="#{enumController.patientEncounterComponentTypes}"/>
+                                        <f:selectItems value="#{enumController.patientEncounterComponentTypes}" var="pect" itemLabel="#{pect.label}" itemValue="#{pect}"/>
                                     </p:selectOneMenu>
 
                                     <h:outputText value="Speciality"/>
@@ -160,7 +160,9 @@
                                                     completeMethod="#{specialityController.completeSpeciality}" var="sp"
                                                     itemLabel="#{sp.name}"
                                                     itemValue="#{sp}" size="70" style="width: 400px;" class="mx-4 my-1">
-                                        <p:ajax event="itemSelect" execute="cmbSpe" render="cmbDoc"/>
+                                        <p:ajax event="itemSelect" process="@this"
+                                                listener="#{inwardProfessionalBillController.onSurgeryProfessionalFeeSpecialitySelect}"
+                                                update="cmbDoc cmbFeeCategory"/>
                                     </p:autoComplete>
 
                                     <h:outputText value="Doctor/Staff"/>
@@ -169,7 +171,19 @@
                                                     completeMethod="#{inwardProfessionalBillController.completeItems}" var="st"
                                                     itemLabel="#{st.person.nameWithTitle}" itemValue="#{st}" size="70"
                                                     style="width: 400px;" class="mx-4 my-1">
+                                        <p:ajax event="itemSelect" listener="#{inwardProfessionalBillController.onSurgeryProfessionalFeeStaffSelect}" update="profPanel"/>
                                     </p:autoComplete>
+
+                                    <h:outputText value="Fee Category"/>
+                                    <p:selectOneMenu class="mx-4 my-1" style="width: 400px;"
+                                                     id="cmbFeeCategory"
+                                                     value="#{inwardProfessionalBillController.proEncounterComponent.billFee.professionalFeeCategory}">
+                                        <f:selectItems
+                                            value="#{inwardProfessionalBillController.professionalFeeCategoryOptions}"
+                                            var="cat"
+                                            itemLabel="#{cat}"
+                                            itemValue="#{cat}" />
+                                    </p:selectOneMenu>
 
                                     <h:outputLabel value="Description"/>
                                     <p:inputText class="mx-4 my-1" size="70" autocomplete="off" id="txtDes"
@@ -201,12 +215,16 @@
 
                     <h:panelGroup id="panelBillItems">
                         <p:dataTable value="#{inwardProfessionalBillController.proEncounterComponents}" var="c"
+                                     styleClass="p-datatable-sm"
                                      emptyMessage="No fees added yet. Use the form above to add fees, then click 'Save Bill'.">
                             <p:column headerText="Role">
-                                <h:outputLabel value="#{c.patientEncounterComponentType}"/>
+                                <h:outputLabel value="#{c.patientEncounterComponentType.label}"/>
                             </p:column>
                             <p:column headerText="Doctor/Staff">
                                 <h:outputLabel value="#{c.billFee.staff.person.nameWithTitle}"/>
+                            </p:column>
+                            <p:column headerText="Fee Category">
+                                <h:outputLabel value="#{c.billFee.professionalFeeCategory ne null ? c.billFee.professionalFeeCategory.label : 'Consultant Fee'}"/>
                             </p:column>
                             <p:column headerText="Fee">
                                 <p:inputText autocomplete="off" style="width: 130px"
@@ -230,6 +248,7 @@
                             <h:outputText value="Saved Professional Fee Bills" class="mx-2"/>
                         </f:facet>
                         <p:dataTable value="#{inwardProfessionalBillController.surgeryProfessionalFeeBills}" var="sb"
+                                     styleClass="p-datatable-sm"
                                      emptyMessage="No saved bills yet.">
                             <p:column headerText="Bill No">
                                 <h:outputLabel value="#{sb.deptId}"/>
@@ -346,7 +365,7 @@
 
                 <!-- Print config dialog for settle preview -->
                 <p:dialog header="Print Settings" widgetVar="profFeeSettleConfigDialog" modal="true" responsive="true" style="width: 350px;">
-                    <p:ajax event="open" listener="#{inwardProfessionalBillController.loadProfFeeConfig}" update="profFeeSettleConfigForm"/>
+                    <p:ajax event="open" listener="#{inwardProfessionalBillController.loadProfFeeConfig}" update="profFeeSettleConfigForm" resetValues="true" />
                     <h:panelGroup id="profFeeSettleConfigForm" layout="block">
                         <h:panelGrid columns="2" cellpadding="5">
                             <h:selectBooleanCheckbox id="chkA4Settle" value="#{inwardProfessionalBillController.profFeeA4}"/>

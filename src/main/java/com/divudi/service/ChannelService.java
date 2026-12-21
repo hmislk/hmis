@@ -33,8 +33,6 @@ import com.divudi.core.data.dto.ChannelServiceCategorywiseDetailsWrapperDTO;
 import com.divudi.core.data.dto.OpdIncomeReportDTO;
 import com.divudi.core.data.dto.PharmacyIncomeBillDTO;
 import com.divudi.core.data.dto.channel.ChannelIncomeDTO;
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionReportDTO;
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionRowDTO;
 import com.divudi.core.data.dto.channel.ChannelUserSummeryDTO;
 import com.divudi.core.data.dto.channel.ChannelUserSummeryDTO.ChannelUserSummeryByDateDTO;
 import com.divudi.ejb.BillNumberGenerator;
@@ -85,6 +83,8 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.google.common.collect.HashBiMap;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -96,6 +96,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -105,6 +106,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.annotation.security.PermitAll;
+import com.divudi.service.ApiUserAuthenticationService;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.inject.Inject;
@@ -149,6 +151,8 @@ public class ChannelService {
     BillService billService;
     @EJB
     private WebUserFacade webUserFacade;
+    @EJB
+    private ApiUserAuthenticationService apiUserAuthenticationService;
 
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
@@ -394,7 +398,7 @@ public class ChannelService {
         if (billSessionList != null && !billSessionList.isEmpty()) {
             for (BillSession bs : billSessionList) {
                 if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT) {
-                    if (!bs.getBill().isCancelled()) {
+                    if (!bs.getBill().isCancelled() && bs.getRescheduledToBillSession() == null) {
                         activePatientCount++;
                     }
                 }
@@ -504,84 +508,49 @@ public class ChannelService {
     }
 
     public ChannelReportController.WrapperDtoForChannelFutureIncome fetchChannelBookingBillsForShiftEnd(Long shiftStartBillId, Long shiftEndBillId, Long createrId, Institution hospital, List<Category> categoryList, List<PaymentMethod> paymentMethods) {
-        List<ChannelShiftCollectionRowDTO> rows = fetchChannelShiftCollectionRows(shiftStartBillId, shiftEndBillId, createrId, hospital, categoryList, paymentMethods);
-
-        List<Long> cardBillIds = new ArrayList<>();
-        List<Long> multiplePaymentBillIds = new ArrayList<>();
-        for (ChannelShiftCollectionRowDTO r : rows) {
-            if (r.getPaymentMethod() == PaymentMethod.Card) {
-                cardBillIds.add(r.getBillId());
-            } else if (r.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
-                multiplePaymentBillIds.add(r.getBillId());
-                cardBillIds.add(r.getBillId());
-            }
-        }
-        Map<Long, String> cardRemarks = fetchCardPaymentRemarks(cardBillIds);
-        Map<Long, Map<PaymentMethod, Double>> portions = fetchPaymentPortions(multiplePaymentBillIds);
-
-        ChannelShiftCollectionReportDTO report = new ChannelShiftCollectionReportDTO();
-        for (ChannelShiftCollectionRowDTO r : rows) {
-            r.setPaymentRemark(cardRemarks.get(r.getBillId()));
-            report.addRow(r, portions.get(r.getBillId()));
-        }
-
-        ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto = new ChannelReportController.WrapperDtoForChannelFutureIncome();
-        wrapperDto.setShiftCollection(report);
-        wrapperDto.setProcessDate(new Date());
-        return wrapperDto;
-    }
-
-    /**
-     * Channelling bills (bookings, payments, cancellations and refunds,
-     * including agent bookings) created by the cashier within the shift,
-     * for the segregated Shift End Collection Summary (issue #24248).
-     */
-    private List<ChannelShiftCollectionRowDTO> fetchChannelShiftCollectionRows(Long shiftStartBillId, Long shiftEndBillId, Long createrId, Institution hospital, List<Category> categoryList, List<PaymentMethod> paymentMethods) {
-        String sql = "select new com.divudi.core.data.dto.channel.ChannelShiftCollectionRowDTO("
+        String sql = "select new com.divudi.bean.channel.ChannelReportController.ChannelIncomeDetailDto(bs.id, "
                 + "bill.id, "
                 + "bill.deptId, "
                 + "bill.billTypeAtomic, "
-                + "bill.paymentMethod, "
                 + "session.sessionDate, "
                 + "bill.createdAt, "
-                + "staffPerson.name, "
+                + "bill.creater.name, "
                 + "person.name, "
-                + "bill.staffFee, "
-                + "bill.hospitalFee, "
-                + "bill.netTotal, "
+                + "person.phone, "
+                + "bill.paymentMethod, "
+                + "COALESCE(bill.staffFee, 0), "
+                + "COALESCE(bill.hospitalFee, 0), "
+                + "COALESCE(bill.netTotal, 0), "
+                + "bill.comments, "
                 + "bill.cancelled, "
                 + "bill.refunded, "
+                + "cb.id, "
+                + "docPerson.name, "
                 + "agent.name, "
-                + "agent.institutionCode, "
-                + "COALESCE(bill.agentRefNo, billedBill.agentRefNo, sbi.agentRefNo), "
-                + "bs.serialNo ) "
+                + "bill.agentRefNo ) "
                 + "from BillSession bs "
                 + "join bs.bill bill "
                 + "join bs.sessionInstance session "
-                + "left join session.originatingSession os "
-                + "left join os.staff staff "
-                + "left join staff.person staffPerson "
-                + "left join bill.patient patient "
+                + "left join session.staff staff "
+                + "left join staff.person docPerson "
+                + "join bill.patient patient "
                 + "left join patient.person person "
+                + "left join bill.cancelledBill cb "
                 + "left join bill.creditCompany agent "
-                + "left join bill.billedBill billedBill "
-                + "left join bill.singleBillItem sbi "
                 + "where bill.billTypeAtomic in :bta "
-                + "and bill.id > :shiftStartBillId "
-                + "and bill.creater.id = :createrId ";
+                + "and bill.id > :shiftStartBillId ";
 
         List<BillTypeAtomic> btaList = new ArrayList<>();
+
         btaList.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
         btaList.add(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
         btaList.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
         btaList.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT);
-        // cash returned at the counter for bookings whose credit was settled
-        btaList.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
-        btaList.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
 
         Map<String, Object> params = new HashMap<>();
         params.put("bta", btaList);
         params.put("shiftStartBillId", shiftStartBillId);
+
         params.put("createrId", createrId);
 
         if (shiftEndBillId != null) {
@@ -595,99 +564,430 @@ public class ChannelService {
         }
 
         if (categoryList != null && !categoryList.isEmpty()) {
-            sql += "and os.category in :category ";
+            sql += "and session.originatingSession.category in :category ";
             params.put("category", categoryList);
         }
 
-        if (paymentMethods != null && !paymentMethods.isEmpty()) {
-            sql += "and bill.paymentMethod in :pm ";
+        boolean filterActive = paymentMethods != null && !paymentMethods.isEmpty();
+        if (filterActive) {
+            sql += "and (bill.paymentMethod in :pm or exists (select p.id from Payment p where p.bill = bill and p.retired = false and p.paymentMethod in :pm)) ";
             params.put("pm", paymentMethods);
         }
 
-        sql += "order by bill.createdAt";
+        sql += "and bill.creater.id = :createrId "
+                + "order by bill.createdAt desc";
 
-        List<ChannelShiftCollectionRowDTO> rows = (List<ChannelShiftCollectionRowDTO>) billSessionFacade.findLightsByJpql(sql, params, TemporalType.TIMESTAMP);
-        return rows != null ? rows : new ArrayList<>();
+        List<ChannelReportController.ChannelIncomeDetailDto> dtoList = (List<ChannelReportController.ChannelIncomeDetailDto>) billSessionFacade.findLightsByJpql(sql, params, TemporalType.TIMESTAMP);
+
+        ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto = new ChannelReportController.WrapperDtoForChannelFutureIncome();
+        wrapperDto.setProcessDate(new Date());
+
+        if (dtoList == null || dtoList.isEmpty()) {
+            wrapperDto.setIncomeDtos(new ArrayList<>());
+            wrapperDto.setSummeryDtos(new ArrayList<>());
+            return wrapperDto;
+        }
+
+        wrapperDto.setIncomeDtos(dtoList);
+
+        // One batched query for the payments of all bills (no per-row lookups)
+        Set<Long> billIds = new LinkedHashSet<>();
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            billIds.add(dto.getBillId());
+        }
+        Map<Long, List<Object[]>> paymentsByBill = fetchChannelCollectionPaymentRows(billIds);
+
+        List<PaymentMethod> activeFilter = filterActive ? paymentMethods : new ArrayList<PaymentMethod>();
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            enrichChannelCollectionRow(dto, paymentsByBill.get(dto.getBillId()), activeFilter);
+        }
+
+        buildChannelCollectionSections(wrapperDto, dtoList, activeFilter);
+
+        List<ChannelReportController.ChannelIncomeSummeryDto> summeryDtoList = buildChannelCollectionSummaryByDate(dtoList, activeFilter);
+        wrapperDto.setSummeryDtos(summeryDtoList);
+
+        for (ChannelReportController.ChannelIncomeSummeryDto summery : summeryDtoList) {
+            wrapperDto.setAllCancelTotal(wrapperDto.getAllCancelTotal() + summery.getCancelTotal());
+            wrapperDto.setAllRefundTotal(wrapperDto.getAllRefundTotal() + summery.getRefundTotal());
+            wrapperDto.setAllCancelAppoinments(wrapperDto.getAllCancelAppoinments() + summery.getTotalCancelAppoinments());
+            wrapperDto.setAllRefundAppoinments(wrapperDto.getAllRefundAppoinments() + summery.getTotalRefundAppoinments());
+            wrapperDto.setTotalValidAppoinments(wrapperDto.getTotalValidAppoinments() + summery.getTotalActiveAppoinments());
+        }
+
+        // fee totals are the full sums over all rows
+        double hosTotal = 0;
+        double docTotal = 0;
+        double amountTotal = 0;
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            hosTotal += dto.getHosFee();
+            docTotal += dto.getDoctorFee();
+            amountTotal += dto.getTotalAppoinmentFee();
+        }
+        wrapperDto.setAllHosFeeTotal(hosTotal);
+        wrapperDto.setAllDoctorFeeTotal(docTotal);
+        wrapperDto.setAllTotalAmount(amountTotal);
+
+        for (ChannelReportController.PaymentMethodCollectionDto c : wrapperDto.getCollections()) {
+            if (c.getPaymentMethod() == PaymentMethod.Cash) {
+                wrapperDto.setAllCashTotal(c.getAmount());
+            } else if (c.getPaymentMethod() == PaymentMethod.Card) {
+                wrapperDto.setAllCardTotal(c.getAmount());
+            } else if (c.getPaymentMethod() == PaymentMethod.Credit) {
+                wrapperDto.setAllCreditTotal(c.getAmount());
+            }
+        }
+
+        return wrapperDto;
+
     }
 
     /**
-     * Card bank and reference number per bill, e.g. "Bank A - 1234".
+     * Loads the payment rows (bill id, method, paid value, card ref, bank
+     * name) of the given bills with batched JPQL queries.
      */
-    private Map<Long, String> fetchCardPaymentRemarks(List<Long> billIds) {
-        Map<Long, String> remarks = new HashMap<>();
+    private Map<Long, List<Object[]>> fetchChannelCollectionPaymentRows(Set<Long> billIds) {
+        Map<Long, List<Object[]>> result = new HashMap<>();
         if (billIds == null || billIds.isEmpty()) {
-            return remarks;
+            return result;
         }
-        String sql = "select p.bill.id, bank.name, p.creditCardRefNo "
-                + " from Payment p "
-                + " left join p.bank bank "
-                + " where p.bill.id in :ids "
-                + " and p.paymentMethod = :card "
-                + " and p.retired = :ret "
-                + " order by p.id";
-        Map<String, Object> params = new HashMap<>();
-        params.put("ids", billIds);
-        params.put("card", PaymentMethod.Card);
-        params.put("ret", false);
-        List<Object[]> results = paymentFacade.findAggregates(sql, params, TemporalType.TIMESTAMP);
-        if (results == null) {
-            return remarks;
-        }
-        for (Object[] r : results) {
-            Long billId = (Long) r[0];
-            String bankName = (String) r[1];
-            String refNo = (String) r[2];
-            StringBuilder sb = new StringBuilder();
-            if (bankName != null && !bankName.trim().isEmpty()) {
-                sb.append(bankName.trim());
+        String jpql = "select p.bill.id, p.paymentMethod, p.paidValue, p.creditCardRefNo, bnk.name "
+                + "from Payment p left join p.bank bnk "
+                + "where p.retired = false and p.bill.id in :ids";
+        List<Long> all = new ArrayList<>(billIds);
+        int chunk = 1000;
+        for (int i = 0; i < all.size(); i += chunk) {
+            List<Long> part = new ArrayList<>(all.subList(i, Math.min(i + chunk, all.size())));
+            Map<String, Object> pp = new HashMap<>();
+            pp.put("ids", part);
+            List<Object[]> rows = paymentFacade.findObjectArrayByJpql(jpql, pp, TemporalType.TIMESTAMP);
+            if (rows == null) {
+                continue;
             }
-            if (refNo != null && !refNo.trim().isEmpty()) {
-                if (sb.length() > 0) {
-                    sb.append(" - ");
+            for (Object[] r : rows) {
+                Long id = ((Number) r[0]).longValue();
+                result.computeIfAbsent(id, k -> new ArrayList<>()).add(r);
+            }
+        }
+        return result;
+    }
+
+    private void enrichChannelCollectionRow(ChannelReportController.ChannelIncomeDetailDto dto, List<Object[]> paymentRows, List<PaymentMethod> filter) {
+        if (isChannelCancellationBill(dto.getBillTypeAtomic())) {
+            dto.setStatus("Cancellation");
+        } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT) {
+            dto.setStatus("Refund");
+        } else if (dto.isIsCancelled()) {
+            dto.setStatus("Cancelled");
+        } else if (dto.isIsRefunded()) {
+            dto.setStatus("Refunded");
+        } else {
+            dto.setStatus("Active");
+        }
+
+        Map<PaymentMethod, Double> splits = new LinkedHashMap<>();
+        List<String> cardRefs = new ArrayList<>();
+        List<String> cardBanks = new ArrayList<>();
+        if (paymentRows != null) {
+            for (Object[] r : paymentRows) {
+                PaymentMethod m = (PaymentMethod) r[1];
+                if (m == null) {
+                    continue;
                 }
-                sb.append(refNo.trim());
+                double v = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
+                splits.merge(m, v, Double::sum);
+                if (m == PaymentMethod.Card) {
+                    String ref = r[3] == null ? "" : r[3].toString().trim();
+                    String bnk = r[4] == null ? "" : r[4].toString().trim();
+                    if (!ref.isEmpty() && !cardRefs.contains(ref)) {
+                        cardRefs.add(ref);
+                    }
+                    if (!bnk.isEmpty() && !cardBanks.contains(bnk)) {
+                        cardBanks.add(bnk);
+                    }
+                }
             }
-            if (sb.length() == 0) {
-                continue;
-            }
-            remarks.merge(billId, sb.toString(), (a, b) -> a + ", " + b);
         }
-        return remarks;
+
+        PaymentMethod pm = dto.getPaymentMethod();
+        if (pm == PaymentMethod.MultiplePaymentMethods || (pm == null && !splits.isEmpty())) {
+            dto.setPaymentSplits(splits);
+        }
+        if (pm == PaymentMethod.Card || !dto.getPaymentSplits().isEmpty()) {
+            // a Multiple Payment Methods bill also keeps its card details for its card part row
+            dto.setCardRefNo(String.join(", ", cardRefs));
+            dto.setCardBank(String.join(", ", cardBanks));
+        }
+
+        double collection = 0;
+        for (Double d : channelCollectedByMethod(dto, filter).values()) {
+            collection += d;
+        }
+        dto.setCollectionValue(collection);
+    }
+
+    private boolean isChannelCancellationBill(BillTypeAtomic bta) {
+        return bta == BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT
+                || bta == BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING;
     }
 
     /**
-     * Paid value per payment method for bills paid with multiple payment
-     * methods, in a stable payment method order.
+     * The payment method bucket a row belongs to. A bill with no payment
+     * method is treated as Multiple when it has payment rows, otherwise as
+     * None ("Other").
      */
-    private Map<Long, Map<PaymentMethod, Double>> fetchPaymentPortions(List<Long> billIds) {
-        Map<Long, Map<PaymentMethod, Double>> portions = new HashMap<>();
-        if (billIds == null || billIds.isEmpty()) {
-            return portions;
+    private PaymentMethod channelCollectionSectionMethod(ChannelReportController.ChannelIncomeDetailDto dto) {
+        PaymentMethod pm = dto.getPaymentMethod();
+        if (pm == null) {
+            return dto.getPaymentSplits() != null && !dto.getPaymentSplits().isEmpty() ? PaymentMethod.MultiplePaymentMethods : PaymentMethod.None;
         }
-        String sql = "select p.bill.id, p.paymentMethod, sum(p.paidValue) "
-                + " from Payment p "
-                + " where p.bill.id in :ids "
-                + " and p.retired = :ret "
-                + " group by p.bill.id, p.paymentMethod "
-                + " order by p.bill.id, p.paymentMethod";
-        Map<String, Object> params = new HashMap<>();
-        params.put("ids", billIds);
-        params.put("ret", false);
-        List<Object[]> results = paymentFacade.findAggregates(sql, params, TemporalType.TIMESTAMP);
-        if (results == null) {
-            return portions;
-        }
-        for (Object[] r : results) {
-            Long billId = (Long) r[0];
-            PaymentMethod pm = (PaymentMethod) r[1];
-            Double paid = r[2] != null ? ((Number) r[2]).doubleValue() : 0.0;
-            if (pm == null) {
-                continue;
-            }
-            portions.computeIfAbsent(billId, k -> new LinkedHashMap<>()).put(pm, paid);
-        }
-        return portions;
+        return pm;
     }
+
+    /**
+     * What a row contributes to the collection, per payment method. Multiple
+     * payment bills contribute their splits (only the splits matching the
+     * filter, when one is active); every other bill contributes its signed
+     * total to its own method.
+     */
+    private Map<PaymentMethod, Double> channelCollectedByMethod(ChannelReportController.ChannelIncomeDetailDto dto, List<PaymentMethod> filter) {
+        Map<PaymentMethod, Double> result = new LinkedHashMap<>();
+        PaymentMethod key = channelCollectionSectionMethod(dto);
+        if (key == PaymentMethod.MultiplePaymentMethods) {
+            boolean countAll = filter == null || filter.isEmpty() || filter.contains(PaymentMethod.MultiplePaymentMethods);
+            for (Map.Entry<PaymentMethod, Double> e : dto.getPaymentSplits().entrySet()) {
+                if (countAll || filter.contains(e.getKey())) {
+                    result.merge(e.getKey(), e.getValue(), Double::sum);
+                }
+            }
+        } else {
+            result.put(key, dto.getTotalAppoinmentFee());
+        }
+        return result;
+    }
+
+    private int channelCollectionMethodRank(PaymentMethod pm) {
+        if (pm == PaymentMethod.Cash) {
+            return 0;
+        }
+        if (pm == PaymentMethod.Card) {
+            return 1;
+        }
+        if (pm == PaymentMethod.Agent) {
+            return 2;
+        }
+        if (pm == PaymentMethod.Credit) {
+            return 3;
+        }
+        if (pm == PaymentMethod.MultiplePaymentMethods) {
+            return Integer.MAX_VALUE;
+        }
+        return 10 + pm.ordinal();
+    }
+
+    private String channelCollectionMethodLabel(PaymentMethod pm) {
+        if (pm == PaymentMethod.Card) {
+            return "Card (Credit/Debit)";
+        }
+        if (pm == PaymentMethod.MultiplePaymentMethods) {
+            return "Multiple Payment Methods";
+        }
+        if (pm == PaymentMethod.None) {
+            return "Other";
+        }
+        return pm.getLabel();
+    }
+
+    /**
+     * Splits a Multiple Payment Methods row into one row per paid method.
+     * Hospital fee, doctor fee and total fee are pro-rated by the paid amount
+     * of each method, rounded to cents; the last part takes the remainder so
+     * the parts add up exactly to the bill fees. Parts with a zero amount are
+     * skipped; negative parts (cancellations, refunds) are kept. A bill with
+     * no non-zero part is returned whole, under "Other", so it stays visible
+     * and the section totals still match the report totals. When a payment
+     * method filter is active, only the parts that match it are returned.
+     */
+    private List<ChannelReportController.ChannelIncomeDetailDto> splitChannelCollectionRowByPaymentMethod(ChannelReportController.ChannelIncomeDetailDto dto, List<PaymentMethod> filter) {
+        List<ChannelReportController.ChannelIncomeDetailDto> parts = new ArrayList<>();
+
+        Map<PaymentMethod, BigDecimal> paidByMethod = new LinkedHashMap<>();
+        if (dto.getPaymentSplits() != null) {
+            for (Map.Entry<PaymentMethod, Double> e : dto.getPaymentSplits().entrySet()) {
+                if (e.getKey() == null || e.getValue() == null) {
+                    continue;
+                }
+                BigDecimal paid = BigDecimal.valueOf(e.getValue());
+                if (paid.signum() != 0) {
+                    paidByMethod.put(e.getKey(), paid);
+                }
+            }
+        }
+
+        if (paidByMethod.isEmpty()) {
+            parts.add(dto.copyForPaymentPart(PaymentMethod.None, dto.getCollectionValue(), dto.getHosFee(), dto.getDoctorFee(), dto.getTotalAppoinmentFee()));
+            return parts;
+        }
+
+        boolean countAll = filter == null || filter.isEmpty() || filter.contains(PaymentMethod.MultiplePaymentMethods);
+
+        List<PaymentMethod> methods = new ArrayList<>(paidByMethod.keySet());
+        methods.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x), channelCollectionMethodRank(y)));
+
+        BigDecimal paidTotal = BigDecimal.ZERO;
+        for (BigDecimal v : paidByMethod.values()) {
+            paidTotal = paidTotal.add(v);
+        }
+
+        BigDecimal hosFee = BigDecimal.valueOf(dto.getHosFee());
+        BigDecimal docFee = BigDecimal.valueOf(dto.getDoctorFee());
+        BigDecimal totalFee = BigDecimal.valueOf(dto.getTotalAppoinmentFee());
+        BigDecimal hosLeft = hosFee;
+        BigDecimal docLeft = docFee;
+        BigDecimal totalLeft = totalFee;
+        for (int i = 0; i < methods.size(); i++) {
+            PaymentMethod m = methods.get(i);
+            BigDecimal paid = paidByMethod.get(m);
+            BigDecimal hosPart;
+            BigDecimal docPart;
+            BigDecimal totalPart;
+            if (i == methods.size() - 1) {
+                hosPart = hosLeft;
+                docPart = docLeft;
+                totalPart = totalLeft;
+            } else {
+                hosPart = proRateToCents(hosFee, paid, paidTotal);
+                docPart = proRateToCents(docFee, paid, paidTotal);
+                totalPart = proRateToCents(totalFee, paid, paidTotal);
+                hosLeft = hosLeft.subtract(hosPart);
+                docLeft = docLeft.subtract(docPart);
+                totalLeft = totalLeft.subtract(totalPart);
+            }
+            if (countAll || filter.contains(m)) {
+                parts.add(dto.copyForPaymentPart(m, paid.doubleValue(),
+                        hosPart.setScale(2, RoundingMode.HALF_UP).doubleValue(),
+                        docPart.setScale(2, RoundingMode.HALF_UP).doubleValue(),
+                        totalPart.setScale(2, RoundingMode.HALF_UP).doubleValue()));
+            }
+        }
+        return parts;
+    }
+
+    /**
+     * fee * paid / paidTotal, rounded once to cents. Zero when paidTotal is
+     * zero (the last part then takes the whole fee as the remainder).
+     */
+    private BigDecimal proRateToCents(BigDecimal fee, BigDecimal paid, BigDecimal paidTotal) {
+        if (paidTotal.signum() == 0) {
+            return BigDecimal.ZERO;
+        }
+        return fee.multiply(paid).divide(paidTotal, 2, RoundingMode.HALF_UP);
+    }
+
+    private void buildChannelCollectionSections(ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, List<ChannelReportController.ChannelIncomeDetailDto> dtoList, List<PaymentMethod> filter) {
+        Map<PaymentMethod, ChannelReportController.PaymentMethodSectionDto> sectionMap = new HashMap<>();
+        Map<PaymentMethod, Double> collected = new HashMap<>();
+
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            PaymentMethod key = channelCollectionSectionMethod(dto);
+            // A Multiple Payment Methods bill has no section of its own: each paid part
+            // goes to the section of its payment method (#26843)
+            List<ChannelReportController.ChannelIncomeDetailDto> sectionRows = key == PaymentMethod.MultiplePaymentMethods
+                    ? splitChannelCollectionRowByPaymentMethod(dto, filter)
+                    : Collections.singletonList(dto);
+            for (ChannelReportController.ChannelIncomeDetailDto row : sectionRows) {
+                PaymentMethod sectionKey = row.getPaymentMethod() == null ? PaymentMethod.None : row.getPaymentMethod();
+                ChannelReportController.PaymentMethodSectionDto section = sectionMap.get(sectionKey);
+                if (section == null) {
+                    section = new ChannelReportController.PaymentMethodSectionDto();
+                    section.setPaymentMethod(sectionKey);
+                    section.setLabel(channelCollectionMethodLabel(sectionKey));
+                    sectionMap.put(sectionKey, section);
+                }
+                section.getRows().add(row);
+                section.setBillCount(section.getBillCount() + 1);
+                section.setHosFeeTotal(section.getHosFeeTotal() + row.getHosFee());
+                section.setDoctorFeeTotal(section.getDoctorFeeTotal() + row.getDoctorFee());
+                section.setTotalAmount(section.getTotalAmount() + row.getTotalAppoinmentFee());
+                section.setCollectionTotal(section.getCollectionTotal() + row.getCollectionValue());
+            }
+
+            for (Map.Entry<PaymentMethod, Double> e : channelCollectedByMethod(dto, filter).entrySet()) {
+                collected.merge(e.getKey(), e.getValue(), Double::sum);
+            }
+        }
+
+        List<ChannelReportController.PaymentMethodSectionDto> sections = new ArrayList<>(sectionMap.values());
+        sections.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x.getPaymentMethod()), channelCollectionMethodRank(y.getPaymentMethod())));
+        wrapperDto.setSections(sections);
+
+        List<PaymentMethod> collectedMethods = new ArrayList<>(collected.keySet());
+        collectedMethods.sort((x, y) -> Integer.compare(channelCollectionMethodRank(x), channelCollectionMethodRank(y)));
+        List<ChannelReportController.PaymentMethodCollectionDto> collections = new ArrayList<>();
+        double grand = 0;
+        for (PaymentMethod m : collectedMethods) {
+            ChannelReportController.PaymentMethodCollectionDto c = new ChannelReportController.PaymentMethodCollectionDto();
+            c.setPaymentMethod(m);
+            c.setLabel(channelCollectionMethodLabel(m));
+            c.setAmount(collected.get(m));
+            collections.add(c);
+            grand += c.getAmount();
+        }
+        wrapperDto.setCollections(collections);
+        wrapperDto.setGrandCollectionTotal(grand);
+        wrapperDto.setSummaryMethods(new ArrayList<>(collectedMethods));
+    }
+
+    private List<ChannelReportController.ChannelIncomeSummeryDto> buildChannelCollectionSummaryByDate(List<ChannelReportController.ChannelIncomeDetailDto> dtoList, List<PaymentMethod> filter) {
+        Map<Date, ChannelReportController.ChannelIncomeSummeryDto> byDate = new LinkedHashMap<>();
+        // Cancellation bills of this shift; their originals are not counted as active
+        Set<Long> cancelledBillIds = new HashSet<>();
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            if (isChannelCancellationBill(dto.getBillTypeAtomic())) {
+                cancelledBillIds.add(dto.getBillId());
+            }
+        }
+
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            ChannelReportController.ChannelIncomeSummeryDto sum = byDate.get(dto.getAppoinmentDate());
+            if (sum == null) {
+                sum = new ChannelReportController.ChannelIncomeSummeryDto();
+                sum.setAppoimentDate(dto.getAppoinmentDate());
+                byDate.put(dto.getAppoinmentDate(), sum);
+            }
+
+            for (Map.Entry<PaymentMethod, Double> e : channelCollectedByMethod(dto, filter).entrySet()) {
+                sum.getMethodTotals().merge(e.getKey(), e.getValue(), Double::sum);
+            }
+
+            if (dto.isIsCancelled()) {
+                if (!cancelledBillIds.contains(dto.getCancelBillId())) {
+                    sum.setTotalActiveAppoinments(sum.getTotalActiveAppoinments() + 1);
+                }
+            } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT) {
+                sum.setTotalRefundAppoinments(sum.getTotalRefundAppoinments() + 1);
+                sum.setRefundTotal(sum.getRefundTotal() + dto.getTotalAppoinmentFee());
+            } else if (isChannelCancellationBill(dto.getBillTypeAtomic())) {
+                sum.setTotalCancelAppoinments(sum.getTotalCancelAppoinments() + 1);
+                sum.setCancelTotal(sum.getCancelTotal() + dto.getTotalAppoinmentFee());
+            } else {
+                sum.setTotalActiveAppoinments(sum.getTotalActiveAppoinments() + 1);
+            }
+
+            sum.setTotalDocFee(sum.getTotalDocFee() + dto.getDoctorFee());
+            sum.setTotalHosFee(sum.getTotalHosFee() + dto.getHosFee());
+            sum.setTotalAmount(sum.getTotalAmount() + dto.getTotalAppoinmentFee());
+        }
+
+        for (ChannelReportController.ChannelIncomeSummeryDto sum : byDate.values()) {
+            sum.setCashTotal(sum.getMethodTotal(PaymentMethod.Cash));
+            sum.setCardTotal(sum.getMethodTotal(PaymentMethod.Card));
+            sum.setCreditTotal(sum.getMethodTotal(PaymentMethod.Credit));
+            sum.setAgentTotal(sum.getMethodTotal(PaymentMethod.Agent));
+        }
+        return new ArrayList<>(byDate.values());
+    }
+
 
     public ChannelServiceCategorywiseDetailsWrapperDTO fetchAndGenerateChannelCategorywiseDetailsForShiftEnd(Long shiftStartBillId) {
         if (shiftStartBillId == null) {
@@ -782,6 +1082,7 @@ public class ChannelService {
         wrapperDto.setShiftStartBillId(shiftStartBillId);
         wrapperDto.setShiftEndBillId(shiftEndBillId);
         wrapperDto.setHospital(hospital);
+        fillDoctorVoucherPaymentsForShiftEnd(wrapperDto, shiftStartBillId, shiftEndBillId, creatorId);
 
         return wrapperDto;
 
@@ -802,8 +1103,111 @@ public class ChannelService {
         tempDto.setShiftStartBillId(shiftStartBillId);
         tempDto.setShiftEndBillId(shiftEndBillId);
         tempDto.setHospital(hospital);
+        fillDoctorVoucherPaymentsForShiftEnd(tempDto, shiftStartBillId, shiftEndBillId, createrId);
 
         return tempDto;
+    }
+
+    /**
+     * Adds the channel doctor payments (vouchers) and their cancellations that the cashier made in
+     * the shift. Both ways to pay a doctor are included: the Pay Doctor button after a completed
+     * session and Payments - Pay Doctor. Only the shift and cashier filters apply: the cash leaves
+     * the cashier's drawer whatever the institution, so the page's category and payment method
+     * filters and the shift hospital are not used (#26849).
+     */
+    private void fillDoctorVoucherPaymentsForShiftEnd(ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto, Long shiftStartBillId, Long shiftEndBillId, Long createrId) {
+        String jpql = "select new com.divudi.bean.channel.ChannelReportController.DoctorVoucherPaymentDto("
+                + " b.id, "
+                + " b.deptId, "
+                + " b.billTypeAtomic, "
+                + " b.createdAt, "
+                + " sp.name, "
+                + " b.paymentMethod, "
+                + " COALESCE(b.netTotal, 0), "
+                + " b.cancelled, "
+                + " pb.id) "
+                + " from Bill b "
+                + " left join b.staff st "
+                + " left join st.person sp "
+                + " left join b.billedBill pb "
+                + " where b.retired = :ret "
+                + " and b.billTypeAtomic in :bta "
+                + " and b.id > :shiftStartBillId "
+                + " and b.creater.id = :createrId ";
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("bta", Arrays.asList(
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE,
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_SESSION,
+                BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN));
+        params.put("shiftStartBillId", shiftStartBillId);
+        params.put("createrId", createrId);
+
+        if (shiftEndBillId != null) {
+            jpql += " and b.id < :shiftEndBillId ";
+            params.put("shiftEndBillId", shiftEndBillId);
+        }
+
+        jpql += " order by b.createdAt, b.id";
+
+        // Strict: a failed query must not look like a shift with no doctor payments
+        List<ChannelReportController.DoctorVoucherPaymentDto> rows = (List<ChannelReportController.DoctorVoucherPaymentDto>) billFacade.findLightsByJpqlStrict(jpql, params);
+        if (rows == null) {
+            rows = new ArrayList<>();
+        }
+        fillDoctorVoucherPaymentSessions(rows);
+
+        double total = 0;
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            total += row.getAmount();
+        }
+        wrapperDto.setDoctorVoucherPayments(rows);
+        wrapperDto.setDoctorVoucherPaymentTotal(total);
+    }
+
+    /**
+     * Sets the session of each doctor voucher row. Pay Doctor after a completed session saves the
+     * session only on the BillSession that refers to the payment bill (the bill's singleBillSession
+     * link is not stored), so the session is read from there. A cancellation shows the session of
+     * the payment it cancels. One batched query; rows without a session stay blank (#26849).
+     */
+    private void fillDoctorVoucherPaymentSessions(List<ChannelReportController.DoctorVoucherPaymentDto> rows) {
+        Set<Long> sessionBillIds = new LinkedHashSet<>();
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            if (row.getSessionBillId() != null) {
+                sessionBillIds.add(row.getSessionBillId());
+            }
+        }
+        if (sessionBillIds.isEmpty()) {
+            return;
+        }
+
+        String jpql = "select bs.bill.id, si.sessionDate, si.name "
+                + " from BillSession bs "
+                + " join bs.sessionInstance si "
+                + " where bs.retired = :ret "
+                + " and bs.bill.id in :billIds "
+                + " order by bs.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("billIds", new ArrayList<>(sessionBillIds));
+
+        List<Object[]> sessionRows = (List<Object[]>) billSessionFacade.findLightsByJpqlStrict(jpql, params);
+        Map<Long, Object[]> sessionByBill = new HashMap<>();
+        if (sessionRows != null) {
+            for (Object[] r : sessionRows) {
+                // First session per bill wins, so a payment never gets more than one row
+                sessionByBill.putIfAbsent((Long) r[0], r);
+            }
+        }
+
+        for (ChannelReportController.DoctorVoucherPaymentDto row : rows) {
+            Object[] r = sessionByBill.get(row.getSessionBillId());
+            if (r != null) {
+                row.setSession((Date) r[1], (String) r[2]);
+            }
+        }
     }
 
     public Map getForeignFeesForDoctorAndInstitutionFromServiceSession(ServiceSession ss) {
@@ -886,6 +1290,109 @@ public class ChannelService {
         } else {
             onlineBookingFacade.edit(newBooking);
         }
+    }
+
+    /**
+     * Locks the session row in the database, recounts its bookings and, only if it still has room,
+     * reserves the agent booking, all in one transaction. The row lock keeps the maximum when more
+     * than one application server books against the same database, which SessionBookingLock alone
+     * cannot (#25050).
+     *
+     * @throws ChannelSessionFullException when the session has reached its maximum
+     */
+    public Bill reserveAgentBookingThroughApiWithinCapacity(OnlineBooking newBooking, SessionInstance session, String refNo, Institution creditCompany) {
+        SessionInstance locked = lockAndRecountSession(session);
+        // Open holds are left out of the booked count, but each will need a place when completed (#25053)
+        if (isFullyBookedSession(locked, countOpenAgentHolds(locked))) {
+            throw new ChannelSessionFullException("Session is Full. Can't add online bookings");
+        }
+        return addToReserveAgentBookingThroughApi(false, newBooking, locked, refNo, null, creditCompany);
+    }
+
+    /**
+     * Locks the session row, recounts its bookings and settles the held agent booking only if the
+     * session still has room, all in one transaction (#25050).
+     *
+     * @throws ChannelSessionFullException when the session has reached its maximum
+     */
+    public Bill settleOnlineAgentInitialBookingWithinCapacity(BillSession preBillSession, String refNo, double agencyCharge) {
+        SessionInstance locked = lockAndRecountSession(preBillSession.getSessionInstance());
+        // A /complete for the same hold on another server may have settled it while this one waited for the lock
+        rejectIfHoldNoLongerOpen(preBillSession);
+        if (isFullyBookedSession(locked)) {
+            throw new ChannelSessionFullException("Session is Full. Can't add online bookings");
+        }
+        return settleOnlineAgentInitialBooking(preBillSession, refNo, agencyCharge);
+    }
+
+    /**
+     * Agent API holds (/save) on the session that are neither completed nor cancelled (#25053).
+     * A cancelled hold only changes its OnlineBooking, so the booking status decides.
+     */
+    public long countOpenAgentHolds(SessionInstance session) {
+        String jpql = "select count(bs) from BillSession bs join bs.bill b join b.onlineBooking ob "
+                + " where bs.retired=false"
+                + " and bs.sessionInstance=:si"
+                + " and b.retired=false"
+                + " and b.cancelled=false"
+                + " and b.billTypeAtomic=:bta"
+                + " and b.paidBill is null"
+                + " and ob.canceled=false"
+                + " and ob.onlineBookingStatus=:pending";
+        Map<String, Object> params = new HashMap<>();
+        params.put("si", session);
+        params.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
+        params.put("pending", OnlineBookingStatus.PENDING);
+        Long count = getBillSessionFacade().findLongByJpql(jpql, params);
+        return count == null ? 0L : count;
+    }
+
+    /**
+     * The one capacity check for staff booking screens (main screen and month view). Recounts the
+     * session's bookings from the booking rows and compares them, plus open agent holds, with the
+     * session maximum, so the stored counts being stale cannot let a full session through (#25074).
+     * Do not reimplement this in a controller; change it here.
+     * <p>
+     * Limits: the session row lock taken here does NOT outlive this call (it is released when the
+     * method returns, before the caller saves), so it gives a fresh recount, not a serialising
+     * guard. Serialising check and save on one server comes from SessionBookingLock, which the
+     * caller must hold around both. Across several servers these screens are still not covered
+     * (tracked in issue #25066).
+     *
+     * @param reservedBooking true when the booking takes one of the session's reserved numbers
+     * @return true when the session has no room for the booking
+     */
+    public boolean isSessionFullForNewBooking(SessionInstance session, boolean reservedBooking) {
+        SessionInstance locked = lockAndRecountSession(session);
+        return isFullyBookedSession(locked, countOpenAgentHolds(locked), reservedBooking);
+    }
+
+    // A projection reads the database row, not an entity another server may have left stale in this server's cache
+    private void rejectIfHoldNoLongerOpen(BillSession preBillSession) {
+        String jpql = "select b.paid, b.cancelled, b.refunded, b.retired, bs.retired, pb.id "
+                + " from BillSession bs join bs.bill b left join b.paidBill pb "
+                + " where bs.id=:id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", preBillSession.getId());
+        List<Object[]> rows = getBillSessionFacade().findObjectArrayByJpql(jpql, params, TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty() || rows.get(0) == null) {
+            throw new ChannelBookingNotAvailableException("Appoinment : No Appoinment available for the ref no.");
+        }
+        Object[] row = rows.get(0);
+        if (Boolean.TRUE.equals(row[0]) || row[5] != null) {
+            throw new ChannelBookingNotAvailableException("Appoinment : Appoinment Booking for the ref no is already completed.");
+        }
+        if (Boolean.TRUE.equals(row[1]) || Boolean.TRUE.equals(row[2]) || Boolean.TRUE.equals(row[3]) || Boolean.TRUE.equals(row[4])) {
+            throw new ChannelBookingNotAvailableException("Appoinment : Appoinment is no longer available. Cant complete the booking.");
+        }
+    }
+
+    // Must be the first database access of the transaction: MySQL's consistent reads that follow
+    // then see every booking another server committed before it released the row lock.
+    private SessionInstance lockAndRecountSession(SessionInstance session) {
+        SessionInstance locked = sessionInstanceFacade.findWithLock(session.getId());
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(locked);
+        return locked;
     }
 
     public Bill addToReserveAgentBookingThroughApi(boolean forReservedNumbers, OnlineBooking newBooking, SessionInstance session, String refNo, WebUser user, Institution creditCompany) {
@@ -1175,7 +1682,7 @@ public class ChannelService {
         bill.setPaidBill(null);
         bill.setBillType(BillType.ChannelOnCall);
         bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
-        String deptId = billNumberBean.departmentBillNumberGeneratorYearly(session.getDepartment(), BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
+        String deptId = billNumberBean.departmentBillNumberGeneratorYearlyInNewTransaction(session.getDepartment(), BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         if (deptId.equals("")) {
             return null;
@@ -1193,6 +1700,7 @@ public class ChannelService {
         bill.setInstitution(session.getInstitution());
 
         getBillFacade().create(bill);
+        newBooking.setBill(bill);
 
         if (bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent || bill.getBillType() == BillType.ChannelStaff) {
             bill.setPaidBill(bill);
@@ -1346,6 +1854,23 @@ public class ChannelService {
         return releasedNumberList;
     }
 
+    /**
+     * Recounts one session after staff moved a booking. Works on a fresh read of the session, so
+     * no stale copy is saved over its other fields. Returns the recounted session, or null when
+     * it cannot be read. The caller copies the counts to its own copy.
+     */
+    public SessionInstance recountSessionAfterMove(SessionInstance pageCopy) {
+        if (pageCopy == null || pageCopy.getId() == null) {
+            return null;
+        }
+        SessionInstance fresh = sessionInstanceFacade.findWithoutCache(pageCopy.getId());
+        if (fresh == null) {
+            return null;
+        }
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(fresh);
+        return fresh;
+    }
+
     public void fillBillSessionsAndUpdateBookingsCountInSessionInstance(SessionInstance session) {
 
         if (session == null) {
@@ -1362,24 +1887,31 @@ public class ChannelService {
             BillType.ChannelResheduleWithOutPayment,};
 
         List<BillType> bts = Arrays.asList(billTypes);
-        String sql = "Select bs "
+        // One projection query instead of loading BillSession entities and lazily touching bill/paidBillSession per row (#24923)
+        // fb1..fb3 are the bills of the earlier bill sessions of a reschedule chain: an online origin shows there (#27090)
+        String sql = "Select bs.serialNo, bs.reservedBooking, bs.completed, b.billTypeAtomic, b.cancelled, b.refunded, pbs.id, "
+                + " rts.id, fb1.billTypeAtomic, fb2.billTypeAtomic, fb3.billTypeAtomic "
                 + " From BillSession bs "
+                + " join bs.bill b "
+                + " left join bs.paidBillSession pbs "
+                + " left join bs.rescheduledToBillSession rts "
+                + " left join bs.rescheduledFromBillSession f1 left join f1.bill fb1 "
+                + " left join f1.rescheduledFromBillSession f2 left join f2.bill fb2 "
+                + " left join f2.rescheduledFromBillSession f3 left join f3.bill fb3 "
                 + " where bs.retired=false"
-                + " and bs.bill.billType in :bts"
-                + " and type(bs.bill)=:class "
-                + " and bs.bill.billTypeAtomic != :bta"
+                + " and b.billType in :bts"
+                + " and type(b)=:class "
+                + " and b.billTypeAtomic != :bta"
                 + " and bs.sessionInstance=:ss "
                 + " order by bs.serialNo ";
         HashMap<String, Object> hh = new HashMap<>();
 
-        Bill b = new Bill();
-        b.getBillTypeAtomic();
         hh.put("bts", bts);
         hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hh.put("class", BilledBill.class);
         hh.put("ss", session);
 
-        List<BillSession> billSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.DATE);
+        List<Object[]> billSessions = getBillSessionFacade().findObjectArrayByJpql(sql, hh, TemporalType.DATE);
 
         // Initialize counts
         long bookedPatientCount = 0;
@@ -1413,71 +1945,41 @@ public class ChannelService {
         }
         List<Integer> serialnumbersBySelectedSessionInstance = new ArrayList<>();
         // Loop through billSessions to calculate counts
-        for (BillSession bs : billSessions) {
-            if (bs != null) {
-                bookedPatientCount++; // Always increment if bs is not null
-                serialnumbersBySelectedSessionInstance.add(bs.getSerialNo());
-                // Additional check for reserved status
-                try {
-                    if (bs.isReservedBooking()) {
-                        reservedBookingCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking completion status
+        for (Object[] row : billSessions) {
+            if (row == null) {
+                continue;
+            }
+            Integer serialNo = (Integer) row[0];
+            boolean reservedBooking = row[1] != null && (Boolean) row[1];
+            boolean completed = row[2] != null && (Boolean) row[2];
+            BillTypeAtomic billTypeAtomic = (BillTypeAtomic) row[3];
+            boolean cancelled = row[4] != null && (Boolean) row[4];
+            boolean refunded = row[5] != null && (Boolean) row[5];
+            boolean hasPaidBillSession = row[6] != null;
+            boolean rescheduledAway = row[7] != null;
+            boolean onlineOrigin = row[8] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
+                    || row[9] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
+                    || row[10] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
 
-                }
-
-                // Additional check for completion status
-                try {
-                    if (bs.isCompleted()) {
-                        completedPatientCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking completion status
-
-                }
-
-                // Additional check for paid status
-                try {
-                    if (bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-                        paidPatientCount++;
-                    }
-                    if (bs.getPaidBillSession() != null) {
-                        paidPatientCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking paid status
-
-                }
-                // Additional check for cancel status
-                try {
-                    if (bs.getBill().isCancelled()) {
-                        cancelPatientCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking paid status
-
-                }
-
-                // Additional check for refund status
-                try {
-                    if (bs.getBill().isRefunded()) {
-                        refundedPatientCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking paid status
-
-                }
-
-                // Additional check for Oncall status
-                try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled() && bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-                        onCallPatientCount++;
-                    }
-                } catch (NullPointerException npe) {
-                    // Log or handle the fact that there was an NPE checking paid status
-
-                }
+            bookedPatientCount++;
+            serialnumbersBySelectedSessionInstance.add(serialNo);
+            if (reservedBooking) {
+                reservedBookingCount++;
+            }
+            if (completed) {
+                completedPatientCount++;
+            }
+            if (com.divudi.bean.channel.ChannelBookingCountRules.isPaid(hasPaidBillSession, billTypeAtomic, onlineOrigin, rescheduledAway)) {
+                paidPatientCount++;
+            }
+            if (cancelled) {
+                cancelPatientCount++;
+            }
+            if (refunded) {
+                refundedPatientCount++;
+            }
+            if (com.divudi.bean.channel.ChannelBookingCountRules.isOnCall(hasPaidBillSession, cancelled, billTypeAtomic, onlineOrigin)) {
+                onCallPatientCount++;
             }
         }
 
@@ -1607,6 +2109,37 @@ public class ChannelService {
 
         return getBillFacade().findFirstByJpql(sql, params);
 
+    }
+
+    /**
+     * Loads the first non-retired bill of each booking in one query. The key
+     * is the booking id.
+     */
+    public Map<Long, Bill> findBillsByOnlineBookingIds(List<Long> bookingIds) {
+        Map<Long, Bill> billMap = new HashMap<>();
+        if (bookingIds == null || bookingIds.isEmpty()) {
+            return billMap;
+        }
+        String sql = "select b from Bill b"
+                + " where b.onlineBooking.id in :obIds"
+                + " and b.retired = false"
+                + " order by b.id";
+        // Large id lists make MySQL skip the index, so query in groups.
+        // A booking id is in one group only, so the first bill per booking is unchanged.
+        final int chunkSize = 500;
+        for (int from = 0; from < bookingIds.size(); from += chunkSize) {
+            List<Long> chunk = bookingIds.subList(from, Math.min(from + chunkSize, bookingIds.size()));
+            Map params = new HashMap();
+            params.put("obIds", chunk);
+            // This overload throws on a query error; the caller reports it.
+            List<Bill> bills = getBillFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
+            if (bills != null) {
+                for (Bill b : bills) {
+                    billMap.putIfAbsent(b.getOnlineBooking().getId(), b);
+                }
+            }
+        }
+        return billMap;
     }
 
     public OnlineBooking findOnlineBookingFromRefNo(String refNo, boolean retiredStatus, Institution agency) {
@@ -1776,9 +2309,9 @@ public class ChannelService {
                 + "bill.billTypeAtomic, "
                 + "session.sessionDate, "
                 + "bill.createdAt, "
-                + "bill.creater.name, "
-                + "person.name, "
-                + "person.phone, "
+                + "creater.name, "
+                + "COALESCE(person.name, ob.patientName, cob.patientName), "
+                + "COALESCE(person.phone, ob.phoneNo, cob.phoneNo), "
                 + "bill.paymentMethod, "
                 + "COALESCE(bill.staffFee, 0), "
                 + "COALESCE(bill.hospitalFee, 0), "
@@ -1790,12 +2323,17 @@ public class ChannelService {
                 + "from BillSession bs "
                 + "join bs.bill bill "
                 + "join bs.sessionInstance session "
-                + "join bill.patient patient "
+                + "left join bill.creater creater "
+                + "left join bill.patient patient "
                 + "left join patient.person person "
+                + "left join bill.referenceBill rb "
+                + "left join rb.onlineBooking ob "
+                + "left join bill.billedBill bb "
+                + "left join bb.referenceBill brb "
+                + "left join brb.onlineBooking cob "
                 + "left join bill.cancelledBill cb "
                 + "where bs.createdAt between :fromDate and :todate "
-                + "and bill.billTypeAtomic in :bta "
-                + "and bill.billType <> :bt ";
+                + "and bill.billTypeAtomic in :bta ";
 
         List<BillTypeAtomic> btaList = new ArrayList<>();
 
@@ -1803,12 +2341,16 @@ public class ChannelService {
         btaList.add(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
         btaList.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
         btaList.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT);
+        // Online agent bookings have no creater, so they appear only when no user is selected.
+        // Their patient is on the online booking of the referenced pending bill;
+        // a cancellation reaches it through the cancelled (billed) bill.
+        btaList.add(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+        btaList.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
 
         Map<String, Object> params = new HashMap<>();
         params.put("fromDate", fromDate);
         params.put("todate", toDate);
         params.put("bta", btaList);
-        params.put("bt", BillType.ChannelAgent);
 
         if (user != null) {
             sql += "and bill.creater = :user ";
@@ -1821,14 +2363,13 @@ public class ChannelService {
         }
 
         if (categoryList != null && !categoryList.isEmpty()) {
-            for (Category c : categoryList) {
-            }
             sql += "and session.originatingSession.category in :category ";
             params.put("category", categoryList);
         }
 
-        if (paymentMethods != null && !paymentMethods.isEmpty()) {
-            sql += "and bill.paymentMethod in :pm ";
+        boolean filterActive = paymentMethods != null && !paymentMethods.isEmpty();
+        if (filterActive) {
+            sql += "and (bill.paymentMethod in :pm or exists (select p.id from Payment p where p.bill = bill and p.retired = false and p.paymentMethod in :pm)) ";
             params.put("pm", paymentMethods);
         }
 
@@ -1836,295 +2377,69 @@ public class ChannelService {
 
         List<ChannelReportController.ChannelIncomeDetailDto> dtoList = (List<ChannelReportController.ChannelIncomeDetailDto>) billSessionFacade.findLightsByJpql(sql, params, TemporalType.TIMESTAMP);
 
-        if (dtoList == null || dtoList.isEmpty()) {
-            return null;
-        }
-        
-
         ChannelReportController.WrapperDtoForChannelFutureIncome wrapperDto = new ChannelReportController.WrapperDtoForChannelFutureIncome();
-        wrapperDto.setIncomeDtos(dtoList);
         wrapperDto.setProcessDate(new Date());
 
-        if (reportStatus != null && reportStatus.equalsIgnoreCase("summery")) {
+        if (dtoList == null || dtoList.isEmpty()) {
+            wrapperDto.setIncomeDtos(new ArrayList<>());
+            wrapperDto.setSummeryDtos(new ArrayList<>());
+            return wrapperDto;
+        }
 
-            List<ChannelReportController.ChannelIncomeSummeryDto> summeryDtoList = new ArrayList<>();
-            HashSet<Long> cancelledBillIds = new HashSet<>();
+        wrapperDto.setIncomeDtos(dtoList);
 
-            for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
-                if (summeryDtoList.isEmpty()) {
-                    ChannelReportController.ChannelIncomeSummeryDto summery1 = new ChannelReportController.ChannelIncomeSummeryDto();
-                    summery1.setAppoimentDate(dto.getAppoinmentDate());
-                    summeryDtoList.add(summery1);
-                    fillPaymentsDataToDto(summeryDtoList, dto, cancelledBillIds);
-                    continue;
-                } else {
-                    fillPaymentsDataToDto(summeryDtoList, dto, cancelledBillIds);
-                }
+        // One batched query for the payments of all bills (no per-row lookups)
+        Set<Long> billIds = new LinkedHashSet<>();
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            billIds.add(dto.getBillId());
+        }
+        Map<Long, List<Object[]>> paymentsByBill = fetchChannelCollectionPaymentRows(billIds);
 
+        List<PaymentMethod> activeFilter = filterActive ? paymentMethods : new ArrayList<PaymentMethod>();
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            if (dto.getBilledBy() == null) {
+                dto.setBilledBy("Online");
             }
-            wrapperDto.setSummeryDtos(summeryDtoList);
+            enrichChannelCollectionRow(dto, paymentsByBill.get(dto.getBillId()), activeFilter);
+        }
 
-            for (ChannelReportController.ChannelIncomeSummeryDto summery : wrapperDto.getSummeryDtos()) {
-                wrapperDto.setAllCashTotal(wrapperDto.getAllCashTotal() + summery.getCashTotal());
-                wrapperDto.setAllCardTotal(wrapperDto.getAllCardTotal() + summery.getCardTotal());
-                wrapperDto.setAllCreditTotal(wrapperDto.getAllCreditTotal() + summery.getCreditTotal());
-                wrapperDto.setAllCancelTotal(wrapperDto.getAllCancelTotal() + summery.getCancelTotal());
-                wrapperDto.setAllRefundTotal(wrapperDto.getAllRefundTotal() + summery.getRefundTotal());
-                wrapperDto.setAllCancelAppoinments(wrapperDto.getAllCancelAppoinments() + summery.getTotalCancelAppoinments());
-                wrapperDto.setAllRefundAppoinments(wrapperDto.getAllRefundAppoinments() + summery.getTotalRefundAppoinments());
-                wrapperDto.setTotalValidAppoinments(wrapperDto.getTotalValidAppoinments() + summery.getTotalActiveAppoinments());
+        buildChannelCollectionSections(wrapperDto, dtoList, activeFilter);
 
-                // fee total calculation
-                wrapperDto.setAllHosFeeTotal(wrapperDto.getAllHosFeeTotal() + summery.getTotalHosFee());
-                wrapperDto.setAllDoctorFeeTotal(wrapperDto.getAllDoctorFeeTotal() + summery.getTotalDocFee());
-                wrapperDto.setAllTotalAmount(wrapperDto.getAllTotalAmount() + summery.getTotalAmount());
-            }
-        } else {
-            for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
-                wrapperDto.setAllHosFeeTotal(wrapperDto.getAllHosFeeTotal() + dto.getHosFee());
-                wrapperDto.setAllDoctorFeeTotal(wrapperDto.getAllDoctorFeeTotal() + dto.getDoctorFee());
-                wrapperDto.setAllTotalAmount(wrapperDto.getAllTotalAmount() + dto.getTotalAppoinmentFee());
+        List<ChannelReportController.ChannelIncomeSummeryDto> summeryDtoList = buildChannelCollectionSummaryByDate(dtoList, activeFilter);
+        wrapperDto.setSummeryDtos(summeryDtoList);
+
+        for (ChannelReportController.ChannelIncomeSummeryDto summery : summeryDtoList) {
+            wrapperDto.setAllCancelTotal(wrapperDto.getAllCancelTotal() + summery.getCancelTotal());
+            wrapperDto.setAllRefundTotal(wrapperDto.getAllRefundTotal() + summery.getRefundTotal());
+            wrapperDto.setAllCancelAppoinments(wrapperDto.getAllCancelAppoinments() + summery.getTotalCancelAppoinments());
+            wrapperDto.setAllRefundAppoinments(wrapperDto.getAllRefundAppoinments() + summery.getTotalRefundAppoinments());
+            wrapperDto.setTotalValidAppoinments(wrapperDto.getTotalValidAppoinments() + summery.getTotalActiveAppoinments());
+        }
+
+        // fee totals are the full sums over all rows
+        double hosTotal = 0;
+        double docTotal = 0;
+        double amountTotal = 0;
+        for (ChannelReportController.ChannelIncomeDetailDto dto : dtoList) {
+            hosTotal += dto.getHosFee();
+            docTotal += dto.getDoctorFee();
+            amountTotal += dto.getTotalAppoinmentFee();
+        }
+        wrapperDto.setAllHosFeeTotal(hosTotal);
+        wrapperDto.setAllDoctorFeeTotal(docTotal);
+        wrapperDto.setAllTotalAmount(amountTotal);
+
+        for (ChannelReportController.PaymentMethodCollectionDto c : wrapperDto.getCollections()) {
+            if (c.getPaymentMethod() == PaymentMethod.Cash) {
+                wrapperDto.setAllCashTotal(c.getAmount());
+            } else if (c.getPaymentMethod() == PaymentMethod.Card) {
+                wrapperDto.setAllCardTotal(c.getAmount());
+            } else if (c.getPaymentMethod() == PaymentMethod.Credit) {
+                wrapperDto.setAllCreditTotal(c.getAmount());
             }
         }
 
         return wrapperDto;
-
-//        ChannelReportController.ChannelIncomeDetailDto dto = new ChannelReportController.ChannelIncomeDetailDto(0, fromDate, sql, sql, PaymentMethod.PatientDeposit, 0, 0, 0, sql);
-//        BillSession bs = new BillSession();
-//        bs.getSessionInstance().getOriginatingSession().getCategory();
-//        bs.getBill().getPatient().getPerson().getSmsNumber();
-//        bs.getBill().getHospitalFee();
-//        bs.getBill().getStaffFee();
-//        bs.getBill().getNetTotal();
-//        bs.getBill().getComments();
-//        bs.getBill().getInstitution();
-//        bs.getBill().getCreater();
-    }
-
-    public void fillPaymentsDataToDto(List<ChannelReportController.ChannelIncomeSummeryDto> summeryDtoList, ChannelReportController.ChannelIncomeDetailDto dto, Set<Long> cancelledBillIds) {
-        boolean availableSummery = false;
-
-        for (ChannelReportController.ChannelIncomeSummeryDto summeryDto : summeryDtoList) {
-            if (dto.getAppoinmentDate().equals(summeryDto.getAppoimentDate())) {
-                availableSummery = true;
-                if (dto.getPaymentMethod() == null) {
-                    Bill bill = billFacade.find(dto.getBillId());
-                    List<Payment> payments = new ArrayList<>();
-                    if (bill != null) {
-                        payments = billService.fetchBillPayments(bill);
-                    }
-                    for (Payment p : payments) {
-                        switch (p.getPaymentMethod()) {
-                            case Cash:
-                                summeryDto.setCashTotal(summeryDto.getCashTotal() + p.getPaidValue());
-                                break;
-                            case Card:
-                                summeryDto.setCardTotal(summeryDto.getCardTotal() + p.getPaidValue());
-                                break;
-                            default:
-                                break;
-                            }
-                    }
-                } else {
-                    switch (dto.getPaymentMethod()) {
-                        case Cash:
-                            summeryDto.setCashTotal(summeryDto.getCashTotal() + dto.getTotalAppoinmentFee());
-                            break;
-                        case Card:
-                            summeryDto.setCardTotal(summeryDto.getCardTotal() + dto.getTotalAppoinmentFee());
-                            break;
-                        case MultiplePaymentMethods:
-                            Bill bill = billFacade.find(dto.getBillId());
-                            List<Payment> payments = new ArrayList<>();
-                            if (bill != null) {
-                                payments = billService.fetchBillPayments(bill);
-                            }
-                            for (Payment p : payments) {
-                                switch (p.getPaymentMethod()) {
-                                    case Cash:
-                                        summeryDto.setCashTotal(summeryDto.getCashTotal() + p.getPaidValue());
-                                        break;
-                                    case Card:
-                                        summeryDto.setCardTotal(summeryDto.getCardTotal() + p.getPaidValue());
-                                        break;
-                                    default:
-                                        break;
-                                }
-                            }
-                            break;
-                        case Agent:
-                            summeryDto.setAgentTotal(summeryDto.getAgentTotal() + dto.getTotalAppoinmentFee());
-                            break;
-
-                        case Credit:
-                            summeryDto.setCreditTotal(summeryDto.getCreditTotal() + dto.getTotalAppoinmentFee());
-                            break;
-
-                        default:
-                            break;
-                    }
-                }
-                
-                if (dto.isIsCancelled()) {
-                    if (!cancelledBillIds.contains(dto.getCancelBillId())) {
-                        summeryDto.setTotalActiveAppoinments(summeryDto.getTotalActiveAppoinments() + 1);
-                    }
-                } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT) {
-                    summeryDto.setTotalActiveAppoinments(summeryDto.getTotalActiveAppoinments());
-                    summeryDto.setTotalRefundAppoinments(summeryDto.getTotalRefundAppoinments() + 1);
-                    summeryDto.setRefundTotal(summeryDto.getRefundTotal() + dto.getTotalAppoinmentFee());
-                } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT) {
-                    cancelledBillIds.add(dto.getBillId());
-                    summeryDto.setTotalActiveAppoinments(summeryDto.getTotalActiveAppoinments());
-                    summeryDto.setTotalCancelAppoinments(summeryDto.getTotalCancelAppoinments() + 1);
-                    summeryDto.setCancelTotal(summeryDto.getCancelTotal() + dto.getTotalAppoinmentFee());
-                } else {
-
-                    summeryDto.setTotalActiveAppoinments(summeryDto.getTotalActiveAppoinments() + 1);
-
-                }
-
-                summeryDto.setTotalDocFee(summeryDto.getTotalDocFee() + dto.getDoctorFee());
-                summeryDto.setTotalHosFee(summeryDto.getTotalHosFee() + dto.getHosFee());
-                summeryDto.setTotalAmount(summeryDto.getTotalAmount() + dto.getTotalAppoinmentFee());
-
-            }
-
-//            }else if (dto.getAppoinmentDate().equals(summeryDto.getAppoimentDate()) && (dto.isIsCancelled() || dto.isIsRefunded())) {
-//                System.out.println("line 1405");
-//                availableSummery = true;
-//                switch (dto.getPaymentMethod()) {
-//                    case Cash:
-//                        summeryDto.setCashTotal(summeryDto.getCashTotal() - Math.abs(dto.getTotalAppoinmentFee()));
-//                        break;
-//                    case Card:
-//                        summeryDto.setCardTotal(summeryDto.getCardTotal() - Math.abs(dto.getTotalAppoinmentFee()));
-//                        break;
-//                    case MultiplePaymentMethods:
-//                        Bill bill = billFacade.find(dto.getBillId());
-//                        List<Payment> payments = new ArrayList<>();
-//                        if (bill != null) {
-//                            payments = billService.fetchBillPayments(bill);
-//                        }
-//                        for (Payment p : payments) {
-//                            switch (p.getPaymentMethod()) {
-//                                case Cash:
-//                                    summeryDto.setCashTotal(summeryDto.getCashTotal() - Math.abs(p.getPaidValue()));
-//                                    break;
-//                                case Card:
-//                                    summeryDto.setCardTotal(summeryDto.getCardTotal() - Math.abs(p.getPaidValue()));
-//                                    break;
-//                                default:
-//                                    break;
-//                            }
-//                        }
-//                    case Agent:
-//                        summeryDto.setAgentTotal(summeryDto.getAgentTotal() - Math.abs(dto.getTotalAppoinmentFee()));
-//                        break;
-//
-//                    case Credit:
-//                        summeryDto.setCreditTotal(summeryDto.getCreditTotal() - Math.abs(dto.getTotalAppoinmentFee()));
-//                        break;
-//
-//                    default:
-//                        break;
-//                }
-//                summeryDto.setTotalDocFee(summeryDto.getTotalDocFee() + dto.getDoctorFee());
-//                summeryDto.setTotalHosFee(summeryDto.getTotalHosFee() + dto.getHosFee());
-//                summeryDto.setTotalActiveAppoinments(summeryDto.getTotalActiveAppoinments() + 1);
-//                summeryDto.setTotalAmount(summeryDto.getTotalAmount() + dto.getTotalAppoinmentFee());
-//
-//            }
-        }
-
-        if (!availableSummery) {
-            ChannelReportController.ChannelIncomeSummeryDto newSummery = new ChannelReportController.ChannelIncomeSummeryDto();
-            newSummery.setAppoimentDate(dto.getAppoinmentDate());
-
-            if (dto.getPaymentMethod() == null) {
-                Bill bill = billFacade.find(dto.getBillId());
-                List<Payment> payments = new ArrayList<>();
-                if (bill != null) {
-                    payments = billService.fetchBillPayments(bill);
-                }
-                for (Payment p : payments) {
-                    switch (p.getPaymentMethod()) {
-                        case Cash:
-                            newSummery.setCashTotal(newSummery.getCashTotal() + p.getPaidValue());
-                            break;
-                        case Card:
-                            newSummery.setCardTotal(newSummery.getCardTotal() + p.getPaidValue());
-                            break;
-                        default:
-                            break;
-                    }
-                }
-            } else {
-                switch (dto.getPaymentMethod()) {
-                    case Cash:
-                        newSummery.setCashTotal(newSummery.getCashTotal() + dto.getTotalAppoinmentFee());
-                        break;
-                    case Card:
-                        newSummery.setCardTotal(newSummery.getCardTotal() + dto.getTotalAppoinmentFee());
-                        break;
-                    case MultiplePaymentMethods:
-                        Bill bill = billFacade.find(dto.getBillId());
-                        List<Payment> payments = new ArrayList<>();
-                        if (bill != null) {
-                            payments = billService.fetchBillPayments(bill);
-                        }
-                        for (Payment p : payments) {
-                            switch (p.getPaymentMethod()) {
-                                case Cash:
-                                    newSummery.setCashTotal(newSummery.getCashTotal() + p.getPaidValue());
-                                    break;
-                                case Card:
-                                    newSummery.setCardTotal(newSummery.getCardTotal() + p.getPaidValue());
-                                    break;
-                                default:
-                                    break;
-                            }
-                        }
-                        break;
-
-                    case Agent:
-                        newSummery.setAgentTotal(newSummery.getAgentTotal() + dto.getTotalAppoinmentFee());
-                        break;
-
-                    case Credit:
-                        newSummery.setCreditTotal(newSummery.getCreditTotal() + dto.getTotalAppoinmentFee());
-                        break;
-
-                    default:
-                        break;
-                }
-            }
-
-            if (dto.isIsCancelled()) {
-                if (!cancelledBillIds.contains(dto.getCancelBillId())) {
-                    newSummery.setTotalActiveAppoinments(newSummery.getTotalActiveAppoinments() + 1);
-                }
-            } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT) {
-                newSummery.setTotalActiveAppoinments(newSummery.getTotalActiveAppoinments());
-                newSummery.setTotalRefundAppoinments(newSummery.getTotalRefundAppoinments() + 1);
-                newSummery.setRefundTotal(newSummery.getRefundTotal() + dto.getTotalAppoinmentFee());
-            } else if (dto.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT) {
-                cancelledBillIds.add(dto.getBillId());
-                newSummery.setTotalActiveAppoinments(newSummery.getTotalActiveAppoinments());
-                newSummery.setTotalCancelAppoinments(newSummery.getTotalCancelAppoinments() + 1);
-                newSummery.setCancelTotal(newSummery.getCancelTotal() + dto.getTotalAppoinmentFee());
-            } else {
-
-                newSummery.setTotalActiveAppoinments(newSummery.getTotalActiveAppoinments() + 1);
-
-            }
-
-            newSummery.setTotalDocFee(dto.getDoctorFee());
-            newSummery.setTotalHosFee(dto.getHosFee());
-            newSummery.setTotalAmount(dto.getTotalAppoinmentFee());
-
-            summeryDtoList.add(newSummery);
-        }
     }
 
     public List<Bill> fetchAgentDirectFundBills(SearchKeyword searchKeyword, Date fromDate, Date toDate, Institution institution) {
@@ -2161,8 +2476,7 @@ public class ChannelService {
             }
 
             if (searchKeyword.getNetTotal() != null && !searchKeyword.getNetTotal().trim().equals("")) {
-                sql += " and  ((bill.netTotal) = :netTotal )";
-                params.put("netTotal", "%" + searchKeyword.getNetTotal().trim().toUpperCase() + "%");
+                sql += JsfUtil.exactAmountFilter("bill.netTotal", "netTotal", searchKeyword.getNetTotal(), "Net Total", params);
             }
 
             if (searchKeyword.getFromInstitution() != null && !searchKeyword.getFromInstitution().trim().equals("")) {
@@ -2502,7 +2816,7 @@ public class ChannelService {
             params.put("agency", agency);
         }
 
-        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.DATE);
+        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
 
     }
 
@@ -2606,13 +2920,114 @@ public class ChannelService {
 
     }
 
+    /**
+     * True when any fee of the booking was paid out (Channelling > Payment >
+     * Pay Doctor). Reads the fees fresh from the database for the booking bill
+     * and its paid and reference bills. A query error propagates, so a cancel
+     * is never allowed on an unknown state.
+     */
+    public boolean isStaffFeePaid(Bill bookingBill) {
+        Set<Long> billIds = collectBookingBillIds(bookingBill);
+        if (billIds.isEmpty()) {
+            return false;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
+    /**
+     * Same check, for the booking as it stands now: after a staff reschedule it also
+     * covers the bills of the current (rescheduled-to) bill session.
+     */
+    public boolean isStaffFeePaidForCurrentBooking(Bill bookingBill) {
+        Set<Long> billIds = collectBookingBillIds(bookingBill);
+        if (bookingBill != null) {
+            BillSession current = BillSession.followReschedule(bookingBill.getSingleBillSession());
+            if (current != null && current.getBill() != null && current.getBill() != bookingBill) {
+                billIds.addAll(collectBookingBillIds(current.getBill()));
+            }
+        }
+        if (billIds.isEmpty()) {
+            return false;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
+    static Set<Long> collectBookingBillIds(Bill bookingBill) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (bookingBill == null) {
+            return ids;
+        }
+        addBillId(ids, bookingBill);
+        addBillId(ids, bookingBill.getPaidBill());
+        addBillId(ids, bookingBill.getReferenceBill());
+        return ids;
+    }
+
+    private static void addBillId(Set<Long> ids, Bill b) {
+        if (b != null && b.getId() != null) {
+            ids.add(b.getId());
+        }
+    }
+
+    long countPaidFees(Set<Long> billIds) {
+        String jpql = "select count(bf) from BillFee bf"
+                + " where bf.retired = false"
+                + " and bf.bill.id in :billIds"
+                + " and bf.paidValue <> 0";
+        Map<String, Object> params = new HashMap<>();
+        params.put("billIds", new ArrayList<>(billIds));
+        return getBillFeeFacade().findLongByJpqlStrict(jpql, params);
+    }
+
+    /**
+     * True when both are the same bill session (by id; by reference when not saved).
+     */
+    static boolean sameBillSession(BillSession a, BillSession b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null || a.getId() == null || b.getId() == null) {
+            return false;
+        }
+        return a.getId().equals(b.getId());
+    }
+
     public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails) {
+        // After a staff reschedule the booking lives in the new bill session; cancel that one, refund once.
+        return cancelBookingBill(bill, bookingDetails, BillSession.followReschedule(bill.getSingleBillSession()));
+    }
+
+    /**
+     * Cancels the booking on the bill session that the caller already validated, so the
+     * checked session and the cancelled session are the same one.
+     */
+    public BillSession cancelBookingBill(Bill bill, OnlineBooking bookingDetails, BillSession currentBs) {
 
         BillSession bs = bill.getSingleBillSession();
+        if (currentBs == null) {
+            currentBs = bs;
+        }
+        // Write-time check: lock the paid bill row, then re-read the booking. If staff
+        // rescheduled or cancelled it after the caller's checks, refuse and write nothing.
+        Bill lockedPaidBill = getBillFacade().findWithLock(bill.getId());
+        BillSession freshOrigin = bs == null ? null : billSessionFacade.findWithoutCache(bs.getId());
+        BillSession freshCurrent = BillSession.followReschedule(freshOrigin);
+        if (lockedPaidBill == null || lockedPaidBill.isCancelled()) {
+            throw new ChannelBookingChangedException("This booking is already cancelled.");
+        }
+        if (!sameBillSession(freshCurrent, currentBs)) {
+            throw new ChannelBookingChangedException("The hospital changed this booking. Get the booking details and try again.");
+        }
+        if (freshCurrent != null && freshCurrent.getBill() != null && freshCurrent.getBill().getId() != null) {
+            Bill freshCurrentBill = getBillFacade().findWithoutCache(freshCurrent.getBill().getId());
+            if (freshCurrentBill != null && freshCurrentBill.isCancelled()) {
+                throw new ChannelBookingChangedException("This booking is already cancelled.");
+            }
+        }
         CancelledBill cb = createCancelBill1(bill);
 
         BillItem cItem = cancelBillItems(bs.getBillItem(), cb);
-        BillSession cbs = cancelBillSession(bs, cb, cItem);
+        BillSession cbs = cancelBillSession(currentBs, cb, cItem);
         bill.setCancelled(true);
         bill.getReferenceBill().setCancelled(true);
 
@@ -2626,10 +3041,24 @@ public class ChannelService {
         getBillFacade().edit(bill.getReferenceBill());
         bs.setReferenceBillSession(cbs);
         billSessionFacade.edit(bs);
+        if (currentBs != bs) {
+            currentBs.setReferenceBillSession(cbs);
+            billSessionFacade.edit(currentBs);
+            if (currentBs.getBill() != null) {
+                if (currentBs.getBill().getCancelledBill() == null) {
+                    currentBs.getBill().setCancelledBill(cb);
+                }
+                currentBs.getBill().setCancelled(true);
+                getBillFacade().edit(currentBs.getBill());
+            }
+        }
 
         cancelOnlineBooking(bill.getReferenceBill().getOnlineBooking());
 
-        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bill.getSingleBillSession().getSessionInstance());
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(bs.getSessionInstance());
+        if (currentBs != bs) {
+            fillBillSessionsAndUpdateBookingsCountInSessionInstance(currentBs.getSessionInstance());
+        }
 
         return cbs;
 
@@ -2730,6 +3159,8 @@ public class ChannelService {
                 p.setCreatedAt(new Date());
                 p.setCreater(loggedSession.getLoggedUser());
                 p.setPaymentMethod(cd.getPaymentMethod());
+                // The line amount of every method; the cases below add the details of the method
+                p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
 
                 switch (cd.getPaymentMethod()) {
                     case Card:
@@ -2752,10 +3183,15 @@ public class ChannelService {
                         p.setPaidValue(cd.getPaymentMethodData().getEwallet().getTotalValue());
                         p.setComments(cd.getPaymentMethodData().getEwallet().getComment());
                         break;
+                    case Slip:
+                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
+                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        p.setReferenceNo(cd.getPaymentMethodData().getSlip().getReferenceNo());
+                        p.setComments(cd.getPaymentMethodData().getSlip().getComment());
+                        break;
                     case Agent:
                     case Credit:
                     case PatientDeposit:
-                    case Slip:
                     case OnCall:
                     case OnlineSettlement:
                     case Staff:
@@ -2940,7 +3376,24 @@ public class ChannelService {
     }
 
     public boolean isFullyBookedSession(SessionInstance ss) {
-        if (ss.getMaxNo() != 0 && configOptionApplicationController.getBooleanValueByKey("Limited appoinments session can't get appoinement more than max amount.")) {
+        return isFullyBookedSession(ss, 0L);
+    }
+
+    /**
+     * As {@link #isFullyBookedSession(SessionInstance)}, with {@code openHolds} extra places taken
+     * by agent holds that are not yet completed (#25053).
+     */
+    public boolean isFullyBookedSession(SessionInstance ss, long openHolds) {
+        return isFullyBookedSession(ss, openHolds, false);
+    }
+
+    /**
+     * As {@link #isFullyBookedSession(SessionInstance, long)}; when {@code reservedBooking} is true
+     * the booking takes one of the session's reserved numbers, so the reserved numbers are not
+     * counted as already taken.
+     */
+    public boolean isFullyBookedSession(SessionInstance ss, long openHolds, boolean reservedBooking) {
+        if (ss.getMaxNo() != 0&& configOptionApplicationController.getBooleanValueByKey("Limited appoinments session can't get appoinement more than max amount.")) {
             if (ss.getBookedPatientCount() != null) {
                 int maxNo = ss.getMaxNo();
                 long bookedPatientCount = ss.getBookedPatientCount();
@@ -2948,9 +3401,7 @@ public class ChannelService {
                 long totalPatientCount;
 
                 List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(ss.getReserveNumbers());
-                if (false) {
-                    bookedPatientCount = bookedPatientCount;
-                } else {
+                if (!reservedBooking) {
                     bookedPatientCount = bookedPatientCount + reservedNumbers.size() - reservedBookingCount;
                 }
 
@@ -2960,7 +3411,7 @@ public class ChannelService {
                 } else {
                     totalPatientCount = bookedPatientCount;
                 }
-                if (maxNo <= totalPatientCount) {
+                if (maxNo <= totalPatientCount + openHolds) {
                     return true;
                 }
             }
@@ -3088,24 +3539,7 @@ public class ChannelService {
     }
 
     public WebUser checkUserCredentialForApi(String temUserName, String temPassword) {
-
-        String temSQL;
-        temSQL = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:n order by u.id desc";
-        Map m = new HashMap();
-
-        m.put("n", temUserName.trim().toLowerCase());
-        WebUser u = webUserFacade.findFirstByJpql(temSQL, m);
-
-        if (u == null) {
-            return null;
-        }
-
-        if (SecurityController.matchPassword(temPassword, u.getWebUserPassword())) {
-
-            return u;
-        }
-
-        return null;
+        return apiUserAuthenticationService.authenticate(temUserName, temPassword);
     }
 
     @EJB
@@ -3209,7 +3643,7 @@ public class ChannelService {
         bookingDetails.setOnlineBookingPayment(agencyCharge);
         bookingDetails.setHospitalFee(paidBill.getHospitalFee());
         bookingDetails.setDoctorFee(paidBill.getStaffFee());
-        bookingDetails.setNetTotalForOnlineBooking(paidBill.getNetTotal() + agencyCharge);
+        bookingDetails.setNetTotalForOnlineBooking(CommonFunctions.roundToTwoDecimals(paidBill.getNetTotal() + agencyCharge));
         bookingDetails.setOnlineBookingStatus(OnlineBookingStatus.ACTIVE);
         bookingDetails.setAppoinmentTotalAmount(paidBill.getNetTotal());
 
@@ -3300,7 +3734,7 @@ public class ChannelService {
         completedOnlineBookingBill.setBillType(BillType.ChannelAgent);
         completedOnlineBookingBill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
 
-        String deptId = billNumberBean.departmentBillNumberGeneratorYearly(bs.getDepartment(), BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+        String deptId = billNumberBean.departmentBillNumberGeneratorYearlyInNewTransaction(bs.getDepartment(), BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
 
         completedOnlineBookingBill.setInsId(deptId);
         completedOnlineBookingBill.setDeptId(deptId);

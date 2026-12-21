@@ -56,21 +56,37 @@ public class DischargeConditionController implements Serializable {
     public DischargeConditionController() {
     }
 
+    public String navigateToManageDischargeConditions() {
+        items = null;
+        current = null;
+        prepareAdd();
+        return "/emr/admin/discharge_conditions?faces-redirect=true";
+    }
+
     public void prepareAdd() {
         current = new ClinicalEntity();
         current.setSymanticType(SymanticType.Discharge_Condition);
     }
 
     public void saveSelected() {
-        current.setSymanticType(SymanticType.Discharge_Condition);
-        if (getCurrent().getId() != null && getCurrent().getId() > 0) {
-            getFacade().edit(current);
-            JsfUtil.addSuccessMessage("Updated");
-        } else {
-            current.setCreatedAt(new Date());
-            current.setCreater(getSessionController().getLoggedUser());
-            getFacade().create(current);
-            JsfUtil.addSuccessMessage("Saved");
+        if (current == null) {
+            JsfUtil.addErrorMessage("Nothing to save");
+            return;
+        }
+        try {
+            current.setSymanticType(SymanticType.Discharge_Condition);
+            if (getCurrent().getId() != null && getCurrent().getId() > 0) {
+                getFacade().edit(current);
+                JsfUtil.addSuccessMessage("Updated");
+            } else {
+                current.setCreatedAt(new Date());
+                current.setCreater(getSessionController().getLoggedUser());
+                getFacade().create(current);
+                JsfUtil.addSuccessMessage("Saved");
+            }
+        } catch (Exception e) {
+            JsfUtil.addErrorMessage("Error saving: " + e.getMessage());
+            return;
         }
         recreateModel();
         getItems();
@@ -103,13 +119,13 @@ public class DischargeConditionController implements Serializable {
     }
 
     public List<ClinicalEntity> completeDischargeConditions(String qry) {
-        if (qry == null || qry.trim().isEmpty()) {
-            return new ArrayList<>();
+        if (qry == null) {
+            qry = "";
         }
         List<ClinicalEntity> c;
         Map m = new HashMap();
         m.put("t", SymanticType.Discharge_Condition);
-        m.put("n", "%" + qry.toUpperCase() + "%");
+        m.put("n", "%" + qry.trim().toUpperCase() + "%");
         String sql = "select c from ClinicalEntity c where c.retired=false and upper(c.name) like :n and c.symanticType=:t order by c.name";
         c = getFacade().findByJpql(sql, m, 10);
         if (c == null) {

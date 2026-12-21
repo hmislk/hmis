@@ -43,6 +43,8 @@ public class UserRoleIconController implements Serializable {
     private static final long serialVersionUID = 1L;
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     @EJB
     private UserIconFacade ejbFacade;
     private UserIcon current;
@@ -55,6 +57,10 @@ public class UserRoleIconController implements Serializable {
 
 // Modified by Dr M H B Ariyaratne with assistance from ChatGPT from OpenAI
     public void addUserRoleIcon() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (icon == null) {
             JsfUtil.addErrorMessage("Select Icon");
             return;
@@ -99,6 +105,10 @@ public class UserRoleIconController implements Serializable {
 
     // Modified by Dr M H B Ariyaratne with assistance from ChatGPT from OpenAI
     public void moveSelectedUserIconUp() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
@@ -117,6 +127,10 @@ public class UserRoleIconController implements Serializable {
     }
 
     public void moveSelectedUserIconDown() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
@@ -145,6 +159,10 @@ public class UserRoleIconController implements Serializable {
 
     // Method to re-order UserIcons based on orderNumber
     public void reOrderUserIcons() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (userIcons == null || userIcons.isEmpty()) {
             return;
         }
@@ -189,6 +207,10 @@ public class UserRoleIconController implements Serializable {
     }
 
     public void save(UserIcon ui) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (ui == null) {
             return;
         }
@@ -219,6 +241,10 @@ public class UserRoleIconController implements Serializable {
     }
 
     public void removeUserIcon() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current != null) {
             current.setRetired(true);
             save(current);

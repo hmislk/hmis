@@ -507,8 +507,13 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :val";
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("val", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, m);
         //System.err.println("SQL " + sql);
         //System.err.println("Bill " + b);
         if (b != null) {
@@ -631,7 +636,14 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
+        }
         return foreigner;
     }
 
@@ -656,7 +668,7 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
             getPatient().setCreatedAt(new Date());
             getPatient().getPerson().setCreater(getSessionController().getLoggedUser());
             getPatient().getPerson().setCreatedAt(new Date());
-            getPersonFacade().create(getPatient().getPerson());
+            // Patient.person is cascade = ALL, so creating the patient also saves its person (#23900).
             getPatientFacade().create(getPatient());
         } else {
             getPatientFacade().edit(getPatient());
@@ -709,6 +721,22 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
         lstBillItemsPrint = lstBillItems;
     }
 
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient(Patient p) {
         if (p == null) {
             return null;
@@ -720,7 +748,11 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreater(sessionController.getLoggedUser());
             p.getPerson().setCreatedAt(new Date());
-            personFacade.create(p.getPerson());
+            // A new patient's create below saves its person through the cascade on Patient.person;
+            // persisting it here as well wrote a second, unreferenced PERSON row (#23900).
+            if (p.getId() != null) {
+                personFacade.create(p.getPerson());
+            }
         } else {
             personFacade.edit(p.getPerson());
         }
@@ -805,6 +837,10 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 //    }
     public String settleBill() {
         if (errorCheck()) {
+            return null;
+        }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        if (patientRetiredOrUnchecked()) {
             return null;
         }
         savePatient(getPatient());
@@ -1356,6 +1392,7 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 
             bi.setDiscount(entryDis);
             bi.setGrossValue(entryGross);
+            bi.syncRateWithGrossValue();
             bi.setNetValue(entryNet);
 
             //////// // System.out.println("item is " + bi.getItem().getName());
@@ -1418,14 +1455,42 @@ public class OpdTabPreBillController implements Serializable, ControllerWithPati
 
     }
 
-    public void markAsForeigner() {
-        setForeigner(true);
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
+    }
+
     public void markAsLocal() {
-        setForeigner(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     public void prepareNewBill() {

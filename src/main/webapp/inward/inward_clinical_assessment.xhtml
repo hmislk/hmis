@@ -87,12 +87,13 @@
                                         <div class="row p-2">
                                             <div class="col-12">
                                                 <p:outputLabel value="Assessment Date/Time: " />
-                                                <p:inputText
+                                                <p:calendar
                                                     value="#{inpatientClinicalDataController.current.encounterDateTime}"
                                                     disabled="#{inpatientClinicalDataController.viewOnly}"
+                                                    pattern="dd/MM/yyyy HH:mm"
+                                                    navigator="true"
                                                     style="width:180px;">
-                                                    <f:convertDateTime pattern="dd/MM/yyyy HH:mm" />
-                                                </p:inputText>
+                                                </p:calendar>
                                             </div>
                                             <div class="col-12 mt-2">
                                                 <p:outputLabel value="Complaints &amp; History:" />
@@ -117,92 +118,141 @@
                                         <div class="row p-2">
                                             <div class="col-md-6">
                                                 <p:panel class="m-1">
+
                                                     <div class="row my-1">
+
+                                                        <!-- Weight -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="Weight:" />
-                                                            <p:inputText
-                                                                id="txtWt"
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.weight}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}">
-                                                                <p:ajax event="keyup" process="txtWt" update="txtBmi" />
-                                                            </p:inputText>
-                                                            <p:outputLabel value=" kg" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="Weight:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    id="txtWt"
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.weight}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}">
+                                                                    <p:ajax event="keyup" process="txtWt" update="txtBmi" />
+                                                                </p:inputText>
+                                                                <p:outputLabel value=" kg" />
+                                                            </div>
                                                         </div>
+
+                                                        <!-- Height -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="Height:" />
-                                                            <p:inputText
-                                                                id="txtHt"
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.height}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}">
-                                                                <p:ajax event="keyup" process="txtHt" update="txtBmi" />
-                                                            </p:inputText>
-                                                            <p:outputLabel value=" cm" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="Height:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    id="txtHt"
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.height}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}">
+                                                                    <p:ajax event="keyup" process="txtHt" update="txtBmi" />
+                                                                </p:inputText>
+                                                                <p:outputLabel value=" cm" />
+                                                            </div>
                                                         </div>
+
                                                     </div>
+
                                                     <div class="row my-1">
+
+                                                        <!-- BMI -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="BMI:" />
-                                                            <p:inputText
-                                                                id="txtBmi"
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.bmi}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}">
-                                                                <f:convertNumber pattern="#0.0" />
-                                                            </p:inputText>
-                                                            <p:outputLabel value=" kg/m²" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="BMI:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    id="txtBmi"
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.bmi}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}">
+                                                                    <f:convertNumber pattern="#0.0" />
+                                                                </p:inputText>
+                                                                <p:outputLabel value=" kg/m²" />
+                                                            </div>
                                                         </div>
+
+                                                        <!-- Temperature -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="Temperature:" />
-                                                            <p:inputText
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.temperature}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" °C" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="Temperature:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.temperature}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}" />
+                                                                <p:outputLabel value=" °C" />
+                                                            </div>
                                                         </div>
+
                                                     </div>
+
                                                     <div class="row my-1">
+
+                                                        <!-- BP -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="BP:" />
-                                                            <p:inputText
-                                                                style="width:4em;" maxlength="3"
-                                                                value="#{inpatientClinicalDataController.current.sbp}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" / " />
-                                                            <p:inputText
-                                                                style="width:4em;" maxlength="3"
-                                                                value="#{inpatientClinicalDataController.current.dbp}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" mmHg" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="BP:" styleClass="fw-bold" style="min-width: 7.5em;" />
+
+                                                                <div class="d-flex align-items-center gap-2">
+                                                                    <p:inputText
+                                                                        style="width:4em;"
+                                                                        maxlength="3"
+                                                                        value="#{inpatientClinicalDataController.current.sbp}"
+                                                                        disabled="#{inpatientClinicalDataController.viewOnly}" />
+
+                                                                    <p:outputLabel value=" / " />
+
+                                                                    <p:inputText
+                                                                        style="width:4em;"
+                                                                        maxlength="3"
+                                                                        value="#{inpatientClinicalDataController.current.dbp}"
+                                                                        disabled="#{inpatientClinicalDataController.viewOnly}" />
+                                                                </div>
+
+                                                                <p:outputLabel value=" mmHg" />
+                                                            </div>
                                                         </div>
+
+                                                        <!-- PR -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="PR:" />
-                                                            <p:inputText
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.pr}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" /min" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="PR:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.pr}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}" />
+                                                                <p:outputLabel value=" /min" />
+                                                            </div>
                                                         </div>
+
                                                     </div>
+
                                                     <div class="row my-1">
+
+                                                        <!-- SpO2 -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="SpO2:" />
-                                                            <p:inputText
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.saturation}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" %" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="SpO2:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.saturation}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}" />
+                                                                <p:outputLabel value=" %" />
+                                                            </div>
                                                         </div>
+
+                                                        <!-- RR -->
                                                         <div class="col-md-6">
-                                                            <p:outputLabel value="RR:" />
-                                                            <p:inputText
-                                                                style="width:5em;"
-                                                                value="#{inpatientClinicalDataController.current.respiratoryRate}"
-                                                                disabled="#{inpatientClinicalDataController.viewOnly}" />
-                                                            <p:outputLabel value=" /min" />
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <p:outputLabel value="RR:" styleClass="fw-bold" style="min-width: 7.5em;" />
+                                                                <p:inputText
+                                                                    style="width:5em;"
+                                                                    value="#{inpatientClinicalDataController.current.respiratoryRate}"
+                                                                    disabled="#{inpatientClinicalDataController.viewOnly}" />
+                                                                <p:outputLabel value=" /min" />
+                                                            </div>
                                                         </div>
+
                                                     </div>
+
                                                 </p:panel>
                                             </div>
                                         </div>
@@ -228,17 +278,15 @@
                                                             </p:autoComplete>
                                                         </div>
                                                         <div class="col-md-3">
-                                                            <!-- Disabled when current is unsaved (id==null) to prevent persisting
-                                                                 a ClinicalFindingValue against a transient PatientEncounter. -->
+                                                            <!-- addDx() saves a new assessment first, so this works before Save. -->
                                                             <p:commandButton
                                                                 ajax="true"
                                                                 id="btnAddDx"
                                                                 action="#{inpatientClinicalDataController.addDx}"
                                                                 process="acDx txtDx btnAddDx"
-                                                                update="acDx txtDx gpDx"
+                                                                update="acDx txtDx gpDx :growl"
                                                                 icon="pi pi-plus"
-                                                                disabled="#{inpatientClinicalDataController.current.id eq null}"
-                                                                title="Save the assessment first before adding diagnoses">
+                                                                title="Add diagnosis">
                                                             </p:commandButton>
                                                         </div>
                                                     </div>
@@ -266,7 +314,7 @@
                                                                 value=" (X)"
                                                                 process="clRemoveDx"
                                                                 action="#{inpatientClinicalDataController.removeEncounterDiagnoses()}"
-                                                                update=":#{p:resolveFirstComponentWithId('tblDx',view).clientId}"
+                                                                update=":#{p:resolveFirstComponentWithId('gpDx',view).clientId}"
                                                                 rendered="#{not inpatientClinicalDataController.viewOnly}">
                                                                 <f:setPropertyActionListener value="#{edx}" target="#{inpatientClinicalDataController.removingCfv}" />
                                                             </p:commandLink>
@@ -300,17 +348,14 @@
                                                             </p:autoComplete>
                                                         </div>
                                                         <div class="col-md-3">
-                                                            <!-- Disabled when current is unsaved (id==null) to prevent persisting
-                                                                 a ClinicalFindingValue against a transient PatientEncounter. -->
+                                                            <!-- addEncounterProcedure() saves a new assessment first, so this works before Save. -->
                                                             <p:commandButton
                                                                 ajax="true"
                                                                 id="btnSx"
                                                                 action="#{inpatientClinicalDataController.addEncounterProcedure}"
                                                                 process="acSx txtSx btnSx"
-                                                                update="acSx txtSx gpSx"
-                                                                icon="pi pi-plus"
-                                                                disabled="#{inpatientClinicalDataController.current.id eq null}"
-                                                                title="Save the assessment first before adding procedures">
+                                                                update="acSx txtSx gpSx :growl"
+                                                                icon="pi pi-plus">
                                                             </p:commandButton>
                                                             <p:tooltip value="Add a procedure" for="btnSx" />
                                                         </div>
@@ -341,7 +386,7 @@
                                                                 ajax="true"
                                                                 action="#{inpatientClinicalDataController.removeEncounterProcedure()}"
                                                                 process="btnRemoveSx"
-                                                                update="gpSx"
+                                                                update=":#{p:resolveFirstComponentWithId('gpSx',view).clientId}"
                                                                 rendered="#{not inpatientClinicalDataController.viewOnly}">
                                                                 <f:setPropertyActionListener value="#{sx}" target="#{inpatientClinicalDataController.removingCfv}" />
                                                                 <h:outputText value=" (X)" />

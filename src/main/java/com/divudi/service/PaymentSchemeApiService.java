@@ -64,6 +64,7 @@ public class PaymentSchemeApiService {
         if (req.getSeniorCitizenRequired() != null) s.setSeniorCitizenRequired(req.getSeniorCitizenRequired());
         if (req.getPregnantMotherRequired() != null) s.setPregnantMotherRequired(req.getPregnantMotherRequired());
         if (req.getOrderNo() != null) s.setOrderNo(req.getOrderNo());
+        if (req.getMinimumBillValue() != null) s.setMinimumBillValue(req.getMinimumBillValue());
 
         paymentSchemeFacade.edit(s);
         return toDto(s);
@@ -88,6 +89,7 @@ public class PaymentSchemeApiService {
         dto.setPregnantMotherRequired(s.isPregnantMotherRequired());
         dto.setRetired(s.isRetired());
         dto.setOrderNo(s.getOrderNo());
+        dto.setMinimumBillValue(s.getMinimumBillValue());
         return dto;
     }
 }

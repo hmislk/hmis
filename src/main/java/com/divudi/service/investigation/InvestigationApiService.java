@@ -1,5 +1,7 @@
 package com.divudi.service.investigation;
 
+import com.divudi.service.ItemAuditHelper;
+import com.divudi.service.ItemApiValidationException;
 import com.divudi.core.data.InvestigationReportType;
 import com.divudi.core.data.dto.investigation.*;
 import com.divudi.core.entity.Category;
@@ -25,6 +27,8 @@ import java.util.*;
 
 @Stateless
 public class InvestigationApiService implements Serializable {
+    @EJB
+    private ItemAuditHelper itemAuditHelper;
     @EJB private InvestigationFacade investigationFacade;
     @EJB private InvestigationCategoryFacade investigationCategoryFacade;
     @EJB private CategoryFacade categoryFacade;
@@ -33,27 +37,60 @@ public class InvestigationApiService implements Serializable {
     @EJB private MachineFacade machineFacade;
 
     public List<InvestigationSearchResultDTO> search(String query, Boolean inactive, int limit) {
+        return search(query, inactive, limit, 0);
+    }
+
+    /**
+     * Search investigations, returning one page starting at {@code offset}.
+     *
+     * Rows are ordered by name then id. The id tiebreaker is what makes paging safe:
+     * two investigations can share a name, and without it the database is free to order
+     * them differently from one page request to the next, so a row could appear on
+     * two pages or on none.
+     */
+    public List<InvestigationSearchResultDTO> search(String query, Boolean inactive, int limit, int offset) {
         Map<String, Object> m = new HashMap<>();
-        StringBuilder j = new StringBuilder("select i from Investigation i where i.retired=false ");
-        if (query != null && !query.trim().isEmpty()) {
-            j.append("and (lower(i.name) like :q or lower(i.code) like :q or lower(i.printName) like :q) ");
-            m.put("q", "%" + query.trim().toLowerCase() + "%");
-        }
-        if (inactive != null) { j.append("and i.inactive=:inactive "); m.put("inactive", inactive); }
-        j.append("order by i.name");
-        List<Investigation> rows = investigationFacade.findByJpql(j.toString(), m, TemporalType.TIMESTAMP, limit);
+        String where = buildSearchWhere(m, query, inactive);
+        // Strict: a failed query must surface as an error, not as an empty page that a paging
+        // client would read as "end of the list".
+        List<Investigation> rows = investigationFacade.findByJpqlWithRangeStrict(
+                "select i from Investigation i " + where + "order by i.name, i.id", m, offset, limit);
         List<InvestigationSearchResultDTO> out = new ArrayList<>();
         for (Investigation i : rows) out.add(toSearch(i));
         return out;
     }
 
+    /**
+     * Number of investigations matching the same filters as
+     * {@link #search(String, Boolean, int, int)}, ignoring limit and offset, so a paging
+     * caller knows when it has seen them all.
+     */
+    public long count(String query, Boolean inactive) {
+        Map<String, Object> m = new HashMap<>();
+        String where = buildSearchWhere(m, query, inactive);
+        // COUNT returns a Long — findLongByJpql, never findDoubleByJpql (which would
+        // swallow the ClassCastException and report 0 every time).
+        return investigationFacade.findLongByJpql("select count(i) from Investigation i " + where, m);
+    }
+
+    /** WHERE clause shared by the page query and the count query, so they cannot disagree. */
+    private String buildSearchWhere(Map<String, Object> m, String query, Boolean inactive) {
+        StringBuilder j = new StringBuilder("where i.retired=false ");
+        if (query != null && !query.trim().isEmpty()) {
+            j.append("and (lower(i.name) like :q or lower(i.code) like :q or lower(i.printName) like :q) ");
+            m.put("q", "%" + query.trim().toLowerCase() + "%");
+        }
+        if (inactive != null) { j.append("and i.inactive=:inactive "); m.put("inactive", inactive); }
+        return j.toString();
+    }
+
     public InvestigationResponseDTO findById(Long id) throws Exception { return toResponse(load(id), "Investigation found successfully"); }
 
     public InvestigationResponseDTO create(InvestigationCreateRequestDTO req, WebUser user) throws Exception {
-        if (req == null || !req.isValid()) throw new Exception("Valid request is required");
+        if (req == null || !req.isValid()) throw new ItemApiValidationException("Valid request is required");
         Map<String, Object> m = new HashMap<>(); m.put("name", req.getName().trim().toLowerCase());
         List<Investigation> ex = investigationFacade.findByJpql("select i from Investigation i where i.retired=false and lower(i.name)=:name", m, TemporalType.TIMESTAMP, 1);
-        if (!ex.isEmpty()) throw new IllegalStateException(String.valueOf(ex.get(0).getId()));
+        if (!ex.isEmpty()) throw new InvestigationAlreadyExistsException(ex.get(0).getId());
         Investigation i = new Investigation();
         i.setName(req.getName().trim());
         i.setCode(req.getCode() != null && !req.getCode().trim().isEmpty() ? req.getCode().trim() : CommonFunctions.nameToCode(req.getName()));
@@ -74,13 +111,16 @@ public class InvestigationApiService implements Serializable {
         Machine analyzer = resolveAnalyzer(req.getAnalyzerId(), req.getAnalyzerName(), user);
         if (analyzer != null) i.setMachine(analyzer);
         i.setCreater(user); i.setCreatedAt(new Date()); i.setRetired(false);
-        investigationFacade.create(i); i.setBilledAs(i); i.setReportedAs(i); investigationFacade.edit(i);
+        investigationFacade.createAndFlush(i);
+        itemAuditHelper.logCreate(i, user, "API");
+        i.setBilledAs(i); i.setReportedAs(i); investigationFacade.edit(i);
         return toResponse(i, "Investigation created successfully");
     }
 
     public InvestigationResponseDTO update(Long id, InvestigationUpdateRequestDTO req, WebUser user) throws Exception {
         Investigation i = load(id);
-        if (req == null || !req.isValid()) throw new Exception("Valid update request is required");
+        Map<String, Object> beforeNames = ItemAuditHelper.snapshot(i);
+        if (req == null || !req.isValid()) throw new ItemApiValidationException("Valid update request is required");
         if (req.getName() != null && !req.getName().trim().isEmpty()) i.setName(req.getName().trim());
         if (req.getCode() != null) i.setCode(req.getCode().trim());
         if (req.getPrintName() != null) i.setPrintName(req.getPrintName());
@@ -108,6 +148,7 @@ public class InvestigationApiService implements Serializable {
             if (analyzer != null) i.setMachine(analyzer);
         }
         i.setEditer(user); i.setEditedAt(new Date()); investigationFacade.edit(i);
+        itemAuditHelper.logUpdate(beforeNames, i, user, "API");
         return toResponse(i, "Investigation updated successfully");
     }
 
@@ -116,7 +157,7 @@ public class InvestigationApiService implements Serializable {
         return toResponse(i, inactive ? "Investigation deactivated successfully" : "Investigation activated successfully");
     }
 
-    private Investigation load(Long id) throws Exception { Investigation i = investigationFacade.find(id); if (i == null || i.isRetired()) throw new Exception("Investigation not found with ID: " + id); return i; }
+    private Investigation load(Long id) throws Exception { Investigation i = investigationFacade.find(id); if (i == null || i.isRetired()) throw new ItemApiValidationException("Investigation not found with ID: " + id); return i; }
 
     /**
      * Looks up a category by ID or name across all category subtypes (Category,
@@ -128,7 +169,7 @@ public class InvestigationApiService implements Serializable {
     private Category resolveCategory(Long id, String name, WebUser user) throws Exception {
         if (id != null) {
             Category c = categoryFacade.find(id);
-            if (c == null || c.isRetired()) throw new Exception("Category not found with ID: " + id);
+            if (c == null || c.isRetired()) throw new ItemApiValidationException("Category not found with ID: " + id);
             return c;
         }
         if (name != null && !name.trim().isEmpty()) {
@@ -153,7 +194,7 @@ public class InvestigationApiService implements Serializable {
     private Sample resolveSample(Long id, String name, WebUser user) throws Exception {
         if (id != null) {
             Sample s = sampleFacade.find(id);
-            if (s == null || s.isRetired()) throw new Exception("Sample not found with ID: " + id);
+            if (s == null || s.isRetired()) throw new ItemApiValidationException("Sample not found with ID: " + id);
             return s;
         }
         if (name != null && !name.trim().isEmpty()) {
@@ -177,7 +218,7 @@ public class InvestigationApiService implements Serializable {
     private InvestigationTube resolveContainer(Long id, String name, WebUser user) throws Exception {
         if (id != null) {
             InvestigationTube t = investigationTubeFacade.find(id);
-            if (t == null || t.isRetired()) throw new Exception("Container not found with ID: " + id);
+            if (t == null || t.isRetired()) throw new ItemApiValidationException("Container not found with ID: " + id);
             return t;
         }
         if (name != null && !name.trim().isEmpty()) {
@@ -201,7 +242,7 @@ public class InvestigationApiService implements Serializable {
     private Machine resolveAnalyzer(Long id, String name, WebUser user) throws Exception {
         if (id != null) {
             Machine ma = machineFacade.find(id);
-            if (ma == null || ma.isRetired()) throw new Exception("Analyzer not found with ID: " + id);
+            if (ma == null || ma.isRetired()) throw new ItemApiValidationException("Analyzer not found with ID: " + id);
             return ma;
         }
         if (name != null && !name.trim().isEmpty()) {
@@ -224,7 +265,7 @@ public class InvestigationApiService implements Serializable {
 
     private void validateVatPercentage(Double vatPercentage) throws Exception {
         if (vatPercentage != null && (vatPercentage < 0 || vatPercentage > 100)) {
-            throw new Exception("vatPercentage must be between 0 and 100");
+            throw new ItemApiValidationException("vatPercentage must be between 0 and 100");
         }
     }
     private InvestigationSearchResultDTO toSearch(Investigation i) {

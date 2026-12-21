@@ -391,6 +391,10 @@ public class PastBookingController implements Serializable, ControllerWithPatien
         return "/channel/manage_booking_past?faces-redirect=true";
     }
 
+    public String navigateToChannelBooking() {
+        return "/channel/channel_booking?faces-redirect=true";
+    }
+
     public String navigateBackToPastBookings() {
         return "/channel/past_channel_booking?faces-redirect=true";
     }
@@ -665,12 +669,13 @@ public class PastBookingController implements Serializable, ControllerWithPatien
             suggestions = new ArrayList<>();
         } else {
             if (getSpeciality() != null) {
-                sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
+                sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
             } else {
-                sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) order by p.person.name";
+                sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) order by p.person.name";
             }
-            ////System.out.println(sql);
-            suggestions = getStaffFacade().findByJpql(sql);
+            java.util.Map<String, Object> qm = new java.util.HashMap<>();
+            qm.put("q", "%" + query.toUpperCase() + "%");
+            suggestions = getStaffFacade().findByJpql(sql, qm);
         }
         return suggestions;
     }
@@ -1440,7 +1445,7 @@ public class PastBookingController implements Serializable, ControllerWithPatien
                 }
 
                 // Check if the bill session is paid
-                if (bs.getPaidBillSession() != null) {
+                if (ChannelBookingCountRules.isPaid(bs)) {
                     paidPatientCount++;
                 }
             }
@@ -1499,7 +1504,7 @@ public class PastBookingController implements Serializable, ControllerWithPatien
                 return true;
             }
 
-            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCredit()) {
+            if (institution.getBallance() - getSelectedSessionInstance().getOriginatingSession().getTotal() < 0 - institution.getAllowedCreditLimit()) {
                 errorText = "Agency Balance is Not Enough";
                 JsfUtil.addErrorMessage("Agency Balance is Not Enough");
                 return true;
@@ -1708,10 +1713,12 @@ public class PastBookingController implements Serializable, ControllerWithPatien
         agentHistory.setTransactionValue(transactionValue);
         agentHistory.setReferenceNumber(refNo);
         agentHistory.setHistoryType(historyType);
+        double[] balances = getInstitutionFacade().adjustBalance(ins, transactionValue);
+        if (balances != null) {
+            agentHistory.setBalanceBeforeTransaction(balances[0]);
+            agentHistory.setBalanceAfterTransaction(balances[1]);
+        }
         agentHistoryFacade.create(agentHistory);
-
-        ins.setBallance(ins.getBallance() + transactionValue);
-        getInstitutionFacade().edit(ins);
 
     }
 

@@ -14,6 +14,7 @@ import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.BillNumberGenerator;
@@ -63,6 +64,8 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmacyBean pharmacyBean;
     @EJB
@@ -278,8 +281,14 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
         receivedBill.setFromDepartment(returnedBill.getFromDepartment());
         receivedBill.setToDepartment(sessionController.getDepartment());
         receivedBill.setToStaff(returnedBill.getToStaff());
+        receivedBill.setPatient(returnedBill.getPatient());
+        receivedBill.setPatientEncounter(returnedBill.getPatientEncounter());
         receivedBill.setBackwardReferenceBill(returnedBill);
-        receivedBill.setReferenceBill(returnedBill);
+        // Reference the original receive bill (not the return) so the department-split
+        // Medicine totals attribute this credit to the department that issued the
+        // medicine, exactly as the ward return bill used to be (#25509).
+        receivedBill.setReferenceBill(returnedBill.getReferenceBill() != null
+                ? returnedBill.getReferenceBill() : returnedBill);
         receivedBill.setBillItems(new ArrayList<>());
 
         List<BillItem> returnedItems = billService.fetchBillItems(returnedBill);
@@ -301,6 +310,13 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
             newItem.setQty(remaining);
             newItem.setReferanceBillItem(returnedItem);
             newItem.setSearialNo(serial++);
+            // Price from the return line (itself traced to the originally priced issue
+            // line) so the accept can credit the BHT at the accepted quantity (#25509).
+            newItem.setRate(returnedItem.getRate());
+            newItem.setNetRate(returnedItem.getNetRate());
+            newItem.setMarginRate(returnedItem.getMarginRate());
+            newItem.setDiscountRate(returnedItem.getDiscountRate());
+            newItem.setPatientEncounter(returnedItem.getPatientEncounter());
 
             PharmaceuticalBillItem newPbi = new PharmaceuticalBillItem();
             newPbi.copy(returnedPbi);
@@ -490,6 +506,29 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                 return;
             }
         } else {
+            // The BHT is credited for a ward return only when the pharmacy accepts it
+            // (#25509): value this accept as a negative mirror of the issue, at the accepted
+            // quantity, the way WardPharmacyReturnToPharmacyController used to value the
+            // return bill (so Bill.netTotal sums net it out of the Medicine charge).
+            double grossTotal = 0.0;
+            double netTotal = 0.0;
+            double marginTotal = 0.0;
+            for (BillItem bi : itemsToAccept) {
+                double lineQty = bi.getQty();
+                double lineGross = 0 - Math.abs(bi.getRate() * lineQty);
+                double lineNet = 0 - Math.abs(bi.getNetRate() * lineQty);
+                double lineMargin = 0 - Math.abs(bi.getMarginRate() * lineQty);
+                bi.setGrossValue(lineGross);
+                bi.setNetValue(lineNet);
+                bi.setMarginValue(lineMargin);
+                grossTotal += lineGross;
+                netTotal += lineNet;
+                marginTotal += lineMargin;
+            }
+            receivedBill.setTotal(grossTotal);
+            receivedBill.setNetTotal(netTotal);
+            receivedBill.setMargin(marginTotal);
+
             String deptId = billNumberBean.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
             receivedBill.setDeptId(deptId);
             receivedBill.setInsId(deptId);
@@ -514,19 +553,45 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                 bi.setBill(receivedBill);
                 bi.setCreatedAt(new Date());
                 bi.setCreater(sessionController.getLoggedUser());
+                // Saved with no finance details: a line gets its stock values only after
+                // both stock movements succeed, so a stop in between leaves no receipt value
+                // for the F15 reports (#26965).
                 billItemFacade.create(bi);
 
                 if (pharmacyBean.deductFromStock(pbi, qty, porter)) {
                     Stock addedStock = pharmacyBean.addToStock(pbi, qty, sessionController.getDepartment());
                     pbi.setStock(addedStock);
+                    // Stock values of the accepted quantity, positive (stock back in) (#26965).
+                    // create() the new finance details row, then edit() the line below to write
+                    // the link; a merge alone would insert a second row on a later save.
+                    billService.populateSignedStockLineFinanceDetails(bi, qty);
+                    bi.getBillItemFinanceDetails().setLineGrossTotal(java.math.BigDecimal.valueOf(bi.getGrossValue()));
+                    bi.getBillItemFinanceDetails().setLineNetTotal(java.math.BigDecimal.valueOf(bi.getNetValue()));
+                    billItemFinanceDetailsFacade.create(bi.getBillItemFinanceDetails());
                 } else {
                     JsfUtil.addErrorMessage("Insufficient in-transit (porter) stock for " + bi.getItem().getName() + " - received as zero.");
+                    // Back the line's credit out of the bill totals (rare race after the
+                    // quantity check above), so netTotal matches the persisted item values.
+                    receivedBill.setTotal(receivedBill.getTotal() - bi.getGrossValue());
+                    receivedBill.setNetTotal(receivedBill.getNetTotal() - bi.getNetValue());
+                    receivedBill.setMargin(receivedBill.getMargin() - bi.getMarginValue());
+                    bi.setGrossValue(0.0);
+                    bi.setNetValue(0.0);
+                    bi.setMarginValue(0.0);
                     pbi.setQty(0);
                     bi.setQty(0.0);
+                    // Nothing was received: the line gets no finance details (#26965)
                 }
 
                 billItemFacade.edit(bi);
             }
+            // The stock moved above, so the accept bill carries the stock values and
+            // quantity for the F15 reports (#26965).
+            billService.applyWardReturnAcceptFinanceDetails(receivedBill, itemsToAccept);
+            // Carry the saved accepted lines into the merge. A null or empty collection
+            // would let orphanRemoval delete them (#26965).
+            receivedBill.setBillItems(new ArrayList<>(itemsToAccept));
+            billFacade.edit(receivedBill);
         }
 
         // Update remainingQty on the original return items using DB-derived accepted total (#21510)

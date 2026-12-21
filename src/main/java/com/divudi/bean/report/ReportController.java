@@ -4,6 +4,7 @@ import com.divudi.bean.common.*;
 import com.divudi.bean.lab.PatientInvestigationController;
 import com.divudi.bean.inward.InwardReportController;
 import com.divudi.bean.pharmacy.PharmacyController;
+import com.divudi.bean.pharmacy.PrescriptionListController;
 import com.divudi.core.data.reports.*;
 import com.divudi.core.entity.*;
 import com.divudi.core.util.JsfUtil;
@@ -14,6 +15,8 @@ import com.divudi.core.data.CategoryCount;
 import com.divudi.core.data.InstitutionType;
 import com.divudi.core.data.ItemCount;
 import com.divudi.core.data.ItemLight;
+import com.divudi.core.data.EncounterType;
+import com.divudi.core.data.inward.PatientEncounterType;
 import java.util.logging.Level;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.ReportTemplateRow;
@@ -46,6 +49,9 @@ import com.divudi.core.data.HistoryType;
 import com.divudi.core.data.dto.ExpiryItemListDto;
 import com.divudi.core.data.dto.DurationServiceReportDTO;
 import com.divudi.core.data.dto.PatientJourneyRow;
+import com.divudi.core.data.dto.InpatientDirectIssueBhtDTO;
+import com.divudi.core.data.dto.InpatientDirectIssueDepartmentDTO;
+import com.divudi.core.data.dto.InpatientDirectIssueItemDTO;
 import com.divudi.core.data.dto.PatientEncounterDto;
 import com.divudi.core.data.dto.PharmacySaleBhtBillDTO;
 import com.divudi.core.data.dto.PharmacySaleDepartmentDTO;
@@ -164,6 +170,8 @@ public class ReportController implements Serializable, ControllerWithReportFilte
     private InstitutionController institutionController;
     @Inject
     DoctorController doctorController;
+    @Inject
+    PrescriptionListController prescriptionListController;
     @Inject
     PersonController personController;
     @Inject
@@ -2428,7 +2436,7 @@ public class ReportController implements Serializable, ControllerWithReportFilte
     }
 
     public String navigateToPrescriptionList() {
-        return "/pharmacy/prescription_list?faces-redirect=true";
+        return prescriptionListController.navigateToPrescriptionList();
     }
 
     public String navigateToCourierLabReportsPrint() {
@@ -2515,7 +2523,7 @@ public class ReportController implements Serializable, ControllerWithReportFilte
 
     public String navigateToPrescriptionListFromPrescriptionSummery(Long personId) {
         if (personId == null || personId == 0) {
-            JsfUtil.addErrorMessage("Error 1");
+            JsfUtil.addErrorMessage("This row has no referring doctor to list bills for");
             return "";
         }
 
@@ -2524,13 +2532,11 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         doctor = doctorController.findDoctor(person);
 
         if (doctor == null) {
-            JsfUtil.addErrorMessage("Error 2");
+            JsfUtil.addErrorMessage("No doctor record found for this referring doctor");
             return "";
         }
 
-        processPresciptionList();
-
-        return navigateToPrescriptionList();
+        return prescriptionListController.navigateToPrescriptionListForDoctor(doctor, fromDate, toDate, department);
     }
 
     public void makeNull() {
@@ -2641,7 +2647,8 @@ public class ReportController implements Serializable, ControllerWithReportFilte
 
         String peJpql = "select pe.dateOfAdmission, pe.timeOfAdmission, pe.fromTime, "
                 + " pe.dateOfDischarge, pe.timeOfDischarge, pe.toTime, "
-                + " pe.bhtNo, pe.encounterId, at.name, cr.name "
+                + " pe.bhtNo, pe.encounterId, at.name, cr.name, "
+                + " pe.patientEncounterType, pe.encounterType "
                 + " from PatientEncounter pe"
                 + " left join pe.admissionType at"
                 + " left join pe.creater cr"
@@ -2676,16 +2683,24 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         Long encounterId = (Long) row[7];
         String admissionTypeName = (String) row[8];
         String userName = (String) row[9];
+        PatientEncounterType patientEncounterType = null;
+        EncounterType encounterType = null;
+        if (row.length >= 12) {
+            patientEncounterType = (PatientEncounterType) row[10];
+            encounterType = (EncounterType) row[11];
+        }
+        boolean opdVisit = patientEncounterType == PatientEncounterType.OpdVisit
+                || encounterType == EncounterType.Opd;
 
         String visitNo = firstNonEmpty(bhtNo, encounterId != null ? encounterId.toString() : null);
 
         Date admissionDate = firstNonNullDate(dateOfAdmission, timeOfAdmission, fromTime);
         if (admissionDate != null) {
-            String description = admissionTypeName != null ? admissionTypeName : "";
+            String description = admissionTypeName != null ? admissionTypeName : (opdVisit ? "OPD Visit" : "");
             patientJourneyRows.add(new PatientJourneyRow(
                     admissionDate,
                     visitNo,
-                    "Admission",
+                    opdVisit ? "OPD Visit" : "Admission",
                     visitNo,
                     description,
                     userName != null ? userName : ""));
@@ -5122,8 +5137,9 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             // Porter-based ward return (ward_pharmacy_return_to_pharmacy.xhtml, #21470/#21466)
             // is a separate return path from ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN and was
             // missing here, so those returns never netted against the original issue - the
-            // issue kept being counted in full forever (issue #23210).
-            billtypes.add(BillTypeAtomic.RETURN_MEDICINE_INWARD);
+            // issue kept being counted in full forever (issue #23210). Counted when the
+            // pharmacy accepts the return, not when the ward sends it (#25509).
+            billtypes.add(BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
         } else {
             billtypes.add(BillTypeAtomic.PHARMACY_RETAIL_SALE);
             billtypes.add(BillTypeAtomic.PHARMACY_RETAIL_SALE_CANCELLED);
@@ -5141,7 +5157,7 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             billtypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
             billtypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
             billtypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
-            billtypes.add(BillTypeAtomic.RETURN_MEDICINE_INWARD);
+            billtypes.add(BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
         }
 
         StringBuilder jpql = new StringBuilder();
@@ -5175,21 +5191,15 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         jpql.append("WHERE bi.bill.billTypeAtomic IN :bTypes ");
         jpql.append("AND bi.bill.createdAt BETWEEN :fd AND :td ");
         jpql.append("AND bi.retired = :retired ");
-        // Cancelling a porter return (WardPharmacyReturnToPharmacyController.cancelReturnBill())
-        // only flags the original RETURN_MEDICINE_INWARD bill cancelled=true - unlike
-        // PHARMACY_RETAIL_SALE_CANCELLED etc., it creates no offsetting billitem rows of its
-        // own to net against (RETURN_MEDICINE_INWARD_CANCELLATION never appears on any BillItem's
-        // bill), so a cancelled return must be excluded here directly rather than relying on a
-        // sibling atomic - otherwise a cancelled return keeps permanently reducing the report
-        // even though the medicine was never actually returned (issue #23210 follow-up).
-        jpql.append("AND NOT (bi.bill.billTypeAtomic = :returnMedicineInwardType AND bi.bill.cancelled = true) ");
+        // Only the pharmacy's ACCEPT_RETURN_MEDICINE_INWARD bill is counted for the porter
+        // flow (#25509); a ward return cancelled before acceptance never gets one, so the
+        // cancelled-return exclusion that used to sit here is no longer needed.
 
         Map<String, Object> m = new HashMap<>();
         m.put("retired", false);
         m.put("fd", fromDate);
         m.put("td", toDate);
         m.put("bTypes", billtypes);
-        m.put("returnMedicineInwardType", BillTypeAtomic.RETURN_MEDICINE_INWARD);
 
         if (institution != null) {
             jpql.append("AND bi.bill.institution = :ins ");
@@ -5227,10 +5237,10 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN,
             BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN,
             BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN,
-            // Porter-based ward return (ward_pharmacy_return_to_pharmacy.xhtml) - qty is
-            // stored positive at creation (WardPharmacyReturnToPharmacyController.doSettle()),
-            // so it needs forcing negative here like the other return types (issue #23210).
-            BillTypeAtomic.RETURN_MEDICINE_INWARD,
+            // Pharmacy accept of a porter-based ward return - qty is stored positive
+            // (PharmacyReturnFromWardReceiveController), so it needs forcing negative here
+            // like the other return types (issue #23210, #25509).
+            BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD,
             BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION,
             BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION,
             BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION,
@@ -5604,6 +5614,274 @@ public class ReportController implements Serializable, ControllerWithReportFilte
 
     public void setPatientEncounterDtoForBhtNo(PatientEncounterDto patientEncounterDtoForBhtNo) {
         this.patientEncounterDtoForBhtNo = patientEncounterDtoForBhtNo;
+    }
+
+    // ---- Inpatient Direct Issue report (#24760) ----
+    private static final Set<BillTypeAtomic> DIRECT_ISSUE_ISSUE_TYPES = new HashSet<>(Arrays.asList(
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE,
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE));
+
+    private static final Set<BillTypeAtomic> DIRECT_ISSUE_NEGATIVE_TYPES = new HashSet<>(Arrays.asList(
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION,
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN,
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION,
+            BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN));
+
+    private List<InpatientDirectIssueDepartmentDTO> inpatientDirectIssueDepartments;
+    private double inpatientDirectIssueTotalQty;
+    private double inpatientDirectIssueTotalRetail;
+    private double inpatientDirectIssueTotalCost;
+
+    public boolean isInpatientDirectIssueCostingEnabled() {
+        return configOptionApplicationController.getBooleanValueByKey("Manage Costing", true);
+    }
+
+    private static double nzd(Double d) {
+        return d != null ? d : 0.0;
+    }
+
+    public void processInpatientDirectIssueReport() {
+        inpatientDirectIssueDepartments = null;
+        inpatientDirectIssueTotalQty = 0.0;
+        inpatientDirectIssueTotalRetail = 0.0;
+        inpatientDirectIssueTotalCost = 0.0;
+
+        if (fromDate == null || toDate == null) {
+            JsfUtil.addErrorMessage("Please select the from and to dates.");
+            return;
+        }
+
+        List<BillTypeAtomic> allTypes = new ArrayList<>(DIRECT_ISSUE_ISSUE_TYPES);
+        allTypes.addAll(DIRECT_ISSUE_NEGATIVE_TYPES);
+
+        StringBuilder jpql = new StringBuilder();
+        jpql.append("SELECT NEW com.divudi.core.data.dto.InpatientDirectIssueItemDTO(");
+        jpql.append("bi.id, b.id, b.deptId, b.createdAt, b.billTypeAtomic, d.id, d.name, ");
+        jpql.append("pe.id, pe.bhtNo, pn.name, pt.phn, ");
+        jpql.append("item.id, item.code, item.name, bi.qty, ");
+        jpql.append("pbi.retailRate, pbi.costRate, pbi.purchaseRate, bi.grossValue) ");
+        jpql.append("FROM BillItem bi JOIN bi.bill b JOIN bi.item item ");
+        jpql.append("LEFT JOIN b.department d ");
+        jpql.append("LEFT JOIN bi.pharmaceuticalBillItem pbi ");
+        jpql.append("LEFT JOIN b.patientEncounter pe ");
+        jpql.append("LEFT JOIN pe.patient pt ");
+        jpql.append("LEFT JOIN pt.person pn ");
+        jpql.append("LEFT JOIN b.referenceBill rb ");
+        jpql.append("LEFT JOIN b.billedBill ob ");
+        jpql.append("WHERE b.billTypeAtomic IN :bTypes ");
+        // Legacy request-issue cancellations were stored under the direct-issue cancellation type;
+        // keep a return/cancellation row only when its original bill is a direct issue.
+        jpql.append("AND (b.billTypeAtomic IN :issueTypes OR rb.billTypeAtomic IN :issueTypes OR ob.billTypeAtomic IN :issueTypes) ");
+        jpql.append("AND b.createdAt BETWEEN :fd AND :td ");
+        jpql.append("AND bi.retired = false AND (b.retired = false OR b.retired IS NULL) ");
+
+        Map<String, Object> m = new HashMap<>();
+        m.put("bTypes", allTypes);
+        m.put("issueTypes", new ArrayList<>(DIRECT_ISSUE_ISSUE_TYPES));
+        m.put("fd", fromDate);
+        m.put("td", toDate);
+
+        if (institution != null) {
+            jpql.append("AND b.institution.id = :insId ");
+            m.put("insId", institution.getId());
+        }
+        if (site != null) {
+            jpql.append("AND d.site.id = :siteId ");
+            m.put("siteId", site.getId());
+        }
+        if (department != null) {
+            jpql.append("AND d.id = :depId ");
+            m.put("depId", department.getId());
+        }
+        if (patientEncounterDtoForBhtNo != null && patientEncounterDtoForBhtNo.getId() != null) {
+            jpql.append("AND pe.id = :peId ");
+            m.put("peId", patientEncounterDtoForBhtNo.getId());
+        }
+        if (item != null) {
+            jpql.append("AND item.id = :itemId ");
+            m.put("itemId", item.getId());
+        }
+        jpql.append("ORDER BY d.name, pe.bhtNo, b.createdAt, bi.id");
+
+        @SuppressWarnings("unchecked")
+        List<InpatientDirectIssueItemDTO> flat = (List<InpatientDirectIssueItemDTO>) billItemFacade
+                .findLightsByJpql(jpql.toString(), m, TemporalType.TIMESTAMP);
+
+        inpatientDirectIssueDepartments = buildInpatientDirectIssueHierarchy(flat);
+    }
+
+    private List<InpatientDirectIssueDepartmentDTO> buildInpatientDirectIssueHierarchy(List<InpatientDirectIssueItemDTO> flat) {
+        Map<Long, InpatientDirectIssueDepartmentDTO> deptMap = new LinkedHashMap<>();
+        Map<String, InpatientDirectIssueBhtDTO> bhtMap = new HashMap<>();
+        if (flat == null) {
+            return new ArrayList<>();
+        }
+        for (InpatientDirectIssueItemDTO dto : flat) {
+            double q = Math.abs(nzd(dto.getQty()));
+            double retail = dto.getRetailRate() != null && dto.getRetailRate() > 0
+                    ? q * dto.getRetailRate() : Math.abs(nzd(dto.getGrossValue()));
+            Double cr = dto.getCostRate() != null && dto.getCostRate() > 0 ? dto.getCostRate() : dto.getPurchaseRate();
+            double cost = q * nzd(cr);
+            boolean neg = DIRECT_ISSUE_NEGATIVE_TYPES.contains(dto.getBillTypeAtomic());
+            int sign = neg ? -1 : 1;
+            dto.setNegative(neg);
+            dto.setSignedQty(sign * q);
+            dto.setRetailValue(sign * retail);
+            dto.setCostValue(sign * cost);
+
+            Long deptKey = dto.getDepartmentId() != null ? dto.getDepartmentId() : -1L;
+            InpatientDirectIssueDepartmentDTO dept = deptMap.get(deptKey);
+            if (dept == null) {
+                dept = new InpatientDirectIssueDepartmentDTO(dto.getDepartmentId(),
+                        dto.getDepartmentName() != null ? dto.getDepartmentName() : "Unknown");
+                deptMap.put(deptKey, dept);
+            }
+            String bhtKey = deptKey + "|" + (dto.getEncounterId() != null ? dto.getEncounterId() : -1L);
+            InpatientDirectIssueBhtDTO bht = bhtMap.get(bhtKey);
+            if (bht == null) {
+                bht = new InpatientDirectIssueBhtDTO(dto.getEncounterId(), dto.getBhtNo(),
+                        dto.getPatientName(), dto.getPatientPhn());
+                bhtMap.put(bhtKey, bht);
+                dept.getBhts().add(bht);
+            }
+            bht.getItems().add(dto);
+        }
+        List<InpatientDirectIssueDepartmentDTO> result = new ArrayList<>(deptMap.values());
+        for (InpatientDirectIssueDepartmentDTO d : result) {
+            d.calculateTotals();
+            inpatientDirectIssueTotalQty += d.getTotalQty();
+            inpatientDirectIssueTotalRetail += d.getTotalRetail();
+            inpatientDirectIssueTotalCost += d.getTotalCost();
+        }
+        return result;
+    }
+
+    public void downloadInpatientDirectIssueExcel() {
+        if (inpatientDirectIssueDepartments == null || inpatientDirectIssueDepartments.isEmpty()) {
+            JsfUtil.addErrorMessage("No data to export. Please process the report first.");
+            return;
+        }
+        boolean costing = isInpatientDirectIssueCostingEnabled();
+        SXSSFWorkbook workbook = null;
+        try {
+            workbook = new SXSSFWorkbook(100);
+            workbook.setCompressTempFiles(true);
+            SXSSFSheet sheet = workbook.createSheet("Inpatient Direct Issue");
+            ExcelStyleBundle styles = createStyleBundle(workbook);
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+            int rowIdx = 0;
+
+            Row titleRow = sheet.createRow(rowIdx++);
+            createCell(titleRow, 0, "Inpatient Direct Issue Report", styles.title);
+            rowIdx++;
+            rowIdx = writeInfoRow(sheet, rowIdx, "Institution:", institution != null ? institution.getName() : "All", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "Site:", site != null ? site.getName() : "All", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "Store/Department:", department != null ? department.getName() : "All", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "BHT:", patientEncounterDtoForBhtNo != null ? nullSafe(patientEncounterDtoForBhtNo.getBhtNo()) : "All", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "Item:", item != null ? nullSafe(item.getName()) : "All", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "From Date:", fromDate != null ? sdf.format(fromDate) : "", styles);
+            rowIdx = writeInfoRow(sheet, rowIdx, "To Date:", toDate != null ? sdf.format(toDate) : "", styles);
+            rowIdx++;
+
+            String[] headers = costing
+                    ? new String[]{"Date", "Bill No.", "BHT No.", "Patient", "Item", "Qty", "Retail Value", "Cost Value"}
+                    : new String[]{"Date", "Bill No.", "BHT No.", "Patient", "Item", "Qty", "Retail Value"};
+            int cols = headers.length;
+            Row headerRow = sheet.createRow(rowIdx++);
+            for (int i = 0; i < cols; i++) {
+                createCell(headerRow, i, headers[i], styles.header);
+            }
+
+            for (InpatientDirectIssueDepartmentDTO dept : inpatientDirectIssueDepartments) {
+                Row deptRow = sheet.createRow(rowIdx++);
+                createCell(deptRow, 0, dept.getDepartmentName(), styles.deptHeader);
+                for (int i = 1; i < cols; i++) {
+                    createCell(deptRow, i, "", styles.deptHeader);
+                }
+                for (InpatientDirectIssueBhtDTO bht : dept.getBhts()) {
+                    for (InpatientDirectIssueItemDTO it : bht.getItems()) {
+                        Row r = sheet.createRow(rowIdx++);
+                        createCell(r, 0, it.getBillDate() != null ? sdf.format(it.getBillDate()) : "", styles.normal);
+                        createCell(r, 1, it.getBillNo(), styles.normal);
+                        createCell(r, 2, bht.getBhtNo(), styles.normal);
+                        createCell(r, 3, bht.getPatientName(), styles.normal);
+                        createCell(r, 4, it.getItemName(), styles.normal);
+                        createNumericCell(r, 5, it.getSignedQty(), styles.number);
+                        createNumericCell(r, 6, it.getRetailValue(), styles.number);
+                        if (costing) {
+                            createNumericCell(r, 7, it.getCostValue(), styles.number);
+                        }
+                    }
+                    Row t = sheet.createRow(rowIdx++);
+                    for (int i = 0; i < 5; i++) {
+                        createCell(t, i, i == 4 ? "BHT Total:" : "", styles.bhtTotal);
+                    }
+                    createNumericCell(t, 5, bht.getTotalQty(), styles.bhtTotalNumber);
+                    createNumericCell(t, 6, bht.getTotalRetail(), styles.bhtTotalNumber);
+                    if (costing) {
+                        createNumericCell(t, 7, bht.getTotalCost(), styles.bhtTotalNumber);
+                    }
+                }
+                Row dt = sheet.createRow(rowIdx++);
+                for (int i = 0; i < 5; i++) {
+                    createCell(dt, i, i == 4 ? dept.getDepartmentName() + " Total:" : "", styles.deptTotal);
+                }
+                createNumericCell(dt, 5, dept.getTotalQty(), styles.deptTotalNumber);
+                createNumericCell(dt, 6, dept.getTotalRetail(), styles.deptTotalNumber);
+                if (costing) {
+                    createNumericCell(dt, 7, dept.getTotalCost(), styles.deptTotalNumber);
+                }
+                rowIdx++;
+            }
+            Row g = sheet.createRow(rowIdx++);
+            for (int i = 0; i < 5; i++) {
+                createCell(g, i, i == 4 ? "Grand Total:" : "", styles.grandTotal);
+            }
+            createNumericCell(g, 5, inpatientDirectIssueTotalQty, styles.grandTotalNumber);
+            createNumericCell(g, 6, inpatientDirectIssueTotalRetail, styles.grandTotalNumber);
+            if (costing) {
+                createNumericCell(g, 7, inpatientDirectIssueTotalCost, styles.grandTotalNumber);
+            }
+
+            int[] colWidths = {4500, 3500, 3500, 5500, 7000, 3000, 3500, 3500};
+            for (int i = 0; i < cols; i++) {
+                sheet.setColumnWidth(i, colWidths[i]);
+            }
+
+            FacesContext facesContext = FacesContext.getCurrentInstance();
+            ExternalContext externalContext = facesContext.getExternalContext();
+            externalContext.responseReset();
+            externalContext.setResponseContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            String fileName = "Inpatient_Direct_Issue_" + new SimpleDateFormat("yyyyMMdd_HHmm").format(new Date()) + ".xlsx";
+            externalContext.setResponseHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+            try (OutputStream out = externalContext.getResponseOutputStream()) {
+                workbook.write(out);
+                out.flush();
+            }
+            facesContext.responseComplete();
+        } catch (IOException e) {
+            JsfUtil.addErrorMessage("Error generating Excel: " + e.getMessage());
+        } finally {
+            if (workbook != null) {
+                workbook.dispose();
+            }
+        }
+    }
+
+    public List<InpatientDirectIssueDepartmentDTO> getInpatientDirectIssueDepartments() {
+        return inpatientDirectIssueDepartments;
+    }
+
+    public double getInpatientDirectIssueTotalQty() {
+        return inpatientDirectIssueTotalQty;
+    }
+
+    public double getInpatientDirectIssueTotalRetail() {
+        return inpatientDirectIssueTotalRetail;
+    }
+
+    public double getInpatientDirectIssueTotalCost() {
+        return inpatientDirectIssueTotalCost;
     }
 
     private static class ExcelStyleBundle {
@@ -6765,6 +7043,16 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         return "/analytics/summaries/income_bill_counts?faces-redirect=true";
     }
 
+    public String navigateToInpatientDirectIssueReport() {
+        inpatientDirectIssueDepartments = null;
+        inpatientDirectIssueTotalQty = 0.0;
+        inpatientDirectIssueTotalRetail = 0.0;
+        inpatientDirectIssueTotalCost = 0.0;
+        item = null;
+        patientEncounterDtoForBhtNo = null;
+        return "/reports/inventoryReports/inpatient_direct_issue_report?faces-redirect=true";
+    }
+
     public String navigateToStockTransferReport() {
 
         return "/reports/inventoryReports/stock_transfer_report?faces-redirect=true";
@@ -6883,6 +7171,14 @@ public class ReportController implements Serializable, ControllerWithReportFilte
     @Override
     public void setDepartment(Department department) {
         this.department = department;
+    }
+
+    public boolean hasFromDate() {
+        return fromDate != null;
+    }
+
+    public boolean hasToDate() {
+        return toDate != null;
     }
 
     @Override
@@ -7478,6 +7774,11 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             jpql += "and bi.bill.department.site = :site ";
         }
         jpql += "group by bi.item.name";
+        // Cancellations and refunds are stored with mixed signs; sum magnitudes so they always reduce the totals.
+        String absJpql = jpql;
+        for (String f : new String[]{"hospitalFee", "collectingCentreFee", "staffFee", "reagentFee", "otherFee", "discount", "netValue"}) {
+            absJpql = absJpql.replace("sum(bi." + f + ")", "sum(abs(bi." + f + "))");
+        }
 
         Map<String, Object> m = new HashMap<>();
         m.put("ret", false);
@@ -7510,12 +7811,12 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         List<TestWiseCountReport> positiveResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
         // Now fetch results for OpdBillCancel (use a list for single bType)
         m.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_CANCELLATION, BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.CC_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
-        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(absJpql, m, TemporalType.TIMESTAMP);
 
         // Now fetch results for OpdBillRefund (use a list for single bType)
         m.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_REFUND, BillTypeAtomic.PACKAGE_OPD_BILL_REFUND, BillTypeAtomic.CC_BILL_REFUND, BillTypeAtomic.INWARD_SERVICE_BILL_REFUND));
 
-        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(absJpql, m, TemporalType.TIMESTAMP);
 
         // Subtract cancel and refund results from the main results
         Map<String, TestWiseCountReport> resultMap = new HashMap<>();
@@ -8695,6 +8996,134 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             context.responseComplete();
         } catch (Exception e) {
             Logger.getLogger(ReportController.class.getName()).log(Level.SEVERE, "Error exporting Petty Cash Payment Report to PDF", e);
+        }
+    }
+
+    private Map<String, Object> getFiltersForDebtorSettlementReport() {
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("From Date", fromDate != null ? sdf.format(fromDate) : "N/A");
+        filters.put("To Date", toDate != null ? sdf.format(toDate) : "N/A");
+        filters.put("Credit Company", institution != null ? institution.getName() : "All");
+        filters.put("Settlement Status", selectedVoucherStatusOnDebtorSettlement != null ? selectedVoucherStatusOnDebtorSettlement : "All");
+        return filters;
+    }
+
+    public void exportDebtorSettlementReportToPdf() {
+        if (billItems == null || billItems.isEmpty()) {
+            JsfUtil.addErrorMessage("No data to export. Please process the report first.");
+            return;
+        }
+
+        FacesContext context = FacesContext.getCurrentInstance();
+        ExternalContext externalContext = context.getExternalContext();
+        HttpServletResponse response = (HttpServletResponse) externalContext.getResponse();
+        response.reset();
+
+        String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+        response.setContentType("application/pdf");
+        if (dates != null && !dates.isEmpty()) {
+            response.setHeader("Content-Disposition", "attachment; filename=Debtor_Settlement_Report_" + dates + ".pdf");
+        } else {
+            response.setHeader("Content-Disposition", "attachment; filename=Debtor_Settlement_Report.pdf");
+        }
+
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
+
+        try (OutputStream out = response.getOutputStream()) {
+            Document document = new Document(PageSize.A4.rotate());
+            PdfWriter.getInstance(document, out);
+            document.open();
+
+            if (sessionController.getInstitution() != null && sessionController.getInstitution().getName() != null) {
+                document.add(new Paragraph(sessionController.getInstitution().getName(), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            }
+            document.add(new Paragraph("Debtor Settlement Report", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            document.add(new Paragraph("Date: " + sdf.format(new Date()), FontFactory.getFont(FontFactory.HELVETICA, 12)));
+            document.add(new Paragraph(" "));
+
+            PdfPTable infoTable = createInfoTable(getFiltersForDebtorSettlementReport());
+            if (infoTable != null) {
+                document.add(infoTable);
+            }
+
+            int columnCount = 12;
+            PdfPTable table = new PdfPTable(columnCount);
+            table.setWidthPercentage(100);
+            table.setHeaderRows(1);
+            table.setWidths(new float[]{1f, 5f, 4f, 3f, 3f, 3f, 3f, 4f, 3f, 3f, 4f, 4f});
+            String[] headers = new String[]{"S", "Credit Company", "Voucher No", "Voucher Amount", "Adjusted Amount", "Balance Amount",
+                "Payment Method", "Narration", "Voucher Status", "Settlement Status", "Created By", "Approved By"};
+
+            java.awt.Color lightGray = new java.awt.Color(192, 192, 192);
+            com.lowagie.text.Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8);
+            com.lowagie.text.Font normalFont = FontFactory.getFont(FontFactory.HELVETICA, 8);
+
+            for (String header : headers) {
+                PdfPCell cell = new PdfPCell(new Phrase(header, headerFont));
+                cell.setBackgroundColor(lightGray);
+                table.addCell(cell);
+            }
+
+            int serialNo = 1;
+            for (BillItem bi : billItems) {
+                Bill b = bi.getBill();
+                if (b == null) {
+                    continue;
+                }
+                Bill cancelledBill = b.isCancelled() ? b.getCancelledBill() : null;
+
+                addPdfTextCell(table, String.valueOf(serialNo++), normalFont, null, Element.ALIGN_RIGHT);
+                addPdfTextCell(table, b.getFromInstitution() != null ? b.getFromInstitution().getName() : "", normalFont, null, Element.ALIGN_LEFT);
+
+                String voucherNo = b.getDeptId() != null ? b.getDeptId() : "";
+                if (cancelledBill != null && cancelledBill.getDeptId() != null) {
+                    voucherNo += "\n(Cancelled - " + cancelledBill.getDeptId() + ")";
+                }
+                addPdfTextCell(table, voucherNo, normalFont, null, Element.ALIGN_LEFT);
+
+                addPdfNumberCell(table, b.getTotal(), normalFont, null);
+                addPdfNumberCell(table, b.getAdjustedTotal(), normalFont, null);
+                addPdfNumberCell(table, b.getNetTotal(), normalFont, null);
+                addPdfTextCell(table, b.getPaymentMethod() != null ? b.getPaymentMethod().getLabel() : "", normalFont, null, Element.ALIGN_LEFT);
+
+                String narration = bi.getReferenceBill() != null && bi.getReferenceBill().getDeptId() != null ? bi.getReferenceBill().getDeptId() : "";
+                if (cancelledBill != null && cancelledBill.getDeptId() != null) {
+                    narration += "\nCancelled by " + cancelledBill.getDeptId();
+                }
+                addPdfTextCell(table, narration, normalFont, null, Element.ALIGN_LEFT);
+
+                addPdfTextCell(table, b.getApproveUser() != null ? "Approved" : "Not Approved", normalFont, null, Element.ALIGN_LEFT);
+                addPdfTextCell(table, classifyVoucherSettlementStatus(bi), normalFont, null, Element.ALIGN_LEFT);
+
+                String createdBy = b.getCreater() != null && b.getCreater().getName() != null ? b.getCreater().getName() : "";
+                if (cancelledBill != null && cancelledBill.getCreater() != null && cancelledBill.getCreater().getName() != null) {
+                    createdBy += "\nCancelled by " + cancelledBill.getCreater().getName();
+                }
+                addPdfTextCell(table, createdBy, normalFont, null, Element.ALIGN_LEFT);
+                addPdfTextCell(table, b.getApproveUser() != null && b.getApproveUser().getName() != null ? b.getApproveUser().getName() : "", normalFont, null, Element.ALIGN_LEFT);
+            }
+
+            PdfPCell totalLabel = new PdfPCell(new Phrase("Net Total", headerFont));
+            totalLabel.setColspan(3);
+            totalLabel.setBackgroundColor(lightGray);
+            table.addCell(totalLabel);
+            addPdfNumberCell(table, netTotal, headerFont, lightGray);
+            PdfPCell totalFiller = new PdfPCell(new Phrase(""));
+            totalFiller.setColspan(columnCount - 4);
+            totalFiller.setBackgroundColor(lightGray);
+            table.addCell(totalFiller);
+
+            document.add(table);
+
+            String generatedBy = sessionController.getLoggedUser() != null && sessionController.getLoggedUser().getName() != null
+                    ? sessionController.getLoggedUser().getName() : "";
+            document.add(new Paragraph("Generated by " + generatedBy + " @ " + sdf.format(new Date()), FontFactory.getFont(FontFactory.HELVETICA, 8)));
+
+            document.close();
+            context.responseComplete();
+        } catch (Exception e) {
+            Logger.getLogger(ReportController.class.getName()).log(Level.SEVERE, "Error exporting Debtor Settlement Report to PDF", e);
         }
     }
 

@@ -81,14 +81,20 @@ Do NOT add new print pages using this pattern:
 ### GRN Configuration
 
 **Configuration Options:**
-- A4 Paper Format
+- A4 Paper Format One (`grn_with_costing`)
+- A4 Paper Format Two (`grn_with_costing_new` — adds Last Purchase Rate and Profit % columns; hide Profit % with `Print Profit % in GRN Bill` = false)
 - Custom Format 1
 - Custom Format 2
+- Custom Format 3
 
 **Configuration Keys:**
-- `GRN Receipt Paper is A4`
+- `GRN Receipt Paper is A4 One` — defaults to the stored value of the old `GRN Receipt Paper is A4` key (or `true` if that was never set)
+- `GRN Receipt Paper is A4 Two` — defaults to `false`
 - `GRN Receipt Paper is Custom 1`
 - `GRN Receipt Paper is Custom 2`
+- `GRN Receipt Paper is Custom 3`
+
+`GRN Receipt Paper is A4` is no longer a setting of its own; it is only read as the starting value for `GRN Receipt Paper is A4 One`.
 
 ### Transfer Receive Configuration
 
@@ -121,8 +127,9 @@ directly should use this table, not guess from the on-screen label:
 | "Custom Bill" | `finalBillCustom2` | `Inward Final Bill - Show Custom Bill 2 Format` |
 | "Custom Bill 2" | `finalBillCustom3` | `Inward Final Bill - Show Custom Bill 3 Format` |
 | "Custom Bill 3 (Letterhead)" | `finalBillCustom4` | `Inward Final Bill - Show Custom Bill 4 Format` |
+| "Custom Bill 4" (Claimable / Not Claimable copies) | `finalBillCustomBill4` | `Inward Final Bill - Custom Bill 4 - Show Claimable Copies` and `... - Show Not Claimable Copies` (read by both the Final Bill and Final Bill Reprint pages) |
 
-All three default `false` except `Show Custom Bill 2 Format` (default
+The three `Show Custom Bill N Format` keys default `false` except `Show Custom Bill 2 Format` (default
 `true`), so a fresh department sees only "Custom Bill" until an admin
 opts into the others via the tab's Settings dialog. Unlike the samples
 above, these gate whole print *formats* rather than paper sizes for one
@@ -365,7 +372,7 @@ Follow this naming pattern for configuration keys:
 Examples:
 - `Pharmacy Transfer Issue A4 Paper`
 - `Pharmacy Transfer Receive Bill is Template`
-- `GRN Receipt Paper is A4`
+- `GRN Receipt Paper is A4 One`
 
 ### Configuration Controller Usage Guidelines
 

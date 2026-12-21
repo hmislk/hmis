@@ -37,6 +37,15 @@
                                                         ajax="false"/>
                                                     <fav:favoriteStar reportKey="membershipAnalytics_members" label="Members" category="Lists" />
                                                 </h:panelGroup>
+                                                <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100"
+                                                              rendered="#{webUserController.hasPrivilege('LoyaltyPointsReport') and userFavoriteReportController.isFavorite('membershipAnalytics_loyaltyLedger')}">
+                                                    <p:commandButton
+                                                        class="w-100 my-1"
+                                                        action="#{loyaltyLedgerReportController.navigateToReport()}"
+                                                        value="Loyalty Points Ledger"
+                                                        ajax="false"/>
+                                                    <fav:favoriteStar reportKey="membershipAnalytics_loyaltyLedger" label="Loyalty Points Ledger" category="Lists" />
+                                                </h:panelGroup>
                                             </div>
                                         </h:panelGroup>
                                     </p:tab>
@@ -60,6 +69,16 @@
                                                 rendered="#{webUserController.hasPrivilege('MemberShipOpdMemberShipDisOpdMemberShipReport')}"/>
                                             <fav:favoriteStar reportKey="membershipAnalytics_members" label="Members" category="Lists"
                                                                visible="#{webUserController.hasPrivilege('MemberShipOpdMemberShipDisOpdMemberShipReport')}" />
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1 w-100">
+                                            <p:commandButton
+                                                class="w-100 my-1"
+                                                action="#{loyaltyLedgerReportController.navigateToReport()}"
+                                                value="Loyalty Points Ledger"
+                                                ajax="false"
+                                                rendered="#{webUserController.hasPrivilege('LoyaltyPointsReport')}"/>
+                                            <fav:favoriteStar reportKey="membershipAnalytics_loyaltyLedger" label="Loyalty Points Ledger" category="Lists"
+                                                               visible="#{webUserController.hasPrivilege('LoyaltyPointsReport')}" />
                                         </div>
                                     </p:tab>
                                 </p:accordionPanel>

@@ -23,6 +23,7 @@ import com.divudi.core.data.clinical.DocumentTemplateType;
 import com.divudi.core.data.clinical.PrescriptionTemplateType;
 import com.divudi.core.data.inward.PatientEncounterType;
 import com.divudi.core.data.lab.InvestigationResultForGraph;
+import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Doctor;
@@ -62,7 +63,9 @@ import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.PrescriptionFacade;
 import com.divudi.ejb.PrescriptionService;
+import com.divudi.core.util.HtmlDocumentConverter;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.CardHtmlSanitizer;
 import java.io.Serializable;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -481,8 +484,8 @@ public class InpatientClinicalDataController implements Serializable {
         String allergiesAsString = allergyStart;
         for (ClinicalFindingValue cf : getPatientAllergies()) {
             if (cf != null) {
-                String allergyName = cf.getItemValue() != null && cf.getItemValue().getName() != null ? cf.getItemValue().getName() : "";
-                String details = cf.getStringValue() != null ? cf.getStringValue() : "";
+                String allergyName = cf.getAllergyTypeAndName();
+                String details = cf.getAllergyRemark();
                 allergiesAsString += allergyName + (details.isEmpty() ? "" : " - " + details) + "<br/>";
             }
         }
@@ -612,11 +615,7 @@ public class InpatientClinicalDataController implements Serializable {
         String input = t.getContents();
         // p:textEditor escapes HTML entities and wraps lines in <p> tags.
         // Unescape so the template renders as actual HTML.
-        input = input.replace("&lt;", "<");
-        input = input.replace("&gt;", ">");
-        input = input.replace("&amp;", "&");
-        input = input.replace("&quot;", "\"");
-        input = input.replace("&#39;", "'");
+        input = CommonFunctions.unescapeTemplateHtml(input);
         String output = "";
 
         String name = e.getPatient().getPerson().getNameWithTitle();
@@ -675,7 +674,7 @@ public class InpatientClinicalDataController implements Serializable {
                 String duration = cf.getPrescription().getDuration() != null ? String.format("%.0f", cf.getPrescription().getDuration()) : "";
                 String durationUnit = cf.getPrescription().getDurationUnit() != null ? cf.getPrescription().getDurationUnit().getName() : "";
 
-                medicinesAsString += rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit + "<br/>";
+                medicinesAsString += escapeHtmlText(rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit) + "<br/>";
             }
         }
 
@@ -689,7 +688,7 @@ public class InpatientClinicalDataController implements Serializable {
                     String frequencyUnit = cf.getPrescription().getFrequencyUnit() != null ? cf.getPrescription().getFrequencyUnit().getName() : "";
                     String duration = cf.getPrescription().getDuration() != null ? String.format("%.0f", cf.getPrescription().getDuration()) : "";
                     String durationUnit = cf.getPrescription().getDurationUnit() != null ? cf.getPrescription().getDurationUnit().getName() : "";
-                    inpatientRx += rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit + "<br/>";
+                    inpatientRx += escapeHtmlText(rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit) + "<br/>";
                 }
             }
         }
@@ -704,7 +703,7 @@ public class InpatientClinicalDataController implements Serializable {
                     String frequencyUnit = cf.getPrescription().getFrequencyUnit() != null ? cf.getPrescription().getFrequencyUnit().getName() : "";
                     String duration = cf.getPrescription().getDuration() != null ? String.format("%.0f", cf.getPrescription().getDuration()) : "";
                     String durationUnit = cf.getPrescription().getDurationUnit() != null ? cf.getPrescription().getDurationUnit().getName() : "";
-                    drxString += rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit + "<br/>";
+                    drxString += escapeHtmlText(rxName + " " + dose + " " + doseUnit + " " + frequencyUnit + " " + duration + " " + durationUnit) + "<br/>";
                 }
             }
         }
@@ -712,7 +711,7 @@ public class InpatientClinicalDataController implements Serializable {
         String ixStart = "Ix" + "<br/>";
         String ixAsString = ixStart;
         for (ClinicalFindingValue ix : getEncounterInvestigations()) {
-            ixAsString += ix.getItemValue().getName();
+            ixAsString += escapeHtmlText(ix.getItemValue().getName());
         }
         if (ixAsString.equals(ixStart)) {
             ixAsString = "No investigations peformed";
@@ -722,7 +721,7 @@ public class InpatientClinicalDataController implements Serializable {
         String prStart = " " + "<br/>";
         String prAsString = prStart;
         for (ClinicalFindingValue pr : getEncounterProcedures()) {
-            prAsString += pr.getItemValue().getName();
+            prAsString += escapeHtmlText(pr.getItemValue().getName());
         }
         if (prAsString.equals(prStart)) {
             prAsString = "No Procedures performed";
@@ -733,9 +732,9 @@ public class InpatientClinicalDataController implements Serializable {
         String allergiesAsString = allergyStart;
         for (ClinicalFindingValue cf : getPatientAllergies()) {
             if (cf != null) {
-                String allergyName = cf.getItemValue() != null && cf.getItemValue().getName() != null ? cf.getItemValue().getName() : "";
-                String details = cf.getStringValue() != null ? cf.getStringValue() : "";
-                allergiesAsString += allergyName + (details.isEmpty() ? "" : " - " + details) + "<br/>";
+                String allergyName = cf.getAllergyTypeAndName();
+                String details = cf.getAllergyRemark();
+                allergiesAsString += escapeHtmlText(allergyName + (details == null || details.isEmpty() ? "" : " - " + details)) + "<br/>";
             }
         }
         if (allergiesAsString.equals(allergyStart)) {
@@ -753,7 +752,7 @@ public class InpatientClinicalDataController implements Serializable {
                 String duration = rx.getPrescription().getDuration() != null ? String.valueOf(rx.getPrescription().getDuration()) : "";
                 String durationUnit = rx.getPrescription().getDurationUnit() != null ? rx.getPrescription().getDurationUnit().getName() : "";
 
-                routineMedicinesAsString += medicineName + " " + dose + " " + doseUnit + " - " + frequency + " - " + duration + " " + durationUnit + "<br/>";
+                routineMedicinesAsString += escapeHtmlText(medicineName + " " + dose + " " + doseUnit + " - " + frequency + " - " + duration + " " + durationUnit) + "<br/>";
             }
         }
         if (routineMedicinesAsString.equals(routeineMedicineStart)) {
@@ -766,7 +765,7 @@ public class InpatientClinicalDataController implements Serializable {
             if (dx != null) {
                 String diagnosisName = dx.getItemValue() != null && dx.getItemValue().getName() != null ? dx.getItemValue().getName() : "";
                 String details = dx.getStringValue() != null ? dx.getStringValue() : "";
-                pastDxAsString += diagnosisName + (details.isEmpty() ? "" : " - " + details) + "<br/>";
+                pastDxAsString += escapeHtmlText(diagnosisName + (details.isEmpty() ? "" : " - " + details)) + "<br/>";
             }
         }
         if (pastDxAsString.equals(pastDxStart)) {
@@ -779,7 +778,7 @@ public class InpatientClinicalDataController implements Serializable {
                 String diagnosisName = dx.getItemValue() != null && dx.getItemValue().getName() != null ? dx.getItemValue().getName() : "";
                 String details = dx.getStringValue() != null ? dx.getStringValue() : "";
 
-                currentDxAsString += diagnosisName + (details.isEmpty() ? "" : " - " + details) + "<br/>";
+                currentDxAsString += escapeHtmlText(diagnosisName + (details.isEmpty() ? "" : " - " + details)) + "<br/>";
             }
         }
 
@@ -790,6 +789,9 @@ public class InpatientClinicalDataController implements Serializable {
         String policyNo = "";
         String referenceNo = "";
         String creditLimit = "";
+        String creditCompanyContact = "";
+        String companyAmount = "";
+        Institution creditCompanyInstitution = null;
         EncounterCreditCompany ecc = getSelectedEncounterCreditCompany();
         if (ecc == null) {
             String jpqlCC = "select ecc from EncounterCreditCompany ecc "
@@ -809,13 +811,36 @@ public class InpatientClinicalDataController implements Serializable {
             }
             policyNo = ecc.getPolicyNo() != null ? ecc.getPolicyNo() : "";
             referenceNo = ecc.getReferanceNo() != null ? ecc.getReferanceNo() : "";
-            creditLimit = ecc.getCreditLimit() > 0 ? String.format("%.2f", ecc.getCreditLimit()) : "";
+            creditLimit = ecc.getCreditLimit() > 0 ? String.format("%,.2f", ecc.getCreditLimit()) : "";
+            creditCompanyInstitution = ecc.getInstitution();
+            double commitment = fetchCreditCompanyCommitment(e, creditCompanyInstitution);
+            if (commitment <= 0) {
+                commitment = ecc.getCreditLimit();
+            }
+            companyAmount = commitment > 0 ? String.format("%,.2f", commitment) : "";
         } else if (e.getCreditCompany() != null) {
+            creditCompanyInstitution = e.getCreditCompany();
             creditCompanyName = e.getCreditCompany().getName() != null ? e.getCreditCompany().getName() : "";
             creditCompanyAddress = e.getCreditCompany().getAddress() != null ? e.getCreditCompany().getAddress() : "";
+            double commitment = fetchCreditCompanyCommitment(e, creditCompanyInstitution);
+            if (commitment <= 0) {
+                commitment = e.getCreditLimit();
+            }
+            companyAmount = commitment > 0 ? String.format("%,.2f", commitment) : "";
+        }
+        if (creditCompanyInstitution != null) {
+            if (creditCompanyInstitution.getContactPerson() != null
+                    && creditCompanyInstitution.getContactPerson().getName() != null) {
+                creditCompanyContact = creditCompanyInstitution.getContactPerson().getName();
+            }
+            if (creditCompanyContact.trim().isEmpty() && creditCompanyInstitution.getContactPersonName() != null) {
+                creditCompanyContact = creditCompanyInstitution.getContactPersonName();
+            }
         }
 
-        String finalBill = String.format("%.2f", e.getNetTotal());
+        String finalBill = String.format("%,.2f", e.getNetTotal());
+        String finalBillNo = e.getFinalBill() != null && e.getFinalBill().getDeptId() != null
+                ? e.getFinalBill().getDeptId() : "";
 
         String institutionName = e.getInstitution() != null && e.getInstitution().getName() != null
                 ? e.getInstitution().getName() : "";
@@ -828,53 +853,79 @@ public class InpatientClinicalDataController implements Serializable {
         }
         String letterDate = CommonFunctions.formatDate(new Date(), sessionController.getApplicationPreference().getLongDateFormat());
 
-        output = input.replace("{name}", name)
-                .replace("{age}", age)
-                .replace("{comments}", comments)
-                .replace("{sex}", sex)
-                .replace("{address}", address)
-                .replace("{phone}", phone)
-                .replace("{bht}", bht)
-                .replace("{doa}", doa)
-                .replace("{dod}", dod)
+        output = input.replace("{name}", escapeHtmlText(name))
+                .replace("{age}", escapeHtmlText(age))
+                .replace("{comments}", escapeHtmlText(comments))
+                .replace("{sex}", escapeHtmlText(sex))
+                .replace("{address}", escapeHtmlText(address))
+                .replace("{phone}", escapeHtmlText(phone))
+                .replace("{bht}", escapeHtmlText(bht))
+                .replace("{doa}", escapeHtmlText(doa))
+                .replace("{dod}", escapeHtmlText(dod))
                 .replace("{medicines}", medicinesAsString)
                 .replace("{rx}", inpatientRx)
                 .replace("{drx}", drxString)
-                .replace("{rr}", rr)
+                .replace("{rr}", escapeHtmlText(rr))
                 .replace("{ix}", ixAsString)
                 .replace("{procedures}", prAsString)
                 .replace("{past-dx}", pastDxAsString)
                 .replace("{routine-medicines}", routineMedicinesAsString)
                 .replace("{allergies}", allergiesAsString)
-                .replace("{visit-date}", visitDate)
-                .replace("{height}", height)
-                .replace("{weight}", weight)
-                .replace("{bmi}", bmi)
+                .replace("{visit-date}", escapeHtmlText(visitDate))
+                .replace("{height}", escapeHtmlText(height))
+                .replace("{weight}", escapeHtmlText(weight))
+                .replace("{bmi}", escapeHtmlText(bmi))
                 .replace("{dx}", currentDxAsString)
-                .replace("{bp}", bp)
-                .replace("{pr}", pulseRate)
-                .replace("{pfr}", pfr)
-                .replace("{sat}", saturation)
-                .replace("{temp-series}", tempSeries)
-                .replace("{bp-series}", bpSeries)
-                .replace("{pr-series}", prSeries)
-                .replace("{rr-series}", rrSeries)
-                .replace("{sat-series}", satSeries)
-                .replace("{credit_company}", creditCompanyName)
-                .replace("{credit_company_address}", creditCompanyAddress)
-                .replace("{policy_no}", policyNo)
-                .replace("{reference_no}", referenceNo)
-                .replace("{credit_limit}", creditLimit)
-                .replace("{institution}", institutionName)
-                .replace("{department}", departmentName)
-                .replace("{doctor}", doctorName)
-                .replace("{letter_date}", letterDate)
-                .replace("{final_bill}", finalBill)
-                .replace("{patient_name}", name)
-                .replace("{patient_age}", age)
-                .replace("{patient_sex}", sex);
-        return output;
+                .replace("{bp}", escapeHtmlText(bp))
+                .replace("{pr}", escapeHtmlText(pulseRate))
+                .replace("{pfr}", escapeHtmlText(pfr))
+                .replace("{sat}", escapeHtmlText(saturation))
+                .replace("{temp-series}", escapeHtmlText(tempSeries))
+                .replace("{bp-series}", escapeHtmlText(bpSeries))
+                .replace("{pr-series}", escapeHtmlText(prSeries))
+                .replace("{rr-series}", escapeHtmlText(rrSeries))
+                .replace("{sat-series}", escapeHtmlText(satSeries))
+                .replace("{credit_company}", escapeHtmlText(creditCompanyName))
+                .replace("{credit_company_address}", escapeHtmlText(creditCompanyAddress))
+                .replace("{policy_no}", escapeHtmlText(policyNo))
+                .replace("{reference_no}", escapeHtmlText(referenceNo))
+                .replace("{credit_limit}", escapeHtmlText(creditLimit))
+                .replace("{credit_company_contact}", escapeHtmlText(creditCompanyContact))
+                .replace("{company_amount}", escapeHtmlText(companyAmount))
+                .replace("{final_bill_no}", escapeHtmlText(finalBillNo))
+                .replace("{institution}", escapeHtmlText(institutionName))
+                .replace("{department}", escapeHtmlText(departmentName))
+                .replace("{doctor}", escapeHtmlText(doctorName))
+                .replace("{letter_date}", escapeHtmlText(letterDate))
+                .replace("{final_bill}", escapeHtmlText(finalBill))
+                .replace("{patient_name}", escapeHtmlText(name))
+                .replace("{patient_age}", escapeHtmlText(age))
+                .replace("{patient_sex}", escapeHtmlText(sex));
+        return CardHtmlSanitizer.sanitize(output);
 
+    }
+
+    /**
+     * The amount the credit company committed to pay, as allocated when the
+     * final bill was processed (one commitment bill per company). Returns 0
+     * when the admission has not been finalised yet.
+     */
+    private double fetchCreditCompanyCommitment(PatientEncounter e, Institution company) {
+        if (e == null || company == null || e.getFinalBill() == null) {
+            return 0;
+        }
+        // Scoped to the current final bill: a re-versioned final bill leaves the
+        // earlier version's commitment bill un-cancelled, so summing by encounter would double count.
+        String jpql = "select sum(b.netTotal) from Bill b "
+                + " where b.retired = false and b.cancelled = false "
+                + " and b.billTypeAtomic = :bta "
+                + " and b.referenceBill = :fb "
+                + " and b.creditCompany = :cc";
+        Map<String, Object> m = new HashMap<>();
+        m.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        m.put("fb", e.getFinalBill());
+        m.put("cc", company);
+        return billFacade.findDoubleByJpql(jpql, m);
     }
 
     public StreamedContent getImage() throws IOException {
@@ -1162,6 +1213,73 @@ public class InpatientClinicalDataController implements Serializable {
         getEncounterDocuments().add(ref);
     }
 
+    private static String escapeHtmlText(String s) {
+        return s == null ? "" : org.apache.commons.text.StringEscapeUtils.escapeHtml4(s).replace("'", "&#39;");
+    }
+
+    /**
+     * Card and letter HTML (AI output, or what the editor posts) is shown with
+     * escape="false"; see {@link CardHtmlSanitizer}. Null becomes "".
+     */
+    private static String sanitizeCardHtml(String html) {
+        return html == null ? "" : CardHtmlSanitizer.sanitize(html);
+    }
+
+    /**
+     * True when an AI key is configured. AI generation is an optional extra;
+     * diagnosis cards must never depend on it.
+     */
+    public boolean isAiConfigured() {
+        String apiKey = configOptionApplicationController.getShortTextValueByKey("AI Chat - Claude API Key", "");
+        return apiKey != null && !apiKey.trim().isEmpty();
+    }
+
+    /**
+     * Creates a diagnosis card without AI: from the selected template (with
+     * placeholders filled), or a blank editable card when no template is chosen.
+     */
+    public void createDiagnosisCardManually() {
+        if (current == null) {
+            JsfUtil.addErrorMessage("No encounter selected");
+            return;
+        }
+        // No credit-company check here: the Diagnosis Cards page has no picker, and the
+        // card is edited before printing. Template placeholders fall back to the first
+        // linked credit company, as the AI card does.
+        String html = "";
+        String cardTitle = "Diagnosis Card";
+        if (selectedDocumentTemplate != null) {
+            html = generateDocumentFromTemplate(selectedDocumentTemplate, current);
+            if (selectedDocumentTemplate.getName() != null && !selectedDocumentTemplate.getName().trim().isEmpty()) {
+                cardTitle = selectedDocumentTemplate.getName();
+            }
+        }
+        if (html == null || html.trim().isEmpty()) {
+            html = "<p><br/></p>";
+        }
+        ClinicalFindingValue ref = new ClinicalFindingValue();
+        ref.setClinicalFindingValueType(ClinicalFindingValueType.VisitDocument);
+        if (selectedDocumentTemplate != null) {
+            ref.setItemValue(selectedDocumentTemplate.getItem());
+            ref.setDocumentTemplate(selectedDocumentTemplate);
+        }
+        ref.setLobValue(html);
+        ref.setStringValue(cardTitle);
+        ref.setEncounter(current);
+        double maxOrderNo = 0;
+        for (ClinicalFindingValue d : getEncounterDocuments()) {
+            if (d.getOrderNo() > maxOrderNo) {
+                maxOrderNo = d.getOrderNo();
+            }
+        }
+        ref.setOrderNo(maxOrderNo + 1);
+        clinicalFindingValueFacade.create(ref);
+        encounterReferral = ref;
+        getEncounterDocuments().add(ref);
+        editingDiagnosisCard = true;
+        JsfUtil.addSuccessMessage("Diagnosis card created. Edit it, then Save, then View, then Print.");
+    }
+
     public void generateDiagnosisCardWithAi() {
         if (current == null) {
             JsfUtil.addErrorMessage("No encounter selected");
@@ -1216,7 +1334,7 @@ public class InpatientClinicalDataController implements Serializable {
             if (html.endsWith("```")) {
                 html = html.substring(0, html.length() - 3);
             }
-            html = html.trim();
+            html = sanitizeCardHtml(html.trim());
 
             ClinicalFindingValue ref = new ClinicalFindingValue();
             ref.setClinicalFindingValueType(ClinicalFindingValueType.VisitDocument);
@@ -1286,7 +1404,7 @@ public class InpatientClinicalDataController implements Serializable {
             if (html.startsWith("```html")) html = html.substring(7);
             else if (html.startsWith("```")) html = html.substring(3);
             if (html.endsWith("```")) html = html.substring(0, html.length() - 3);
-            html = html.trim();
+            html = sanitizeCardHtml(html.trim());
 
             ClinicalFindingValue ref = new ClinicalFindingValue();
             ref.setClinicalFindingValueType(ClinicalFindingValueType.VisitDocument);
@@ -1444,8 +1562,8 @@ public class InpatientClinicalDataController implements Serializable {
         boolean hasAllergies = false;
         for (ClinicalFindingValue cf : getPatientAllergies()) {
             if (cf != null) {
-                String allergyName = cf.getItemValue() != null && cf.getItemValue().getName() != null ? cf.getItemValue().getName() : "";
-                String details = cf.getStringValue() != null ? cf.getStringValue() : "";
+                String allergyName = cf.getAllergyTypeAndName();
+                String details = cf.getAllergyRemark();
                 sb.append("  - ").append(allergyName);
                 if (!details.isEmpty()) sb.append(" (").append(details).append(")");
                 sb.append("\n");
@@ -1724,6 +1842,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Please select a procedure");
             return;
         }
+        saveNewClinicalAssessmentBeforeAddingFindings();
         if (encounterProcedure.getId() == null) {
             clinicalFindingValueFacade.create(encounterProcedure);
         } else {
@@ -1747,6 +1866,8 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        // The editor posts the HTML through a hidden field; clean it before it is stored and shown unescaped
+        encounterReferral.setLobValue(sanitizeCardHtml(encounterReferral.getLobValue()));
         if (encounterReferral.getId() == null) {
             clinicalFindingValueFacade.create(encounterReferral);
             JsfUtil.addSuccessMessage("Saved");
@@ -1762,6 +1883,9 @@ public class InpatientClinicalDataController implements Serializable {
             return;
         }
         encounterReferral.setRetired(true);
+        if (encounterReferral.getLobValue() != null) {
+            encounterReferral.setLobValue(sanitizeCardHtml(encounterReferral.getLobValue()));
+        }
         encounterDocuments.remove(encounterReferral);
         if (encounterReferral.getId() == null) {
             clinicalFindingValueFacade.create(encounterReferral);
@@ -1811,6 +1935,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Please select a visit");
             return;
         }
+        saveNewClinicalAssessmentBeforeAddingFindings();
         ClinicalFindingValue dx = new ClinicalFindingValue();
         dx.setItemValue(diagnosis);
 //        dx.setClinicalEntity(diagnosis);
@@ -2062,8 +2187,7 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     public List<ClinicalFindingValue> fillPatientAllergies(Patient patient) {
-        List<ClinicalFindingValueType> clinicalFindingValueTypes = new ArrayList<>();
-        clinicalFindingValueTypes.add(ClinicalFindingValueType.PatientAllergy);
+        List<ClinicalFindingValueType> clinicalFindingValueTypes = new ArrayList<>(ClinicalFindingValueType.patientAllergyTypes());
         return fillCurrentPatientClinicalFindingValues(patient, clinicalFindingValueTypes);
     }
 
@@ -2282,6 +2406,25 @@ public class InpatientClinicalDataController implements Serializable {
         return "/inward/inward_clinical_assessment?faces-redirect=true";
     }
 
+    /**
+     * A diagnosis or procedure is saved against the assessment, so a new
+     * assessment is saved first when one is added before the user clicks
+     * Save. Only clinical assessments are saved this way.
+     */
+    private void saveNewClinicalAssessmentBeforeAddingFindings() {
+        if (current == null || current.getId() != null) {
+            return;
+        }
+        if (current.getPatientEncounterType() != PatientEncounterType.ClinicalAssessment
+                && current.getPatientEncounterType() != PatientEncounterType.ClinicalDischarge) {
+            return;
+        }
+        current.setDepartment(sessionController.getDepartment());
+        current.setCreatedAt(new Date());
+        current.setCreater(sessionController.getLoggedUser());
+        getFacade().create(current);
+    }
+
     public String saveClinicalAssessment() {
         current.setDepartment(sessionController.getDepartment());
         if (current.getId() != null) {
@@ -2294,6 +2437,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addSuccessMessage("Assessment Saved Successfully.");
         }
         fillClinicalAssessments();
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
         return "/inward/inward_clinical_assessment_list?faces-redirect=true";
     }
 
@@ -2396,12 +2540,22 @@ public class InpatientClinicalDataController implements Serializable {
      * ward-medicine page) set the patient without reloading allergies.
      */
     private String getAllergyWarning(Item prescribedItem) {
+        return getAllergyWarning(prescribedItem, patient);
+    }
+
+    /**
+     * Allergy check against the given patient, the one the medicine is saved for.
+     * The session {@link #patient} can belong to another page (e.g. ward medicines
+     * opened for another patient), so callers pass the patient explicitly.
+     */
+    private String getAllergyWarning(Item prescribedItem, Patient forPatient) {
         if (prescribedItem == null) {
             return null;
         }
-        List<ClinicalFindingValue> allergies = patientAllergies;
-        if ((allergies == null || allergies.isEmpty()) && patient != null) {
-            allergies = fillPatientAllergies(patient);
+        List<ClinicalFindingValue> allergies = forPatient == null ? patientAllergies : fillPatientAllergies(forPatient);
+        // Refresh the session list only when it belongs to the same patient
+        if (forPatient != null && patient != null && forPatient.getId() != null
+                && forPatient.getId().equals(patient.getId())) {
             patientAllergies = allergies;
         }
         if (allergies == null || allergies.isEmpty()) {
@@ -2460,7 +2614,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Select Medicine");
             return;
         }
-        String allergyWarning = getAllergyWarning(getAdmissionWardMedicine().getPrescription().getItem());
+        String allergyWarning = getAllergyWarning(getAdmissionWardMedicine().getPrescription().getItem(), parentAdmission.getPatient());
         if (allergyWarning != null) {
             JsfUtil.addWarningMessage("ALLERGY ALERT: " + allergyWarning);
         }
@@ -3094,6 +3248,9 @@ public class InpatientClinicalDataController implements Serializable {
             }
             switch (tcfv.getClinicalFindingValueType()) {
                 case PatientAllergy:
+                case PatientFoodAllergy:
+                case PatientPlasterAllergy:
+                case PatientOtherAllergy:
                     patientAllergies.add(tcfv);
                     break;
                 case PatientDiagnosis:
@@ -3194,12 +3351,13 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     public void addPatientAllergy() {
-        if (getPatientAllergy().getItemValue() == null) {
-            JsfUtil.addErrorMessage("Select Allergy");
+        String allergyError = getPatientAllergy().validateAllergyInputs();
+        if (allergyError != null) {
+            JsfUtil.addErrorMessage(allergyError);
             return;
         }
+        getPatientAllergy().applyAllergyInputs();
         getPatientAllergy().setPatient(patient);
-        getPatientAllergy().setClinicalFindingValueType(ClinicalFindingValueType.PatientAllergy);
         clinicalFindingValueFacade.create(getPatientAllergy());
         getPatientAllergies().add(getPatientAllergy());
         setPatientAllergy(null);
@@ -3252,7 +3410,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Select Medicine");
             return;
         }
-        String allergyWarning = getAllergyWarning(getEncounterMedicine().getPrescription().getItem());
+        String allergyWarning = getAllergyWarning(getEncounterMedicine().getPrescription().getItem(), current.getPatient());
         if (allergyWarning != null) {
             JsfUtil.addWarningMessage("ALLERGY ALERT: " + allergyWarning);
         }
@@ -3428,6 +3586,12 @@ public class InpatientClinicalDataController implements Serializable {
             return;
         }
         current.getClinicalFindingValues().remove(removingCfv);
+        // Removing it from the list alone leaves the row in the database, so retire it
+        // (same as PatientEncounterController.removeCfv).
+        if (removingCfv.getId() != null) {
+            removingCfv.setRetired(true);
+            clinicalFindingValueFacade.edit(removingCfv);
+        }
         saveSelected();
         getEncounterFindingValues().remove(removingCfv);
         JsfUtil.addSuccessMessage("Removed");
@@ -5041,31 +5205,44 @@ public class InpatientClinicalDataController implements Serializable {
 
     private String resolveDefaultEmailRecipient() {
         EncounterCreditCompany selected = getSelectedEncounterCreditCompany();
-        if (selected != null && selected.getInstitution() != null
-                && selected.getInstitution().getEmail() != null
-                && !selected.getInstitution().getEmail().trim().isEmpty()) {
-            return selected.getInstitution().getEmail().trim();
+        if (selected != null && selected.getInstitution() != null) {
+            String e = validEmailOrNull(selected.getInstitution().getEmail());
+            if (e != null) {
+                return e;
+            }
         }
         if (encounterCreditCompanies != null) {
             for (EncounterCreditCompany ecc : encounterCreditCompanies) {
-                if (ecc.getInstitution() != null
-                        && ecc.getInstitution().getEmail() != null
-                        && !ecc.getInstitution().getEmail().trim().isEmpty()) {
-                    return ecc.getInstitution().getEmail().trim();
+                if (ecc.getInstitution() != null) {
+                    String e = validEmailOrNull(ecc.getInstitution().getEmail());
+                    if (e != null) {
+                        return e;
+                    }
                 }
             }
         }
-        if (current != null && current.getPatient() != null && current.getPatient().getPerson() != null
-                && current.getPatient().getPerson().getEmail() != null
-                && !current.getPatient().getPerson().getEmail().trim().isEmpty()) {
-            return current.getPatient().getPerson().getEmail().trim();
+        if (current != null && current.getPatient() != null && current.getPatient().getPerson() != null) {
+            String e = validEmailOrNull(current.getPatient().getPerson().getEmail());
+            if (e != null) {
+                return e;
+            }
         }
-        if (current != null && current.getGuardian() != null
-                && current.getGuardian().getEmail() != null
-                && !current.getGuardian().getEmail().trim().isEmpty()) {
-            return current.getGuardian().getEmail().trim();
+        if (current != null && current.getGuardian() != null) {
+            String e = validEmailOrNull(current.getGuardian().getEmail());
+            if (e != null) {
+                return e;
+            }
         }
         return "";
+    }
+
+    /** Returns the trimmed value only if it is a valid email address; master-data fields may hold free text. */
+    private String validEmailOrNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.trim();
+        return !v.isEmpty() && CommonFunctions.isValidEmail(v) ? v : null;
     }
 
     /**
@@ -5172,6 +5349,108 @@ public class InpatientClinicalDataController implements Serializable {
                     .build();
         } catch (Exception e) {
             JsfUtil.addErrorMessage("Error generating PDF: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * The selected diagnosis card as an editable Word file, converted from
+     * the same rendered HTML the screen and the PDF use (#25614).
+     */
+    public StreamedContent downloadAsWord() {
+        return downloadEditable("docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    }
+
+    /**
+     * The selected diagnosis card as an RTF file (#25614).
+     */
+    public StreamedContent downloadAsRtf() {
+        return downloadEditable("rtf", "application/rtf");
+    }
+
+    private StreamedContent downloadEditable(String extension, String contentType) {
+        if (encounterReferral == null || encounterReferral.getLobValue() == null) {
+            JsfUtil.addErrorMessage("No document selected or document content is empty");
+            return null;
+        }
+        try {
+            String html = encounterReferral.getLobValue();
+            HtmlDocumentConverter.ImageResolver resolver = this::loadAppImage;
+            byte[] bytes = "rtf".equals(extension)
+                    ? HtmlDocumentConverter.toRtf(html, resolver)
+                    : HtmlDocumentConverter.toDocx(html, resolver);
+            String fileName = "DiagnosisCard";
+            if (encounterReferral.getStringValue() != null && !encounterReferral.getStringValue().isEmpty()) {
+                fileName = encounterReferral.getStringValue().replaceAll("[^a-zA-Z0-9.-]", "_");
+            }
+            fileName += "_" + new SimpleDateFormat("yyyy-MM-dd_HH-mm").format(new Date()) + "." + extension;
+            return DefaultStreamedContent.builder()
+                    .name(fileName)
+                    .contentType(contentType)
+                    .stream(() -> new ByteArrayInputStream(bytes))
+                    .build();
+        } catch (Exception e) {
+            JsfUtil.addErrorMessage("Error generating the " + extension.toUpperCase() + " file: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Bytes of an image the card references by a path inside this
+     * application (e.g. /rh/resources/image/logo.png); null for anything
+     * else, so the file is never built from an outside URL.
+     */
+    private byte[] loadAppImage(String src) {
+        if (src == null || src.contains("://") || src.startsWith("//")) {
+            return null;
+        }
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        javax.faces.context.ExternalContext ec = fc.getExternalContext();
+        String[] parts = src.split("[?#]");
+        if (parts.length == 0 || parts[0].isEmpty() || parts[0].contains("%")) {
+            return null;
+        }
+        String path;
+        try {
+            // Hardening, tracked under #25614.
+            path = new java.net.URI(null, null, parts[0], null).normalize().getPath();
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
+        if (path == null) {
+            return null;
+        }
+        path = path.replaceAll("/{2,}", "/");
+        String contextPath = ec.getRequestContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath + "/")) {
+            path = path.substring(contextPath.length());
+        }
+        // Hardening, tracked under #25614: only image files outside WEB-INF/META-INF.
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if (!path.startsWith("/") || path.contains("..") || path.contains("\\")
+                || lower.startsWith("/web-inf") || lower.startsWith("/meta-inf")
+                || !lower.matches(".*\\.(png|jpe?g|gif|bmp)$")) {
+            return null;
+        }
+        try (java.io.InputStream in = ec.getResourceAsStream(path)) {
+            if (in == null) {
+                return null;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int r;
+            while ((r = in.read(buf)) != -1) {
+                out.write(buf, 0, r);
+                if (out.size() > 5_000_000) {
+                    return null;
+                }
+            }
+            return out.toByteArray();
+        } catch (java.io.IOException e) {
             return null;
         }
     }

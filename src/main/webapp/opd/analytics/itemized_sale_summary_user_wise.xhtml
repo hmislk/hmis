@@ -1,0 +1,223 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+        <ui:composition template="/opd/analytics/index.xhtml">
+            <ui:define name="subcontent">
+                <!-- Itemized Sales Summary grouped by bill creater (issue #26815) -->
+                <h:form>
+                    <p:panel header="Itemized Sales Summary (User-wise)">
+                        <div class="row">
+                            <div class="col-md-12">
+                                <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf073;" styleClass="fa ml-5" /> <!-- FontAwesome calendar icon -->
+                                        <h:outputLabel value="From" for="fromDate" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:calendar 
+                                        styleClass="w-100" 
+                                        inputStyleClass="w-100 form-control" 
+                                        id="fromDate" 
+                                        value="#{searchController.fromDate}" 
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" 
+                                        />
+
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf073;" styleClass="fa mr-2" /> <!-- FontAwesome calendar icon -->
+                                        <h:outputLabel value="To" for="toDate" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:calendar 
+                                        styleClass="w-100" 
+                                        inputStyleClass="w-100 form-control" 
+                                        id="toDate" 
+                                        value="#{searchController.toDate}" 
+                                        navigator="false" 
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" 
+                                        />
+
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf19c;" styleClass="fa mr-2" /> <!-- FontAwesome building icon -->
+                                        <h:outputLabel value="Institution" for="cmbIns" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:selectOneMenu
+                                        id="cmbIns"
+                                        styleClass="w-100 form-control" 
+                                        value="#{searchController.institution}" 
+                                        filter="true">
+                                        <f:selectItem itemLabel="All Institutions" />
+                                        <f:selectItems value="#{institutionController.companies}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}" />
+                                        <p:ajax process="cmbIns" update="cmbDept" />
+                                    </p:selectOneMenu>
+
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf0e8;" styleClass="fa mr-2" /> <!-- FontAwesome sitemap icon -->
+                                        <h:outputLabel value="Department" for="cmbDept" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:selectOneMenu
+                                        id="cmbDept"
+                                        styleClass="w-100 form-control"  
+                                        value="#{searchController.department}" 
+                                        filter="true">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems value="#{departmentController.getInsDepartments(searchController.institution)}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf3c5;" styleClass="fa mr-2" /> <!-- FontAwesome map marker icon -->
+                                        <h:outputLabel value="Site" for="siteMenu" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:selectOneMenu
+                                        id="siteMenu"
+                                        styleClass="w-100 form-control"  
+                                        value="#{searchController.site}" 
+                                        filter="true">
+                                        <f:selectItem itemLabel="All Sites" />
+                                        <f:selectItems value="#{institutionController.sites}" var="site" itemLabel="#{site.name}" itemValue="#{site}" />
+                                    </p:selectOneMenu>
+
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText title="Category" value="&#xf02d;" styleClass="fa mr-2" /> <!-- FontAwesome book icon -->
+                                        <h:outputLabel value="Category"  class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:autoComplete value="#{searchController.category}"
+                                                    completeMethod="#{categoryController.completeCategory}" 
+                                                    var="category"
+                                                    class="w-100"
+                                                    inputStyleClass="w-100"
+                                                    itemLabel="#{category.name}"
+                                                    itemValue="#{category}">
+                                    </p:autoComplete>
+
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText title="Item" value="&#xf0f6;" styleClass="fa mr-2" /> <!-- FontAwesome box icon -->
+                                        <h:outputLabel value="Item"  class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:autoComplete value="#{searchController.item}"
+                                                    class="w-100"
+                                                    inputStyleClass="w-100"
+                                                    completeMethod="#{itemController.completeAllServicesAndInvestigations}" 
+                                                    var="item"
+                                                    itemLabel="#{item.name}"
+                                                    itemValue="#{item}">
+                                    </p:autoComplete>
+                                    <p:spacer width="50"/>
+                                    <h:panelGroup layout="block" styleClass="form-group">
+                                        <h:outputText value="&#xf007;" styleClass="fa mr-2" />
+                                        <h:outputLabel value="User" for="acUser" class="mx-3"/>
+                                    </h:panelGroup>
+                                    <p:autoComplete id="acUser"
+                                                    placeholder="All Users"
+                                                    value="#{searchController.itemizedSalesUser}"
+                                                    completeMethod="#{webUserController.completeUser}"
+                                                    var="w"
+                                                    class="w-100"
+                                                    inputStyleClass="w-100"
+                                                    itemLabel="#{w.webUserPerson.name} (#{w.name})"
+                                                    itemValue="#{w}"
+                                                    forceSelection="true">
+                                    </p:autoComplete>
+                                </h:panelGrid>
+
+                                <p:defaultCommand target="btnList" />
+                                <p:commandButton id="btnList" class="m-1 ui-button-success" title="Create the user-wise Itemized Sales Summary"
+                                                 icon="fas fa-list"
+                                                 ajax="false" value="View List"
+                                                 action="#{searchController.createItemizedSalesSummaryUserWise()}" />
+                                <p:commandButton id="btnExcel" class="m-1 ui-button-info" title="Export the table to Excel"
+                                                 icon="fas fa-file-excel"
+                                                 ajax="false" value="Export to Excel">
+                                    <p:dataExporter type="xlsx" target="tbl" fileName="itemized_sale_summary_user_wise" />
+                                </p:commandButton>
+                            </div>
+                        </div>
+
+                        <h:outputText styleClass="d-block text-muted small my-1"
+                                      value="Cancellations and refunds are shown under the user who processed them, not the original seller." />
+
+                        <p:dataTable id="tbl"
+                                     styleClass="p-datatable-sm"
+                                     stickyHeader="true"
+                                     value="#{searchController.opdSaleSummaryUserWiseDtos}"
+                                     var="row"
+                                     rowKey="#{row.rowType}_#{row.userId}_#{row.itemId}"
+                                     rowStyleClass="#{row.totalRow ? 'table-secondary' : ''}"
+                                     emptyMessage="No data. Choose the filters and click View List.">
+                                    <f:facet name="header">
+                                        <h:outputText value="Itemized Sales Summary (User-wise)" />
+                                    </f:facet>
+                                    <p:column>
+                                        <f:facet name="header"><h:outputText value="User" /></f:facet>
+                                        <h:outputText value="#{row.userName}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"></h:outputText>
+                                    </p:column>
+                                    <p:column>
+                                        <f:facet name="header"><h:outputText value="Category" /></f:facet>
+                                        <h:outputText value="#{row.categoryName}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"></h:outputText>
+                                    </p:column>
+                                    <p:column>
+                                        <f:facet name="header"><h:outputText value="Item / Service" /></f:facet>
+                                        <h:outputText value="#{row.itemName}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Count" /></f:facet>
+                                        <h:outputText value="#{row.itemCount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Hospital Fee" /></f:facet>
+                                        <h:outputText value="#{row.hospitalFee}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Professional Fee" /></f:facet>
+                                        <h:outputText value="#{row.professionalFee}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Gross" /></f:facet>
+                                        <h:outputText value="#{row.grossAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Discount" /></f:facet>
+                                        <h:outputText value="#{row.discountAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Net" /></f:facet>
+                                        <h:outputText value="#{row.netTotal}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Cash" /></f:facet>
+                                        <h:outputText value="#{row.cashAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Card" /></f:facet>
+                                        <h:outputText value="#{row.cardAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Credit" /></f:facet>
+                                        <h:outputText value="#{row.creditAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Other Payments" /></f:facet>
+                                        <h:outputText value="#{row.otherAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header"><h:outputText value="Total Amount" /></f:facet>
+                                        <h:outputText value="#{row.totalAmount}" styleClass="#{row.totalRow ? 'fw-bold' : ''}"><f:convertNumber pattern="#,##0.00" /></h:outputText>
+                                    </p:column>
+                </p:dataTable>
+                    </p:panel>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

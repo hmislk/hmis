@@ -67,6 +67,9 @@ import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.MembershipService;
+import com.divudi.service.PatientMobileChangeGuard;
+import com.divudi.service.patient.PatientSaveService;
+import com.divudi.service.patient.RetiredPatientException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -129,13 +132,19 @@ public class PatientController implements Serializable, ControllerWithPatient {
      *
      */
     @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
+    @EJB
     PatientFacade ejbFacade;
+    @EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
     @EJB
     FamilyFacade familyFacade;
     @EJB
     FamilyMemberFacade familyMemberFacade;
     @EJB
     private PersonFacade personFacade;
+    @EJB
+    PatientSaveService patientSaveService;
     @EJB
     BillNumberGenerator billNumberBean;
     @EJB
@@ -163,6 +172,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     SessionController sessionController;
     @Inject
     PracticeBookingController practiceBookingController;
+    @Inject
+    RelationController relationController;
     @Inject
     PatientEncounterController patientEncounterController;
     @Inject
@@ -349,6 +360,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
      * patient, so the UI can warn the user before proceeding.
      */
     private List<Patient> possibleDuplicatePatients = new ArrayList<>();
+    /**
+     * True when at least one possible duplicate exists. For users restricted
+     * to their own registrations the list is left empty so no patient data
+     * reaches the page; only this flag is used (#25851).
+     */
+    private boolean possibleDuplicateExists;
 
     /**
      *
@@ -492,8 +509,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         String newPhn = applicationController.createNewPersonalHealthNumber(sessionController.getInstitution());
         if (newPhn != null) {
             current.setPhn(newPhn);
-        } else {
-            JsfUtil.addErrorMessage("PHN generation failed. Please check PHN configuration (POI Number must be 4 characters).");
+        } else if (applicationController.phnPoiProblem(sessionController.getInstitution()) == null) {
+            // A POI problem was already reported by the generator (#24347); this covers the rest.
+            JsfUtil.addErrorMessage("PHN generation failed. Please check the PHN configuration.");
         }
     }
 
@@ -564,7 +582,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             getCurrent().setFileName("patient_image_" + getCurrent().getId() + "." + extension);
 
             getCurrent().setFileType(event.getFile().getContentType());
-            save(current);
+            if (!save(current)) {
+                return;
+            }
         } catch (Exception ex) {
             Logger.getLogger(PhotoCamBean.class.getName()).log(Level.SEVERE, null, ex);
             JsfUtil.addErrorMessage("Error");
@@ -747,7 +767,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         PatientEncounter opdVisit;
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(current);
         opdVisit.setInstitution(sessionController.getInstitution());
@@ -770,7 +792,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         captureComponentController.setDataEntryForms(captureComponentController.listDataEntryForms());
         PatientEncounter opdVisit;
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(current);
         opdVisit.setInstitution(sessionController.getInstitution());
@@ -886,6 +910,15 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return "/optician/sale?faces-redirect=true";
     }
 
+    /** True when the loyalty points balance of the selected patient is shown. */
+    public boolean isLoyaltyBalanceVisible() {
+        return loyaltyPointService.isBalanceShown(current);
+    }
+
+    public String getLoyaltyBalanceText() {
+        return loyaltyPointService.balanceText(current);
+    }
+
     public String navigateToOpdPatientProfile() {
         if (current == null || current.getId() == null) {
             JsfUtil.addErrorMessage("No patient selected");
@@ -910,6 +943,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     public String navigateToInpatientDashboard() {
         navigatedFromAdmissionProfile = false;
+        admissionController.refreshDashboardFinancials();
         return "/inward/admission_profile?faces-redirect=true";
     }
 
@@ -946,8 +980,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
         quickSearchPhoneNumber = null;
         admissionController.setPatientAllergies(null);
         admissionController.setCurrentReservation(null);
-        
+        admissionController.setAppointmentBill(null);
+        // AdmissionController is session-scoped: clear a "Patient Already Admitted"
+        // warning left over from an earlier abandoned attempt so it does not
+        // reappear over this fresh, blank form. (Issue #24000)
+        admissionController.cancelActiveAdmissionWarning();
+
         admissionController.setPatientForiegner(false);
+        admissionController.loadPendingAppointments();
         return "/inward/inward_admission?faces-redirect=true";
 
     }
@@ -960,6 +1000,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
         ad.setPatient(nonBhtAd.getPatient());
         admissionController.setCurrentNonBht(nonBhtAd);
         admissionController.setCurrent(ad);
+        admissionController.setAppointmentBill(null);
+        admissionController.setCurrentReservation(null);
         admissionController.setPrintPreview(false);
         return "/inward/convert_inward_admission?faces-redirect=true";
 
@@ -982,6 +1024,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No patient selected");
             return "";
         }
+        admissionController.setAppointmentBill(null);
+        admissionController.setCurrentReservation(null);
         inpatientPackageAdmissionController.setPatient(current);
         inpatientPackageAdmissionController.setInpatientPackage(null);
         return "/inward/package_admit?faces-redirect=true";
@@ -1321,7 +1365,16 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return error;
     }
 
-    public void settlePatientDepositReceive() {
+    public synchronized void settlePatientDepositReceive() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (refuseRetiredPatient(current)) {
+            return;
+        }
         if (getBill().getPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Please select a Payment Method");
             return;
@@ -1425,6 +1478,27 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
+    /**
+     * Adds the amount to the running balance and writes a fresh database copy of the patient, so a
+     * stale copy cannot make a merged (retired) patient active again (#26642). The copy the page
+     * holds gets the new balance too.
+     */
+    void addToRunningBalanceOnFreshCopy(Patient patient, double amount) {
+        Patient dbPatient = patient.getId() == null ? patient : getFacade().findWithoutCache(patient.getId());
+        if (dbPatient == null) {
+            dbPatient = patient;
+        }
+        if (dbPatient.getRunningBalance() == null) {
+            dbPatient.setRunningBalance(amount);
+        } else {
+            dbPatient.setRunningBalance(dbPatient.getRunningBalance() + amount);
+        }
+        getFacade().edit(dbPatient);
+        if (dbPatient != patient) {
+            patient.setRunningBalance(dbPatient.getRunningBalance());
+        }
+    }
+
     public void settleCancelBill(BillType billType, HistoryType historyType, BillNumberSuffix billNumberSuffix, Patient patient) {
 
         saveCancelBill(billType, billNumberSuffix, patient);
@@ -1434,12 +1508,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getCancelBill().setBillTypeAtomic(BillTypeAtomic.PATIENT_DEPOSIT_CANCELLED);
         billFacade.edit(getCancelBill());
         //TODO: Add Patient Balance History
-        if (patient.getRunningBalance() == null) {
-            patient.setRunningBalance(getCancelBill().getNetTotal());
-        } else {
-            patient.setRunningBalance(patient.getRunningBalance() + getCancelBill().getNetTotal());
-        }
-        getFacade().edit(patient);
+        addToRunningBalanceOnFreshCopy(patient, getCancelBill().getNetTotal());
 
         JsfUtil.addSuccessMessage("Bill Saved");
         printPreview = true;
@@ -1470,7 +1539,16 @@ public class PatientController implements Serializable, ControllerWithPatient {
         bill = new Bill();
     }
 
-    public void settlePatientDepositReturn() {
+    public synchronized void settlePatientDepositReturn() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
+        // Before any write: the patient may have been merged after it was selected (#26642).
+        if (refuseRetiredPatient(current) || refuseRetiredPatient(getPatient())) {
+            return;
+        }
         if (getPatient().getId() == null) {
             JsfUtil.addErrorMessage("Please Create Patient Account");
             return;
@@ -1755,6 +1833,45 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getPatientEncounterController().fillCurrentPatientLists(current);
     }
 
+    /**
+     * True when the logged user holds the privilege that limits patient search to patients
+     * registered by that user or by that user's institution (#25851).
+     */
+    public boolean isPatientSearchRestrictedToOwnRegistrations() {
+        return webUserController.hasPrivilege("RestrictPatientSearchToOwnRegistrations");
+    }
+
+    /**
+     * JPQL fragment (starts with " and ") that limits a patient search to patients registered by the
+     * logged user or by the logged user's institution. Returns an empty string, and adds no
+     * parameters, for users without the restricting privilege. The alias is the patient path, e.g. "p".
+     */
+    private String restrictPatientSearchClause(String patientAlias, Map m) {
+        if (!isPatientSearchRestrictedToOwnRegistrations()) {
+            return "";
+        }
+        WebUser user = getSessionController().getLoggedUser();
+        Institution ins = getSessionController().getInstitution();
+        m.put("rsUser", user);
+        if (ins == null) {
+            return " and " + patientAlias + ".creater=:rsUser ";
+        }
+        m.put("rsInstitution", ins);
+        return " and (" + patientAlias + ".creater=:rsUser or " + patientAlias + ".createdInstitution=:rsInstitution) ";
+    }
+
+    /**
+     * Same restriction for a query that selects Person rows: keeps only persons that have a patient
+     * registered by the logged user or the logged user's institution. Empty for unrestricted users.
+     */
+    private String restrictPersonSearchClause(String personAlias, Map m) {
+        if (!isPatientSearchRestrictedToOwnRegistrations()) {
+            return "";
+        }
+        return " and " + personAlias + ".id in (select rsPt.person.id from Patient rsPt where rsPt.retired=false"
+                + restrictPatientSearchClause("rsPt", m) + ") ";
+    }
+
     public String searchPatient() {
         if (searchBillId != null && !searchBillId.trim().equals("")) {
             searchByBill();
@@ -1956,6 +2073,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             m.put("insid", searchBillId);
             temId = 0l;
         }
+        j += restrictPatientSearchClause("b.patient", m);
         j += " order by b.patient.person.name";
         searchedPatients = getFacade().findByJpql(j, m);
     }
@@ -1983,6 +2101,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 searchedPatients = new ArrayList<>();
             }
         }
+        j += restrictPatientSearchClause("ps.patientInvestigation.billItem.bill.patient", m);
         j += " order by ps.patientInvestigation.billItem.bill.patient.person.name";
         searchedPatients = getFacade().findByJpql(j, m);
     }
@@ -2037,6 +2156,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             atLeastOneCriteriaIsGiven = true;
         }
 
+        j += restrictPatientSearchClause("p", m);
         j += " order by p.person.name";
 
         if (!atLeastOneCriteriaIsGiven) {
@@ -2066,6 +2186,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             m.put("name", "%" + searchName.toLowerCase() + "%");
             atLeastOneCriteriaIsGiven = true;
         }
+        j += restrictPatientSearchClause("p", m);
         j += " order by p.person.name";
 
         if (!atLeastOneCriteriaIsGiven) {
@@ -2095,6 +2216,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             m.put("nic", searchNic);
             atLeastOneCriteriaIsGiven = true;
         }
+        j += restrictPatientSearchClause("p", m);
         j += " order by p.person.name";
 
         if (!atLeastOneCriteriaIsGiven) {
@@ -2125,6 +2247,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             atLeastOneCriteriaIsGiven = true;
         }
 
+        j += restrictPatientSearchClause("p", m);
         j += " order by p.person.name";
 
         if (!atLeastOneCriteriaIsGiven) {
@@ -2139,6 +2262,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         String j;
         Map m = new HashMap();
         j = "select p from Patient p where p.retired=false and p.id=:id";
+        j += restrictPatientSearchClause("p", m);
         Long ptId = 0l;
         try {
             ptId = Long.parseLong(searchPatientId);
@@ -2155,6 +2279,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m = new HashMap();
         j = "select p from Patient p where p.retired=false and p.blacklisted = :status";
         m.put("status", blackListStatus);
+        j += restrictPatientSearchClause("p", m);
         searchedPatients = getFacade().findByJpql(j, m, TemporalType.DATE, 20);
     }
 
@@ -2163,6 +2288,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m = new HashMap();
         j = "select p from Patient p where p.retired=false and p.specificStatus = :status";
         m.put("status", specificPatientStatus);
+        j += restrictPatientSearchClause("p", m);
         searchedPatients = getFacade().findByJpql(j, m, TemporalType.DATE, 20);
     }
 
@@ -2176,6 +2302,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m = new HashMap();
         j = "select p from Patient p where p.retired=false and (p.patientPhoneNumber=:pp or p.patientMobileNumber=:pp)";
         m.put("pp", patientPhoneNumber);
+        j += restrictPatientSearchClause("p", m);
         searchedPatients = getFacade().findByJpql(j, m);
     }
 
@@ -2210,6 +2337,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             j = "select p from Patient p where p.retired=false and (p.patientPhoneNumber=:pp or p.patientMobileNumber=:pp)";
             Long searchedPhoneNumber = CommonFunctions.removeSpecialCharsInPhonenumber(quickSearchPhoneNumber);
             m.put("pp", searchedPhoneNumber);
+            j += restrictPatientSearchClause("p", m);
             quickSearchPatientList = getFacade().findByJpql(j, m);
         } else {
             if (!quickSearchPhoneNumber.trim().isEmpty()) {
@@ -2374,6 +2502,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             return null;
         }
         familyMembers = membershipService.fetchFamilyMembers(currentFamily);
+        relationController.refreshItems();
         return "/membership/family_membership_manage?faces-redirect=true";
     }
 
@@ -2384,6 +2513,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         currentFamily = family;
         familyMembers = membershipService.fetchFamilyMembers(currentFamily);
+        relationController.refreshItems();
         return "/membership/family_membership_manage?faces-redirect=true";
     }
 
@@ -2713,6 +2843,11 @@ public class PatientController implements Serializable, ControllerWithPatient {
             getFamilyFacade().create(currentFamily);
             JsfUtil.addSuccessMessage("Family Added");
         } else {
+            for (FamilyMember familyMember : currentFamily.getFamilyMembers()) {
+                if (familyMember.getRelationToChh() == null) {
+                    restoreSavedFamilyMemberRelation(familyMember);
+                }
+            }
             currentFamily.setEditedAt(new Date());
             currentFamily.setEditer(getSessionController().getLoggedUser());
             getFamilyFacade().edit(currentFamily);
@@ -2765,23 +2900,36 @@ public class PatientController implements Serializable, ControllerWithPatient {
         } else if (current.getPerson().getMobile() != null && !current.getPerson().getMobile().isEmpty()) {
             currentFamily.setPhoneNo(current.getPerson().getMobile());
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         JsfUtil.addSuccessMessage("Individual Membership Added to Family");
         return navigateToManageIndividualMembership();
     }
 
-    public void saveIndividualMembership() {
+    /** Returns true only when the family and the patient were saved; false when nothing was saved. */
+    public boolean saveIndividualMembership() {
         if (currentFamily == null) {
             JsfUtil.addErrorMessage("No Membership is Selected to Save or Update");
-            return;
+            return false;
         }
         if (current == null) {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
-            return;
+            return false;
         }
         if (current.getPerson().getName() == null || current.getPerson().getName().isEmpty()) {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
-            return;
+            return false;
+        }
+        // Before the family or the patient is written (#26640).
+        if (refuseRetiredPatient(current)) {
+            return false;
+        }
+
+        // Save the patient first: if the save is refused, the family is not written either.
+        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
+        if (!save(current)) {
+            return false;
         }
 
         if (currentFamily.getId() == null) {
@@ -2795,8 +2943,6 @@ public class PatientController implements Serializable, ControllerWithPatient {
             getFamilyFacade().edit(currentFamily);
             JsfUtil.addSuccessMessage("Family Updated");
         }
-        current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
-        save(current);
         if (currentFamily.getPhoneNo() == null) {
             currentFamily.setPhoneNo(current.getPerson().getPhone());
         }
@@ -2814,6 +2960,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         department = currentFamily.getCreatedDepartment();
         institution = currentFamily.getCreatedInstitution();
         membershipScheme = currentFamily.getMembershipScheme();
+        return true;
     }
 
     public String saveAndClearForNewFamilyMembership() {
@@ -2840,7 +2987,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
             return "";
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         currentFamily = new Family();
         current = new Patient();
         return navigateToAddNewIndividualMembership();
@@ -2859,7 +3008,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Patient to Save or Update");
             return "";
         }
-        saveIndividualMembership();
+        if (!saveIndividualMembership()) {
+            return "";
+        }
         currentFamily = new Family();
         current = null;
         getCurrent();
@@ -2907,8 +3058,18 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No relationship.");
             return;
         }
+        if (isAlreadyFamilyMember(currentFamily, current)) {
+            JsfUtil.addErrorMessage("This family member has already been added.");
+            return;
+        }
+        // Before the patient or the family member is written (#26640).
+        if (refuseRetiredPatient(current)) {
+            return;
+        }
         current.getPerson().setMembershipScheme(currentFamily.getMembershipScheme());
-        save(current);
+        if (!save(current)) {
+            return;
+        }
         saveFamily();
         FamilyMember tfm = new FamilyMember();
         tfm.setPatient(current);
@@ -2930,6 +3091,37 @@ public class PatientController implements Serializable, ControllerWithPatient {
         currentRelation = null;
     }
 
+    /**
+     * True when the patient (same record, same NIC, or same PHN, the member's
+     * number) is already an active member of the family (#16299).
+     */
+    private boolean isAlreadyFamilyMember(Family family, Patient patient) {
+        if (family == null || patient == null || family.getFamilyMembers() == null) {
+            return false;
+        }
+        String nic = patient.getPerson() == null || patient.getPerson().getNic() == null
+                ? "" : patient.getPerson().getNic().trim();
+        String phn = patient.getPhn() == null ? "" : patient.getPhn().trim();
+        for (FamilyMember fm : family.getFamilyMembers()) {
+            if (fm == null || fm.isRetired() || fm.getPatient() == null) {
+                continue;
+            }
+            Patient existing = fm.getPatient();
+            if (existing == patient || (patient.getId() != null && patient.getId().equals(existing.getId()))) {
+                return true;
+            }
+            if (!nic.isEmpty() && existing.getPerson() != null && existing.getPerson().getNic() != null
+                    && nic.equalsIgnoreCase(existing.getPerson().getNic().trim())) {
+                return true;
+            }
+            if (!phn.isEmpty() && existing.getPhn() != null
+                    && phn.equalsIgnoreCase(existing.getPhn().trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void removeFamilyMember() {
         if (currentFamily == null) {
             JsfUtil.addErrorMessage("No Family Selected.");
@@ -2945,6 +3137,32 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addSuccessMessage("Removed");
         } catch (Error e) {
             JsfUtil.addErrorMessage("Error in removing. " + e.getMessage());
+        }
+    }
+
+    public void updateFamilyMemberRelation(FamilyMember familyMember) {
+        if (familyMember == null || familyMember.getId() == null) {
+            JsfUtil.addErrorMessage("No Member is selected to update.");
+            return;
+        }
+        if (familyMember.getRelationToChh() == null) {
+            restoreSavedFamilyMemberRelation(familyMember);
+            JsfUtil.addErrorMessage("No relationship.");
+            return;
+        }
+        familyMember.setEditedAt(new Date());
+        familyMember.setEditer(sessionController.getLoggedUser());
+        getFamilyMemberFacade().edit(familyMember);
+        JsfUtil.addSuccessMessage("Relationship Updated");
+    }
+
+    private void restoreSavedFamilyMemberRelation(FamilyMember familyMember) {
+        if (familyMember.getId() == null) {
+            return;
+        }
+        FamilyMember savedFamilyMember = getFamilyMemberFacade().find(familyMember.getId());
+        if (savedFamilyMember != null) {
+            familyMember.setRelationToChh(savedFamilyMember.getRelationToChh());
         }
     }
 
@@ -2983,15 +3201,18 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 p.setRetired(true);
                 p.setRetirer(getSessionController().getLoggedUser());
                 p.setRetiredAt(new Date());
-                getPersonFacade().edit(p);
 
+                // Person.webUser cascades on merge, so the WebUser must be changed before the Person is saved
                 WebUser u = p.getWebUser();
                 if (u != null) {
                     u.setActivated(false);
+                    u.setActivatedAt(new Date());
+                    u.setActivator(getSessionController().getLoggedUser());
                     u.setRetired(true);
                     u.setRetiredAt(new Date());
                     u.setRetirer(getSessionController().getLoggedUser());
                 }
+                getPersonFacade().edit(p);
 
             }
             currentFamily.setRetired(true);
@@ -3186,6 +3407,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         current = null;
         getCurrent();
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
 
         reGenerateePhn = true;
         return "/opd/patient_edit?faces-redirect=true";
@@ -3195,6 +3417,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         current = null;
         getCurrent();
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
         return "/optician/patient_edit?faces-redirect=true";
     }
 
@@ -3202,6 +3425,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         current = null;
         getCurrent();
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
         getCurrent().getPerson().setName(name);
         getCurrent().getPerson().setNic(nic);
         getCurrent().getPerson().setPhone(phone);
@@ -3213,6 +3437,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         current = null;
         getCurrent();
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
         getCurrent().getPerson().setName(name);
         getCurrent().getPerson().setNic(nic);
         getCurrent().getPerson().setPhone(phone);
@@ -3224,6 +3449,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         current = null;
         getCurrent();
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
         getCurrent().getPerson().setPhone(phone);
         getCurrent().getPerson().setMobile(phone);
         return "/opd/patient_edit?faces-redirect=true";
@@ -3400,7 +3626,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Patient pt = new Patient();
         person.setName(ptName);
         pt.setPerson(person);
-        getPersonFacade().create(person);
+        // Person is persisted by the cascade from Patient.person (cascade = ALL). Persisting
+        // it separately here leaves an unreferenced duplicate PERSON row (#23887).
         getFacade().create(pt);
     }
 
@@ -3412,11 +3639,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
             suggestions = new ArrayList<>();
         } else {
             sql = "select p from Patient p where p.retired=false "
-                    + " and (p.person.name) like :q "
+                    + " and ((p.person.name) like :q "
                     + " or (p.code) like :q "
                     + " or (p.person.nic) like :q"
-                    + " or (p.person.mobile) like :q "
-                    + "  order by p.person.name";
+                    + " or (p.person.mobile) like :q) ";
+            sql += restrictPatientSearchClause("p", hm);
+            sql += "  order by p.person.name";
             hm.put("q", "%" + query.toUpperCase() + "%");
             suggestions = getFacade().findByJpql(sql, hm, 20);
         }
@@ -3440,6 +3668,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 + " or (p.person.mobile) like :q "
                 + " or (p.person.phone) like :q "
                 + " or (p.phn) like :q) ";
+        sql += restrictPatientSearchClause("p", hm);
         sql += " order by p.person.name";
         hm.put("q", "%" + query.toUpperCase() + "%");
         patientList = getFacade().findByJpql(sql, hm, 20);
@@ -3512,6 +3741,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
      */
     public void checkForPossibleDuplicatePatients() {
         possibleDuplicatePatients = new ArrayList<>();
+        possibleDuplicateExists = false;
         if (current == null || current.getPerson() == null) {
             return;
         }
@@ -3548,7 +3778,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
         jpql.append("and (").append(String.join(" or ", orConditions)).append(")");
 
-        possibleDuplicatePatients = getFacade().findByJpql(jpql.toString(), params, 10);
+        List<Patient> matches = getFacade().findByJpql(jpql.toString(), params, 10);
+        if (matches == null) {
+            matches = new ArrayList<>();
+        }
+        possibleDuplicateExists = !matches.isEmpty();
+        if (!isPatientSearchRestrictedToOwnRegistrations()) {
+            possibleDuplicatePatients = matches;
+        }
     }
 
     /**
@@ -3574,7 +3811,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         if (current != null && current.getId() == null) {
             checkForPossibleDuplicatePatients();
-            if (possibleDuplicatePatients != null && !possibleDuplicatePatients.isEmpty()) {
+            if (possibleDuplicateExists) {
                 PrimeFaces.current().executeScript("PF('dlgDuplicatePatientSaveWarning').show();");
                 return;
             }
@@ -3599,7 +3836,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         if (current != null && current.getId() == null) {
             checkForPossibleDuplicatePatients();
-            if (possibleDuplicatePatients != null && !possibleDuplicatePatients.isEmpty()) {
+            if (possibleDuplicateExists) {
                 PrimeFaces.current().executeScript("PF('dlgDuplicatePatientAdmissionWarning').show();");
                 return null;
             }
@@ -3631,11 +3868,35 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return admissionController.navigateToAdmissionProfilePage();
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     public boolean saveSelected(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return false;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return false;
+        }
+        applyMobileChangeRule(p);
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return false;
@@ -3718,13 +3979,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
             p.getPerson().setName(updatedPatientName);
         }
 
-        // Save Person first (no flush yet)
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreatedAt(Calendar.getInstance().getTime());
             p.getPerson().setCreater(getSessionController().getLoggedUser());
-            getPersonFacade().create(p.getPerson());
-        } else {
-            getPersonFacade().edit(p.getPerson());
+            // The person is saved by the shared patient save below (#23887, #26631).
         }
 
         // Save Patient with immediate flush (flushes both Person and Patient)
@@ -3732,12 +3990,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
             p.setCreatedAt(new Date());
             p.setCreater(getSessionController().getLoggedUser());
             p.setCreatedInstitution(getSessionController().getInstitution());
-            getFacade().createAndFlush(p);  // Immediate flush to database
-            JsfUtil.addSuccessMessage("Patient Saved Successfully");
-        } else {
-            getFacade().editAndFlush(p);    // Immediate flush to database
-            JsfUtil.addSuccessMessage("Patient Saved Successfully");
         }
+        try {
+            patientSaveService.saveChecked(p, true);    // Immediate flush to database
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        JsfUtil.addSuccessMessage("Patient Saved Successfully");
         return true;
     }
 
@@ -3776,6 +4036,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m = new HashMap();
         String j = "select p from Patient p where p.retired=false and p.phn=:phn ";
         m.put("phn", phn.trim());
+        j += restrictPatientSearchClause("p", m);
         List<Patient> searchedPatients = getFacade().findByJpql(j, m);
         //System.out.println("searched Patients From PHN = " + searchedPatients.size());
         return searchedPatients;
@@ -3794,6 +4055,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             Map m = new HashMap();
             j = "select p from Patient p where p.retired=false and (p.patientPhoneNumber=:pp or p.patientMobileNumber=:pp ) ";
             m.put("pp", patientPhoneNumber);
+            j += restrictPatientSearchClause("p", m);
             searchedPatients = getFacade().findByJpql(j, m);
             //System.out.println("searched Patients From Phone Number = " + searchedPatients.size());
             usePHN = false;
@@ -3823,48 +4085,83 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     }
 
-    public void save(Patient p) {
+    /**
+     * Restores the saved mobile number of a patient with loyalty points when the user may not
+     * change it, and shows the message. The rest of the save goes on.
+     */
+    private void applyMobileChangeRule(Patient p) {
+        patientMobileChangeGuard.applyRule(p);
+    }
+
+    /**
+     * Saves the patient. Returns false only when the patient was refused because it is retired
+     * in the database or the check failed (nothing is written); every other outcome returns
+     * true, as before (#26640).
+     */
+    public boolean save(Patient p) {
         if (p == null) {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
-            return;
+            return true;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(p);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return false;
+        }
+        applyMobileChangeRule(p);
 
         if (p.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
-            return;
+            return true;
         }
 
         if (p.getPerson().getName() == null) {
             JsfUtil.addErrorMessage("Please enter a name");
-            return;
+            return true;
         }
 
         if (p.getPerson().getName().trim().equals("")) {
             JsfUtil.addErrorMessage("Please enter a name");
-            return;
+            return true;
         }
 
         //applyPatientNameCapitalization(p);
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreatedAt(Calendar.getInstance().getTime());
             p.getPerson().setCreater(getSessionController().getLoggedUser());
-            getPersonFacade().create(p.getPerson());
-        } else {
-            getPersonFacade().edit(p.getPerson());
+            // The person is saved by the shared patient save below (#23887, #26631).
         }
 
         // Save Patient with immediate flush (flushes both Person and Patient)
-        if (p.getId() == null) {
+        boolean newPatient = p.getId() == null;
+        if (newPatient) {
             p.setCreatedAt(new Date());
             p.setCreater(getSessionController().getLoggedUser());
             p.setCreatedInstitution(getSessionController().getInstitution());
-            getFacade().createAndFlush(p);  // Immediate flush to database
+        }
+        try {
+            patientSaveService.saveChecked(p, true);    // Immediate flush to database
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (newPatient) {
             JsfUtil.addSuccessMessage("Saved Successfully");
-        } else {
-            getFacade().editAndFlush(p);    // Immediate flush to database
         }
 
         p.setEditingMode(false);
+        return true;
+    }
+
+    /** Shows the refusal message and answers true when the patient must not be written (#26642). */
+    boolean refuseRetiredPatient(Patient p) {
+        String refusal = retiredPatientRefusal(p);
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     public String saveAndNavigateToProfile() {
@@ -3872,6 +4169,13 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No Current. Error. NOT SAVED");
             return "";
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(current);
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return "";
+        }
+        applyMobileChangeRule(current);
         if (current.getPerson() == null) {
             JsfUtil.addErrorMessage("No Person. Not Saved");
             return "";
@@ -3883,7 +4187,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
         if (current.getPerson().getId() == null) {
             current.getPerson().setCreatedAt(Calendar.getInstance().getTime());
             current.getPerson().setCreater(getSessionController().getLoggedUser());
-            getPersonFacade().create(current.getPerson());
+            if (current.getId() != null) {
+                // Existing patient: the patient is merged below, which cascades a merge, so a
+                // brand-new person still has to be persisted here.
+                getPersonFacade().create(current.getPerson());
+            }
+            // New patient: the person is persisted by the cascade from Patient.person
+            // (cascade = ALL) in the create below. Persisting it here too leaves an
+            // unreferenced duplicate PERSON row (#23887).
         } else {
             getPersonFacade().edit(current.getPerson());
         }
@@ -3910,18 +4221,29 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public void saveSelectedPatient() {
+        applyMobileChangeRule(getCurrent());
         //applyPatientNameCapitalization(getCurrent());
 
         if (getCurrent().getPerson().getId() == null) {
             getCurrent().getPerson().setCreatedAt(Calendar.getInstance().getTime());
             getCurrent().getPerson().setCreater(getSessionController().getLoggedUser());
-            getPersonFacade().create(getCurrent().getPerson());
+            if (getCurrent().getId() != null) {
+                // Existing patient: the patient is merged below, which cascades a merge, so a
+                // brand-new person still has to be persisted here.
+                getPersonFacade().create(getCurrent().getPerson());
+            }
+            // New patient: the person is persisted by the cascade from Patient.person
+            // (cascade = ALL) in the create below. Persisting it here too leaves an
+            // unreferenced duplicate PERSON row (#23887).
         } else {
             getPersonFacade().edit(getCurrent().getPerson());
         }
         if (getCurrent().getId() == null) {
             getCurrent().setCreatedAt(new Date());
             getCurrent().setCreater(getSessionController().getLoggedUser());
+            if (getCurrent().getCreatedInstitution() == null) {
+                getCurrent().setCreatedInstitution(getSessionController().getInstitution());
+            }
             getFacade().create(current);
             JsfUtil.addSuccessMessage("Saved as a new patient successfully.");
         } else {
@@ -4394,6 +4716,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("name", "%" + name + "%");
+        j1 += restrictPersonSearchClause("p", m1);
         searchedPersons = personFacade.findLongList(j1, m1);
     }
 
@@ -4406,6 +4729,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("name", "%" + searchName + "%");
+        j1 += restrictPersonSearchClause("p", m1);
         List<Long> pids = personFacade.findLongList(j1, m1);
 
         String j2 = "Select pt "
@@ -4414,6 +4738,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 + " and pt.person.id in :ids";
         Map m2 = new HashMap();
         m2.put("ret", false);
+        j2 += restrictPatientSearchClause("pt", m2);
         m2.put("ids", pids);
         searchedPatients = getFacade().findByJpql(j2, m2);
         Long end = new Date().getTime();
@@ -4429,6 +4754,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("name", "%" + searchName + "%");
+        j1 += restrictPersonSearchClause("p", m1);
         List<Person> pids = personFacade.findByJpql(j1, m1);
 
         String j2 = "Select pt "
@@ -4437,6 +4763,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 + " and pt.person in :ps";
         Map m2 = new HashMap();
         m2.put("ret", false);
+        j2 += restrictPatientSearchClause("pt", m2);
         m2.put("ps", pids);
         searchedPatients = getFacade().findByJpql(j2, m2);
         Long end = new Date().getTime();
@@ -4452,6 +4779,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("name", "%" + searchName + "%");
+        j1 += restrictPatientSearchClause("p", m1);
         searchedPatients = getFacade().findByJpql(j1, m1);
         Long end = new Date().getTime();
         Long duration = end - start;
@@ -4466,6 +4794,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("name", "%" + searchName + "%");
+        j1 += restrictPersonSearchClause("p", m1);
         List<Person> pids = personFacade.findByJpql(j1, m1);
         Long end = new Date().getTime();
         Long duration = end - start;
@@ -4482,6 +4811,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("ret", false);
         parameters.put("name", "%" + searchName + "%");
+        jpql += restrictPatientSearchClause("pt", parameters);
 
         // Execute the query and measure duration
         searchedPatients = getFacade().findByJpql(jpql, parameters);
@@ -4498,6 +4828,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("phone", phone);
+        j1 += restrictPersonSearchClause("p", m1);
         searchedPersons = personFacade.findLongList(j1, m1);
     }
 
@@ -4509,6 +4840,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("nic", nic);
+        j1 += restrictPersonSearchClause("p", m1);
         searchedPersons = personFacade.findLongList(j1, m1);
     }
 
@@ -4520,6 +4852,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("phn", phn);
+        j1 += restrictPatientSearchClause("p", m1);
         searchedPersons = personFacade.findLongList(j1, m1);
     }
 
@@ -4531,6 +4864,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         Map m1 = new HashMap();
         m1.put("ret", false);
         m1.put("mrn", mrn);
+        j1 += restrictPatientSearchClause("p", m1);
         searchedPersons = personFacade.findLongList(j1, m1);
     }
 
@@ -4680,6 +5014,14 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     public void setNavigatedFromAdmissionProfile(boolean navigatedFromAdmissionProfile) {
         this.navigatedFromAdmissionProfile = navigatedFromAdmissionProfile;
+    }
+
+    public boolean isPossibleDuplicateExists() {
+        return possibleDuplicateExists;
+    }
+
+    public boolean isPossibleDuplicateDetailsHidden() {
+        return possibleDuplicateExists && possibleDuplicatePatients.isEmpty();
     }
 
     public List<Patient> getPossibleDuplicatePatients() {
@@ -5006,8 +5348,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
         jpql = "select p "
                 + " from Patient p "
                 + " where p.person=:person "
-                + " order by p.id";
+                + " and p.retired=false ";
         m.put("person", p);
+        jpql += restrictPatientSearchClause("p", m);
+        jpql += " order by p.id";
         return getFacade().findFirstByJpql(jpql, m);
     }
 
@@ -5211,7 +5555,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                     getPaymentMethodData().getSlip().setTotalValue(Math.abs(getBill().getNetTotal()));
                     break;
                 case ewallet:
-                    Institution selectedInstitution = originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution();
+                    Institution selectedInstitution = originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany();
 
                     getPaymentMethodData().getEwallet().setInstitution(selectedInstitution);
                     getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());

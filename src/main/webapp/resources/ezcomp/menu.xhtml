@@ -89,33 +89,17 @@
                 </div>
             </h:panelGroup>
             
-            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Display Pending Disbursement Recieve Notice',false) and searchController.pendingTransferReceiveCountForLoggedDepartment > 0}">
-                <div class="pending-receive-menu-banner">
-                    <i class="pi pi-exclamation-triangle"/>
-                    <h:outputFormat styleClass="pending-receive-menu-banner-text" value="You have {0} transfer issue(s) pending to receive for {1}.">
-                        <f:param value="#{searchController.pendingTransferReceiveCountForLoggedDepartment}"/>
-                        <f:param value="#{sessionController.department.name}"/>
-                    </h:outputFormat>
-                    <p:commandButton
-                        value="Receive Now"
-                        ajax="false"
-                        title="Go to the Receive Issued Items list"
-                        action="/pharmacy/pharmacy_transfer_issued_list?faces-redirect=true"
-                        actionListener="#{searchController.makeListNull()}"
-                        styleClass="ui-button-warning"
-                        icon="fas fa-truck-loading"/>
-                </div>
-            </h:panelGroup>
+            <!-- the "pending-receive banner" code was here (from line 92) until 1st Oct. 2026 1.19 PM (Now it just moved to line 2214)-->
 
             <p:menubar autoDisplay="#{sessionController.userPreference.autodisplayMenu}"  >
-                <p:menuitem 
+                <p:menuitem
                     id="home"
                     ajax="false"
-                    action="/home?faces-redirect=true" 
+                    action="/home?faces-redirect=true"
                     icon="pi pi-home"
                     title="Home">
                 </p:menuitem>
-
+               
                 <!--            OPD Section-->
                 <p:submenu 
                     id="smOpd"
@@ -127,6 +111,19 @@
                         value="Patient Lookup &amp; Registration" 
                         icon="fa fa-user-plus" 
                         rendered="true" />
+                    <p:menuitem
+                        ajax="false"
+                        action="#{clientPortalApprovalController.navigateToApprovalQueue()}"
+                        value="Approve Online Registrations"
+                        icon="fa fa-user-check"
+                        rendered="#{webUserController.hasPrivilege('ClientPortalApproveRegistrations')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{opdQuotationController.navigateToNewQuotation()}"
+                        value="OPD Quotation"
+                        icon="fa fa-file-invoice"
+                        rendered="#{webUserController.hasPrivilege('OpdQuotationCreate')}" />
                     <p:menuitem 
                         ajax="false" 
                         action="#{opdTokenController.navigateToCreateNewOpdToken()}" 
@@ -206,7 +203,7 @@
                             rendered="false"
                             action="/opd_search_pre_batch_bill?faces-redirect=true" 
                             actionListener="#{searchController.makeListNull}"  
-                            value="Accept Payment for OPD Batch Bills"
+                            value="Search OPD Batch Bills (Pre-Settle)"
                             icon="fa fa-file-invoice-dollar"></p:menuitem>
                         <p:menuitem 
                             ajax="false" 
@@ -356,6 +353,27 @@
                         value="OPD Analytics" 
                         icon="pi pi-chart-bar" >
                     </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{patientComplaintController.navigateToRegister()}"
+                        value="Patient Complaints"
+                        icon="fa fa-comment-dots"
+                        rendered="#{webUserController.hasPrivilege('PatientComplaintHandle')}">
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{patientComplaintController.navigateToEntry()}"
+                        value="Record Patient Complaint"
+                        icon="fa fa-pen-to-square"
+                        rendered="#{webUserController.hasPrivilege('PatientComplaintCreate')}">
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{patientComplaintCategoryController.navigateToCategories()}"
+                        value="Complaint Categories"
+                        icon="fa fa-tags"
+                        rendered="#{webUserController.hasPrivilege('Admin')}">
+                    </p:menuitem>
                     <p:menuitem 
                         ajax="false"
                         rendered="false"
@@ -458,6 +476,14 @@
                             rendered="#{webUserController.hasPrivilege('InwardAdmissionsEditAdmission')}" >
                         </p:menuitem>
 
+                        <p:menuitem
+                            ajax="false"
+                            value="Package Admission"
+                            action="#{inpatientPackageAdmissionController.navigateToPackageAdmitFromMenu()}"
+                            icon="fa fa-box-archive"
+                            rendered="#{webUserController.hasPrivilege('InwardPackageAdmission')}">
+                        </p:menuitem>
+
                     </p:submenu>
 
                     <p:submenu label="Appointment" icon="fa fa-calendar-plus" rendered="#{webUserController.hasPrivilege('InwardAppointmentMenu')}">
@@ -474,13 +500,6 @@
                             action="#{appointmentController.navigateToAppointmentAdminFromMenu()}"
                             icon="fa fa-user-plus"
                             rendered="#{webUserController.hasPrivilege('InwardAppointmentAdmission')}">
-                        </p:menuitem>
-                        <p:menuitem
-                            ajax="false"
-                            value="Package Admission"
-                            action="#{inpatientPackageAdmissionController.navigateToPackageAdmitFromMenu()}"
-                            icon="fa fa-box-archive"
-                            rendered="#{webUserController.hasPrivilege('InwardPackageAdmission')}">
                         </p:menuitem>
                         <p:menuitem
                             ajax="false"
@@ -648,6 +667,11 @@
                         <p:menuitem  ajax="false"  action="/inward/inward_search_final?faces-redirect=true" value="Final Bill Search" icon="fas fa-search-dollar" actionListener="#{searchController.makeListNull}"  rendered="#{webUserController.hasPrivilege('InwardSearchFinalBill')}" ></p:menuitem>
                         <p:menuitem  ajax="false"  action="/inward/inward_search_final_check?faces-redirect=true" value="Final Bill Search by Discharge Date" icon="fas fa-search-dollar" actionListener="#{searchController.makeListNull}"  rendered="#{webUserController.hasPrivilege('InwardSearchFinalBill')}" ></p:menuitem>
                     </p:submenu>
+                    <p:menuitem ajax="false"
+                                action="#{coveringLetterController.navigateToCoveringLetterBatch()}"
+                                value="Covering Letters"
+                                icon="fa fa-envelope"
+                                rendered="#{webUserController.hasPrivilege('CoveringLetters')}" ></p:menuitem>
                     <p:submenu label="Pharmacy" icon="fa fa-prescription-bottle" rendered="#{webUserController.hasPrivilege('InwardPharmacyMenu')}">
                         <p:menuitem
                             ajax="false"
@@ -660,11 +684,18 @@
 
                         <p:menuitem
                             ajax="false"
-                            action="/inward/pharmacy_bill_issue_bht?faces-redirect=true"
-                            value="Direct Issue to BHTs"
-                            icon="fa fa-capsules"
-                            rendered="#{webUserController.hasPrivilege('PharmacySale')}"
-                            actionListener="#{inpatientDirectIssueNativeSqlController.resetAll()}">
+                            action="#{wardPharmacyBhtIssueReceiveController.openPendingList}"
+                            value="Receive Medicines from Pharmacy"
+                            icon="fa fa-truck-medical"
+                            rendered="#{webUserController.hasPrivilege('InwardPharmacyBhtReceive')}">
+                        </p:menuitem>
+
+                        <p:menuitem
+                            ajax="false"
+                            action="#{medicationAdministrationStockSettlementController.navigateToSettle}"
+                            value="Deduct Administered from Ward Stock"
+                            icon="fa fa-syringe"
+                            rendered="#{webUserController.hasPrivilege('InwardWardMedicationsView')}">
                         </p:menuitem>
 
                         <p:menuitem
@@ -672,7 +703,7 @@
                             action="/inward/pharmacy_bill_issue_bht?faces-redirect=true"
                             value="Direct Issue to BHTs (Native SQL)"
                             icon="fa fa-bolt"
-                            rendered="#{webUserController.hasPrivilege('PharmacyDirectIssueToBht')}"
+                            rendered="#{webUserController.hasPrivilege('PharmacySale') or webUserController.hasPrivilege('PharmacyDirectIssueToBht')}"
                             actionListener="#{inpatientDirectIssueNativeSqlController.resetAll()}">
                         </p:menuitem>
 
@@ -691,14 +722,35 @@
                             value="BHT Issue Requests"
                             icon="fa fa-notes-medical"
                             actionListener="#{pharmacySaleBhtController.resetAll()}"
-                            rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept')}" >
+                            rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept') or webUserController.hasPrivilege('PharmacyBhtIssueRequest')}" >
                         </p:menuitem>
 
+                        <p:menuitem
+                            ajax="false"
+                            action="#{wardPharmacyReturnToPharmacyController.navigateToReturnAllPatients}"
+                            value="Return Medicines to Pharmacy"
+                            icon="fa fa-truck-ramp-box"
+                            rendered="#{webUserController.hasPrivilege('InwardPharmacyReturnSubmit')}" >
+                        </p:menuitem>
                         <p:menuitem
                             ajax="false"
                             action="#{pharmacyReturnFromWardReceiveController.navigateToPendingList}"
                             value="Accept Returns from Ward"
                             icon="fa fa-truck-ramp-box"
+                            rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept')}" >
+                        </p:menuitem>
+                        <p:menuitem
+                            ajax="false"
+                            action="#{directIssueReturnRequestController.navigateToRequestAllPatients}"
+                            value="Request Return of Direct Issues"
+                            icon="fa fa-rotate-left"
+                            rendered="#{webUserController.hasPrivilege('InwardPharmacyReturnSubmit')}" >
+                        </p:menuitem>
+                        <p:menuitem
+                            ajax="false"
+                            action="#{directIssueReturnRequestController.navigateToPendingRequests}"
+                            value="Direct Issue Return Requests"
+                            icon="fa fa-rotate-left"
                             rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept')}" >
                         </p:menuitem>
 
@@ -812,6 +864,15 @@
                     </p:menuitem>
 
                 </p:submenu>
+                
+                <p:menuitem
+                    id="ccSelfBillingHome"
+                    ajax="false"
+                    rendered="#{webUserController.hasPrivilege('CcSelfBillingMenu')}"
+                    action="#{collectingCentreSelfCommonController.navigateToCollectingCentreSelfBillingHome}"
+                    icon="fas fa-hospital-user"
+                    title="Collecting Centre Self Billing Home">
+                </p:menuitem>
 
                 <!--            Collecting Centre Section-->
                 <p:submenu id="smCC" icon="fas fa-city" rendered="#{webUserController.hasPrivilege('CollectingCentreManageMenu')}">
@@ -836,7 +897,7 @@
                         <p:menuitem 
                             icon="fas fa-money-bill-wave"  
                             ajax="false"  
-                            action="/collecting_centre/collecting_centre_bill?faces-redirect=true" 
+                            action="#{agentAndCcPaymentController.navigateToCcDeposit}" 
                             value="Collecting Centre Payment" 
                             rendered="#{webUserController.hasPrivilege('CCPaymentReceive')}"
                             actionListener="#{agentAndCcPaymentController.prepareNewBill()}" >
@@ -1068,6 +1129,14 @@
                                             rendered="#{webUserController.hasPrivilege('LabReportPrint')}" >
                                         </p:menuitem>-->
 
+                    <p:menuitem
+                        ajax="false"
+                        action="#{consumptionAnalysisController.navigateToConsumptionAnalysis()}"
+                        value="Consumption Analysis"
+                        icon="fa fa-fw fa-flask"
+                        rendered="#{webUserController.hasPrivilege('LabSummeries')}" >
+                    </p:menuitem>
+
                     <p:menuitem 
                         ajax="false" 
                         action="#{searchController.navigateToLabAnalytics()}" 
@@ -1177,7 +1246,7 @@
                             action="#{pharmacySaleWithoutStockController.navigateToPharmacySaleWithoutStocks()}"
                             value="Sale without Stocks"
                             icon="fas fa-store-slash"
-                            rendered="#{webUserController.hasPrivilege('PharmacySaleWithOutStock')}" ></p:menuitem>
+                            rendered="#{webUserController.hasPrivilege('PharmacySaleWithoutStock') or webUserController.hasPrivilege('PharmacySaleWithOutStock')}" ></p:menuitem>
                         <p:menuitem
                             ajax="false" action="/pharmacy/pharmacy_search_sale_bill_item?faces-redirect=true"
                             value="Search Sale Bill Items" icon="fas fa-list" actionListener="#{searchController.makeListNull}"
@@ -1250,12 +1319,8 @@
 
                     <p:submenu label="Inpatient Medication Management" icon="fas fa-procedures" rendered="#{webUserController.hasPrivilege('InpatientMedicationManagementMenue')}">
                         <p:menuitem ajax="false" action="/inward/pharmacy_bill_issue_bht?faces-redirect=true"
-                                    value="Direct Issue to BHTs" icon="fas fa-prescription-bottle-alt"
-                                    rendered="#{webUserController.hasPrivilege('PharmacyDirectIssueToBht')}"
-                                    actionListener="#{inpatientDirectIssueNativeSqlController.resetAll()}"/>
-                        <p:menuitem ajax="false" action="/inward/pharmacy_bill_issue_bht?faces-redirect=true"
                                     value="Direct Issue to BHTs (Native SQL)" icon="fa fa-bolt"
-                                    rendered="#{webUserController.hasPrivilege('PharmacyDirectIssueToBht')}"
+                                    rendered="#{webUserController.hasPrivilege('PharmacySale') or webUserController.hasPrivilege('PharmacyDirectIssueToBht')}"
                                     actionListener="#{inpatientDirectIssueNativeSqlController.resetAll()}"/>
                         <p:menuitem ajax="false" action="/inward/pharmacy_discharge_medicine_issue?faces-redirect=true"
                                     value="Issue Discharge Medicines" icon="fas fa-prescription-bottle-alt"
@@ -1268,7 +1333,26 @@
                         <p:menuitem  ajax="false"  action="/ward/ward_pharmacy_bht_issue_request_list_for_issue?faces-redirect=true"
                                      value="BHT Issue Requests" icon="fas fa-clipboard-list"
                                      actionListener="#{pharmacySaleBhtController.resetAll()}"
-                                     rendered="#{webUserController.hasPrivilege('PharmacyBhtIssueRequest')}" />
+                                     rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept') or webUserController.hasPrivilege('PharmacyBhtIssueRequest')}" />
+                        <p:menuitem
+                            ajax="false"
+                            action="#{wardPharmacyBhtIssueReceiveController.openPendingList}"
+                            value="Receive Medicines from Pharmacy"
+                            icon="fa fa-truck-medical"
+                            rendered="#{webUserController.hasPrivilege('InwardPharmacyBhtReceive')}" />
+                        <p:menuitem
+                            ajax="false"
+                            action="#{medicationAdministrationStockSettlementController.navigateToSettle}"
+                            value="Deduct Administered from Ward Stock"
+                            icon="fa fa-syringe"
+                            rendered="#{webUserController.hasPrivilege('InwardWardMedicationsView')}" />
+                        <p:menuitem
+                            ajax="false"
+                            action="#{wardPharmacyReturnToPharmacyController.navigateToReturnAllPatients}"
+                            value="Return Medicines to Pharmacy"
+                            icon="fa fa-truck-ramp-box"
+                            rendered="#{webUserController.hasPrivilege('InwardPharmacyReturnSubmit')}" >
+                        </p:menuitem>
                         <p:menuitem
                             ajax="false"
                             action="#{pharmacyReturnFromWardReceiveController.navigateToPendingList}"
@@ -1276,7 +1360,15 @@
                             icon="fa fa-truck-ramp-box"
                             rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept')}" >
                         </p:menuitem>
+                        <p:menuitem
+                            ajax="false"
+                            action="#{directIssueReturnRequestController.navigateToPendingRequests}"
+                            value="Direct Issue Return Requests"
+                            icon="fa fa-rotate-left"
+                            rendered="#{webUserController.hasPrivilege('PharmacyBHTIssueAccept')}" >
+                        </p:menuitem>
                         <p:menuitem  ajax="false" action="#{inwardReportControllerBht.navigateToInpatientPharmacyRequestedAndIssuedOverviewInPharmacy()}"  value="Pharmacy Requested &amp; Issued Drug Overview" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('PharmacySummaryViews')}" ></p:menuitem>
+                        <p:menuitem  ajax="false" action="#{inpatientPharmacyItemMovementController.navigateToItemMovementSummaryFromPharmacy()}"  value="Inpatient Pharmacy Item Summary" icon="fas fa-pills" rendered="#{webUserController.hasPrivilege('PharmacySummaryViews')}" ></p:menuitem>
 
                         <p:menuitem  ajax="false" action="#{searchController.navigateToInpatientDirectIssuesByBill()}"
                                      value="Search Inpatient Direct Issues by Bill" icon="fas fa-file-medical" rendered="#{webUserController.hasPrivilege('PharmacySearchInpatientDirectIssuesbyBill')}" ></p:menuitem>
@@ -1897,8 +1989,8 @@
                         </p:submenu>
 
                         <p:submenu label="Agent"  rendered="#{webUserController.hasPrivilege('Payment')}">
-                            <p:menuitem  ajax="false"  action="/agent_bill?faces-redirect=true" value="Agent Payment" actionListener="#{agentAndCcPaymentController.prepareNewBill()}" ></p:menuitem>
-                            <p:menuitem  ajax="false"  action="/agent_bill_search_own?faces-redirect=true"
+                            <p:menuitem  ajax="false"  action="/agency_management/agency_deposit_bill?faces-redirect=true" value="Agent Payment" actionListener="#{agentAndCcPaymentController.prepareNewBill()}" ></p:menuitem>
+                            <p:menuitem  ajax="false"  action="/agency_management/agency_bill_search_own?faces-redirect=true"
                                          actionListener="#{searchController.makeListNull}"  value="Agent Payment Bill Search"  ></p:menuitem>
                         </p:submenu>
 
@@ -2042,8 +2134,15 @@
                         ajax="false"  
                         rendered="#{webUserController.hasPrivilege('ChangeMyPassword')}" 
                         action="#{sessionController.navigateToChangePasswordByUser}" 
-                        value="Change My Password" 
+                        value="Change My Password"
                         icon="pi pi-lock">
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        rendered="#{twoFactorAuthController.twoFactorEnabled}"
+                        action="#{twoFactorAuthController.navigateToMyAuthenticator()}"
+                        value="My Authenticator App"
+                        icon="pi pi-shield">
                     </p:menuitem>
                     <p:menuitem 
                         ajax="false"  
@@ -2151,15 +2250,7 @@
                     </p:menuitem>
                     <p:menuitem
                         ajax="false"
-                        value="Manage Inpatient Packages"
-                        action="#{inpatientPackageController.navigateToManageInpatientPackagesFromMenu()}"
-                        icon="fa fa-box-archive"
-                        rendered="#{webUserController.hasPrivilege('InwardPackageAdministration')}">
-                    </p:menuitem>
-
-                    <p:menuitem
-                        ajax="false"  
-                        action="#{pharmacyController.navigateToManagePharmaceuticals}" 
+                        action="#{pharmacyController.navigateToManagePharmaceuticals}"
                         value="Pharmaceutical Management" 
                         icon="fa fa-medkit"
                         rendered="#{webUserController.hasPrivilege('PharmacyAdministration')}" >
@@ -2189,6 +2280,20 @@
                         value="Manage Metadata "
                         icon="fa fa-database"
                         rendered="#{webUserController.hasPrivilege('AdminItems')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{maintenanceWindowController.navigateToMaintenanceWindows()}"
+                        value="Maintenance Windows"
+                        icon="fa fa-screwdriver-wrench"
+                        rendered="#{webUserController.hasPrivilege('ManageMaintenanceWindows')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{applicationErrorController.navigateToErrorLog()}"
+                        value="Error Log"
+                        icon="fa fa-bug"
+                        rendered="#{webUserController.hasPrivilege('ErrorLog')}" >
                     </p:menuitem>
 
                 </p:submenu>
@@ -2224,6 +2329,69 @@
                 </f:facet>
 
             </p:menubar>
+
+            <!-- Accessible name always; hover tooltip only when 'Show Tooltips on Top Menu Icons' is on (no visible change) -->
+            <script type="text/javascript">
+                //<![CDATA[
+                (function () {
+                    var names = {
+                        smOpd: 'OPD', smMembership: 'Membership', smInpatient: 'Inpatient',
+                        smCC: 'Collecting Centre', smLab: 'Laboratory', smPharmacy: 'Pharmacy',
+                        smTheatre: 'Theatre', smStore: 'Store', smChannelling: 'Channelling',
+                        smClinics: 'Clinics', smOpdOptician: 'Optician', smPayment: 'Payments',
+                        smHr: 'HR', smEmr: 'EMR', smReports: 'Reports', smSettings: 'Settings'
+                    };
+                    var showTooltips = #{configOptionApplicationController.getBooleanValueByKeyReadOnly('Show Tooltips on Top Menu Icons', false)};
+                    function labelMenuIcons() {
+                        var items = document.querySelectorAll('li.ui-menu-parent');
+                        for (var i = 0; i < items.length; i++) {
+                            var id = items[i].id || '';
+                            var key = id.substring(id.lastIndexOf(':') + 1);
+                            if (!names.hasOwnProperty(key)) {
+                                continue;
+                            }
+                            var link = items[i].getElementsByTagName('a')[0];
+                            if (!link) {
+                                continue;
+                            }
+                            if (showTooltips) {
+                                if (!link.getAttribute('title')) {
+                                    link.setAttribute('title', names[key]);
+                                }
+                            }
+                            if (!link.getAttribute('aria-label')) {
+                                link.setAttribute('aria-label', names[key]);
+                            }
+                        }
+                    }
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', labelMenuIcons);
+                    } else {
+                        labelMenuIcons();
+                    }
+                })();
+                //]]>
+            </script>
+
+            <!-- PENDING RECEIVE BANNER (1st Oct. 2026, Moved this code block from line 92 to line 2214 as QA required) -->
+            <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Display Pending Disbursement Recieve Notice',false) and searchController.pendingTransferReceiveCountForLoggedDepartment > 0}">
+                <div class="pending-receive-menu-banner">
+                    <i class="pi pi-exclamation-triangle"/>
+                    <h:outputFormat styleClass="pending-receive-menu-banner-text" value="You have {0} transfer issue(s) pending to receive for {1}.">
+                        <f:param value="#{searchController.pendingTransferReceiveCountForLoggedDepartment}"/>
+                        <f:param value="#{sessionController.department.name}"/>
+                    </h:outputFormat>
+                    <p:commandButton
+                        value="Receive Now"
+                        ajax="false"
+                        title="Go to the Receive Issued Items list"
+                        action="/pharmacy/pharmacy_transfer_issued_list?faces-redirect=true"
+                        actionListener="#{searchController.makeListNull()}"
+                        styleClass="ui-button-warning"
+                        icon="fas fa-truck-loading"/>
+                </div>
+            </h:panelGroup>
+            
         </h:form>
     </cc:implementation>
 </html>

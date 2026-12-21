@@ -17,14 +17,12 @@ import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.core.data.*;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.ejb.BillNumberGenerator;
-import com.divudi.ejb.FinalBillLockBean;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.*;
 import com.divudi.core.entity.inward.Admission;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
-import com.divudi.core.facade.PatientEncounterFacade;
 import com.divudi.service.PaymentService;
 
 import java.io.Serializable;
@@ -33,6 +31,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
@@ -57,8 +56,6 @@ public class InwardRefundController implements Serializable {
     private BillFeeFacade billFeeFacade;
     @EJB
     PaymentService paymentService;
-    @EJB
-    private PatientEncounterFacade patientEncounterFacade;
     @Inject
     private SessionController sessionController;
     @Inject
@@ -73,8 +70,6 @@ public class InwardRefundController implements Serializable {
     private PaymentMethodData paymentMethodData;
     @EJB
     private BillNumberGenerator billNumberBean;
-    @EJB
-    private FinalBillLockBean finalBillLockBean;
     private boolean printPreview;
     @Inject
     private InwardBeanController inwardBean;
@@ -174,12 +169,7 @@ public class InwardRefundController implements Serializable {
             JsfUtil.addErrorMessage("No Admission Selected");
             return "";
         }
-        PatientEncounter pe = getCurrent().getPatientEncounter();
-        bhtSummeryController.setPatientEncounter(pe);
-        if (pe instanceof Admission) {
-            admissionController.setCurrent((Admission) pe);
-        }
-        return "/inward/admission_profile?faces-redirect=true";
+        return admissionController.navigateToInpatientDashboard(getCurrent().getPatientEncounter());
     }
 
     @Inject
@@ -193,6 +183,13 @@ public class InwardRefundController implements Serializable {
 
         if (getOriginalBillToRefund() == null) {
             JsfUtil.addErrorMessage("Select a Payment Bill to Refund");
+            return true;
+        }
+
+        PatientEncounter billEncounter = getOriginalBillToRefund().getPatientEncounter();
+        if (billEncounter == null
+                || !Objects.equals(billEncounter.getId(), getCurrent().getPatientEncounter().getId())) {
+            JsfUtil.addErrorMessage("The selected bill does not belong to the selected BHT. Please clear and select the BHT and bill again.");
             return true;
         }
 
@@ -230,10 +227,13 @@ public class InwardRefundController implements Serializable {
 
     @EJB
     private CashTransactionBean cashTransactionBean;
+    @EJB
+    private com.divudi.service.inward.InwardPaymentService inwardPaymentService;
 
     public synchronized void pay() {
         if (getCurrent() != null && getCurrent().getId() != null) {
-            // Already saved: refuse a repeated save of the same bill (#25641).
+            // Already saved: a repeated click must not reach the service, whose
+            // rejection would clear the id of a committed bill (#25641).
             JsfUtil.addErrorMessage("This bill is already saved.");
             return;
         }
@@ -241,42 +241,44 @@ public class InwardRefundController implements Serializable {
             return;
         }
 
-        saveBill();
-        getBillFacade().edit(getCurrent());
-        saveBillItem();
-
-        getOriginalBillToRefund().setRefunded(true);
-        getOriginalBillToRefund().setRefundedBill(getCurrent());
-        getBillFacade().edit(getOriginalBillToRefund());
+        // Refund bill, item, fee, the "refunded" mark on the original bill,
+        // Payment rows and balance updates are saved in ONE transaction
+        // (#25641): if any step fails, nothing is saved.
+        prepareBill();
+        // Keep the original bill's refund state so a failed save can put it back
+        // (a partly refunded deposit already has refunded=true and a refundedBill).
+        boolean previousRefunded = getOriginalBillToRefund().isRefunded();
+        Bill previousRefundedBill = getOriginalBillToRefund().getRefundedBill();
+        try {
+            inwardPaymentService.saveRefundBillWithPayments(
+                    getCurrent(),
+                    getOriginalBillToRefund(),
+                    paymentMethodData,
+                    getSessionController().getLoggedUser());
+        } catch (RuntimeException e) {
+            // Rolled back: undo the in-memory changes so the user can submit again.
+            current.setId(null);
+            // prepareBill() made the entered amount negative; restore it so
+            // errorCheck() validates the retry against the fresh remaining amount.
+            current.setTotal(Math.abs(current.getTotal()));
+            current.setNetTotal(Math.abs(current.getNetTotal()));
+            getOriginalBillToRefund().setRefunded(previousRefunded);
+            getOriginalBillToRefund().setRefundedBill(previousRefundedBill);
+            inwardPaymentService.reloadPatientDeposits(paymentMethodData);
+            Throwable cause = e instanceof javax.ejb.EJBException && e.getCause() != null ? e.getCause() : e;
+            String detail = cause.getMessage() != null ? " " + cause.getMessage() : "";
+            JsfUtil.addErrorMessage("Payment was not saved. Nothing has been recorded." + detail);
+            return;
+        }
 
         printPreview = true;
-
-        List<Payment> payments = paymentService.createPayment(getCurrent(), paymentMethodData);
-        paymentService.updateBalances(payments);
 
         // Re-read the admission: the page's copy can predate a final bill
         // settle or cancel, and saving it would undo the cancel (#25413). Held
         // under the same per-admission lock as final bill settle and cancel.
-        PatientEncounter encounter = getCurrent().getPatientEncounter();
-        boolean linked = true;
-        if (encounter != null && encounter.getId() != null) {
-            linked = getFinalBillLockBean().withFinalBillVersionLock(encounter, () -> {
-                PatientEncounter fresh = patientEncounterFacade.findWithoutCache(getCurrent().getPatientEncounter().getId());
-                if (fresh == null) {
-                    fresh = getCurrent().getPatientEncounter();
-                } else {
-                    getCurrent().setPatientEncounter(fresh);
-                }
-                boolean ok = getBillBean().updateInwardDipositList(fresh, getCurrent());
-                if (ok && fresh.isPaymentFinalized() && fresh.getFinalBill() != null) {
-                    getInwardBean().updateFinalFill(fresh);
-                    if (fresh.getPaymentMethod() == PaymentMethod.Credit) {
-                        getInwardBean().updateCreditDetail(fresh, fresh.getFinalBill().getNetTotal());
-                    }
-                }
-                return ok;
-            });
-        }
+        BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getCurrent().getPatientEncounter(), getCurrent());
+        getCurrent().setPatientEncounter(link.getEncounter());
+        boolean linked = link.isLinked();
 
         WebUser wb = getCashTransactionBean().saveBillCashOutTransaction(getCurrent(), getSessionController().getLoggedUser());
         getSessionController().setLoggedUser(wb);
@@ -289,8 +291,9 @@ public class InwardRefundController implements Serializable {
     @Inject
     private BillBeanController billBean;
 
-    private void saveBill() {
+    private void prepareBill() {
         getBillBean().setPaymentMethodData(getCurrent(), getCurrent().getPaymentMethod(), getPaymentMethodData());
+        getCurrent().setPatient(getCurrent().getPatientEncounter().getPatient());
         getCurrent().setBillType(BillType.InwardPaymentBill);
         getCurrent().setBillDate(new Date());
         getCurrent().setBillTime(new Date());
@@ -314,41 +317,6 @@ public class InwardRefundController implements Serializable {
         getCurrent().setNetTotal(0 - dbl);
         getCurrent().setCreatedAt(new Date());
         getCurrent().setCreater(getSessionController().getLoggedUser());
-
-        if (getCurrent().getId() == null) {
-            getBillFacade().create(getCurrent());
-        }
-
-    }
-
-    private void saveBillItem() {
-        BillItem temBi = new BillItem();
-        temBi.setBill(getCurrent());
-        temBi.setGrossValue(0 - getCurrent().getTotal());
-        temBi.setNetValue(0 - getCurrent().getTotal());
-        temBi.setCreatedAt(new Date());
-        temBi.setCreater(getSessionController().getLoggedUser());
-
-        if (temBi.getId() == null) {
-            getBillItemFacade().create(temBi);
-        }
-
-        saveBillFee(temBi);
-
-    }
-
-    private void saveBillFee(BillItem bt) {
-        BillFee bf = new BillFee();
-        bf.setBill(getCurrent());
-        bf.setBillItem(bt);
-        bf.setCreatedAt(new Date());
-        bf.setCreater(getSessionController().getLoggedUser());
-        bf.setFeeGrossValue(0 - getCurrent().getTotal());
-        bf.setFeeValue(0 - getCurrent().getTotal());
-
-        if (bf.getId() == null) {
-            getBillFeeFacade().create(bf);
-        }
     }
 
     public SessionController getSessionController() {
@@ -555,7 +523,7 @@ public class InwardRefundController implements Serializable {
             return;
         }
 
-        paidAmount = b.getNetTotal() - (b.getPaidAmount() + getCurrent().getPatientEncounter().getCreditPaidAmount());
+        paidAmount = b.getNetTotal() - b.getPaidAmount();
         netTotal = b.getNetTotal();
 
 //        double paidByPatient = Math.abs(b.getPaidAmount());
@@ -616,14 +584,6 @@ public class InwardRefundController implements Serializable {
 
     public void setBillBean(BillBeanController billBean) {
         this.billBean = billBean;
-    }
-
-    public FinalBillLockBean getFinalBillLockBean() {
-        return finalBillLockBean;
-    }
-
-    public void setFinalBillLockBean(FinalBillLockBean finalBillLockBean) {
-        this.finalBillLockBean = finalBillLockBean;
     }
 
     public BillNumberGenerator getBillNumberBean() {

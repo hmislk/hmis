@@ -12,6 +12,7 @@ import com.divudi.core.data.FeeType;
 import com.divudi.core.data.HistoryType;
 import com.divudi.core.data.ItemLight;
 import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.Privileges;
 import com.divudi.core.data.Sex;
 import com.divudi.core.data.Title;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
@@ -61,6 +62,7 @@ import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.InstitutionType;
+import com.divudi.core.data.lab.CollectingCentreBillingType;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.entity.FeeValue;
 import com.divudi.core.entity.lab.Investigation;
@@ -139,6 +141,8 @@ public class CollectingCentreBillController implements Serializable, ControllerW
      */
     @Inject
     WebUserController webUserController;
+    @Inject
+    CollectingCentreSelfCommonController collectingCentreSelfCommonController;
     @Inject
     ItemFeeManager itemFeeManager;
     @Inject
@@ -264,6 +268,8 @@ public class CollectingCentreBillController implements Serializable, ControllerW
     private String externalDoctor;
 
     private final AtomicBoolean ccBillSettlingStarted = new AtomicBoolean(false);
+
+    private boolean ccSelfServiceBilling;
 
     public List<AgentReferenceBook> getAgentReferenceBooks() {
         return agentReferenceBooks;
@@ -507,8 +513,13 @@ public class CollectingCentreBillController implements Serializable, ControllerW
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :q";
+        Map<String, Object> qm = new HashMap<>();
+        qm.put("q", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, qm);
         //System.err.println("SQL " + sql);
         //System.err.println("Bill " + b);
         if (b != null) {
@@ -723,6 +734,23 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         this.bills = bills;
     }
 
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26631).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
+    }
+
     private void savePatient() {
         if (getPatient().getId() == null) {
             getPatient().setPhn(applicationController.createNewPersonalHealthNumber(getSessionController().getInstitution()));
@@ -731,11 +759,9 @@ public class CollectingCentreBillController implements Serializable, ControllerW
             getPatient().setCreatedAt(new Date());
             getPatient().getPerson().setCreater(getSessionController().getLoggedUser());
             getPatient().getPerson().setCreatedAt(new Date());
-            try {
-                getPersonFacade().create(getPatient().getPerson());
-            } catch (Exception e) {
-                getPersonFacade().edit(getPatient().getPerson());
-            }
+            // Person is persisted by the cascade from Patient.person (cascade = ALL) in the
+            // patient create below. Persisting it separately here leaves an unreferenced
+            // duplicate PERSON row (#23887).
             try {
                 getPatientFacade().create(getPatient());
             } catch (Exception e) {
@@ -835,11 +861,21 @@ public class CollectingCentreBillController implements Serializable, ControllerW
     }
 
     public String settleCcBill() {
+        if (ccSelfServiceBilling && !collectingCentreSelfCommonController.checkSelfPrivilege(Privileges.CcSelfBilling)) {
+            return null;
+        }
         if (!ccBillSettlingStarted.compareAndSet(false, true)) {
             JsfUtil.addErrorMessage("Bill Settling Already Started.");
             return null;
         }
         if (errorCheck()) {
+            ccBillSettlingStarted.set(false);
+            return "";
+        }
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        String retiredRefusal = retiredPatientRefusal(getPatient());
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
             ccBillSettlingStarted.set(false);
             return "";
         }
@@ -904,8 +940,12 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         checkBillValues();
 
         ccBillSettlingStarted.set(false);
-        return "/collecting_centre/bill_print?faces-redirect=true";
-
+        if (ccSelfServiceBilling) {
+            return "/collecting_centre/cc_self_bill_print?faces-redirect=true";
+        }else{
+            return "/collecting_centre/bill_print?faces-redirect=true";
+        }
+        
     }
 
     public BillItem saveCcBillItem(Bill b, BillEntry e, WebUser wu) {
@@ -1057,9 +1097,12 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         agentHistory.setTransactionValue(transactionValue);
         agentHistory.setReferenceNumber(refNo);
         agentHistory.setHistoryType(historyType);
+        double[] balances = getInstitutionFacade().adjustBalance(collectingCentre, transactionValue);
+        if (balances != null) {
+            agentHistory.setBalanceBeforeTransaction(balances[0]);
+            agentHistory.setBalanceAfterTransaction(balances[1]);
+        }
         agentHistoryFacade.create(agentHistory);
-        collectingCentre.setBallance(collectingCentre.getBallance() + transactionValue);
-        getInstitutionFacade().edit(collectingCentre);
     }
 
     public boolean checkBillValues(Bill b) {
@@ -1182,6 +1225,12 @@ public class CollectingCentreBillController implements Serializable, ControllerW
 
         ccBill.setCollectingCentre(collectingCentre);
 
+        if (sessionController.getInstitution().getInstitutionType() == InstitutionType.CollectingCentre) {
+            ccBill.setCcBillingType(CollectingCentreBillingType.AGENT_BILLING);
+        } else {
+            ccBill.setCcBillingType(CollectingCentreBillingType.HOSPITAL_BILLING);
+        }
+
         ccBill.setToDepartment(bt);
         ccBill.setToInstitution(bt.getInstitution());
 
@@ -1298,6 +1347,30 @@ public class CollectingCentreBillController implements Serializable, ControllerW
                 return true;
             }
         }
+        if (configOptionApplicationController.getBooleanValueByKey("Referral details are required for CC billing.", false)) {
+            if (configOptionApplicationController.getBooleanValueByKey("External Doctor is required for CC billing.", false)) {
+                if(externalDoctor == null || externalDoctor.trim().equalsIgnoreCase("")){
+                    JsfUtil.addErrorMessage("External Doctor is required for CC billing.");
+                    return true;
+                }
+            }
+            
+            if (configOptionApplicationController.getBooleanValueByKey("Referring Doctor is required for CC billing.", false)) {
+                if(referredBy == null){
+                    JsfUtil.addErrorMessage("Referring Doctor is required for CC billing.");
+                    return true;
+                }
+            }
+            
+            if (configOptionApplicationController.getBooleanValueByKey("Referring Institution is required for CC billing.", false)) {
+                if(referredByInstitution == null){
+                    JsfUtil.addErrorMessage("Referring Institution is required for CC billing.");
+                    return true;
+                }
+            }
+            
+        }
+
         return false;
     }
 
@@ -1481,6 +1554,7 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         setReferredBy(null);
         setReferredByInstitution(null);
         setReferralId(null);
+        setExternalDoctor(null);
         setSessionDate(null);
         setCreditCompany(null);
         setYearMonthDay(null);
@@ -1553,7 +1627,7 @@ public class CollectingCentreBillController implements Serializable, ControllerW
                 entryNet += bf.getFeeValue();
                 entryDis += bf.getFeeDiscount();
                 entryVat += bf.getFeeVat();
-                if (bf.getInstitution().getInstitutionType() == InstitutionType.CollectingCentre) {
+                if (bf.getInstitution() != null && bf.getInstitution().getInstitutionType() == InstitutionType.CollectingCentre) {
                     collectingcCenterFee = bf.getFeeValue();
                     totalCCFee += bf.getFeeValue();
                 } else if (bf.getStaff() != null) {
@@ -1709,6 +1783,7 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         prepareNewBill();
         setPatient(getPatient());
         ccBillSettlingStarted.set(false);
+        ccSelfServiceBilling = false;
         return "/collecting_centre/bill?faces-redirect=true";
     }
 
@@ -1717,6 +1792,7 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         fillAvailableAgentReferanceNumbers(collectingCentre);
         setPatient(getPatient());
         ccBillSettlingStarted.set(false);
+        ccSelfServiceBilling = false;
         return "/collecting_centre/bill?faces-redirect=true";
     }
 
@@ -1747,7 +1823,48 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         fillAvailableAgentReferanceNumbers(collectingCentre);
         setPatient(getPatient());
         ccBillSettlingStarted.set(false);
+        ccSelfServiceBilling = false;
         return "/collecting_centre/bill?faces-redirect=true";
+    }
+
+    /**
+     * Entry point for a Collecting Centre self-service user creating a bill
+     * for their own institution. Unlike the staff-facing flow, the
+     * collecting centre is not picked from a list - it is always the
+     * institution the user is logged in as.
+     */
+    public String navigateToCollectingCentreSelfBilling() {
+        if (!collectingCentreSelfCommonController.hasSelfPrivilege(Privileges.CcSelfBilling)) {
+            return collectingCentreSelfCommonController.navigateToSelfUnauthorized(Privileges.CcSelfBilling);
+        }
+        prepareNewBill();
+        collectingCentre = sessionController.getInstitution();
+        loadCCFinancialData(collectingCentre);
+        fillAvailableAgentReferanceNumbers(collectingCentre);
+        if (collectingCentre.getFeeListType() != null) {
+            opdItems = itemFeeManager.fillItemLightsForCc(collectingCentre);
+        } else {
+            opdItems = fillOpdItems();
+        }
+        itemController.setCcInstitutionItems(itemController.fillItemsByInstitution(collectingCentre));
+        setPatient(getPatient());
+        ccBillSettlingStarted.set(false);
+        ccSelfServiceBilling = true;
+        return "/collecting_centre/cc_self_bill?faces-redirect=true";
+    }
+
+    public String navigateToCollectingCentreSelfBillingKeepingCollectingCentre() {
+        if (!collectingCentreSelfCommonController.hasSelfPrivilege(Privileges.CcSelfBilling)) {
+            return collectingCentreSelfCommonController.navigateToSelfUnauthorized(Privileges.CcSelfBilling);
+        }
+        collectingCentre = sessionController.getInstitution();
+        loadCCFinancialData(collectingCentre);
+        prepareNewBillKeepingCollectingCenter();
+        fillAvailableAgentReferanceNumbers(collectingCentre);
+        setPatient(getPatient());
+        ccBillSettlingStarted.set(false);
+        ccSelfServiceBilling = true;
+        return "/collecting_centre/cc_self_bill?faces-redirect=true";
     }
 
     public Payment createPayment(Bill bill, PaymentMethod pm) {
@@ -2279,12 +2396,15 @@ public class CollectingCentreBillController implements Serializable, ControllerW
         String[] tokens = query.toLowerCase().split("\\s+");
 
         for (ItemLight opdItem : getOpdItems()) {
+            if (opdItem.getName() == null) {
+                continue; // unnamed item: cannot be shown or sorted by name
+            }
             boolean matchFound = true;
 
             // Check if all tokens match either the name or code
             for (String token : tokens) {
-                if (!(opdItem.getName().toLowerCase().contains(token)
-                        || opdItem.getCode().toLowerCase().contains(token))) {
+                if (!((opdItem.getName() != null && opdItem.getName().toLowerCase().contains(token))
+                        || (opdItem.getCode() != null && opdItem.getCode().toLowerCase().contains(token)))) {
                     matchFound = false;
                     break;
                 }

@@ -61,6 +61,7 @@ import com.divudi.core.entity.clinical.ClinicalFindingValue;
 import com.divudi.core.data.dto.StockDTO;
 import com.divudi.core.entity.BillItemFinanceDetails;
 import com.divudi.core.entity.pharmacy.ItemBatch;
+import com.divudi.core.entity.pharmacy.MeasurementUnit;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -173,6 +174,13 @@ public class PharmacySaleBhtController implements Serializable {
             "Nursing IP Billing - Show Rate and Value",
             "Controls whether rate/value columns are shown on the inward pharmacy BHT issue page (combined with the NursingIPBillingViewRates privilege)",
             "Item table, row-expansion panel, autocomplete columns: rate/value visibility",
+            OptionScope.APPLICATION
+        ));
+
+        metadata.addConfigOption(new ConfigOptionInfo(
+            "Pharmacy Bill Sent to Ward - Show Rate and Value",
+            "Controls whether the printed pharmacy bill handed to the ward shows any monetary field - item rate/value columns and totals (for users holding NursingIPBillingViewRates) and the discount line (for users holding IPBillingViewDiscount). A user without the relevant privilege never sees that field, on screen or on the printout. Default true (print for privileged users); institutions that don't want this on the ward printout can switch it off (issue #23834)",
+            "Bill Preview print composite (phi:saleBill_Header_Inward): showRate attribute combined with NursingIPBillingViewRates, showDiscount attribute combined with IPBillingViewDiscount",
             OptionScope.APPLICATION
         ));
 
@@ -314,6 +322,8 @@ public class PharmacySaleBhtController implements Serializable {
     // When true, medicines are issued at retail rate with NO inward price-matrix
     // service charge (used by the Issue Discharge Medicines page).
     boolean dischargeIssueMode = false;
+    /** Id of the bill the last successful settleBhtIssue committed (#26044). */
+    private Long lastCommittedIssueBillId;
     // Idempotency guards for the two irreversible stock mutations inside a
     // settlement attempt. batchStockDeduction()/transferIssuedStockToPorter()
     // each run as their own committed EJB transaction, independent of whatever
@@ -385,8 +395,8 @@ public class PharmacySaleBhtController implements Serializable {
             JsfUtil.addErrorMessage("Cannot issue medicines: nursing discharge has already been confirmed for this patient.");
             return;
         }
-        if (patientEncounter.isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
+        if (inwardBean.refuseChargesOnLatestState(patientEncounter)) {
+            patientEncounter = inwardBean.reloadAdmission(patientEncounter);
             return;
         }
         if (hasAllergyConflicts(getPreBill().getBillItems())) {
@@ -394,9 +404,26 @@ public class PharmacySaleBhtController implements Serializable {
         }
         BillTypeAtomic bta = BillTypeAtomic.DIRECT_ISSUE_THEATRE_MEDICINE;
         BillType bt = BillType.PharmacyBhtPre;
-        settleBhtIssue(bt, bta, getBatchBill().getFromDepartment());
-        getBillBean().saveEncounterComponents(getPrintBill(), getBatchBill(), getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        if (!settleBhtIssue(bt, bta, getBatchBill().getFromDepartment())) {
+            // Not saved: do not link a stale print bill to the surgery. Issue #26044.
+            return;
+        }
+        // The issue is committed. Link it to the surgery even when the print
+        // preview could not be loaded: look the committed bill up again.
+        Bill committed = getPrintBill();
+        if (committed == null && lastCommittedIssueBillId != null) {
+            try {
+                committed = getBillFacade().find(lastCommittedIssueBillId);
+            } catch (Exception e) {
+                LOGGER.log(Level.SEVERE, "Theatre issue saved, but the bill could not be loaded to link it to the surgery", e);
+            }
+        }
+        if (committed == null) {
+            JsfUtil.addErrorMessage("The issue was saved but could not be linked to the surgery. Please contact the system administrator.");
+            return;
+        }
+        getBillBean().saveEncounterComponents(committed, getBatchBill(), getSessionController().getLoggedUser());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
     }
 
 //    public void settleSurgeryBhtIssueStore() {
@@ -453,6 +480,13 @@ public class PharmacySaleBhtController implements Serializable {
     }
 
     public String navigateToCancelBhtRequest() {
+        if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return "";
+        }
+        if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
+            return "";
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
@@ -484,7 +518,7 @@ public class PharmacySaleBhtController implements Serializable {
         }
 
         if (tmp.getReferanceBillItem() != null) {
-            double remaining = getRemainingQuantityForItem(tmp.getReferanceBillItem());
+            double remaining = getRemainingQuantityForItem(tmp.getReferanceBillItem(), tmp.getItem());
             if (tmp.getQty() > remaining) {
                 JsfUtil.addErrorMessage("Cannot issue " + tmp.getQty()
                         + " units of " + tmp.getItem().getName() + ". Only " + remaining + " units remaining to be issued.");
@@ -1370,7 +1404,9 @@ public class PharmacySaleBhtController implements Serializable {
     private void savePreBillFinally(Patient pt, Department matrixDepartment, BillType billType, BillTypeAtomic billTypeAtomic) {
         getPreBill().setBillType(billType);
         getPreBill().setBillTypeAtomic(billTypeAtomic);
-        String deptId = getBillNumberBean().departmentBillNumberGeneratorYearly(getSessionController().getLoggedUser().getDepartment(), billTypeAtomic);
+        // Own transaction: the request-issue save runs inside one transaction (#26021),
+        // and the counter must commit at once so a concurrent save gets the next number.
+        String deptId = getBillNumberBean().departmentBillNumberGeneratorYearlyInNewTransaction(getSessionController().getLoggedUser().getDepartment(), billTypeAtomic);
         getPreBill().setInsId(deptId);
         getPreBill().setDeptId(deptId);
 
@@ -1493,7 +1529,7 @@ public class PharmacySaleBhtController implements Serializable {
                         new Object[]{list.size(), getPreBill().getId()});
             } catch (Exception e) {
                 String errorMsg = "Failed to process stock deductions. " + e.getMessage();
-                LOGGER.log(Level.SEVERE, "Batch stock deduction failed during BHT settlement: {0}", errorMsg);
+                LOGGER.log(Level.SEVERE, "Batch stock deduction failed during BHT settlement", e);
                 LOGGER.log(Level.SEVERE, "Bill ID: {0}, Department: {1}, User: {2}",
                         new Object[]{
                             getPreBill().getId(),
@@ -1501,8 +1537,8 @@ public class PharmacySaleBhtController implements Serializable {
                             getSessionController().getLoggedUser() != null
                                 ? getSessionController().getLoggedUser().getName() : "unknown"
                         });
-                JsfUtil.addErrorMessage(errorMsg);
-                throw new RuntimeException(errorMsg);
+                showStockMessageOnly(e);
+                throw new RuntimeException(errorMsg, e);
             }
         } else {
             LOGGER.log(Level.INFO, "Stock already deducted for this settlement attempt (retrying after a later "
@@ -1597,7 +1633,7 @@ public class PharmacySaleBhtController implements Serializable {
                     new Object[]{validItems.size(), getPreBill().getId()});
         } catch (Exception e) {
             String errorMsg = "Failed to process stock deductions for request settlement. " + e.getMessage();
-            LOGGER.log(Level.SEVERE, "Batch stock deduction failed during BHT request settlement: {0}", errorMsg);
+            LOGGER.log(Level.SEVERE, "Batch stock deduction failed during BHT request settlement", e);
             LOGGER.log(Level.SEVERE, "Request Bill ID: {0}, Department: {1}, User: {2}",
                     new Object[]{
                         getPreBill().getId(),
@@ -1605,8 +1641,8 @@ public class PharmacySaleBhtController implements Serializable {
                         getSessionController().getLoggedUser() != null
                             ? getSessionController().getLoggedUser().getName() : "unknown"
                     });
-            JsfUtil.addErrorMessage(errorMsg);
-            throw new RuntimeException(errorMsg);
+            showStockMessageOnly(e);
+            throw new RuntimeException(errorMsg, e);
         }
 
         // PERFORMANCE OPTIMIZATION: UserStock cleanup removed to match cashier workflow
@@ -1792,7 +1828,7 @@ public class PharmacySaleBhtController implements Serializable {
                 continue;
             }
             BillItem freshRefItem = billItemFacade.findWithoutCache(refItem.getId());
-            freshRefItem.setRemainingQty(getRemainingQuantityForItem(freshRefItem));
+            freshRefItem.setRemainingQty(getRemainingQuantityForItem(freshRefItem, null));
             billItemFacade.editAndCommit(freshRefItem);
         }
 
@@ -1818,7 +1854,9 @@ public class PharmacySaleBhtController implements Serializable {
             bhtIssueRequestPrintDtoBillId = null;
         }
 
-        userNotificationController.userNotificationRequestComplete();
+        // By the request bill: a notification may not be open when the request
+        // was picked from the list (#26049).
+        userNotificationController.completeRequestNotifications(bhtRequestBill);
 
     }
 
@@ -1874,13 +1912,8 @@ public class PharmacySaleBhtController implements Serializable {
             return true;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return true;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return true;
         }
         for (BillItem bi : getPreBill().getBillItems()) {
@@ -1940,15 +1973,21 @@ public class PharmacySaleBhtController implements Serializable {
         return false;
     }
 
-    private void settleBhtIssue(BillType btp, BillTypeAtomic bta, Department matrixDepartment) {
+    /**
+     * Saves a direct BHT issue (discharge medicines, theatre issue). Returns true
+     * only when the issue was committed. The save runs in one transaction, so a
+     * failure leaves nothing saved and no stock moved. Issue #26044.
+     */
+    private boolean settleBhtIssue(BillType btp, BillTypeAtomic bta, Department matrixDepartment) {
+        lastCommittedIssueBillId = null;
         if (matrixDepartment == null) {
             JsfUtil.addErrorMessage("This Bht can't issue as this Surgery Has No Department");
-            return;
+            return false;
         }
 
         List<BillItem> itemsToIssue = getPreBill().getBillItems();
         if (hasAllergyConflicts(itemsToIssue)) {
-            return;
+            return false;
         }
 
         Patient pt = getPatientEncounter().getPatient();
@@ -1957,22 +1996,101 @@ public class PharmacySaleBhtController implements Serializable {
         List<BillItem> tmpBillItems = new ArrayList<>(itemsToIssue);
 
         try {
-            savePreBillFinally(pt, matrixDepartment, btp, bta);
-            savePreBillItemsFinally(tmpBillItems);
-            billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
-//        updateMargin(getPreBill().getBillItems(), getPreBill(), getPreBill().getFromDepartment(), getPatientEncounter().getPaymentMethod());
-            setPrintBill(getBillFacade().find(getPreBill().getId()));
-            clearBill();
-            clearBillItem();
-            billPreview = true;
+            pharmacyBean.runStockSave(() -> {
+                savePreBillFinally(pt, matrixDepartment, btp, bta);
+                savePreBillItemsFinally(tmpBillItems);
+                billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
+            });
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error during BHT settlement for patient encounter: {0}",
                     new Object[]{getPatientEncounter() != null ? getPatientEncounter().getId() : "unknown"});
             LOGGER.log(Level.SEVERE, "Settlement failure details", e);
-            JsfUtil.addErrorMessage("Failed to settle bill. Please try again. Error: " + e.getMessage());
-            // DO NOT clear the bill - keep items visible so user doesn't lose their work
+            // Keep the user's lines, but as new unsaved copies: the rolled-back
+            // attempt may have given the old objects ids that no longer exist.
+            boolean rebuilt;
+            try {
+                rebuildDirectIssueForRetry(itemsToIssue);
+                rebuilt = true;
+            } catch (Exception re) {
+                LOGGER.log(Level.SEVERE, "Could not rebuild the issue after a failed save", re);
+                rebuilt = false;
+                // Drop the failed bill: its flags (e.g. stock already deducted) would
+                // make the next Issue save a bill without moving stock.
+                try {
+                    clearBill();
+                    clearBillItem();
+                } catch (Exception ce) {
+                    LOGGER.log(Level.SEVERE, "Could not clear the failed issue", ce);
+                    preBill = null;
+                    settlementStockDeducted = false;
+                }
+            }
+            String cause = rootCauseMessage(e);
+            FacesContext fc = FacesContext.getCurrentInstance();
+            boolean causeShown = fc != null && fc.getMessageList().stream()
+                    .anyMatch(m -> cause.equals(m.getSummary()));
+            // A step's own message (e.g. insufficient stock) is already shown; raw
+            // system errors stay in the log only, never on the page.
+            JsfUtil.addErrorMessage("The issue was not saved and no stock was moved. "
+                    + (rebuilt ? "Check the items and issue again." : "Start the issue again from the patient.")
+                    + (causeShown ? "" : " If it fails again, contact the system administrator."));
+            return false;
         }
 
+        // Committed. A print-preview failure must not read as a failed issue.
+        // Cleared first so a failed find never leaves the previous bill as the print bill.
+        setPrintBill(null);
+        lastCommittedIssueBillId = getPreBill().getId();
+        try {
+            setPrintBill(getBillFacade().find(lastCommittedIssueBillId));
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "BHT issue saved, but the print preview could not be loaded", e);
+            JsfUtil.addErrorMessage("The issue was saved, but the print preview could not be loaded. Reprint it from the bill search.");
+        }
+        clearBill();
+        clearBillItem();
+        // No preview when the saved bill could not be loaded; never show an older bill.
+        billPreview = getPrintBill() != null;
+        return true;
+    }
+
+    /**
+     * After a rolled-back direct issue, replace the bill and its lines with new
+     * unsaved copies that keep what the user entered (item, stock, quantity,
+     * rates, porter, comments). Issue #26044.
+     */
+    private void rebuildDirectIssueForRetry(List<BillItem> failedLines) {
+        // Build the copies BEFORE clearBill(): it empties the old bill's list
+        // (often this same list) and zeroes the old bill's totals.
+        PreBill fresh = new PreBill();
+        if (preBill != null) {
+            fresh.copy(preBill);
+            fresh.copyValue(preBill);
+        }
+        List<BillItem> lines = new ArrayList<>();
+        if (failedLines != null) {
+            for (BillItem old : failedLines) {
+                BillItem line = new BillItem();
+                line.copy(old);
+                line.setReferanceBillItem(old.getReferanceBillItem());
+                // Keep the dose/frequency/duration the user entered (discharge issue).
+                if (old.peekPrescription() != null) {
+                    line.setPrescription(old.peekPrescription().cloneForNewEntity());
+                }
+                PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
+                pbi.copy(old.getPharmaceuticalBillItem());
+                // Not a column, so copy() skips it; the line shows this name.
+                pbi.setTransDisplayItemName(old.getPharmaceuticalBillItem().getTransDisplayItemName());
+                pbi.setStaffStock(null);
+                pbi.setBillItem(line);
+                line.setPharmaceuticalBillItem(pbi);
+                lines.add(line);
+            }
+        }
+        fresh.setBillItems(lines);
+        clearBill();
+        clearBillItem();
+        preBill = fresh;
     }
 
     private void settleBhtIssueRequest(BillType btp, Department matrixDepartment, BillNumberSuffix billNumberSuffix) {
@@ -1995,10 +2113,17 @@ public class PharmacySaleBhtController implements Serializable {
 
         savePreBillFinallyRequest(pt, matrixDepartment, btp, billNumberSuffix);
         savePreBillItemsFinallyRequest(tmpBillItems);
-        billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
 
-        // Calculation Margin
+        // Calculation Margin — must run BEFORE the finance details are built.
+        // updateMargin() is the only code that sets Bill.total/netTotal on this path
+        // (savePreBillFinallyRequest() does not), and it also finalises each item's
+        // netValue. createBillFinancialDetailsForInpatientDirectIssueBill() copies
+        // those values straight into BillFinanceDetails/BillItemFinanceDetails and
+        // nothing refreshes them afterwards, so building them first stored a net and
+        // gross total of zero on every bill. Issue #23952.
         updateMargin(getPreBill().getBillItems(), getPreBill(), getPreBill().getFromDepartment(), getPatientEncounter().getPaymentMethod());
+
+        billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
 
         setPrintBill(getBillFacade().find(getPreBill().getId()));
 
@@ -2052,7 +2177,7 @@ public class PharmacySaleBhtController implements Serializable {
             return;
         }
         double requiredQty = bi.getQty() == null ? 0d : bi.getQty();
-        substituteStocks = pharmacySubstituteService.findSubstituteStocks(bi.getItem(), sessionController.getDepartment(), requiredQty);
+        substituteStocks = pharmacySubstituteService.findAlternativeBrandStocks(bi.getItem(), sessionController.getDepartment(), requiredQty);
     }
 
     public void replaceSelectedSubstitute() {
@@ -2202,7 +2327,22 @@ public class PharmacySaleBhtController implements Serializable {
 //        getBillFacade().edit(bill);
     }
     
-    public double getRemainingQuantityForItem(BillItem referenceItem) {
+    /**
+     * Remaining quantity (in the *issuing* item's units) still owed against a BHT
+     * medicine request line, capped by what's already been issued/cancelled/returned
+     * against it.
+     *
+     * When the issuing item differs from the originally requested item (a
+     * pharmacist substitute — see {@link com.divudi.service.pharmacy.PharmacySubstituteService}),
+     * the requested-item unit count is scaled by the strength ratio between the two
+     * items so a weaker-strength substitute can be issued in a proportionally higher
+     * quantity for the same total dose (e.g. 10x500mg requested -> 20x250mg allowed).
+     * Falls back to the plain unit-count cap (no scaling) whenever either item is
+     * missing strength master data or the two don't share a strength unit — this
+     * cap must never block or allow unbounded issuing just because master data is
+     * incomplete. See issue #23718.
+     */
+    public double getRemainingQuantityForItem(BillItem referenceItem, Item issuingItem) {
         if (referenceItem == null || referenceItem.getId() == null) {
             return 0.0;
         }
@@ -2219,11 +2359,32 @@ public class PharmacySaleBhtController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         params.put("refId", referenceItem.getId());
         params.put("issueBta", BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
+        // DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION: request-issue cancellations made from the inward cancel
+        // page before #24679 carry this atomic; the two-hop join keeps it limited to request-issue items.
         params.put("reverseBtas", Arrays.asList(
                 BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION,
+                BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION,
                 BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN));
         double alreadyIssued = getBillItemFacade().findDoubleByJpql(jpql, params);
-        return Math.max(0.0, referenceItem.getQty() - alreadyIssued);
+        double remaining = Math.max(0.0, referenceItem.getQty() - alreadyIssued);
+        return scaleForStrengthSubstitution(referenceItem.getItem(), issuingItem, remaining);
+    }
+
+    private double scaleForStrengthSubstitution(Item requestedItem, Item issuingItem, double remaining) {
+        if (issuingItem == null || requestedItem == null || issuingItem.equals(requestedItem)) {
+            return remaining;
+        }
+        Double reqStrength = requestedItem.getStrengthOfAnIssueUnit();
+        Double issStrength = issuingItem.getStrengthOfAnIssueUnit();
+        MeasurementUnit reqUnit = requestedItem.getStrengthUnit();
+        MeasurementUnit issUnit = issuingItem.getStrengthUnit();
+        if (reqStrength == null || reqStrength <= 0.0
+                || issStrength == null || issStrength <= 0.0
+                || reqUnit == null || issUnit == null
+                || reqUnit.getId() == null || !reqUnit.getId().equals(issUnit.getId())) {
+            return remaining;
+        }
+        return remaining * (reqStrength / issStrength);
     }
 
     public boolean isFullyIssued(Bill requestBill) {
@@ -2235,11 +2396,15 @@ public class PharmacySaleBhtController implements Serializable {
             return false;
         }
         for (BillItem item : freshBill.getBillItems()) {
-            if (getRemainingQuantityForItem(item) > 0.001) {
+            if (getRemainingQuantityForItem(item, null) > 0.001) {
                 return false;
             }
         }
         return true;
+    }
+
+    private boolean hasRetailRate(Stock s) {
+        return s != null && s.getItemBatch() != null && s.getItemBatch().getRetailsaleRate() > 0;
     }
 
     private boolean settleBhtIssueRequestAccept(BillType btp, BillTypeAtomic bta, Department matrixDepartment, BillNumberSuffix billNumberSuffix) {
@@ -2255,7 +2420,7 @@ public class PharmacySaleBhtController implements Serializable {
         }
 
         if (!getBillItems().isEmpty()) {
-            getPreBill().setReferenceBill(getBillItems().get(0).getReferanceBillItem().getBill());
+            getPreBill().setReferenceBill(bhtRequestBill);
         }
 
         for (BillItem tbi : tmpBillItems) {
@@ -2272,6 +2437,16 @@ public class PharmacySaleBhtController implements Serializable {
                         + ", Remaining not issued: " + (requestedQtyForSettle - availableQty) + ".");
                 return false;
             }
+            // A priced stock line must never be saved at rate 0 (the later return
+            // would copy the zero rate). Re-read the rate from the item batch first.
+            if (tbi.getRate() == 0.0 && hasRetailRate(tbiStock)) {
+                calculateRates(tbi);
+                if (tbi.getRate() == 0.0) {
+                    JsfUtil.addErrorMessage("The rate for " + tbi.getItem().getName()
+                            + " could not be determined. Please re-select the stock and try again.");
+                    return false;
+                }
+            }
         }
 
         Patient pt = getPatientEncounter().getPatient();
@@ -2284,31 +2459,104 @@ public class PharmacySaleBhtController implements Serializable {
         // propagated uncaught to the container, crashing to the generic "System
         // Error" page instead of a normal on-page message. Mirrors the same
         // try/catch settleBhtIssue() already uses for its equivalent call. Issue #23352.
+        //
+        // The whole save (bill, lines, stock deduction, porter stock, margin, finance
+        // details) runs in ONE transaction: any failure rolls all of it back, so a
+        // failed issue can no longer leave a zero-value bill with the stock already
+        // gone from the pharmacy. Issue #26021.
         try {
-            savePreBillFinally(pt, matrixDepartment, btp, bta);
-            savePreBillItemsFinally(tmpBillItems);
-            transferIssuedStockToPorter(tmpBillItems, getPreBill().getToStaff());
-            billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
+            pharmacyBean.runStockSave(() -> {
+                savePreBillFinally(pt, matrixDepartment, btp, bta);
+                savePreBillItemsFinally(tmpBillItems);
+                transferIssuedStockToPorter(tmpBillItems, getPreBill().getToStaff());
 
-            // Calculation Margin
-            updateMargin(getPreBill().getBillItems(), getPreBill(), getPreBill().getFromDepartment(), getPatientEncounter().getPaymentMethod());
-            //pdateBillTotals(getPreBill().getBillItems(),  getPreBill());
+                // Calculation Margin — must run BEFORE the finance details are built,
+                // for the reason recorded at the other call site. Issue #23952.
+                updateMargin(getPreBill().getBillItems(), getPreBill(), getPreBill().getFromDepartment(), getPatientEncounter().getPaymentMethod());
 
-            setPrintBill(getBillFacade().find(getPreBill().getId()));
-
-            clearBill();
-            clearBillItem();
-            billPreview = true;
+                billService.createBillFinancialDetailsForInpatientDirectIssueBill(getPreBill());
+            });
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error during BHT request settlement for patient encounter: {0}",
                     new Object[]{getPatientEncounter() != null ? getPatientEncounter().getId() : "unknown"});
             LOGGER.log(Level.SEVERE, "Settlement failure details", e);
-            JsfUtil.addErrorMessage("Failed to settle bill. Please try again. Error: " + e.getMessage());
-            // DO NOT clear the bill - keep items visible so user doesn't lose their work
+            // Nothing was saved, but the in-memory bill and lines may carry ids and
+            // flags from the rolled-back attempt. Rebuild the screen from the request.
+            boolean reloaded = reloadIssueFromRequestAfterRollback();
+            // Skip the cause when a step already showed it (e.g. insufficient stock).
+            String cause = rootCauseMessage(e);
+            FacesContext fc = FacesContext.getCurrentInstance();
+            boolean causeShown = fc != null && fc.getMessageList().stream()
+                    .anyMatch(m -> cause.equals(m.getSummary()));
+            JsfUtil.addErrorMessage("The issue was not saved and no stock was moved. "
+                    + (reloaded
+                            ? "The list was reloaded from the request; check it and issue again."
+                            : "The list could not be reloaded; open the request again from the request list.")
+                    + (causeShown ? "" : " If it fails again, contact the system administrator."));
             return false;
         }
 
+        // Committed from here on. A failure while loading the print preview must not
+        // read as a failed issue, or the user would issue the same medicines again.
+        // Cleared first so a failed find never leaves the previous bill as the print bill.
+        setPrintBill(null);
+        try {
+            setPrintBill(getBillFacade().find(getPreBill().getId()));
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "BHT request issue saved, but the print preview could not be loaded", e);
+            JsfUtil.addErrorMessage("The issue was saved, but the print preview could not be loaded. Reprint it from the bill search.");
+        }
+        clearBill();
+        clearBillItem();
+        // No preview when the saved bill could not be loaded; never show an older bill.
+        billPreview = getPrintBill() != null;
         return true;
+    }
+
+    /**
+     * After a rolled-back request issue, drop the unsaved bill and rebuild the
+     * issuing list from the request, keeping the selected porter. Issue #26021.
+     */
+    private boolean reloadIssueFromRequestAfterRollback() {
+        Staff porter = preBill != null ? preBill.getToStaff() : null;
+        try {
+            clearBill();
+            clearBillItem();
+            if (bhtRequestBill != null && bhtRequestBill.getId() != null) {
+                PatientEncounter preservedEncounter = bhtRequestBill.getPatientEncounter();
+                Bill freshBill = getBillItemFacade().loadBillWithItemsFresh(bhtRequestBill.getId());
+                if (freshBill != null) {
+                    freshBill.setPatientEncounter(preservedEncounter);
+                    bhtRequestBill = freshBill;
+                    generateIssueBillComponentsForBhtRequest(freshBill);
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Could not reload the request after a failed issue", e);
+            return false;
+        } finally {
+            getPreBill().setToStaff(porter);
+        }
+    }
+
+    /**
+     * Shows the clean insufficient-stock message from the deduction service on the
+     * page; any other failure adds nothing here (the caller's friendly message covers it).
+     */
+    private void showStockMessageOnly(Throwable t) {
+        String cause = rootCauseMessage(t);
+        if (cause.startsWith("Failed to deduct stock for item:") && cause.contains("Insufficient stock")) {
+            JsfUtil.addErrorMessage(cause);
+        }
+    }
+
+    private String rootCauseMessage(Throwable t) {
+        Throwable root = t;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName();
     }
 
     /**
@@ -2343,6 +2591,66 @@ public class PharmacySaleBhtController implements Serializable {
         bi.setMarginValue(margin);
         bi.setNetValue(bi.getGrossValue() + bi.getMarginValue());
         bi.setAdjustedValue(bi.getNetValue());
+    }
+
+    /**
+     * The inward discount-matrix amount for one line (#23220), as a positive
+     * currency value to subtract from the net value. Used by the request issue
+     * save (updateMargin) and by the request issue screen (calculateRates), so
+     * the screen shows what the save will charge (#26055).
+     */
+    private double inwardDiscountValue(BillItem bi, Department matrixDepartment, PaymentMethod paymentMethod, PatientEncounter encounter) {
+        try {
+            Item item = bi.getItem();
+            if (item != null && matrixDepartment != null && priceMatrixNativeSqlService.isDiscountAllowed(item.getId())) {
+                Long schemeId = encounter != null && encounter.getPaymentScheme() != null ? encounter.getPaymentScheme().getId() : null;
+                Long admTypeId = encounter != null && encounter.getAdmissionType() != null ? encounter.getAdmissionType().getId() : null;
+                String pmName = paymentMethod != null ? paymentMethod.name() : null;
+                double discountPct = priceMatrixNativeSqlService.getInwardDiscountPct(item.getId(), pmName, schemeId, admTypeId, matrixDepartment.getId());
+                // Gross value in this flow is stored positive, so the discount is
+                // a positive amount subtracted from the net value.
+                return (discountPct / 100.0) * Math.abs(bi.getGrossValue());
+            }
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "[updateMargin] inward discount lookup failed for billItem id={0}", bi.getId());
+        }
+        return 0.0;
+    }
+
+    /** The request issue page; its save (settlePharmacyBhtIssueAccept) discounts every line. */
+    private static final String REQUEST_ISSUE_VIEW_ID = "/ward/ward_pharmacy_bht_issue.xhtml";
+
+    /**
+     * On the request issue screen only, take off the same inward discount the
+     * save will take off, so Net Value matches the saved bill (#26055). That
+     * covers lines that came from the request (built before the page opens, so
+     * they are recognised by their request line) and lines added or substituted
+     * on the page itself. Direct, discharge and theatre issues save the screen
+     * values as they are and keep no discount here.
+     */
+    private void applyRequestIssueDiscountToPreview(BillItem bi, Department matrixDept, PaymentMethod paymentMethod) {
+        if (dischargeIssueMode || (bi.getReferanceBillItem() == null && !onRequestIssuePage())) {
+            return;
+        }
+        double discount = inwardDiscountValue(bi, matrixDept, paymentMethod, getPatientEncounter());
+        if (discount == 0.0) {
+            return;
+        }
+        double net = bi.getGrossValue() + bi.getMarginValue() - discount;
+        bi.setDiscount(discount);
+        bi.setNetValue(net);
+        bi.setAdjustedValue(net);
+        double unitQty = Math.abs(bi.getQty());
+        if (unitQty > 0) {
+            bi.setDiscountRate(discount / unitQty);
+            bi.setNetRate(net / unitQty);
+        }
+    }
+
+    private boolean onRequestIssuePage() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        return fc != null && fc.getViewRoot() != null
+                && REQUEST_ISSUE_VIEW_ID.equals(fc.getViewRoot().getViewId());
     }
 
     @Deprecated
@@ -2380,27 +2688,19 @@ public class PharmacySaleBhtController implements Serializable {
             // PharmacyPreSettleController.calTotal()/settle() and
             // BhtIssueReturnController/IssueReturnController elsewhere in
             // this codebase: netValue = grossValue [+ marginValue] - discount.
-            double discountValue = 0.0;
-            try {
-                Item item = bi.getItem();
-                if (item != null && matrixDepartment != null && priceMatrixNativeSqlService.isDiscountAllowed(item.getId())) {
-                    Long schemeId = encounter != null && encounter.getPaymentScheme() != null ? encounter.getPaymentScheme().getId() : null;
-                    Long admTypeId = encounter != null && encounter.getAdmissionType() != null ? encounter.getAdmissionType().getId() : null;
-                    String pmName = paymentMethod != null ? paymentMethod.name() : null;
-                    double discountPct = priceMatrixNativeSqlService.getInwardDiscountPct(item.getId(), pmName, schemeId, admTypeId, matrixDepartment.getId());
-                    // Gross value in this flow is stored positive (see the
-                    // margin calculation above, which ADDS to netValue), so
-                    // the discount amount is likewise computed and applied
-                    // as a positive currency value subtracted from netValue.
-                    discountValue = (discountPct / 100.0) * Math.abs(bi.getGrossValue());
-                }
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "[updateMargin] inward discount lookup failed for billItem id={0}", bi.getId());
-            }
+            double discountValue = inwardDiscountValue(bi, matrixDepartment, paymentMethod, encounter);
             bi.setDiscount(discountValue);
 
             bi.setNetValue(bi.getGrossValue() + bi.getMarginValue() - bi.getDiscount());
             bi.setAdjustedValue(bi.getNetValue());
+            // Per-unit rates: BhtIssueReturnController copies discountRate and netRate
+            // from the issued line, so without them a return credits the undiscounted
+            // price, more than the patient was charged (issue #24031).
+            double unitQty = Math.abs(bi.getQty());
+            if (unitQty > 0) {
+                bi.setDiscountRate(bi.getDiscount() / unitQty);
+                bi.setNetRate(bi.getNetValue() / unitQty);
+            }
             getBillItemFacade().edit(bi);
 
             total += bi.getGrossValue();
@@ -2899,23 +3199,13 @@ public class PharmacySaleBhtController implements Serializable {
             return;
         }
 
-        if (bi.isFromPackage() && bi.getOverriddenRate() != null) {
-            double packageRate = bi.getOverriddenRate();
-            double quantity = bi.getQty() != null ? bi.getQty() : 0.0;
-            bi.setRate(packageRate);
-            bi.setGrossValue(packageRate * quantity);
-            bi.setMarginValue(0.0);
-            bi.setNetValue(packageRate * quantity);
-            bi.setMarginRate(0.0);
-            bi.setNetRate(packageRate);
-            bi.setAdjustedValue(packageRate * quantity);
-            bi.setDiscount(0);
-            return;
-        }
-
         if (selectedStockDto != null
                 && bi.getPharmaceuticalBillItem().getStock() != null
-                && Objects.equals(selectedStockDto.getId(), bi.getPharmaceuticalBillItem().getStock().getId())) {
+                && Objects.equals(selectedStockDto.getId(), bi.getPharmaceuticalBillItem().getStock().getId())
+                && selectedStockDto.getRetailRate() != null
+                && selectedStockDto.getRetailRate() > 0) {
+            // A missing or zero DTO rate is never trusted: fall through and read
+            // the rate from the stock's item batch instead.
             calculateRates(bi, selectedStockDto.getRetailRate());
             return;
         }
@@ -2940,7 +3230,9 @@ public class PharmacySaleBhtController implements Serializable {
 
         quantity = bi.getQty();
         originalRate = bi.getPharmaceuticalBillItem().getStock().getItemBatch().getRetailsaleRate();
-        estimatedValueBeforeAddingMarginToCalculateMatrix = originalRate * quantity;
+        // The matrix price band is a per-unit price band (issue #24245), the same
+        // value issue-on-request uses — not the line value (rate x quantity).
+        estimatedValueBeforeAddingMarginToCalculateMatrix = originalRate;
 
         PaymentMethod paymentMethod = null;
         if (getPatientEncounter() != null) {
@@ -2980,6 +3272,7 @@ public class PharmacySaleBhtController implements Serializable {
         bi.setNetRate(originalRate + marginRate);
         bi.setAdjustedValue(netValue);
         bi.setDiscount(0);
+        applyRequestIssueDiscountToPreview(bi, matrixDept, paymentMethod);
 
         if (LOGGER.isLoggable(Level.FINE)) {
             LOGGER.log(Level.FINE, "[calculateRates] TOTAL: {0}ms",
@@ -2997,7 +3290,8 @@ public class PharmacySaleBhtController implements Serializable {
 
         Department matrixDept = resolveMatrixDepartment();
         double quantity = bi.getQty();
-        double estimatedValue = retailRate * quantity;
+        // Per-unit price band, not line value (issue #24245).
+        double estimatedValue = retailRate;
         PaymentMethod paymentMethod = getPatientEncounter() != null ? getPatientEncounter().getPaymentMethod() : null;
 
         PriceMatrix priceMatrix = null;
@@ -3020,6 +3314,7 @@ public class PharmacySaleBhtController implements Serializable {
         bi.setNetRate(retailRate + marginRate);
         bi.setAdjustedValue(netValue);
         bi.setDiscount(0);
+        applyRequestIssueDiscountToPreview(bi, matrixDept, paymentMethod);
     }
 
     /**
@@ -3108,6 +3403,8 @@ public class PharmacySaleBhtController implements Serializable {
         }
         freshBill.setPatientEncounter(preservedEncounter);
         bhtRequestBill = freshBill;
+        // Session-scoped: clear the previous issue's bill preview so the issue form shows.
+        billPreview = false;
         generateIssueBillComponentsForBhtRequest(freshBill);
         return "/ward/ward_pharmacy_bht_issue?faces-redirect=true";
     }
@@ -3133,6 +3430,13 @@ public class PharmacySaleBhtController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Items");
             return;
         }
+        // Keep the session-scoped bhtRequestBill in sync with whichever request is
+        // actually being generated here — settleBhtIssueRequestAccept() derives the
+        // settled bill's reference from this field, so a caller that reaches this
+        // method without updating it first (e.g. the legacy issue_for_bht_request_list
+        // page's direct actionListener) would otherwise settle against a stale,
+        // previously-selected request.
+        bhtRequestBill = b;
 
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
 
@@ -3404,11 +3708,6 @@ public class PharmacySaleBhtController implements Serializable {
                     billItem.setInwardChargeType(InwardChargeType.Medicine);
                     billItem.getPharmaceuticalBillItem().setBillItem(billItem);
                     billItem.setReferanceBillItem(i);
-                    if (i.isFromPackage()) {
-                        billItem.setFromPackage(true);
-                        billItem.setOverriddenRate(i.getOverriddenRate());
-                        billItem.setSourcePackageItem(i.getSourcePackageItem());
-                    }
                     billItem.setSearialNo(getBillItems().size() + 1);
                     if (isSubstitute) {
                         billItem.setAutoSubstituted(true);
@@ -3453,11 +3752,6 @@ public class PharmacySaleBhtController implements Serializable {
                 billItem.setDescreption(i.getDescreption());
                 billItem.setInwardChargeType(InwardChargeType.Medicine);
                 billItem.setReferanceBillItem(i);
-                if (i.isFromPackage()) {
-                    billItem.setFromPackage(true);
-                    billItem.setOverriddenRate(i.getOverriddenRate());
-                    billItem.setSourcePackageItem(i.getSourcePackageItem());
-                }
                 billItem.setSearialNo(getBillItems().size() + 1);
                 billItem.getPharmaceuticalBillItem().setBillItem(billItem);
                 calculateRates(billItem);

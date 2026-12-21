@@ -96,7 +96,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -906,11 +906,14 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
     public void recieveRemainAmountAutomatically() {
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
-            int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
+            int arrSize = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }
@@ -1402,6 +1405,16 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
         }
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -1417,7 +1430,9 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
         pat.getPerson().setCreater(getSessionController().getLoggedUser());
         pat.getPerson().setCreatedAt(new Date());
 
-        if (pat.getPerson().getId() == null) {
+        // Patient.person is cascade = ALL, so creating a new patient below also saves its person.
+        // Persisting the person separately here wrote a second, unreferenced PERSON row (#23900).
+        if (pat.getPerson().getId() == null && pat.getId() != null) {
             getPersonFacade().create(pat.getPerson());
         }
         if (pat.getId() == null) {
@@ -1971,8 +1986,9 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
      */
     private List<StockDTO> executeFullSearchAndCacheMetadata(String qry, SearchConfig searchConfig, String cacheKey) {
         try {
-            // Use LinkedHashSet to maintain ordering and eliminate duplicates
-            Set<StockDTO> orderedResults = new LinkedHashSet<>();
+            // Keyed by stock id to keep relevance order and drop duplicates: StockDTO has no
+            // equals/hashCode, and a stock can match both queries (code prefix + name contains)
+            Map<Long, StockDTO> orderedResults = new LinkedHashMap<>();
 
             Map<String, Object> parameters = new HashMap<>();
             parameters.put("department", getSessionController().getLoggedUser().getDepartment());
@@ -1983,7 +1999,9 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
             // Step 1: Get prefix matches first (highest relevance)
             List<StockDTO> prefixResults = executeSearchQuery(qry, searchConfig, parameters, true);
             if (prefixResults != null) {
-                orderedResults.addAll(prefixResults);
+                for (StockDTO dto : prefixResults) {
+                    orderedResults.putIfAbsent(dto.getId(), dto);
+                }
             }
 
             // Step 2: Get contains matches if we need more results (lower relevance)
@@ -1991,12 +2009,14 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
                 parameters.put("searchContains", "%" + qry + "%");
                 List<StockDTO> containsResults = executeSearchQuery(qry, searchConfig, parameters, false);
                 if (containsResults != null) {
-                    orderedResults.addAll(containsResults); // Set automatically handles duplicates
+                    for (StockDTO dto : containsResults) {
+                        orderedResults.putIfAbsent(dto.getId(), dto);
+                    }
                 }
             }
 
             // Convert to list maintaining the insertion order (relevance order)
-            List<StockDTO> finalResults = new ArrayList<>(orderedResults);
+            List<StockDTO> finalResults = new ArrayList<>(orderedResults.values());
 
             // Limit to 20 results
             if (finalResults.size() > 20) {
@@ -3011,8 +3031,7 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
         // Handle Institution ID generation (completely separate)
         String insId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Pre Bill - Prefix + Institution Code + Year + Yearly Number", false)) {
-            insId = getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    sessionController.getDepartment(), BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE);
+            insId = deptId; // Same number as deptId: do not consume the yearly counter twice
         } else {
             if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Pre Bill - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
                 insId = deptId; // Use same number as department to avoid consuming counter twice
@@ -3042,6 +3061,10 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
 //        getPreBill().setMembershipScheme(membershipSchemeController.fetchPatientMembershipScheme(pt, getSessionController().getApplicationPreference().isMembershipExpires()));
         getPreBill().setToStaff(toStaff);
         getPreBill().setToInstitution(toInstitution);
+        // Credit sale: the credit company is the counterparty; record it in creditCompany too,
+        // as the native page does, so the bill reaches credit-company debtor reports (#22462).
+        // Set on every save, including null, so a retried PreBill never keeps an earlier company.
+        getPreBill().setCreditCompany(getPaymentMethod() == PaymentMethod.Credit ? toInstitution : null);
 
         getPreBill().setComments(comment);
 
@@ -3086,8 +3109,7 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
         // Handle Institution ID generation
         String insId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Cashier Pre Bill - Prefix + Institution Code + Year + Yearly Number", false)) {
-            insId = getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    sessionController.getDepartment(), BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
+            insId = deptId; // Same number as deptId: do not consume the yearly counter twice
         } else {
             // Check if department strategy is enabled
             if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Sale Cashier Pre Bill - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
@@ -3593,7 +3615,29 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
         setToken(currentToken);
     }
 
-    public String settlePreBillAndNavigateToPrint() {
+    /**
+     * Guarded entry point (#21153): a double-submit must never run the settle
+     * twice or create an empty PreBill. The flag is reset in finally so every
+     * early return of the internal method releases it.
+     */
+    public synchronized String settlePreBillAndNavigateToPrint() {
+        if (billSettlingStarted) {
+            JsfUtil.addErrorMessage("Settlement is already in progress. Please wait.");
+            return null;
+        }
+        if (getPreBill() == null || getPreBill().getBillItems() == null || getPreBill().getBillItems().isEmpty()) {
+            JsfUtil.addErrorMessage("No Items added to bill to sale");
+            return null;
+        }
+        billSettlingStarted = true;
+        try {
+            return settlePreBillAndNavigateToPrintInternal();
+        } finally {
+            billSettlingStarted = false;
+        }
+    }
+
+    private String settlePreBillAndNavigateToPrintInternal() {
         editingQty = null;
         if (getPreBill().getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No Items added to bill to sale");
@@ -3798,6 +3842,10 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
 
         // Stock validation successful - proceed with settlement using locked stocks
         try {
+            if (patientRetiredBlocksSettle()) {
+                billSettlingStarted = false;
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -4035,6 +4083,10 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -4681,6 +4733,10 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         calculateRatesForAllBillItemsInPreBill();
@@ -4807,9 +4863,9 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
             bifd.setTotalCost(itemCostValue);
 
             // UPDATE VALUE FIELDS in BillItemFinanceDetails (for retail sales, use totalQty including free)
-            bifd.setValueAtCostRate(costRate.multiply(totalQty));
-            bifd.setValueAtPurchaseRate(purchaseRate.multiply(totalQty));
-            bifd.setValueAtRetailRate(retailRate.multiply(totalQty));
+            bifd.setValueAtCostRate(costRate.multiply(totalQty).negate());
+            bifd.setValueAtPurchaseRate(purchaseRate.multiply(totalQty).negate());
+            bifd.setValueAtRetailRate(retailRate.multiply(totalQty).negate());
 
             // UPDATE QUANTITIES in BillItemFinanceDetails
             bifd.setQuantity(qty);
@@ -5077,6 +5133,9 @@ public class PharmacySaleForCashierController2 implements Serializable, Controll
 
     @Deprecated // Use listnerForPaymentMethodChange
     public void changeListener() {
+        if (paymentMethod != PaymentMethod.Credit) {
+            toInstitution = null; // credit company applies to Credit only (#22462)
+        }
         if (paymentMethod == PaymentMethod.PatientDeposit) {
             getPaymentMethodData().getPatient_deposit().setPatient(patient);
         }

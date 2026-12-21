@@ -68,12 +68,14 @@
                                 </div>
                             </div>
                             <h:form>
-                                <p:commandButton value="Pending Approvals" icon="fa fa-clock" ajax="false"
+                                <p:commandButton styleClass="ui-button-info ui-button-outlined" value="Pending Approvals" icon="fa fa-clock" ajax="false"
                                                  action="/pharmacy/pharmacy_physical_count_pending?faces-redirect=true"/>
                             </h:form>
                         </div>
                         <div class="card-body">
-                            <p:messages id="msgs" showDetail="true" closable="true" autoUpdate="true"/>
+                            <p:messages id="msgs" showDetail="true" closable="true">
+                                <p:autoUpdate/>
+                            </p:messages>
                             <h:panelGroup rendered="#{empty pharmacyStockTakeController.snapshotBillDisplay}">
                                 <div class="alert alert-warning d-flex align-items-center">
                                     <i class="fa fa-exclamation-triangle fa-lg" style="margin-right: 12px;"></i>
@@ -110,6 +112,11 @@
                                                     <i class="fa fa-sitemap text-muted" style="margin-right: 8px;"></i>
                                                     <strong>Department:</strong>
                                                     <span style="margin-left: 8px;">#{pharmacyStockTakeController.snapshotBillDisplay.departmentName}</span>
+                                                </div>
+                                                <div class="info-item mb-2">
+                                                    <i class="fa fa-tags text-muted" style="margin-right: 8px;"></i>
+                                                    <strong>Department Type:</strong>
+                                                    <span style="margin-left: 8px;">#{pharmacyStockTakeController.snapshotBillDisplay.departmentType}</span>
                                                 </div>
                                             </div>
                                             <div class="col-md-6">

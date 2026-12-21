@@ -12,6 +12,7 @@ import static com.divudi.core.data.BillTypeAtomic.PHARMACY_GRN_RETURN;
 import com.divudi.core.data.IdentifiableWithNameOrCode;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.inward.SurgeryBillType;
+import com.divudi.core.data.lab.CollectingCentreBillingType;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.data.lab.Priority;
 import com.divudi.core.entity.cashTransaction.CashTransaction;
@@ -128,6 +129,9 @@ public class Bill implements Serializable, RetirableEntity {
      *
      * Print-only. It is never summed and must not be treated as evidence that money was
      * received - persisted Payment rows remain the single source of truth for that.
+     *
+     * On a "Record Shift End Cash" bill it holds the figures of the shift handover
+     * receipt instead, see {@code ShiftHandoverReceipt} (#26827).
      */
     @Lob
     private String paymentBreakdown;
@@ -211,6 +215,8 @@ public class Bill implements Serializable, RetirableEntity {
     private double settledAmountByPatient;
     private double settledAmountBySponsor;
     private double refundAmount;
+    /** Sum of the approved write-offs of this credit bill (#25847). Null until the first one. Recomputed, never incremented. */
+    private Double writtenOffAmount;
     private double balance;
     /**
      * WARNING: This field is DEPRECATED for pharmacy billing - use 'margin' instead.
@@ -551,6 +557,11 @@ public class Bill implements Serializable, RetirableEntity {
     private double ccTotalCenterValue;
     private double ccExcessAmount;
 
+    @Enumerated(EnumType.STRING)
+    private CollectingCentreBillingType ccBillingType;
+    
+    private boolean needSpecialAttention;
+
     public Bill() {
         if (status == null) {
             status = PatientInvestigationStatus.ORDERED;
@@ -565,6 +576,14 @@ public class Bill implements Serializable, RetirableEntity {
         billTime = new Date();
         createdAt = new Date();
         priority = Priority.NORMAL;
+    }
+
+    /**
+     * The online booking to print on a receipt, also for a cancel bill and a rescheduled
+     * booking (#27090). Null for a booking that staff made. Not stored.
+     */
+    public OnlineBooking getOnlineBookingForPrint() {
+        return BillSession.onlineBookingForPrint(this);
     }
 
     public OnlineBooking getOnlineBooking() {
@@ -1274,12 +1293,15 @@ public class Bill implements Serializable, RetirableEntity {
     }
 
     public double getDiscountPercentPharmacy() {
-        ////System.out.println("getting discount percent");
-//        ////System.out.println("bill item"+getBillItems());
-//        ////System.out.println(getBillItems().get(0).getPriceMatrix());
         if (!getBillItems().isEmpty() && getBillItems().get(0).getPriceMatrix() != null) {
-            ////System.out.println("sys inside");
             discountPercent = getBillItems().get(0).getPriceMatrix().getDiscountPercent();
+        } else if (total != 0) {
+            // priceMatrix is not persisted on BillItem for bills created via
+            // native-SQL retail sale (issue #24479); derive the percentage
+            // from total/discount instead of the never-populated discountPercent field.
+            // Returned directly (not assigned to discountPercent) since this getter
+            // can run during read-only rendering and must not dirty the persistent field.
+            return (discount / total) * 100.0;
         }
 
         return discountPercent;
@@ -1934,6 +1956,41 @@ public class Bill implements Serializable, RetirableEntity {
         this.comments = comments;
     }
 
+    private static final String DATA_CORRECTION_MARKER = "[Bill Data Correction]";
+
+    /**
+     * The patient-facing part of {@link #comments}: the text before the first
+     * "[Bill Data Correction]" audit marker, trimmed. Not a column; derived
+     * from comments, so no migration is needed.
+     */
+    public String getDiscountCommentText() {
+        if (comments == null) {
+            return null;
+        }
+        int idx = comments.indexOf(DATA_CORRECTION_MARKER);
+        return (idx < 0 ? comments : comments.substring(0, idx)).trim();
+    }
+
+    /**
+     * Replaces only the leading patient-facing part of {@link #comments} and
+     * keeps any "[Bill Data Correction]" block after it unchanged.
+     */
+    public void setDiscountCommentText(String text) {
+        String lead = text == null ? "" : text.trim();
+        String audit = null;
+        if (comments != null) {
+            int idx = comments.indexOf(DATA_CORRECTION_MARKER);
+            if (idx >= 0) {
+                audit = comments.substring(idx);
+            }
+        }
+        if (audit == null) {
+            comments = lead.isEmpty() ? null : lead;
+        } else {
+            comments = lead.isEmpty() ? audit : lead + "\n\n" + audit;
+        }
+    }
+
     public String getPaymentMemo() {
         return paymentMemo;
     }
@@ -2190,7 +2247,8 @@ public class Bill implements Serializable, RetirableEntity {
         List<Bill> bills = new ArrayList<>();
 
         for (Bill b : returnPreBills) {
-            if (b instanceof RefundBill && b.getBillType() == BillType.PharmacyPre) {
+            // Skip duplicates: the lazy inverse list may already hold a just-saved return (issue #24483).
+            if (b instanceof RefundBill && b.getBillType() == BillType.PharmacyPre && !bills.contains(b)) {
 
                 bills.add(b);
             }
@@ -2207,7 +2265,8 @@ public class Bill implements Serializable, RetirableEntity {
 //            System.err.println("1 " + b);
 //            System.err.println("2 " + b.getBillClass());
 //            System.err.println("3 " + b.getBillType());
-            if (b instanceof RefundBill && (b.getBillType() == BillType.PharmacyBhtPre || b.getBillType() == BillType.StoreBhtPre)) {
+            // Skip duplicates: a list already holding a return could have it appended again (issue #24109).
+            if (b instanceof RefundBill && (b.getBillType() == BillType.PharmacyBhtPre || b.getBillType() == BillType.StoreBhtPre) && !bills.contains(b)) {
                 bills.add(b);
             }
         }
@@ -2223,9 +2282,14 @@ public class Bill implements Serializable, RetirableEntity {
     public List<Bill> getReturnCashBills() {
         List<Bill> bills = new ArrayList<>();
         for (Bill b : returnCashBills) {
-            if (b instanceof RefundBill
+            // Skip duplicates (issue #24483).
+            // The items-only refund payment is saved as a plain Bill, not a RefundBill (#26183).
+            boolean refundPaymentBill = b instanceof RefundBill
+                    || b.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS;
+            if (refundPaymentBill
                     && b.getBillType() == BillType.PharmacySale
-                    && b.getBilledBill() == null) {
+                    && b.getBilledBill() == null
+                    && !bills.contains(b)) {
                 bills.add(b);
             }
         }
@@ -2653,6 +2717,14 @@ public class Bill implements Serializable, RetirableEntity {
 
     public double getRefundAmount() {
         return refundAmount;
+    }
+
+    public Double getWrittenOffAmount() {
+        return writtenOffAmount == null ? 0.0 : writtenOffAmount;
+    }
+
+    public void setWrittenOffAmount(Double writtenOffAmount) {
+        this.writtenOffAmount = writtenOffAmount;
     }
 
     public void setRefundAmount(double refundAmount) {
@@ -3303,6 +3375,22 @@ public class Bill implements Serializable, RetirableEntity {
 
     public void setCcExcessAmount(double ccExcessAmount) {
         this.ccExcessAmount = ccExcessAmount;
+    }
+
+    public CollectingCentreBillingType getCcBillingType() {
+        return ccBillingType;
+    }
+
+    public void setCcBillingType(CollectingCentreBillingType ccBillingType) {
+        this.ccBillingType = ccBillingType;
+    }
+
+    public boolean isNeedSpecialAttention() {
+        return needSpecialAttention;
+    }
+
+    public void setNeedSpecialAttention(boolean needSpecialAttention) {
+        this.needSpecialAttention = needSpecialAttention;
     }
 
 }
