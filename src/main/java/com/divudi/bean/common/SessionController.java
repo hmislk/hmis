@@ -1427,6 +1427,11 @@ public class SessionController implements Serializable, HttpSessionListener {
         }
 
         if (SecurityController.matchPassword(temPassword, u.getWebUserPassword())) {
+            if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
+                JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
+                loginRequestResponse += "Login=0|}";
+                return false;
+            }
 
             setLoggedUser(u);
             loggableDepartments = fillLoggableDepts();
@@ -1474,6 +1479,11 @@ public class SessionController implements Serializable, HttpSessionListener {
         }
 
         if (SecurityController.matchPassword(temPassword, u.getWebUserPassword())) {
+            if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
+                JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
+                loginRequestResponse += "Login=0|}";
+                return false;
+            }
             setLoggedUser(u);
             loggableDepartments = fillLoggableDepts();
 //            loggableSubDepartments = fillLoggableSubDepts(loggableDepartments);
