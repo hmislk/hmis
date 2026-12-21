@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ============================================================
 # HMIS pre-push hook: block a push whose outgoing commits ADD risky files
-# (same rules as the CI changeset guard; see .github/changeset-guard-patterns.txt).
+# (same rules as the CI changeset guard; see .github/changeset-guard-patterns.txt)
+# or put a literal datasource name in persistence.xml.
 # Installed by scripts/install-dev-hooks.sh.
 # Bypass for one push only, after checking every file it names:
 #   HMIS_ALLOW_RISKY_PUSH=1 git push ...
@@ -68,6 +69,21 @@ if [ -z "$GUARD" ] || [ -z "$PATTERNS" ]; then
 fi
 export CHANGESET_GUARD_PATTERNS="$PATTERNS"
 
+# persistence.xml: stop a push that adds a literal datasource name to the file.
+# CI checks the same file.
+PERSISTENCE=""
+PYTHON=""
+for candidate in python3 python; do
+  if "$candidate" -c "" >/dev/null 2>&1; then PYTHON="$candidate"; break; fi
+done
+if [ -n "$PYTHON" ] && guard_file .github/scripts/check_persistence_datasources.py; then
+  PERSISTENCE="$GUARD_FILE"
+  # Windows Python needs a Windows path for a file in the temporary directory.
+  command -v cygpath >/dev/null 2>&1 && PERSISTENCE="$(cygpath -m "$PERSISTENCE")"
+else
+  echo "pre-push: WARNING: the persistence.xml check cannot run here." >&2
+fi
+
 # Exclude only commits already on the push destination's remote-tracking
 # branches, so a commit that exists only on another remote is still checked.
 # Fall back to all remotes when $1 is a URL or a remote with no tracking refs.
@@ -89,6 +105,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
   if ! bash "$GUARD" "$@"; then
     STATUS=1
+  fi
+  if [ -n "$PERSISTENCE" ]; then
+    "$PYTHON" "$PERSISTENCE" --repo "$REPO_ROOT" --pushed "$local_sha" -- "${@:3}"
+    case $? in
+      0) ;;
+      3) STATUS=1
+         echo "pre-push: put the \${JDBC_DATASOURCE} placeholders back in persistence.xml and commit." >&2
+         echo "See developer_docs/deployment/persistence-verification.md." >&2 ;;
+      *) echo "pre-push: WARNING: the persistence.xml check failed to run." >&2 ;;
+    esac
   fi
 done
 
