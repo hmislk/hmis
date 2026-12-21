@@ -3126,8 +3126,6 @@ public class ChannelService {
         getBillFacade().create(cb);
         cb.setPaymentMethod(bill.getPaymentMethod());
 
-        createPaymentForCancellations(cb, cb.getPaymentMethod());
-
         getBillFacade().edit(cb);
         return cb;
     }
