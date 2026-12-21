@@ -5933,11 +5933,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             if (freshOpd == null) {
                 throw new IllegalStateException("OPD bill not found: " + opd.getId());
             }
-            // Live balance is clamped at 0 in CreditBean, so recompute unclamped from settlements when <= 0 (#26762).
-            double live = freshOpd.getBalance();
-            if (live <= 0.0 && getCreditBean() != null) {
-                live = getCreditBean().calculateUnclampedOutstandingBalanceForReprint(freshOpd);
-            }
+            // Derive live balance from live DB settlements and VAT-inclusive refunds when CreditBean
+            // is available, reconciling clamped (<= 0), VAT-offset, and pre-upgrade stale balances (#26762).
+            double live = getCreditBean() != null
+                    ? getCreditBean().calculateUnclampedOutstandingBalanceForReprint(freshOpd)
+                    : freshOpd.getBalance();
             Map<String, Object> m2 = new HashMap<>();
             m2.put("cancelClass", BillClassType.CancelledBill);
             m2.put("bt", BillType.CashRecieveBill);

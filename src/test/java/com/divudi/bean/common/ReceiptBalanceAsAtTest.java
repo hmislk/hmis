@@ -386,6 +386,8 @@ public class ReceiptBalanceAsAtTest {
         bf.bills.add(r1);
         bf.bills.add(r2);
         bf.bills.add(cb1);
+        addPaymentForReceipt(bf, r1);
+        addPaymentForReceipt(bf, r2);
 
         BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
 
@@ -411,6 +413,8 @@ public class ReceiptBalanceAsAtTest {
         bf.bills.add(r1);
         bf.bills.add(cb1);
         bf.bills.add(r2);
+        addPaymentForReceipt(bf, r1);
+        addPaymentForReceipt(bf, r2);
 
         BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
 
@@ -435,6 +439,8 @@ public class ReceiptBalanceAsAtTest {
         bf.bills.add(r1);
         bf.bills.add(r2);
         bf.bills.add(cb2);
+        addPaymentForReceipt(bf, r1);
+        addPaymentForReceipt(bf, r2);
 
         BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
 
@@ -660,6 +666,7 @@ public class ReceiptBalanceAsAtTest {
         bf.bills.add(opd);
         bf.bills.add(r1);
         bf.bills.add(laterRefund);
+        addPaymentForReceipt(bf, r1);
 
         BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
 
@@ -787,5 +794,70 @@ public class ReceiptBalanceAsAtTest {
         BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
         assertEquals(600.0, bc.receiptBalanceAsAt(r1), 0.0001);
         assertEquals(100.0, bc.receiptBalanceAsAt(r2), 0.0001);
+    }
+
+    @Test
+    public void vatBearingReturnOnPositiveBalanceUsesConsistentRefundBasis() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setPaymentMethod(PaymentMethod.Credit);
+        opd.setTotal(1150.0);
+        opd.setNetTotal(1000.0);
+        opd.setVat(150.0);
+
+        BilledBill r1 = patientReceipt(10L, opd, 250.0, new Date(1000L));
+
+        Bill indiv = new BilledBill();
+        indiv.setId(2L);
+        indiv.setBackwardReferenceBill(opd);
+        RefundBill laterRefund = new RefundBill();
+        laterRefund.setId(20L);
+        laterRefund.setBillType(BillType.OpdBill);
+        laterRefund.setReferenceBill(indiv);
+        laterRefund.setNetTotal(-100.0);
+        laterRefund.setVat(-15.0);
+        laterRefund.setCreatedAt(new Date(2000L));
+
+        // Stored balance only deducted netTotal (900 -> 800), leaving positive stale balance.
+        opd.setPaidAmount(250.0);
+        opd.setBalance(800.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        addPaymentForReceipt(bf, r1);
+        bf.bills.add(laterRefund);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(900.0, bc.receiptBalanceAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void preUpgradeCancelledItemlessReceiptWithStalePositiveBalanceReconciles() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setPaymentMethod(PaymentMethod.Credit);
+        opd.setTotal(1000.0);
+        opd.setNetTotal(1000.0);
+
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+        BilledBill r2 = patientReceipt(20L, opd, 200.0, new Date(2000L));
+        CancelledBill cb1 = cancelReceipt(30L, r1, new Date(3000L));
+
+        // Pre-upgrade itemless cancel left paidAmount=300 and balance=700 unrecounted.
+        opd.setPaidAmount(300.0);
+        opd.setBalance(700.0);
+        bf.bills.add(opd);
+        bf.bills.add(r1);
+        bf.bills.add(r2);
+        bf.bills.add(cb1);
+        addPaymentForReceipt(bf, r1);
+        addPaymentForReceipt(bf, r2);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(700.0, bc.receiptBalanceAsAt(r2), 0.0001);
+        assertEquals(100.0, bc.receiptPreviousPaymentsAsAt(r2), 0.0001);
     }
 }

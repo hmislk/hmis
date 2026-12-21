@@ -798,10 +798,10 @@ public class CreditBean {
     }
 
     /**
-     * Unclamped live balance recovery for receipt reprints (#26762). Guards against
-     * historical bills whose {@code paidAmount} was reduced by pre-fix individual
-     * return paths by taking the maximum of stored {@code paidAmount} and the
-     * live DB settlement sum so refunds are not counted twice.
+     * Unclamped live balance recovery for receipt reprints (#26762). Computes
+     * paid total directly from live DB settlements so both historical OPD returns
+     * (that deducted paidAmount) and pre-upgrade itemless cancels (that left stale
+     * paidAmount/balance) reconstruct on a consistent VAT-inclusive basis.
      */
     public double calculateUnclampedOutstandingBalanceForReprint(Bill b) {
         if (b == null) {
@@ -809,9 +809,8 @@ public class CreditBean {
         }
         double billTotal = Math.abs(b.getNetTotal() + b.getVat());
         double settledFromDb = settledAmountByCompany(b, true) + settledAmountByPatient(b, true);
-        double effectivePaid = Math.max(b.getPaidAmount(), settledFromDb);
         double refund = Math.abs(getRefundAmount(b, true));
-        return billTotal - (effectivePaid + refund + b.getWrittenOffAmount());
+        return billTotal - (settledFromDb + refund + b.getWrittenOffAmount());
     }
 
     private double calculateOutstandingBalance(Bill b, boolean strict) {
