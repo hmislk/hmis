@@ -110,6 +110,9 @@ public class WebUser implements Serializable {
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     private Date lastPasswordResetAt;
 
+    private boolean restrictLoginByIp = false;
+    private String allowedIpAddresses;
+
     // Authenticator app (TOTP) two-factor login.
     // Every twoFactor* column is insert-only here: a merge of a whole WebUser (department switch, theme, role
     // screens, API) must never write an old copy of these back. They are changed only by the UPDATE statements
@@ -528,6 +531,37 @@ public class WebUser implements Serializable {
      */
     public boolean isTwoFactorMobileVerified() {
         return twoFactorMobile != null && !twoFactorMobile.trim().isEmpty() && twoFactorMobileVerifiedAt != null;
+    }
+
+    public boolean isRestrictLoginByIp() {
+        return restrictLoginByIp;
+    }
+
+    public void setRestrictLoginByIp(boolean restrictLoginByIp) {
+        this.restrictLoginByIp = restrictLoginByIp;
+    }
+
+    public String getAllowedIpAddresses() {
+        return allowedIpAddresses;
+    }
+
+    public void setAllowedIpAddresses(String allowedIpAddresses) {
+        this.allowedIpAddresses = allowedIpAddresses;
+    }
+
+    public boolean isIpAllowed(String requestIp) {
+        if (!restrictLoginByIp) {
+            return true;
+        }
+        if (requestIp == null || allowedIpAddresses == null || allowedIpAddresses.trim().isEmpty()) {
+            return false;
+        }
+        for (String allowed : allowedIpAddresses.split(",")) {
+            if (allowed.trim().equalsIgnoreCase(requestIp.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Institution getSite() {
