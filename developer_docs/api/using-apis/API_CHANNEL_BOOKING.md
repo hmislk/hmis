@@ -224,7 +224,9 @@ At least one of `docNo` or `docName` is required.
 
 **POST** `/api/channel/doctorSessions`
 
-Returns upcoming session instances for a specific doctor and hospital.
+Returns upcoming session instances for a hospital. Send `docNo` to get the sessions of one doctor only. Without `docNo`, the call returns the sessions of all doctors of the hospital.
+
+A session that lacks a value the answer needs (for example the start time, the staff or the speciality) is left out of the answer. The server log names it by ID. `page` and `offset` are not read by this call; the answer is not paged.
 
 ### Request Body
 ```json
