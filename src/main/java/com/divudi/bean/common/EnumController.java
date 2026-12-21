@@ -24,6 +24,7 @@ import com.divudi.service.BillService;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 import javax.annotation.PostConstruct;
@@ -74,6 +75,7 @@ public class EnumController implements Serializable {
 
     private List<BillTypeAtomic> allUtilizedBillTypeAtomics;
     private List<BillTypeAtomic> allUtilizedBillTypeAtomicsForPharmacy;
+    private List<BillTypeAtomic> billTypeAtomicsForPharmacyBillSearch;
 
     private List<PettyCashType> pettyCashBillTypes;
 
@@ -161,27 +163,32 @@ public class EnumController implements Serializable {
     }
 
     public void fillPaymentMethodsForPatientDeposit() {
-        paymentMethodsForPatientDeposit = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Patient Deposit", true);
             if (include) {
-                paymentMethodsForPatientDeposit.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPatientDeposit = built;
     }
 
     public void fillPaymentMethodsForOpdBilling() {
-        paymentMethodsForOpdBilling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for OPD Billing", true);
             if (include) {
-                paymentMethodsForOpdBilling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForOpdBilling = built;
     }
 
     public void fillPaymentMethodsForGrn() {
-        paymentMethodsForGrn = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include;
             if (pm == PaymentMethod.Cash || pm == PaymentMethod.Credit) {
@@ -190,9 +197,10 @@ public class EnumController implements Serializable {
                 include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for GRN", false);
             }
             if (include) {
-                paymentMethodsForGrn.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForGrn = built;
     }
 
     public void fillPaymentMethodsForDirectPurchase() {
@@ -213,13 +221,15 @@ public class EnumController implements Serializable {
     }
 
     public void fillPaymentMethodsForPackageBilling() {
-        paymentMethodsForOpdBilling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Package Billing", true);
             if (include) {
-                paymentMethodsForOpdBilling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForOpdBilling = built;
     }
 
     public List<PaymentMethod> getPaymentMethodsForChanneling() {
@@ -241,25 +251,29 @@ public class EnumController implements Serializable {
     }
 
     public void fillPaymentMethodsForChanneling() {
-        paymentMethodsForChanneling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true);
             if (include) {
-                paymentMethodsForChanneling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForChanneling = built;
     }
 
     public void fillPaymentMethodsForChannelSettling() {
-        paymentMethodsForChannelSettling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             if (!pm.equals(PaymentMethod.OnCall)) {
                 boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true);
                 if (include) {
-                    paymentMethodsForChannelSettling.add(pm);
+                    built.add(pm);
                 }
             }
         }
+        paymentMethodsForChannelSettling = built;
     }
 
     public List<PaymentMethod> getPaymentMethodsForPharmacyBilling() {
@@ -297,17 +311,20 @@ public class EnumController implements Serializable {
     }
 
     public void fillPaymentMethodsForPharmacyBilling() {
-        paymentMethodsForPharmacyBilling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Pharmacy Billing", true);
             if (include) {
-                paymentMethodsForPharmacyBilling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPharmacyBilling = built;
     }
 
     public void fillPaymentMethodsForPettyCashBilling() {
-        paymentMethodsForPettyCashBilling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = false;
             if (pm == PaymentMethod.Cash) {
@@ -318,13 +335,15 @@ public class EnumController implements Serializable {
                         pm.getLabel() + " is available for Petty Cash Billing", false); // DEFAULT FALSE
             }
             if (include) {
-                paymentMethodsForPettyCashBilling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPettyCashBilling = built;
     }
 
     public void fillPaymentMethodsUnderMultipleForPharmacyBilling() {
-        paymentMethodsUnderMultipleForPharmacyBilling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             if (pm == PaymentMethod.MultiplePaymentMethods) {
                 continue;
@@ -337,9 +356,10 @@ public class EnumController implements Serializable {
             }
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Pharmacy Billing", true);
             if (include) {
-                paymentMethodsUnderMultipleForPharmacyBilling.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsUnderMultipleForPharmacyBilling = built;
     }
 
     public List<PaymentMethod> getPaymentTypeOfPaymentMethods(PaymentType paymentType) {
@@ -643,9 +663,13 @@ public class EnumController implements Serializable {
         rt.add(RequestType.PARTIAL_REFUND);
         rt.add(RequestType.SERVICE_REFUND);
         rt.add(RequestType.DRAWER_ADJUSTMENT);
+        rt.add(RequestType.NON_CASH_SETTLEMENT_APPROVAL);
         rt.add(RequestType.PETTYCASH_APROVEL);
         rt.add(RequestType.PETTYCASH_CANCELLATION);
         rt.add(RequestType.PHARMACY_RETAIL_SALE_RETURN_APPROVAL);
+        rt.add(RequestType.PHARMACY_STOCK_QTY_ADJUSTMENT_APPROVAL);
+        rt.add(RequestType.PHARMACY_PRICE_ADJUSTMENT_APPROVAL);
+        rt.add(RequestType.PHARMACY_EXPIRY_DATE_ADJUSTMENT_APPROVAL);
         //rt.add(RequestType.EDIT_REQUEST);
         //rt.add(RequestType.INFORMATION_UPDATE);
         //rt.add(RequestType.QUANTITY_CHANGE);
@@ -781,7 +805,21 @@ public class EnumController implements Serializable {
      * all, so it is filtered out here rather than at each call site (issue #23543).
      */
     public InwardChargeType[] getInwardChargeTypes() {
-        return professionalFeeClassificationService.visible(InwardChargeType.values());
+        // ComputedVAT is a calculated row of the inward bill, never a charge type for a service (#17491).
+        return professionalFeeClassificationService.visible(Arrays.stream(InwardChargeType.values())
+                .filter(t -> t != InwardChargeType.ComputedVAT)
+                .toArray(InwardChargeType[]::new));
+    }
+
+    /**
+     * The three inpatient professional Fee Categories, for the Speciality
+     * admin page's Default Professional Fee Category (issue #23983).
+     */
+    public InwardChargeType[] getProfessionalFeeCategories() {
+        return new InwardChargeType[]{
+            InwardChargeType.ProfessionalCharge,
+            InwardChargeType.DoctorAndNurses,
+            InwardChargeType.TechnicianAndParamedicalCharge};
     }
 
     public InwardChargeType[] getInwardChargeTypesForSetting() {
@@ -953,6 +991,7 @@ public class EnumController implements Serializable {
         PaymentMethod[] p = {
             PaymentMethod.Cash,
             PaymentMethod.OnCall,
+            PaymentMethod.Agent,
             PaymentMethod.Card,
             PaymentMethod.Cheque,
             PaymentMethod.Slip,
@@ -1092,11 +1131,7 @@ public class EnumController implements Serializable {
     }
 
     public PaymentMethod[] getPaymentMethodsForIouSettle() {
-        PaymentMethod[] p = {PaymentMethod.Cash,
-            PaymentMethod.Cheque,
-            PaymentMethod.IOU,
-            PaymentMethod.Voucher,
-            PaymentMethod.Slip};
+        PaymentMethod[] p = {PaymentMethod.Cash};
         return p;
     }
 
@@ -1137,6 +1172,24 @@ public class EnumController implements Serializable {
     public PaymentMethod[] getPaymentMethodsForChannel() {
         PaymentMethod[] p = {PaymentMethod.OnCall, PaymentMethod.Cash, PaymentMethod.Agent, PaymentMethod.Staff, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip};
         return p;
+    }
+
+    /**
+     * Methods a cashier can pick when a channelling booking is cancelled or
+     * refunded, and for each line of a Multiple Payment Methods cancel or
+     * refund. Non-credit methods that the channel cancel and refund code
+     * can reverse, switched by the "is available for Channeling" options.
+     * Credit methods (Staff Credit, Credit) are never in this list.
+     */
+    public List<PaymentMethod> getPaymentMethodsForChannelRefundLines() {
+        List<PaymentMethod> built = new ArrayList<>();
+        PaymentMethod[] candidates = {PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.ewallet};
+        for (PaymentMethod pm : candidates) {
+            if (configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true)) {
+                built.add(pm);
+            }
+        }
+        return built;
     }
 
     public PaymentMethod[] getPaymentMethodsForMakingProfessionalPayments() {
@@ -1237,13 +1290,15 @@ public class EnumController implements Serializable {
 
     // PaymentScheme getters/setters removed - use local variables or session-scoped beans for user-specific state
     public List<PaymentMethod> getPaymentMethodsForPatientDeposit() {
-        paymentMethodsForPatientDeposit = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Patient Deposit", true);
             if (include) {
-                paymentMethodsForPatientDeposit.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPatientDeposit = built;
         return paymentMethodsForPatientDeposit;
     }
 
@@ -1252,13 +1307,15 @@ public class EnumController implements Serializable {
     }
 
     public List<PaymentMethod> getPaymentMethodsForStaffCreditSettle() {
-        paymentMethodsForStaffCreditSettle = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Staff Credit Settle", true);
             if (include) {
-                paymentMethodsForStaffCreditSettle.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForStaffCreditSettle = built;
         return paymentMethodsForStaffCreditSettle;
     }
 
@@ -1267,13 +1324,15 @@ public class EnumController implements Serializable {
     }
 
     public List<PaymentMethod> getPaymentMethodsForPatientDepositRefund() {
-        paymentMethodsForPatientDepositRefund = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Patient Deposit Return", true);
             if (include) {
-                paymentMethodsForPatientDepositRefund.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPatientDepositRefund = built;
         return paymentMethodsForPatientDepositRefund;
     }
 
@@ -1282,16 +1341,33 @@ public class EnumController implements Serializable {
     }
 
     public List<PaymentMethod> getPaymentMethodsForOpdBillCanceling() {
-        paymentMethodsForOpdBillCanceling = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for OPD Bill Cancel", true);
             if (include) {
                 if (pm != PaymentMethod.MultiplePaymentMethods) {
-                    paymentMethodsForOpdBillCanceling.add(pm);
+                    built.add(pm);
                 }
             }
         }
+        paymentMethodsForOpdBillCanceling = built;
         return paymentMethodsForOpdBillCanceling;
+    }
+
+    /**
+     * Cancellation methods of the OPD single bill cancel page. Same as
+     * getPaymentMethodsForOpdBillCanceling plus Multiple Payment Methods, so a
+     * bill paid by Multiple Payment Methods shows it selected and the cashier
+     * can return to it. Credit methods are inside Multiple Payment Methods
+     * never; the lines list for it is built elsewhere.
+     */
+    public List<PaymentMethod> getPaymentMethodsForOpdBillCancelingWithMultiple() {
+        List<PaymentMethod> built = new ArrayList<>(getPaymentMethodsForOpdBillCanceling());
+        if (!built.contains(PaymentMethod.MultiplePaymentMethods)) {
+            built.add(PaymentMethod.MultiplePaymentMethods);
+        }
+        return built;
     }
 
     public void setPaymentMethodsForOpdBillCanceling(List<PaymentMethod> paymentMethodsForOpdBillCanceling) {
@@ -1299,13 +1375,15 @@ public class EnumController implements Serializable {
     }
 
     public List<PaymentMethod> getPaymentMethodsForPatientDepositCancel() {
-        paymentMethodsForPatientDepositCancel = new ArrayList<>();
+        // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
+        List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Patient Deposit Cancel", true);
             if (include) {
-                paymentMethodsForPatientDepositCancel.add(pm);
+                built.add(pm);
             }
         }
+        paymentMethodsForPatientDepositCancel = built;
         return paymentMethodsForPatientDepositCancel;
     }
 
@@ -1336,7 +1414,6 @@ public class EnumController implements Serializable {
         availableStatusforCancel.add(PatientInvestigationStatus.ORDERED);
         availableStatusforCancel.add(PatientInvestigationStatus.SAMPLE_GENERATED);
         availableStatusforCancel.add(PatientInvestigationStatus.SAMPLE_COLLECTED);
-        availableStatusforCancel.add(PatientInvestigationStatus.SAMPLE_SENT);
         availableStatusforCancel.add(PatientInvestigationStatus.SAMPLE_REJECTED);
         return availableStatusforCancel;
     }
@@ -1420,6 +1497,7 @@ public class EnumController implements Serializable {
 
     public void setAllUtilizedBillTypeAtomics(List<BillTypeAtomic> allUtilizedBillTypeAtomics) {
         this.allUtilizedBillTypeAtomics = allUtilizedBillTypeAtomics;
+        this.billTypeAtomicsForPharmacyBillSearch = null;
     }
 
     public synchronized List<BillTypeAtomic> getAllUtilizedBillTypeAtomicsForPharmacy() {
@@ -1427,6 +1505,88 @@ public class EnumController implements Serializable {
             allUtilizedBillTypeAtomicsForPharmacy = filterBillTypeAtomics(getAllUtilizedBillTypeAtomics(), ServiceType.PHARMACY);
         }
         return allUtilizedBillTypeAtomicsForPharmacy;
+    }
+
+    /**
+     * Every pharmacy bill type, for the Pharmacy Bill Search by Bill Type page
+     * (issue #24250). Bills saved without a bill type atomic can only be found
+     * there, so this list must stay complete. {@link #getPharmacyBillTypes()}
+     * is a separate, shorter list used by the ordering pages.
+     */
+    public BillType[] getPharmacyBillTypesForBillSearch() {
+        return new BillType[]{
+            BillType.PharmacyPre,
+            BillType.PharmacySale,
+            BillType.PharmacySaleWithoutStock,
+            BillType.PharmacyWholesalePre,
+            BillType.PharmacyWholeSale,
+            BillType.PharmacyAddtoStock,
+            BillType.PharmacyBill,
+            BillType.PharmacyOrder,
+            BillType.PharmacyOrderApprove,
+            BillType.PharmacyGrnBill,
+            BillType.PharmacyGrnBillImport,
+            BillType.PharmacyPurchaseBill,
+            BillType.PharmacyDonationBill,
+            BillType.PharmacyGrnReturn,
+            BillType.PurchaseReturn,
+            BillType.PharmacyReturnWithoutTraising,
+            BillType.GrnPaymentPre,
+            BillType.GrnPayment,
+            BillType.PharmacyTransferRequest,
+            BillType.PharmacyTransferIssue,
+            BillType.PharmacyDirectIssue,
+            BillType.PharmacyTransferReceive,
+            BillType.PharmacyDirectReceive,
+            BillType.PharmacyIssue,
+            BillType.PharmacyDisposalIssue,
+            BillType.PharmacyBhtIssue,
+            BillType.PharmacyBhtPre,
+            BillType.PharmacyAdjustment,
+            BillType.PharmacyAdjustmentDepartmentStock,
+            BillType.PharmacyAdjustmentDepartmentSingleStock,
+            BillType.PharmacyAdjustmentBatchChange,
+            BillType.PharmacyAdjustmentStaffStock,
+            BillType.PharmacyAdjustmentSaleRate,
+            BillType.PharmacyAdjustmentWholeSaleRate,
+            BillType.PharmacyAdjustmentPurchaseRate,
+            BillType.PharmacyAdjustmentCostRate,
+            BillType.PharmacyAdjustmentExpiryDate,
+            BillType.PharmacyMajorAdjustment,
+            BillType.PharmacyAdjustmentApprovalRequest,
+            BillType.PharmacyStockAdjustmentBill,
+            BillType.PharmacyPhysicalCountBill,
+            BillType.PharmacySnapshotBill};
+    }
+
+    /**
+     * Bill type atomics offered on the Pharmacy Bill Search by Bill Type Atomic
+     * and by Item pages (issue #24250): the atomics in use in this database
+     * that are pharmacy atomics, or that belong to a pharmacy bill type (e.g.
+     * inpatient medicine issues and supplier payments, whose service type is
+     * not PHARMACY).
+     */
+    public synchronized List<BillTypeAtomic> getBillTypeAtomicsForPharmacyBillSearch() {
+        if (billTypeAtomicsForPharmacyBillSearch == null) {
+            List<BillType> pharmacyBillTypes = Arrays.asList(getPharmacyBillTypesForBillSearch());
+            List<BillTypeAtomic> list = new ArrayList<>();
+            for (BillTypeAtomic bta : getAllUtilizedBillTypeAtomics()) {
+                if (bta == null) {
+                    continue;
+                }
+                if (ServiceType.PHARMACY.equals(bta.getServiceType())
+                        || pharmacyBillTypes.contains(bta.getBillType())) {
+                    list.add(bta);
+                }
+            }
+            list.sort(Comparator.comparing(BillTypeAtomic::getLabel));
+            // Don't cache an empty list (e.g. the base query failed) so a later call retries.
+            if (list.isEmpty()) {
+                return list;
+            }
+            billTypeAtomicsForPharmacyBillSearch = list;
+        }
+        return billTypeAtomicsForPharmacyBillSearch;
     }
 
     public List<BillTypeAtomic> filterBillTypeAtomics(List<BillTypeAtomic> btas, ServiceType serviceType) {

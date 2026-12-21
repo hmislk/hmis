@@ -10,6 +10,9 @@ import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CompanyShareAllocation;
+import com.divudi.core.data.CountedServiceType;
+import com.divudi.core.data.FinalBillPaidFigures;
 import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.FeeType;
 import com.divudi.core.data.PaymentMethod;
@@ -35,6 +38,8 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.inward.AdmissionType;
 import com.divudi.core.entity.inward.InwardFee;
 import com.divudi.core.entity.inward.PatientRoom;
+import com.divudi.core.entity.inward.Admission;
+import com.divudi.core.entity.inward.TheatreRoom;
 import com.divudi.core.entity.inward.Room;
 import com.divudi.core.entity.inward.RoomFacilityCharge;
 import com.divudi.core.entity.inward.TimedItem;
@@ -60,6 +65,7 @@ import com.divudi.core.facade.PriceMatrixFacade;
 import com.divudi.core.facade.RoomFacade;
 import com.divudi.core.facade.TimedItemFeeFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.inward.TimedItemPricingService;
 import java.io.Serializable;
 import com.divudi.core.util.JsfUtil;
 import java.util.ArrayList;
@@ -72,6 +78,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -87,6 +97,8 @@ import javax.persistence.TemporalType;
 @SessionScoped
 public class InwardBeanController implements Serializable {
 
+    @EJB
+    private com.divudi.ejb.CreditBean creditBean;
     @EJB
     private PatientRoomFacade patientRoomFacade;
     @EJB
@@ -107,6 +119,8 @@ public class InwardBeanController implements Serializable {
     PatientItemFacade patientItemFacade;
     @EJB
     private TimedItemFeeFacade timedItemFeeFacade;
+    @EJB
+    private TimedItemPricingService timedItemPricingService;
     @EJB
     private RoomFacilityTimedItemFacade roomFacilityTimedItemFacade;
     @EJB
@@ -136,6 +150,11 @@ public class InwardBeanController implements Serializable {
     com.divudi.bean.common.PriceMatrixController priceMatrixController;
     @Inject
     com.divudi.service.inward.InwardProfessionalFeeClassificationService professionalFeeClassificationService;
+    @javax.inject.Inject
+    com.divudi.service.inward.InwardServiceItemChargeTypeService serviceItemChargeTypeService;
+    /** Which admission type was in force at a date (#25814). */
+    @javax.ejb.EJB
+    com.divudi.service.inward.AdmissionTypeHistoryService admissionTypeHistoryService;
 
     private Long lastGeneratedBhtLong;
 
@@ -214,7 +233,7 @@ public class InwardBeanController implements Serializable {
     public List<BillItem> fetchBillItems(PatientEncounter patientEncounter, InwardChargeType inwardChargeType) {
         String sql = "SELECT  b FROM BillItem b "
                 + " WHERE b.retired=false "
-                + " and b.item.inwardChargeType=:inw"
+                + " and " + serviceItemChargeTypeService.lineCountsUnderJpql("b", "inw", inwardChargeType)
                 + " and b.bill.billType=:btp "
                 + " and b.bill.patientEncounter=:pe ";
         HashMap hm = new HashMap();
@@ -503,7 +522,47 @@ public class InwardBeanController implements Serializable {
         hm.put("pe", pts);
         return getBillItemFacade().findDoubleByJpql(sql, hm);
     }
-    
+
+    /**
+     * Same filter as {@link #calCostOfIssueByBill(PatientEncounter, List, List)}, but sums
+     * {@code Bill.total} (gross, pre-margin) instead of {@code Bill.netTotal}. Exists so the
+     * Medicine charge category can report gross and margin as their own breakout lines —
+     * previously only {@code .setTotal(...)} (net) was ever called for Medicine in
+     * {@code BhtSummeryController.setKnownChargeTot()}, so the Interim Bill's "Service Charge
+     * (Margin)" line always showed 0.00 for Medicine even though the margin was correctly
+     * applied to every pharmacy bill (QA report, 2026-10-01).
+     *
+     * <p>Margin is deliberately derived as {@code netTotal - gross} by the caller rather than
+     * summed from a third {@code Bill.margin} field: margin is set independently by close to
+     * a dozen different pharmacy issue/return/cancellation controllers, several of which (e.g.
+     * ward-to-pharmacy returns) compute it as its own separate expression rather than as
+     * {@code netTotal - total}, so a row-by-row rounding/computation drift between
+     * {@code Bill.margin} and {@code Bill.netTotal - Bill.total} is plausible even though
+     * {@code total}/{@code netTotal} themselves are trustworthy (they drive the actual amount
+     * due everywhere else in the app). Deriving margin from the two already-reliable fields
+     * instead of trusting a third, independently-maintained one removes that whole class of
+     * drift — caught in review on #24213's follow-up by a second Claude session cross-checking
+     * live {@code coop} data, 2026-10-01.
+     */
+    public double calGrossCostOfIssueByBill(PatientEncounter patientEncounter, List<BillTypeAtomic> btas, List<PatientEncounter> cpts) {
+        String sql;
+        HashMap hm;
+        sql = "SELECT  sum(b.total)"
+                + " FROM Bill b "
+                + " WHERE b.retired=false "
+                + " and b.billTypeAtomic IN :btp "
+                + " and  b.patientEncounter IN :pe";
+        hm = new HashMap();
+        hm.put("btp", btas);
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        hm.put("pe", pts);
+        return getBillItemFacade().findDoubleByJpql(sql, hm);
+    }
+
     /**
      * Sums the value of cancelled/returned issue bills as a positive magnitude, so it can be
      * printed as its own breakup line instead of silently netting out of the parent charge
@@ -529,15 +588,71 @@ public class InwardBeanController implements Serializable {
         return -getBillItemFacade().findDoubleByJpql(sql, hm);
     }
 
+    /**
+     * Sums {@code Bill.netTotal} for the given {@code btas} restricted to one issuing
+     * department. Resolves "issuing department" the same way as
+     * {@link #fetchMedicineIssueTable(PatientEncounter, List, DepartmentType)} - a return's
+     * own {@code department} is often the department that processed the return, not the one
+     * that issued the medicine, so a {@code RefundBill}/{@code BilledBill} return is attributed
+     * back to its linked issue/receive bill's department instead (issue #23871). This keeps the
+     * department-split Medicine totals (via {@code BhtSummeryController.setKnownChargeTot()})
+     * consistent with the department-split Medicine list built by
+     * {@code fetchMedicineIssueTable}.
+     */
     public double calCostOfIssueByBill(PatientEncounter patientEncounter, List<BillTypeAtomic> btas, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
         String sql;
         HashMap hm;
         sql = "SELECT  sum(b.netTotal)"
                 + " FROM Bill b "
+                + " LEFT JOIN b.billedBill bb "
+                + " LEFT JOIN b.referenceBill rb "
+                + " LEFT JOIN rb.fromDepartment rbFromDept "
+                + " LEFT JOIN rb.department rbDept "
+                + " LEFT JOIN bb.department bbDept "
                 + " WHERE b.retired=false "
-                + " and b.billTypeAtomic IN :btp "
-                + " and  b.patientEncounter IN :pe"
-                + " and  b.department.departmentType = :type";
+                + " AND b.billTypeAtomic IN :btp "
+                + " AND b.patientEncounter IN :pe "
+                + " AND ("
+                + "      (bb IS NOT NULL AND bbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NOT NULL AND rbFromDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NULL AND rbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND (type(b) <> BilledBill OR rb IS NULL) AND b.department.departmentType = :type) "
+                + "     )";
+        hm = new HashMap();
+        hm.put("btp", btas);
+        hm.put("type", billingDepartmentType);
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        hm.put("pe", pts);
+        return getBillItemFacade().findDoubleByJpql(sql, hm);
+    }
+
+    /**
+     * Department-split sibling of {@link #calGrossCostOfIssueByBill(PatientEncounter, List, List)}
+     * — same issuing-department resolution as {@link #calCostOfIssueByBill(PatientEncounter, List, List, DepartmentType)}.
+     */
+    public double calGrossCostOfIssueByBill(PatientEncounter patientEncounter, List<BillTypeAtomic> btas, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
+        String sql;
+        HashMap hm;
+        sql = "SELECT  sum(b.total)"
+                + " FROM Bill b "
+                + " LEFT JOIN b.billedBill bb "
+                + " LEFT JOIN b.referenceBill rb "
+                + " LEFT JOIN rb.fromDepartment rbFromDept "
+                + " LEFT JOIN rb.department rbDept "
+                + " LEFT JOIN bb.department bbDept "
+                + " WHERE b.retired=false "
+                + " AND b.billTypeAtomic IN :btp "
+                + " AND b.patientEncounter IN :pe "
+                + " AND ("
+                + "      (bb IS NOT NULL AND bbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NOT NULL AND rbFromDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NULL AND rbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND (type(b) <> BilledBill OR rb IS NULL) AND b.department.departmentType = :type) "
+                + "     )";
         hm = new HashMap();
         hm.put("btp", btas);
         hm.put("type", billingDepartmentType);
@@ -556,7 +671,7 @@ public class InwardBeanController implements Serializable {
                 + " where s.retired=false "
                 + " and s.bill.billType=:btp "
                 + " and s.bill.patientEncounter IN :pe"
-                + " and s.item.inwardChargeType=:inw ";
+                + " and " + serviceItemChargeTypeService.lineCountsUnderJpql("s", "inw", inwardChargeType);
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
         List<PatientEncounter> pts = new ArrayList<>();
@@ -577,13 +692,49 @@ public class InwardBeanController implements Serializable {
      * OPTIMIZED: Fetches all inward charge type totals in ONE query instead of N queries
      * Performance: 52 seconds -> <2 seconds
      */
-    public Map<InwardChargeType, Double> calServiceBillItemsTotalByInwardChargeTypeBulk(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
-        String sql = "SELECT s.item.inwardChargeType, sum(s.grossValue+s.marginValue) "
+    /**
+     * Sum of the discounts stored on inward service bill lines, per inward
+     * charge type, over the same lines as
+     * {@link #calServiceBillItemsTotalByInwardChargeTypeBulk} (issue #24011).
+     */
+    public Map<InwardChargeType, Double> calServiceBillItemsDiscountByInwardChargeTypeBulk(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        String sql = "SELECT s.item.inwardChargeType, s.inwardChargeType, sum(s.discount) "
                 + " FROM BillItem s"
                 + " WHERE s.retired=false "
                 + " AND s.bill.billType=:btp "
                 + " AND s.bill.patientEncounter IN :pe"
-                + " GROUP BY s.item.inwardChargeType";
+                + " GROUP BY s.item.inwardChargeType, s.inwardChargeType";
+        HashMap hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        hm.put("pe", pts);
+        List<Object[]> results = getBillItemFacade().findObjectsArrayByJpql(sql, hm, TemporalType.TIMESTAMP);
+        Map<InwardChargeType, Double> map = new HashMap<>();
+        InwardChargeType defaultType = serviceItemChargeTypeService.getDefaultChargeType();
+        if (results != null) {
+            for (Object[] row : results) {
+                InwardChargeType type = com.divudi.service.inward.InwardServiceItemChargeTypeService.resolve((InwardChargeType) row[0], (InwardChargeType) row[1], defaultType);
+                if (type != null && row[2] != null) {
+                    map.merge(professionalFeeClassificationService.rowTypeFor(type), ((Number) row[2]).doubleValue(), Double::sum);
+                }
+            }
+        }
+        return map;
+    }
+
+    public Map<InwardChargeType, Double> calServiceBillItemsTotalByInwardChargeTypeBulk(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        // An item with no charge type counts under the bill item's own type, else
+        // the configured default (issue #26272).
+        String sql = "SELECT s.item.inwardChargeType, s.inwardChargeType, sum(s.grossValue+s.marginValue) "
+                + " FROM BillItem s"
+                + " WHERE s.retired=false "
+                + " AND s.bill.billType=:btp "
+                + " AND s.bill.patientEncounter IN :pe"
+                + " GROUP BY s.item.inwardChargeType, s.inwardChargeType";
 
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
@@ -597,10 +748,11 @@ public class InwardBeanController implements Serializable {
         List<Object[]> results = getBillItemFacade().findObjectsArrayByJpql(sql, hm, TemporalType.TIMESTAMP);
 
         Map<InwardChargeType, Double> totalsMap = new HashMap<>();
+        InwardChargeType defaultType = serviceItemChargeTypeService.getDefaultChargeType();
         if (results != null) {
             for (Object[] row : results) {
-                InwardChargeType chargeType = (InwardChargeType) row[0];
-                Double total = row[1] != null ? ((Number) row[1]).doubleValue() : 0.0;
+                InwardChargeType chargeType = com.divudi.service.inward.InwardServiceItemChargeTypeService.resolve((InwardChargeType) row[0], (InwardChargeType) row[1], defaultType);
+                Double total = row[2] != null ? ((Number) row[2]).doubleValue() : 0.0;
                 totalsMap.merge(professionalFeeClassificationService.rowTypeFor(chargeType), total, Double::sum);
             }
         }
@@ -615,12 +767,12 @@ public class InwardBeanController implements Serializable {
      * InwardChargeType -> {gross, margin, vat}.
      */
     public Map<InwardChargeType, double[]> calServiceBillItemsGrossMarginVatByInwardChargeTypeBulk(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
-        String sql = "SELECT s.item.inwardChargeType, sum(s.grossValue), sum(s.marginValue), sum(s.vat) "
+        String sql = "SELECT s.item.inwardChargeType, s.inwardChargeType, sum(s.grossValue), sum(s.marginValue), sum(s.vat) "
                 + " FROM BillItem s"
                 + " WHERE s.retired=false "
                 + " AND s.bill.billType=:btp "
                 + " AND s.bill.patientEncounter IN :pe"
-                + " GROUP BY s.item.inwardChargeType";
+                + " GROUP BY s.item.inwardChargeType, s.inwardChargeType";
 
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
@@ -634,12 +786,13 @@ public class InwardBeanController implements Serializable {
         List<Object[]> results = getBillItemFacade().findObjectsArrayByJpql(sql, hm, TemporalType.TIMESTAMP);
 
         Map<InwardChargeType, double[]> totalsMap = new HashMap<>();
+        InwardChargeType defaultType = serviceItemChargeTypeService.getDefaultChargeType();
         if (results != null) {
             for (Object[] row : results) {
-                InwardChargeType chargeType = (InwardChargeType) row[0];
-                double gross = row[1] != null ? ((Number) row[1]).doubleValue() : 0.0;
-                double margin = row[2] != null ? ((Number) row[2]).doubleValue() : 0.0;
-                double vat = row[3] != null ? ((Number) row[3]).doubleValue() : 0.0;
+                InwardChargeType chargeType = com.divudi.service.inward.InwardServiceItemChargeTypeService.resolve((InwardChargeType) row[0], (InwardChargeType) row[1], defaultType);
+                double gross = row[2] != null ? ((Number) row[2]).doubleValue() : 0.0;
+                double margin = row[3] != null ? ((Number) row[3]).doubleValue() : 0.0;
+                double vat = row[4] != null ? ((Number) row[4]).doubleValue() : 0.0;
                 double[] sums = totalsMap.computeIfAbsent(professionalFeeClassificationService.rowTypeFor(chargeType), k -> new double[3]);
                 sums[0] += gross;
                 sums[1] += margin;
@@ -648,6 +801,79 @@ public class InwardBeanController implements Serializable {
         }
 
         return totalsMap;
+    }
+
+    /**
+     * True when the admission (or one of its child encounters) has a live
+     * professional fee marked "Collected by Doctor". Patient bills use it to
+     * print the single note "Fees Collected by the Doctor" outside the net
+     * total; the fee amount and doctor are never printed. Reads the saved flag
+     * only, so it does not depend on
+     * "Inward Professional Fee - Allow Fee Collected By Doctor" being on.
+     */
+    public boolean hasFeesCollectedByDoctor(PatientEncounter patientEncounter) {
+        if (patientEncounter == null || patientEncounter.getId() == null) {
+            return false;
+        }
+        HashMap hm = new HashMap();
+        String sql = "SELECT count(bf) FROM BillFee bf"
+                + " WHERE bf.retired=false"
+                + " and bf.collectedByDoctorAtBilling=true"
+                + " and bf.bill.retired=false"
+                + " and bf.bill.cancelled=false"
+                + " and bf.bill.billType=:btp"
+                + " and bf.bill.billTypeAtomic=:bta"
+                + " and bf.bill.patientEncounter.id IN :peIds";
+        hm.put("btp", BillType.InwardProfessional);
+        hm.put("bta", BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
+        List<Long> peIds = new ArrayList<>();
+        for (PatientEncounter e : encounterWithChildren(patientEncounter, fetchChildPatientEncounter(patientEncounter))) {
+            peIds.add(e.getId());
+        }
+        hm.put("peIds", peIds);
+        return getBillFeeFacade().findLongByJpql(sql, hm, TemporalType.TIMESTAMP) > 0;
+    }
+
+    /**
+     * Bulk query for the amount, per InwardChargeType, of the service /
+     * investigation items that carry their own VAT (BillItem.vat other than 0; cancel and refund lines are negated copies and carry a negative VAT, so they net the same way the row total does), for
+     * the computed inward VAT (issue #17491). The amount is what the item adds
+     * to the charge-type row net: gross + margin - discount. That mirrors the
+     * row total (sum of gross + margin, VAT is kept separately and is not in
+     * it) less the row discount (sum of discount), so subtracting this from the
+     * row net leaves exactly the items without their own VAT.
+     */
+    public Map<InwardChargeType, Double> calServiceBillItemsOwnVatNetByInwardChargeTypeBulk(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        String sql = "SELECT s.item.inwardChargeType, s.inwardChargeType, sum(s.grossValue + s.marginValue - s.discount) "
+                + " FROM BillItem s"
+                + " WHERE s.retired=false "
+                + " AND s.vat <> 0 "
+                + " AND s.bill.billType=:btp "
+                + " AND s.bill.patientEncounter IN :pe"
+                + " GROUP BY s.item.inwardChargeType, s.inwardChargeType";
+
+        HashMap hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        hm.put("pe", pts);
+
+        List<Object[]> results = getBillItemFacade().findObjectsArrayByJpql(sql, hm, TemporalType.TIMESTAMP);
+
+        Map<InwardChargeType, Double> map = new HashMap<>();
+        InwardChargeType defaultType = serviceItemChargeTypeService.getDefaultChargeType();
+        if (results != null) {
+            for (Object[] row : results) {
+                InwardChargeType type = com.divudi.service.inward.InwardServiceItemChargeTypeService.resolve((InwardChargeType) row[0], (InwardChargeType) row[1], defaultType);
+                if (type != null && row[2] != null) {
+                    map.merge(professionalFeeClassificationService.rowTypeFor(type), ((Number) row[2]).doubleValue(), Double::sum);
+                }
+            }
+        }
+        return map;
     }
 
     public double calculateProfessionalCharges(PatientEncounter patientEncounter, List<PatientEncounter> cpts, boolean isEstimatedBill) {
@@ -683,6 +909,64 @@ public class InwardBeanController implements Serializable {
         return val;
     }
 
+    /**
+     * Total of the technician/paramedical fees on an admission (issue #23982).
+     * This category is its own bucket whatever the merge toggle says, so
+     * neither {@link #calculateProfessionalCharges} nor
+     * {@link #calculateDoctorAndNurseCharges} includes these fees. Without this
+     * they were left out of the interim and final bill altogether.
+     */
+    public double calculateTechnicianCharges(PatientEncounter patientEncounter, List<PatientEncounter> cpts, boolean isEstimatedBill) {
+        HashMap hm = new HashMap();
+        String sql = "SELECT sum(bt.feeValue)"
+                + " FROM BillFee bt"
+                + " WHERE bt.retired=false"
+                + professionalFeeClassificationService.staffCondition("bt", InwardChargeType.TechnicianAndParamedicalCharge, hm)
+                + " and bt.fee.feeType=:ftp  "
+                + " and bt.bill.billType in :bt"
+                + " and bt.bill.patientEncounter IN :pe";
+        hm.put("ftp", FeeType.Staff);
+        hm.put("bt", technicianFeeBillTypes(isEstimatedBill));
+        hm.put("pe", encounterWithChildren(patientEncounter, cpts));
+
+        return getBillFeeFacade().findDoubleByJpql(sql, hm, TemporalType.TIME);
+    }
+
+    /**
+     * The technician/paramedical fees behind {@link #calculateTechnicianCharges},
+     * over the same bill types so the listed fees always add up to that total.
+     */
+    public List<BillFee> createTechnicianFee(PatientEncounter patientEncounter, List<PatientEncounter> cpts, boolean isEstimatedBill) {
+        HashMap hm = new HashMap();
+        String sql = "SELECT bt FROM BillFee bt WHERE "
+                + " bt.retired=false "
+                + professionalFeeClassificationService.staffCondition("bt", InwardChargeType.TechnicianAndParamedicalCharge, hm)
+                + " and bt.fee.feeType=:ftp "
+                + " and bt.bill.billType in :bt"
+                + " and bt.bill.patientEncounter IN :pe ";
+        hm.put("ftp", FeeType.Staff);
+        hm.put("bt", technicianFeeBillTypes(isEstimatedBill));
+        hm.put("pe", encounterWithChildren(patientEncounter, cpts));
+
+        return getBillFeeFacade().findByJpql(sql, hm, TemporalType.TIME);
+    }
+
+    private List<BillType> technicianFeeBillTypes(boolean isEstimatedBill) {
+        if (isEstimatedBill) {
+            return List.of(BillType.InwardProfessional, BillType.InwardProfessionalEstimates);
+        }
+        return List.of(BillType.InwardProfessional);
+    }
+
+    private List<PatientEncounter> encounterWithChildren(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        return pts;
+    }
+
     public double calOutSideBillItemsTotalByInwardChargeType(InwardChargeType inwardChargeType, PatientEncounter patientEncounter) {
         String sql = "Select sum(s.feeValue) From BillFee s"
                 + " where s.retired=false "
@@ -707,7 +991,7 @@ public class InwardBeanController implements Serializable {
                 // + " and type(s.bill)=:billedClass "
                 + " and s.billItem.bill.billType=:btp "
                 + " and s.billItem.bill.patientEncounter=:pe"
-                + " and s.billItem.item.inwardChargeType=:inw "
+                + " and " + serviceItemChargeTypeService.lineCountsUnderJpql("s.billItem", "inw", inwardChargeType)
                 + " and s.fee.feeType!=:st ";
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
@@ -736,7 +1020,7 @@ public class InwardBeanController implements Serializable {
                 + " and s.bill.billType=:btp "
                 + " and s.bill.patientEncounter=:pe"
                 + " and type(s.item)!=:cls "
-                + " and s.item.inwardChargeType=:inw ";
+                + " and " + serviceItemChargeTypeService.lineCountsUnderJpql("s", "inw", inwardChargeType);
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
         hm.put("pe", patientEncounter);
@@ -748,8 +1032,7 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
-     * Timed-service BillItems for one charge type, excluding package-locked
-     * ones (their price is fixed by the package and must not be discounted).
+     * Timed-service BillItems for one charge type.
      * These are priced from the PatientItem duration, so their discount is
      * applied straight to the BillItem rather than through BillFees.
      */
@@ -759,7 +1042,6 @@ public class InwardBeanController implements Serializable {
                 + " and s.bill.billType=:btp "
                 + " and s.bill.patientEncounter=:pe"
                 + " and type(s.item)=:cls "
-                + " and s.fromPackage=false "
                 + " and s.item.inwardChargeType=:inw ";
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
@@ -768,6 +1050,147 @@ public class InwardBeanController implements Serializable {
         hm.put("inw", inwardChargeType);
 
         return getBillItemFacade().findByJpql(sql, hm);
+    }
+
+    /**
+     * Everything the discount step of Create Final Bill reads per charge type,
+     * for all charge types of the admission at once: a handful of statements
+     * instead of the same reads once per charge type per admission-type period
+     * (#17562). Projections and id rows only where the step needs no entity.
+     * The rows are the ones the per-type methods
+     * ({@link #getServiceBillFeesByInwardChargeType},
+     * {@link #getServiceBillItemByInwardChargeType},
+     * {@link #fetchTimedPatientItemByInwardChargeType},
+     * {@link #fetchTimedServiceBillItemsByInwardChargeType}) return, in id order.
+     */
+    public InwardChargeTypeRunData loadChargeTypeRunData(PatientEncounter patientEncounter) {
+        InwardChargeTypeRunData data = new InwardChargeTypeRunData();
+
+        HashMap hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        hm.put("pe", patientEncounter);
+        hm.put("st", FeeType.Staff);
+        // A line with no item charge type counts under its stored type, else the
+        // configured default, as the interim bill does (issue #26272).
+        InwardChargeType defaultType = serviceItemChargeTypeService.getDefaultChargeType();
+        data.setServiceFees(getBillFeeFacade().findObjectArrayByJpql(
+                "Select s, s.billItem.item.inwardChargeType, s.billItem.inwardChargeType From BillFee s"
+                + " where s.retired=false"
+                + " and s.billItem.bill.billType=:btp"
+                + " and s.billItem.bill.patientEncounter=:pe"
+                + " and s.fee.feeType!=:st"
+                + " order by s.id", hm, TemporalType.TIMESTAMP), defaultType);
+
+        hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        hm.put("pe", patientEncounter);
+        hm.put("cls", TimedItem.class);
+        data.setServiceItems(getBillItemFacade().findObjectArrayByJpql(
+                "Select s, s.item.inwardChargeType, s.inwardChargeType From BillItem s"
+                + " where s.retired=false"
+                + " and s.bill.billType=:btp"
+                + " and s.bill.patientEncounter=:pe"
+                + " and type(s.item)!=:cls"
+                + " order by s.id", hm, TemporalType.TIMESTAMP), defaultType);
+
+        // id, gross, margin, bill time, charge type
+        data.setTimedItemRows(getBillItemFacade().findObjectArrayByJpql(
+                "Select s.id, COALESCE(s.grossValue, 0.0), COALESCE(s.marginValue, 0.0), b.createdAt, s.item.inwardChargeType"
+                + " From BillItem s join s.bill b"
+                + " where s.retired=false"
+                + " and b.billType=:btp"
+                + " and b.patientEncounter=:pe"
+                + " and type(s.item)=:cls"
+                + " order by s.id", hm, TemporalType.TIMESTAMP));
+
+        hm = new HashMap();
+        hm.put("pe", patientEncounter);
+        hm.put("cls", TimedItem.class);
+        data.setTimedPatientItems(getPatientItemFacade().findObjectArrayByJpql(
+                "Select i, i.item.inwardChargeType From PatientItem i"
+                + " where type(i.item)=:cls"
+                + " and i.retired=false"
+                + " and i.billItem is null"
+                + " and i.patientEncounter=:pe"
+                + " order by i.id", hm, TemporalType.TIMESTAMP));
+
+        // Charge types the "no matrix" clear steps would still reach.
+        hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        hm.put("pe", patientEncounter);
+        data.addBillItemRowTypes(getBillItemFacade().findObjectArrayByJpql(
+                "Select s.item.inwardChargeType, s.inwardChargeType, count(s) From BillItem s"
+                + " where s.retired=false"
+                + " and s.bill.billType=:btp"
+                + " and s.bill.patientEncounter=:pe"
+                + " group by s.item.inwardChargeType, s.inwardChargeType", hm, TemporalType.TIMESTAMP), defaultType);
+        hm = new HashMap();
+        hm.put("pe", patientEncounter);
+        hm.put("cls", TimedItem.class);
+        data.addOtherRowTypes(getPatientItemFacade().findObjectArrayByJpql(
+                "Select s.item.inwardChargeType, count(s) From PatientItem s"
+                + " where s.retired=false"
+                + " and type(s.item)=:cls"
+                + " and s.billItem is not null"
+                + " and s.patientEncounter=:pe"
+                + " group by s.item.inwardChargeType", hm, TemporalType.TIMESTAMP));
+        return data;
+    }
+
+    /**
+     * Id, gross, margin and bill time of the timed-service BillItems of one
+     * charge type, in id order. A projection, so no BillItem (with its fees and
+     * price matrix) is loaded per row. Same rows as
+     * {@link #fetchTimedServiceBillItemsByInwardChargeType}.
+     */
+    public List<Object[]> fetchTimedServiceBillItemRows(InwardChargeType inwardChargeType, PatientEncounter patientEncounter) {
+        String sql = "Select s.id, COALESCE(s.grossValue, 0.0), COALESCE(s.marginValue, 0.0), b.createdAt From BillItem s join s.bill b"
+                + " where s.retired=false "
+                + " and b.billType=:btp"
+                + " and b.patientEncounter=:pe"
+                + " and type(s.item)=:cls "
+                + " and s.item.inwardChargeType=:inw "
+                + " order by s.id";
+        HashMap hm = new HashMap();
+        hm.put("btp", BillType.InwardBill);
+        hm.put("pe", patientEncounter);
+        hm.put("cls", TimedItem.class);
+        hm.put("inw", inwardChargeType);
+        return getBillItemFacade().findObjectArrayByJpql(sql, hm, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * Sets the discount of the given timed-service BillItems to
+     * {@code (gross + margin) * percent / 100} and the net value to
+     * {@code gross + margin - discount}, in the database, in id chunks. Same
+     * arithmetic and order as the per-row Java version, so the values match.
+     */
+    public void applyDiscountPercentToBillItems(List<Long> billItemIds, double discountPercent) {
+        String sql = "UPDATE BillItem s SET"
+                + " s.discount = ((COALESCE(s.grossValue, 0.0) + COALESCE(s.marginValue, 0.0)) * :pct) / 100,"
+                + " s.netValue = (COALESCE(s.grossValue, 0.0) + COALESCE(s.marginValue, 0.0)) - (((COALESCE(s.grossValue, 0.0) + COALESCE(s.marginValue, 0.0)) * :pct) / 100)"
+                + " WHERE s.id IN :ids";
+        for (List<Long> chunk : chunkIds(billItemIds, BULK_UPDATE_ID_CHUNK)) {
+            HashMap hm = new HashMap();
+            hm.put("pct", discountPercent);
+            hm.put("ids", chunk);
+            getBillItemFacade().updateByJpql(sql, hm);
+        }
+    }
+
+    /**
+     * Mirrors a discount onto the PatientItems behind the given BillItems.
+     * One UPDATE per chunk of BillItems that share the same discount.
+     */
+    public void mirrorDiscountToPatientItems(List<Long> billItemIds, double discount) {
+        String sql = "UPDATE PatientItem p SET p.discount = :dis"
+                + " WHERE p.retired=false AND p.billItem.id IN :ids";
+        for (List<Long> chunk : chunkIds(billItemIds, BULK_UPDATE_ID_CHUNK)) {
+            HashMap hm = new HashMap();
+            hm.put("dis", discount);
+            hm.put("ids", chunk);
+            getPatientItemFacade().updateByJpql(sql, hm);
+        }
     }
 
     /**
@@ -796,11 +1219,16 @@ public class InwardBeanController implements Serializable {
      * baby's running service has to be stopped and repriced along with hers.
      */
     public List<PatientItem> fetchRunningTimedPatientItems(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        // A timed service whose bill was cancelled before cancellation retired
+        // it (#24548) must not count as running: left joins keep unbilled ones.
         String sql = "Select i From PatientItem i"
+                + " left join i.billItem bi"
+                + " left join bi.bill b"
                 + " where i.retired=false"
                 + " and type(i.item)=:cls"
                 + " and i.patientEncounter IN :pe"
-                + " and i.toTime is null";
+                + " and i.toTime is null"
+                + " and (bi is null or (bi.retired=false and (b is null or (b.retired=false and b.cancelled=false))))";
         List<PatientEncounter> pts = new ArrayList<>();
         pts.add(patientEncounter);
         if (cpts != null && !cpts.isEmpty()) {
@@ -810,6 +1238,59 @@ public class InwardBeanController implements Serializable {
         hm.put("cls", TimedItem.class);
         hm.put("pe", pts);
         return getPatientItemFacade().findByJpql(sql, hm);
+    }
+
+    /** Largest id list bound to one bulk UPDATE. */
+    public static final int BULK_UPDATE_ID_CHUNK = 500;
+
+    /**
+     * Splits {@code ids} into consecutive lists of at most {@code size}. The
+     * lists are copies, so the source can change afterwards.
+     */
+    public static List<List<Long>> chunkIds(List<Long> ids, int size) {
+        if (size < 1) {
+            throw new IllegalArgumentException("size must be at least 1");
+        }
+        List<List<Long>> chunks = new ArrayList<>();
+        if (ids == null) {
+            return chunks;
+        }
+        for (int i = 0; i < ids.size(); i += size) {
+            chunks.add(new ArrayList<>(ids.subList(i, Math.min(ids.size(), i + size))));
+        }
+        return chunks;
+    }
+
+    /**
+     * Rewrites {@code UPDATE X s SET ... WHERE <path conditions>} so MySQL gets
+     * plain {@code UPDATE ... WHERE id IN (...)} statements. EclipseLink turns
+     * a bulk UPDATE whose WHERE walks a relationship into a temporary-table
+     * dance (CREATE / INSERT / UPDATE join / DELETE, issue #17562). Here the
+     * ids are read once with the same WHERE (a SELECT, no entities loaded),
+     * then updated by id in chunks. Nothing is sent when no row matches.
+     *
+     * @param updateJpql the original "UPDATE X alias SET ... WHERE ..." text
+     * @return rows matched by the WHERE
+     */
+    private <T> int bulkUpdateByIds(com.divudi.core.facade.AbstractFacade<T> facade, String entityName, String updateJpql, Map<String, Object> params) {
+        String lower = updateJpql.toLowerCase();
+        int whereAt = lower.indexOf(" where ");
+        int setAt = lower.indexOf(" set ");
+        String alias = updateJpql.substring(lower.indexOf(entityName.toLowerCase()) + entityName.length(), setAt).trim();
+        String selectJpql = "SELECT " + alias + ".id FROM " + entityName + " " + alias + updateJpql.substring(whereAt);
+        List<Long> ids = facade.findLongList(selectJpql, params);
+        if (ids == null) {
+            throw new RuntimeException("Failed to read the rows for bulk update: " + selectJpql);
+        }
+        int updated = 0;
+        String setClause = updateJpql.substring(setAt + 5, whereAt);
+        String byId = "UPDATE " + entityName + " " + alias + " SET " + setClause + " WHERE " + alias + ".id IN :ids";
+        for (List<Long> chunk : chunkIds(ids, BULK_UPDATE_ID_CHUNK)) {
+            Map<String, Object> idParams = new HashMap<>();
+            idParams.put("ids", chunk);
+            updated += facade.updateByJpql(byId, idParams);
+        }
+        return updated;
     }
 
     /**
@@ -831,20 +1312,13 @@ public class InwardBeanController implements Serializable {
                 + " AND s.bill.billType = :btp"
                 + " AND s.bill.patientEncounter = :pe"
                 + " AND type(s.item) = :cls"
-                + " AND s.fromPackage = false"
                 + " AND s.item.inwardChargeType = :inw";
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
         hm.put("cls", TimedItem.class);
         hm.put("pe", patientEncounter);
         hm.put("inw", inwardChargeType);
-        getBillItemFacade().updateByJpql(sql, hm);
-
-        // Deliberately not filtered on billItem.fromPackage. A package item's
-        // price is fixed and never discounted, so its mirrored discount is
-        // already zero and clearing it changes nothing — and avoiding that
-        // navigation keeps this a plain bulk update over PatientItem's own
-        // columns, matching bulkClearPatientItemsWithOutMatrix.
+        bulkUpdateByIds(getBillItemFacade(), "BillItem", sql, hm);
         String piSql = "UPDATE PatientItem s SET s.discount = 0.0"
                 + " WHERE s.retired = false"
                 + " AND type(s.item) = :cls"
@@ -855,7 +1329,7 @@ public class InwardBeanController implements Serializable {
         piHm.put("cls", TimedItem.class);
         piHm.put("pe", patientEncounter);
         piHm.put("inw", inwardChargeType);
-        getPatientItemFacade().updateByJpql(piSql, piHm);
+        bulkUpdateByIds(getPatientItemFacade(), "PatientItem", piSql, piHm);
     }
 
     public List<BillFee> createDoctorAndNurseFee(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
@@ -942,7 +1416,7 @@ public class InwardBeanController implements Serializable {
         hm.put("ftp", FeeType.Staff);
         hm.put("btp", BillType.InwardProfessional);
         hm.put("pe", pts);
-        getBillFeeFacade().updateByJpql(sql, hm);
+        bulkUpdateByIds(getBillFeeFacade(), "BillFee", sql, hm);
     }
 
     /**
@@ -971,7 +1445,25 @@ public class InwardBeanController implements Serializable {
         hm.put("ftp", FeeType.Staff);
         hm.put("btp", BillType.InwardProfessional);
         hm.put("pe", pts);
-        getBillFeeFacade().updateByJpql(sql, hm);
+        bulkUpdateByIds(getBillFeeFacade(), "BillFee", sql, hm);
+    }
+
+    /**
+     * Mirror of {@link #setAssistingFeeAdjusted} for technician/paramedical
+     * fees, which are their own bucket in both merged and unmerged mode.
+     */
+    public void setTechnicianFeeAdjusted(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        HashMap hm = new HashMap();
+        String sql = "UPDATE BillFee bt SET bt.feeAdjusted = bt.feeValue"
+                + " WHERE bt.retired=false"
+                + professionalFeeClassificationService.staffCondition("bt", InwardChargeType.TechnicianAndParamedicalCharge, hm)
+                + " AND bt.fee.feeType=:ftp"
+                + " AND bt.bill.billType=:btp"
+                + " AND bt.bill.patientEncounter IN :pe";
+        hm.put("ftp", FeeType.Staff);
+        hm.put("btp", BillType.InwardProfessional);
+        hm.put("pe", encounterWithChildren(patientEncounter, cpts));
+        bulkUpdateByIds(getBillFeeFacade(), "BillFee", sql, hm);
     }
 
     public void bulkClearServiceBillFeesWithOutMatrix(InwardChargeType inwardChargeType, PatientEncounter patientEncounter) {
@@ -979,25 +1471,25 @@ public class InwardBeanController implements Serializable {
                 + " WHERE s.retired = false"
                 + " AND s.billItem.bill.billType = :btp"
                 + " AND s.billItem.bill.patientEncounter = :pe"
-                + " AND s.billItem.item.inwardChargeType = :inw"
+                + " AND " + serviceItemChargeTypeService.lineCountsUnderJpql("s.billItem", "inw", inwardChargeType)
                 + " AND s.fee.feeType != :st";
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
         hm.put("pe", patientEncounter);
         hm.put("inw", inwardChargeType);
         hm.put("st", FeeType.Staff);
-        getBillFeeFacade().updateByJpql(sql, hm);
+        bulkUpdateByIds(getBillFeeFacade(), "BillFee", sql, hm);
 
         String biSql = "UPDATE BillItem s SET s.discount = 0.0, s.netValue = s.grossValue + s.marginValue"
                 + " WHERE s.retired = false"
                 + " AND s.bill.billType = :btp"
                 + " AND s.bill.patientEncounter = :pe"
-                + " AND s.item.inwardChargeType = :inw";
+                + " AND " + serviceItemChargeTypeService.lineCountsUnderJpql("s", "inw", inwardChargeType);
         HashMap biHm = new HashMap();
         biHm.put("btp", BillType.InwardBill);
         biHm.put("pe", patientEncounter);
         biHm.put("inw", inwardChargeType);
-        getBillItemFacade().updateByJpql(biSql, biHm);
+        bulkUpdateByIds(getBillItemFacade(), "BillItem", biSql, biHm);
     }
 
     public void bulkClearPatientItemsWithOutMatrix(InwardChargeType inwardChargeType, PatientEncounter patientEncounter) {
@@ -1011,10 +1503,108 @@ public class InwardBeanController implements Serializable {
         hm.put("cls", TimedItem.class);
         hm.put("pe", patientEncounter);
         hm.put("inw", inwardChargeType);
-        getPatientItemFacade().updateByJpql(sql, hm);
+        bulkUpdateByIds(getPatientItemFacade(), "PatientItem", sql, hm);
     }
 
+    /**
+     * Fetches the bills shown in the Interim Bill's issue/return list for a
+     * given {@code billType}. For {@link BillType#PharmacyBhtPre} (the
+     * Medicine list) this now queries by the same
+     * {@link #INWARD_MEDICINE_BILL_TYPES} set the Medicine total uses
+     * (issue #23871), so every bill flow that feeds the total - including
+     * the porter-based ward return, which is a {@code BilledBill} with no
+     * {@code billedBill} link rather than a {@code PreBill}/{@code RefundBill}
+     * pair - is guaranteed to have a row here too. Any other
+     * {@code billType} (e.g. {@link BillType#StoreBhtPre} for General
+     * Issuing) keeps the original {@code PreBill}/{@code RefundBill}
+     * query, unaffected by this change.
+     */
     public List<Bill> fetchIssueTable(PatientEncounter patientEncounter, BillType billType, List<PatientEncounter> cpts) {
+        if (billType == BillType.PharmacyBhtPre) {
+            return fetchMedicineIssueTable(patientEncounter, cpts);
+        }
+        return fetchIssueTableLegacy(patientEncounter, billType, cpts);
+    }
+
+    /**
+     * @see #fetchIssueTable(PatientEncounter, BillType, List)
+     */
+    public List<Bill> fetchIssueTable(PatientEncounter patientEncounter, BillType billType, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
+        if (billType == BillType.PharmacyBhtPre) {
+            return fetchMedicineIssueTable(patientEncounter, cpts, billingDepartmentType);
+        }
+        return fetchIssueTableLegacy(patientEncounter, billType, cpts, billingDepartmentType);
+    }
+
+    private List<PatientEncounter> patientEncountersWithChildren(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<PatientEncounter> pts = new ArrayList<>();
+        pts.add(patientEncounter);
+        if (cpts != null && !cpts.isEmpty()) {
+            pts.addAll(cpts);
+        }
+        return pts;
+    }
+
+    private List<Bill> fetchMedicineIssueTable(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        String sql = "SELECT b FROM Bill b "
+                + " WHERE b.retired=false "
+                + " AND b.billTypeAtomic IN :btas "
+                + " AND b.patientEncounter IN :pe "
+                + " ORDER BY b.createdAt";
+        HashMap hm = new HashMap();
+        hm.put("btas", INWARD_MEDICINE_BILL_TYPES);
+        hm.put("pe", patientEncountersWithChildren(patientEncounter, cpts));
+
+        return getBillFacade().findByJpql(sql, hm);
+    }
+
+    /**
+     * Same as {@link #fetchMedicineIssueTable(PatientEncounter, List)} but
+     * restricted to the bills whose <em>issuing</em> department matches
+     * {@code billingDepartmentType} - used by the department-split Medicine
+     * tabs. "Issuing department" is resolved per bill shape (issue #23871):
+     * <ul>
+     * <li>A {@code RefundBill} return linked via {@code billedBill} (direct
+     * issue / issue-on-request returns): the linked issue bill's
+     * {@code department}.</li>
+     * <li>A {@code BilledBill} return linked via {@code referenceBill}
+     * (porter-based ward return): the referenced receive bill's
+     * {@code fromDepartment} (the department that originally issued the
+     * medicine to the ward), falling back to its own {@code department} if
+     * {@code fromDepartment} was never set.</li>
+     * <li>Everything else (issues, cancellations, and any other bill shape) -
+     * including a {@code PreBill}/{@code BilledBill} issue that itself carries
+     * a {@code referenceBill} back to its originating request bill, which is
+     * a different relationship from the porter-return case above and must
+     * NOT be resolved the same way: its own {@code department}.</li>
+     * </ul>
+     */
+    private List<Bill> fetchMedicineIssueTable(PatientEncounter patientEncounter, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
+        String sql = "SELECT b FROM Bill b "
+                + " LEFT JOIN b.billedBill bb "
+                + " LEFT JOIN b.referenceBill rb "
+                + " LEFT JOIN rb.fromDepartment rbFromDept "
+                + " LEFT JOIN rb.department rbDept "
+                + " LEFT JOIN bb.department bbDept "
+                + " WHERE b.retired=false "
+                + " AND b.billTypeAtomic IN :btas "
+                + " AND b.patientEncounter IN :pe "
+                + " AND ("
+                + "      (bb IS NOT NULL AND bbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NOT NULL AND rbFromDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND type(b) = BilledBill AND rb IS NOT NULL AND rbFromDept IS NULL AND rbDept.departmentType = :type) "
+                + "   OR (bb IS NULL AND (type(b) <> BilledBill OR rb IS NULL) AND b.department.departmentType = :type) "
+                + "     )"
+                + " ORDER BY b.createdAt";
+        HashMap hm = new HashMap();
+        hm.put("btas", INWARD_MEDICINE_BILL_TYPES);
+        hm.put("pe", patientEncountersWithChildren(patientEncounter, cpts));
+        hm.put("type", billingDepartmentType);
+
+        return getBillFacade().findByJpql(sql, hm);
+    }
+
+    private List<Bill> fetchIssueTableLegacy(PatientEncounter patientEncounter, BillType billType, List<PatientEncounter> cpts) {
         List<Bill> list = new ArrayList<>();
         String sql;
         HashMap hm;
@@ -1068,8 +1658,8 @@ public class InwardBeanController implements Serializable {
 
         return sortedList;
     }
-    
-    public List<Bill> fetchIssueTable(PatientEncounter patientEncounter, BillType billType, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
+
+    private List<Bill> fetchIssueTableLegacy(PatientEncounter patientEncounter, BillType billType, List<PatientEncounter> cpts, DepartmentType billingDepartmentType) {
         List<Bill> list = new ArrayList<>();
         String sql;
         HashMap hm;
@@ -1334,7 +1924,7 @@ public class InwardBeanController implements Serializable {
                 + " and Type(b.item)!=TimedItem  "
                 + " and b.bill.patientEncounter=:pe "
                 + " and b.bill.cancelled=false"
-                + " and b.item.inwardChargeType=:inw ";
+                + " and " + serviceItemChargeTypeService.lineCountsUnderJpql("b", "inw", inwardChargeType);
         HashMap hm = new HashMap();
         hm.put("btp", BillType.InwardBill);
         hm.put("pe", patientEncounter);
@@ -1415,8 +2005,11 @@ public class InwardBeanController implements Serializable {
         }
 
         for (PatientEncounter pt : pts) {
-            if (pt.getAdmissionType() != null) {
-                total = total + pt.getAdmissionType().getAdmissionFee();
+            // The admission fee is charged once, at admission, so it follows the type
+            // the admission started with, not a type it was changed to later (#25814).
+            com.divudi.core.entity.inward.AdmissionType feeType = admissionTypeHistoryService.firstType(pt);
+            if (feeType != null) {
+                total = total + feeType.getAdmissionFee();
             }
         }
         return total;
@@ -1550,6 +2143,10 @@ public class InwardBeanController implements Serializable {
                 + " FROM PatientRoom p"
                 + " WHERE p.retired=false"
                 + " AND p.patientEncounter IN :pe";
+        boolean theatreAsOt = billTheatreTimeAsOt();
+        if (theatreAsOt) {
+            sql += " AND TYPE(p) <> :theatreClass";
+        }
         HashMap hm = new HashMap();
         List<PatientEncounter> pts = new ArrayList<>();
         pts.add(patientEncounter);
@@ -1557,6 +2154,9 @@ public class InwardBeanController implements Serializable {
             pts.addAll(cpts);
         }
         hm.put("pe", pts);
+        if (theatreAsOt) {
+            hm.put("theatreClass", TheatreRoom.class);
+        }
 
         Map<InwardChargeType, Double> result = new EnumMap<>(InwardChargeType.class);
         List<Object> rows = getPatientRoomFacade().findObjectByJpql(sql, hm, TemporalType.TIMESTAMP);
@@ -1573,11 +2173,36 @@ public class InwardBeanController implements Serializable {
                 result.put(InwardChargeType.LinenCharges,         toDoubleOrZero(arr[6]));
             }
         }
+        if (theatreAsOt) {
+            String otSql = "SELECT SUM((p.calculatedRoomCharge - p.discountRoomCharge)"
+                    + " + (p.calculatedMoCharge - p.discountMoCharge)"
+                    + " + (p.calculatedNursingCharge - p.discountNursingCharge)"
+                    + " + (p.calculatedMaintainCharge - p.discountMaintainCharge)"
+                    + " + (p.calculatedMedicalCareCharge - p.discountMedicalCareCharge)"
+                    + " + (p.calculatedAdministrationCharge - p.discountAdministrationCharge)"
+                    + " + (p.calculatedLinenCharge - p.discountLinenCharge))"
+                    + " FROM PatientRoom p"
+                    + " WHERE p.retired=false"
+                    + " AND p.patientEncounter IN :pe"
+                    + " AND TYPE(p) = :theatreClass";
+            List<Object> otRows = getPatientRoomFacade().findObjectByJpql(otSql, hm, TemporalType.TIMESTAMP);
+            if (otRows != null && !otRows.isEmpty()) {
+                result.merge(InwardChargeType.OperationTheatreCharges, toDoubleOrZero(otRows.get(0)), Double::sum);
+            }
+        }
         Map<InwardChargeType, Double> timedItemSums = getTimedItemChargeSumsBulk(patientEncounter, cpts);
         for (Map.Entry<InwardChargeType, Double> entry : timedItemSums.entrySet()) {
             result.merge(entry.getKey(), entry.getValue(), Double::sum);
         }
         return result;
+    }
+
+    public boolean billTheatreTimeAsOt() {
+        return configOptionApplicationController.getBooleanValueByKey(com.divudi.service.inward.InwardRoomChargeCalculationService.THEATRE_TIME_AS_OT_KEY, false);
+    }
+
+    public boolean isTheatreTimeAsOt(PatientRoom pr) {
+        return pr instanceof TheatreRoom && billTheatreTimeAsOt();
     }
 
     private double toDoubleOrZero(Object value) {
@@ -1950,6 +2575,69 @@ public class InwardBeanController implements Serializable {
         return cpt;
     }
 
+    /**
+     * The earliest theatre stay (TheatreRoom) still open on this admission or
+     * one of its child (surgery procedure) encounters, or null. A theatre stay
+     * bills by the hour until the patient is returned to the ward from theatre
+     * (PatientTransferController.returnToWard), so discharge must not proceed
+     * while one is open (#24718).
+     */
+    public PatientRoom findOpenTheatreRoom(PatientEncounter admission) {
+        if (admission == null || admission.getId() == null) {
+            return null;
+        }
+        String jpql = "SELECT pr FROM PatientRoom pr"
+                + " LEFT JOIN pr.patientEncounter e"
+                + " LEFT JOIN e.parentEncounter par"
+                + " WHERE TYPE(pr) = :theatreClass"
+                + " AND pr.retired = false"
+                + " AND (pr.discharged = false OR pr.discharged IS NULL)"
+                + " AND (e = :pe OR par = :pe)"
+                + " ORDER BY pr.admittedAt";
+        Map<String, Object> params = new HashMap<>();
+        params.put("theatreClass", TheatreRoom.class);
+        params.put("pe", admission);
+        return getPatientRoomFacade().findFirstByJpql(jpql, params);
+    }
+
+    /**
+     * Baby admissions of this mother that are still on the ward: child
+     * Admissions not yet nursing discharged. A baby's charges are billed on the
+     * mother's bill, so the mother's administrative discharge must wait for
+     * them (#24743). An OPD card converted to this BHT is also a child
+     * Admission and is left out.
+     */
+    public List<PatientEncounter> findBabyAdmissionsNotNursingDischarged(PatientEncounter mother) {
+        if (mother == null || mother.getId() == null) {
+            return new ArrayList<>();
+        }
+        String jpql = "SELECT a FROM PatientEncounter a"
+                + " WHERE TYPE(a) = :admissionClass"
+                + " AND a.retired = false"
+                + " AND a.parentEncounter = :mother"
+                + " AND a.convertedToAnotherEncounter = false"
+                + " AND (a.nursingDischarged = false OR a.nursingDischarged IS NULL)"
+                + " ORDER BY a.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("admissionClass", Admission.class);
+        params.put("mother", mother);
+        List<PatientEncounter> babies = encounterFacade.findByJpql(jpql, params);
+        return babies != null ? babies : new ArrayList<>();
+    }
+
+    /**
+     * User message for a theatre stay that blocks {@code action}, e.g.
+     * "nursing discharge".
+     */
+    public String openTheatreRoomMessage(PatientRoom theatreRoom, String action) {
+        String theatre = theatreRoom.getRoomFacilityCharge() != null
+                ? theatreRoom.getRoomFacilityCharge().getName() : "theatre";
+        String since = theatreRoom.getAdmittedAt() != null
+                ? CommonFunctions.getDateFormat(theatreRoom.getAdmittedAt(), "dd MMM yyyy hh:mm a") : "an unknown time";
+        return "Patient is still in theatre (" + theatre + ", since " + since + "). Theatre charges keep running until the"
+                + " patient is returned to the ward from the Theatre Dashboard. Complete Return to Ward before " + action + ".";
+    }
+
     public List<PatientItem> fetchPatientItem(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
         HashMap hm = new HashMap();
         String sql = "SELECT i FROM PatientItem i "
@@ -1963,6 +2651,127 @@ public class InwardBeanController implements Serializable {
         }
         hm.put("pe", pts);
         return getPatientItemFacade().findByJpql(sql, hm);
+    }
+
+    /**
+     * Refuses a step that adds charges when the latest database state of the
+     * admission has a saved final bill or is discharged. The session's copy of
+     * the admission can predate both, so it is not used (issue #26407). No
+     * config option allows adding charges after discharge today.
+     * A state that cannot be read also refuses.
+     * After a refusal the caller reloads the admission with
+     * {@link #reloadAdmission(PatientEncounter)}.
+     *
+     * @return true, after showing the error, when charges are refused
+     */
+    public boolean refuseChargesOnLatestState(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Object[] r = readAdmissionState(
+                "select pe.paymentFinalized, fb.id, fb.createdAt, p.name, u.name,"
+                + " pe.discharged, pe.dateOfDischarge, pe.timeOfDischarge,"
+                + " parent.discharged, parent.dateOfDischarge, parent.timeOfDischarge,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
+                + " where pe.id = :id", encounter.getId());
+        if (r == null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = AdmissionStateMessages.preferName((String) r[3], (String) r[4]);
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[2]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[5])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[6] != null ? (Date) r[6] : (Date) r[7]));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[11])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[15],
+                    AdmissionStateMessages.preferName((String) r[13], (String) r[14]), (Date) r[12], "add charges"));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[8])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.discharged(r[9] != null ? (Date) r[9] : (Date) r[10]));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Refuses a step that changes charges when the latest database state of the
+     * admission has a saved final bill, or when that state cannot be read.
+     * Discharge alone does not refuse, so a return from an inpatient stays
+     * allowed (issue #26407).
+     *
+     * @return true, after showing the error, when the step is refused
+     */
+    public boolean refuseChangesAfterFinalBill(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return false;
+        }
+        Object[] r = readAdmissionState(
+                "select pe.paymentFinalized, fb.createdAt, p.name, u.name,"
+                + " parent.paymentFinalized, pfb.createdAt, pp.name, pu.name, parent.bhtNo"
+                + " from PatientEncounter pe left join pe.finalBill fb"
+                + " left join fb.creater u left join u.webUserPerson p"
+                + " left join pe.parentEncounter parent"
+                + " left join parent.finalBill pfb left join pfb.creater pu left join pu.webUserPerson pp"
+                + " where pe.id = :id", encounter.getId());
+        if (r == null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[0])) {
+            String who = AdmissionStateMessages.preferName((String) r[2], (String) r[3]);
+            JsfUtil.addErrorMessage(AdmissionStateMessages.finalBillSaved(who, (Date) r[1], "change charges"));
+            return true;
+        }
+        if (Boolean.TRUE.equals(r[4])) {
+            JsfUtil.addErrorMessage(AdmissionStateMessages.motherFinalBillSaved((String) r[8],
+                    AdmissionStateMessages.preferName((String) r[6], (String) r[7]), (Date) r[5], "change charges"));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The state row of one admission. A failed query and a missing row both
+     * return null after showing the error, so the caller refuses the step.
+     */
+    private Object[] readAdmissionState(String jpql, Long encounterId) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", encounterId);
+        try {
+            List<?> rows = patientEncounterFacade.findLightsByJpqlStrict(jpql, params);
+            if (!rows.isEmpty()) {
+                return (Object[]) rows.get(0);
+            }
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission state lookup failed", e);
+        }
+        JsfUtil.addErrorMessage(AdmissionStateMessages.checkFailed());
+        return null;
+    }
+
+    /**
+     * Reads the admission again from the database, so a page shows the latest
+     * state. Returns the given copy when the admission cannot be read.
+     */
+    public PatientEncounter reloadAdmission(PatientEncounter encounter) {
+        if (encounter == null || encounter.getId() == null) {
+            return encounter;
+        }
+        try {
+            PatientEncounter fresh = patientEncounterFacade.findWithoutCache(encounter.getId());
+            return fresh != null ? fresh : encounter;
+        } catch (RuntimeException e) {
+            Logger.getLogger(InwardBeanController.class.getName()).log(Level.SEVERE, "Admission reload failed", e);
+            return encounter;
+        }
     }
 
     /**
@@ -1996,6 +2805,10 @@ public class InwardBeanController implements Serializable {
      * leave two confirmed final bills for reports to count (issue #24966).
      */
     public void unconfirmOtherFinalBills(PatientEncounter pe, Bill keep) {
+        if (keep == null || keep.getId() == null) {
+            // A null id binds as NULL, matches no row, and leaves older versions confirmed (#26767).
+            throw new IllegalStateException("The final bill to keep must be saved before the older versions are unconfirmed.");
+        }
         String jpql = "select b from Bill b"
                 + " where b.patientEncounter.id = :peId"
                 + " and b.billTypeAtomic = :bta"
@@ -2063,6 +2876,276 @@ public class InwardBeanController implements Serializable {
                 BillTypeAtomic.INWARD_PAYMENT,
                 BillTypeAtomic.INWARD_PAYMENT_REFUND));
         return getBillFacade().findByJpql(jpql, params);
+    }
+
+    private List<Long> encounterIdsWithChildren(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = new ArrayList<>();
+        if (patientEncounter != null && patientEncounter.getId() != null) {
+            ids.add(patientEncounter.getId());
+        }
+        if (cpts != null) {
+            for (PatientEncounter c : cpts) {
+                if (c != null && c.getId() != null && !ids.contains(c.getId())) {
+                    ids.add(c.getId());
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Rows of the "Paid by Patient" section of the BHT break down pages: the
+     * patient's own money for the admission (and its child encounters) -
+     * deposits, payments and their refunds - without cancelled bills and
+     * without the cancellation bills, so the rows add up to the section
+     * total. Credit-method bills are left out, as in
+     * {@link #getPaidByPatientValue(PatientEncounter)}.
+     */
+    public List<Bill> fetchPatientPaymentBillsForBreakDown(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = encounterIdsWithChildren(patientEncounter, cpts);
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        // An original is dropped only while its cancellation bill is live; if the
+        // cancellation was itself cancelled (flagged, or cancelled by a bill that
+        // points back to it through billedBill) the money stands and the row stays.
+        String jpql = "select b from Bill b left join b.cancelledBill cb "
+                + " where b.retired = false "
+                + " and (b.cancelled = false or cb.cancelled = true "
+                + "      or exists (select x.id from Bill x where x.billedBill = cb and x.retired = false)) "
+                + " and b.patientEncounter.id in :peIds "
+                + " and b.billTypeAtomic in :bts "
+                + " and (b.paymentMethod is null or b.paymentMethod <> :pm) "
+                + " order by b.createdAt";
+        Map<String, Object> params = new HashMap<>();
+        params.put("peIds", ids);
+        params.put("bts", Arrays.asList(
+                BillTypeAtomic.INWARD_DEPOSIT,
+                BillTypeAtomic.INWARD_DEPOSIT_REFUND,
+                BillTypeAtomic.INWARD_PAYMENT,
+                BillTypeAtomic.INWARD_PAYMENT_REFUND));
+        params.put("pm", PaymentMethod.Credit);
+        return getBillFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * Bill items of the Medicine section of the BHT break down pages: every
+     * bill that feeds the Medicine charge total ({@link #INWARD_MEDICINE_BILL_TYPES}:
+     * direct issues, issues on request, theatre issues, their returns and
+     * cancellations, and the porter-flow accepted ward returns), plus the old
+     * refund bills that were saved before bill type atomics existed. Child
+     * encounters are included, as in the total.
+     */
+    public List<BillItem> fetchInwardMedicineBillItems(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = encounterIdsWithChildren(patientEncounter, cpts);
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        String jpql = "select bi from BillItem bi "
+                + " where bi.retired = false "
+                + " and bi.bill.retired = false "
+                + " and bi.bill.patientEncounter.id in :peIds "
+                + " and (bi.bill.billTypeAtomic in :btas "
+                + "      or (bi.bill.billTypeAtomic is null and bi.bill.billType = :legacyType and type(bi.bill) = :refundClass)) "
+                + " order by bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("peIds", ids);
+        params.put("btas", INWARD_MEDICINE_BILL_TYPES);
+        params.put("legacyType", BillType.PharmacyBhtPre);
+        params.put("refundClass", RefundBill.class);
+        List<BillItem> list = getBillItemFacade().findByJpql(jpql, params);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Ward return request bills ({@code RETURN_MEDICINE_INWARD}) saved before
+     * #25509, when the BHT was credited from the request and the accept bill had
+     * no value and no encounter. Only requests that have accept bills, none of
+     * them valued, qualify, so a return is never counted twice. Whether the
+     * final bill actually contains them is decided by the caller.
+     */
+    public List<BillItem> fetchLegacyWardReturnRequestItems(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = encounterIdsWithChildren(patientEncounter, cpts);
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        String jpql = "select bi from BillItem bi "
+                + " where bi.retired = false "
+                + " and bi.bill.retired = false "
+                + " and bi.bill.patientEncounter.id in :peIds "
+                + " and bi.bill.billTypeAtomic = :retBta "
+                + " and exists (select a.id from Bill a where a.backwardReferenceBill = bi.bill and a.retired = false and a.billTypeAtomic = :accBta) "
+                + " and not exists (select v.id from Bill v where v.backwardReferenceBill = bi.bill and v.retired = false and v.billTypeAtomic = :accBta and v.netTotal <> 0) "
+                + " order by bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("peIds", ids);
+        params.put("retBta", BillTypeAtomic.RETURN_MEDICINE_INWARD);
+        params.put("accBta", BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
+        List<BillItem> list = getBillItemFacade().findByJpql(jpql, params);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Bill numbers of the admission's ward return requests ({@code RETURN_MEDICINE_INWARD})
+     * that pharmacy has not fully accepted yet. The BHT is credited only on acceptance
+     * (#25509), so discharging with one pending would leave the return off the bill
+     * (issue #23973). Same rules as the Accept Returns from Ward list: not cancelled or
+     * retired, not marked completed or fully issued (NULL counts as not), and at least
+     * one line with quantity still to accept.
+     */
+    public List<String> findWardReturnsAwaitingPharmacy(PatientEncounter patientEncounter) {
+        List<String> pending = new ArrayList<>();
+        if (patientEncounter == null || patientEncounter.getId() == null) {
+            return pending;
+        }
+        String itemJpql = "select bi.id, bi.qty, bi.bill.deptId, bi.bill.id from BillItem bi "
+                + " where bi.bill.patientEncounter.id = :peId "
+                + " and bi.bill.billTypeAtomic = :retBta "
+                + " and (bi.bill.retired = false or bi.bill.retired is null) "
+                + " and bi.bill.cancelled = false "
+                + " and (bi.bill.completed = false or bi.bill.completed is null) "
+                + " and (bi.bill.fullyIssued = false or bi.bill.fullyIssued is null) "
+                + " and (bi.retired = false or bi.retired is null) "
+                + " order by bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("peId", patientEncounter.getId());
+        params.put("retBta", BillTypeAtomic.RETURN_MEDICINE_INWARD);
+        List<Object[]> rows = getBillItemFacade().findObjectsArrayByJpql(itemJpql, params, TemporalType.TIMESTAMP);
+        if (rows == null || rows.isEmpty()) {
+            return pending;
+        }
+
+        List<Long> itemIds = new ArrayList<>();
+        for (Object[] row : rows) {
+            if (row[0] != null) {
+                itemIds.add((Long) row[0]);
+            }
+        }
+        Map<Long, Double> acceptedQty = new HashMap<>();
+        if (!itemIds.isEmpty()) {
+            String acceptedJpql = "select bi.referanceBillItem.id, sum(abs(bi.qty)) from BillItem bi "
+                    + " where bi.referanceBillItem.id in :refIds "
+                    + " and bi.bill.billTypeAtomic = :accBta "
+                    + " and (bi.bill.retired = false or bi.bill.retired is null) "
+                    + " and bi.bill.cancelled = false "
+                    + " group by bi.referanceBillItem.id";
+            Map<String, Object> accParams = new HashMap<>();
+            accParams.put("refIds", itemIds);
+            accParams.put("accBta", BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD);
+            List<Object[]> accRows = getBillItemFacade().findObjectsArrayByJpql(acceptedJpql, accParams, TemporalType.TIMESTAMP);
+            if (accRows != null) {
+                for (Object[] r : accRows) {
+                    if (r[0] != null) {
+                        acceptedQty.put((Long) r[0], r[1] != null ? ((Number) r[1]).doubleValue() : 0.0);
+                    }
+                }
+            }
+        }
+
+        Set<Long> seenBills = new HashSet<>();
+        for (Object[] row : rows) {
+            Long itemId = (Long) row[0];
+            Long billId = (Long) row[3];
+            if (itemId == null || billId == null || seenBills.contains(billId)) {
+                continue;
+            }
+            double returned = row[1] != null ? Math.abs(((Number) row[1]).doubleValue()) : 0.0;
+            Double accepted = acceptedQty.get(itemId);
+            if (returned - (accepted != null ? accepted : 0.0) > 0.001) {
+                seenBills.add(billId);
+                pending.add(row[2] != null ? (String) row[2] : "(no bill number)");
+            }
+        }
+        return pending;
+    }
+
+    /** The Medicine charge lines (all issuing departments) stored on the admission's final bill, summed, or null. */
+    public Double fetchFinalBillMedicineNet(PatientEncounter patientEncounter) {
+        if (patientEncounter == null || patientEncounter.getFinalBill() == null
+                || patientEncounter.getFinalBill().getId() == null) {
+            return null;
+        }
+        String jpql = "select sum(bi.netValue) from BillItem bi "
+                + " where bi.retired = false "
+                + " and bi.bill.id = :fbId "
+                + " and bi.inwardChargeType in :icts";
+        Map<String, Object> params = new HashMap<>();
+        params.put("fbId", patientEncounter.getFinalBill().getId());
+        params.put("icts", Arrays.asList(InwardChargeType.Opd_Medicine, InwardChargeType.Etu_Medicine,
+                InwardChargeType.Pharmacy_Medicine, InwardChargeType.Inward_Medicine,
+                InwardChargeType.Theatre_Medicine, InwardChargeType.Other_Medicine));
+        return getBillItemFacade().findDoubleByJpql(jpql, params);
+    }
+
+    /**
+     * Bill items of the Store Issue section of the BHT break down pages: all
+     * store-to-inward bills (issues, returns, cancellations), the same set
+     * {@link #calCostOfIssue(PatientEncounter, BillType, List)} totals.
+     */
+    public List<BillItem> fetchStoreIssueBillItems(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = encounterIdsWithChildren(patientEncounter, cpts);
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        String jpql = "select bi from BillItem bi "
+                + " where bi.retired = false "
+                + " and bi.bill.retired = false "
+                + " and bi.bill.billType = :bt "
+                + " and bi.bill.patientEncounter.id in :peIds "
+                + " order by bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bt", BillType.StoreBhtPre);
+        params.put("peIds", ids);
+        List<BillItem> list = getBillItemFacade().findByJpql(jpql, params);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Receipts from credit companies against the admission for the
+     * "Credit Company Payment" section: one row per receipt item, leaving out
+     * cancelled receipts and their cancellation bills.
+     */
+    public List<BillItem> fetchCreditCompanyReceiptItems(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
+        List<Long> ids = encounterIdsWithChildren(patientEncounter, cpts);
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        String jpql = "select bi from BillItem bi left join bi.bill bl left join bl.cancelledBill cb "
+                + " where bi.retired = false "
+                + " and bi.bill.retired = false "
+                + " and (bi.bill.cancelled = false or cb.cancelled = true "
+                + "      or exists (select x.id from Bill x where x.billedBill = cb and x.retired = false)) "
+                + " and bi.bill.billTypeAtomic = :bta "
+                + " and bi.patientEncounter.id in :peIds "
+                + " order by bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED);
+        params.put("peIds", ids);
+        List<BillItem> list = getBillItemFacade().findByJpql(jpql, params);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * The amounts committed to credit companies when the admission's final
+     * bill was settled (one bill per company), with what each company has
+     * paid so far in {@code settledAmountBySponsor}.
+     */
+    public List<Bill> fetchCreditCompanyCommitmentBills(PatientEncounter patientEncounter) {
+        if (patientEncounter == null || patientEncounter.getFinalBill() == null
+                || patientEncounter.getFinalBill().getId() == null) {
+            return new ArrayList<>();
+        }
+        String jpql = "select b from Bill b "
+                + " where b.retired = false "
+                + " and b.cancelled = false "
+                + " and b.billTypeAtomic = :bta "
+                + " and b.referenceBill.id = :fbId "
+                + " order by b.createdAt, b.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        params.put("fbId", patientEncounter.getFinalBill().getId());
+        List<Bill> list = getBillFacade().findByJpql(jpql, params);
+        return list == null ? new ArrayList<>() : list;
     }
 
     public List<Bill> fetchPostFinalPaymentBill(PatientEncounter patientEncounter, List<PatientEncounter> cpts) {
@@ -2654,14 +3737,321 @@ public class InwardBeanController implements Serializable {
         if (b == null) {
             return;
         }
-
-        double paid = getPaidValue(patientEncounter);
-//        System.err.println("NET " + b.getNetTotal());
-//        System.err.println("PAID " + paid);
-
-        b.setPaidAmount(paid);
+        recountFinalBillPaid(b);
         getBillFacade().edit(b);
+    }
 
+    /**
+     * The one recount of an inpatient final bill's paid amount, balance,
+     * settledAmountByPatient and settledAmountBySponsor (#26152). Every path
+     * that changes them calls this, so they never depend on the order of
+     * earlier actions: a credit company receipt is not lost by the next
+     * patient payment, and a refund or cancel is not missed. See
+     * {@link FinalBillPaidFigures} for how the parts add up. An approved
+     * final bill carries only the post final payments made up to its approval
+     * time (#23848). Sets the fields on the bill and does NOT save it; the
+     * caller saves, under the per-admission final bill lock.
+     */
+    public void recountFinalBillPaid(Bill finalBill) {
+        if (finalBill == null || finalBill.getPatientEncounter() == null) {
+            return;
+        }
+        PatientEncounter pe = finalBill.getPatientEncounter();
+        FinalBillPaidFigures figures = FinalBillPaidFigures.of(
+                getPaidValue(pe),
+                getPaidByCreditMethodValue(pe),
+                getPostFinalPaymentTotalIncludedIn(finalBill),
+                getCreditCompanyReceiptsNet(pe));
+        finalBill.setPaidAmount(figures.getPaidAmount());
+        finalBill.setSettledAmountByPatient(figures.getSettledAmountByPatient());
+        finalBill.setSettledAmountBySponsor(figures.getSettledAmountBySponsor());
+        finalBill.setBalance(figures.balanceFor(finalBill.getNetTotal()));
+    }
+
+    /**
+     * Recounts the credit company shares of a settled final bill after a post
+     * final patient payment, cancel or refund (#26159). Each commitment bill
+     * keeps the share fixed at settle in {@code total}; {@code netTotal} (what
+     * the company still owes, read by the company receipt page and the credit
+     * reports) is that share lowered by the post final payments the final bill
+     * carries, last company first, never below 0 and never below what that
+     * company has already paid ({@link CompanyShareAllocation}); the rest is a
+     * patient overpayment (final bill balance below 0). A recount, not increments, so the order
+     * of payments and cancels does not matter. An approved final bill carries
+     * only the rows created up to its approval time (#23848), the same rule as
+     * {@link #getPostFinalPaymentTotalIncludedIn}. Each commitment bill is
+     * reloaded and only that fresh copy is saved. Call it under the
+     * per-admission final bill lock.
+     */
+    public void recountCreditCompanyShares(Bill finalBill) {
+        if (finalBill == null || finalBill.getId() == null || finalBill.getPatientEncounter() == null
+                || finalBill.getPatientEncounter().getId() == null) {
+            return;
+        }
+        // Read the confirmed state fresh, inside the lock: only the confirmed version
+        // carries the company shares (#26163).
+        PatientEncounter freshPe = patientEncounterFacade.findWithoutCache(finalBill.getPatientEncounter().getId());
+        Bill freshFinal = getBillFacade().findWithoutCache(finalBill.getId());
+        if (freshPe == null || freshFinal == null || !freshFinal.isConfirmedFinalBill()
+                || (freshPe.getFinalBill() != null && freshPe.getFinalBill().getId() != null
+                && !freshPe.getFinalBill().getId().equals(freshFinal.getId()))) {
+            return;
+        }
+        finalBill = freshFinal;
+        List<Bill> found = fetchCreditCompanyCommitmentBills(freshPe);
+        List<Bill> commitments = new ArrayList<>();
+        for (Bill b : found) {
+            if (b.getReferenceBill() != null && finalBill.getId().equals(b.getReferenceBill().getId())) {
+                commitments.add(b);
+            }
+        }
+        if (commitments.isEmpty()) {
+            return;
+        }
+        commitments.sort(Comparator.comparing(Bill::getId));
+        List<Bill> fresh = new ArrayList<>();
+        double[] originals = new double[commitments.size()];
+        double[] paid = new double[commitments.size()];
+        double[] settledByCompany = new double[commitments.size()];
+        double[] settledByPatient = new double[commitments.size()];
+        Object[] companyKeys = new Object[commitments.size()];
+        for (int i = 0; i < commitments.size(); i++) {
+            Bill f = getBillFacade().findWithoutCache(commitments.get(i).getId());
+            if (f == null) {
+                return;
+            }
+            fresh.add(f);
+            companyKeys[i] = f.getCreditCompany() == null ? null : f.getCreditCompany().getId();
+            // total is the share fixed at settle and nothing else writes it afterwards;
+            // a commitment with no total (older data) takes it from netTotal once.
+            originals[i] = f.getTotal() > 0 ? f.getTotal() : f.getNetTotal();
+            // What the company has paid this admission, across every version's commitment (#26163).
+            // Duplicate commitments of one company all read the same company total here.
+            settledByCompany[i] = sumSettled(f, CountedServiceType.CREDIT_SETTLE_BY_COMPANY);
+            settledByPatient[i] = sumSettled(f, CountedServiceType.CREDIT_SETTLE_BY_PATIENT);
+            paid[i] = settledByCompany[i] + settledByPatient[i];
+        }
+        // One floor per company, spread back over its commitments (#26163).
+        double[] lowered = CompanyShareAllocation.lowerSharesByCompany(originals, companyKeys, paid,
+                getPostFinalPaymentTotalIncludedIn(finalBill));
+        double[] fractions = CompanyShareAllocation.paidFractions(companyKeys, lowered, paid);
+        for (int i = 0; i < fresh.size(); i++) {
+            Bill f = fresh.get(i);
+            if (f.getTotal() <= 0) {
+                f.setTotal(originals[i]);
+            }
+            f.setNetTotal(lowered[i]);
+            f.setPaidAmount(paid[i] * fractions[i]);
+            f.setSettledAmountBySponsor(settledByCompany[i] * fractions[i]);
+            f.setSettledAmountByPatient(settledByPatient[i] * fractions[i]);
+            f.setBalance(creditBean.calculateOutstandingBalance(f));
+            getBillFacade().edit(f);
+        }
+    }
+
+    /**
+     * Credit companies that have receipts (company or patient settle items) on
+     * any non-cancelled commitment bill of the admission, whichever final bill
+     * version the commitment belongs to (#26163), with what each has paid
+     * (company receipts net of cancels). Used to block a share below the paid
+     * figure even for a company left out of the new version.
+     */
+    public Map<Institution, Double> fetchPaidByCompanyWithReceipts(PatientEncounter encounter) {
+        Map<Institution, Double> result = new java.util.LinkedHashMap<>();
+        if (encounter == null) {
+            return result;
+        }
+        String jpql = "select b from Bill b "
+                + " where b.retired = false "
+                + " and b.cancelled = false "
+                + " and b.billTypeAtomic = :bta "
+                + " and b.patientEncounter = :pe "
+                + " and b.creditCompany is not null "
+                + " and exists (select bi.id from BillItem bi where bi.retired = false and bi.referenceBill = b)";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        params.put("pe", encounter);
+        List<Bill> bills = getBillFacade().findByJpql(jpql, params);
+        if (bills != null) {
+            for (Bill b : bills) {
+                Institution c = b.getCreditCompany();
+                if (c != null && !result.containsKey(c)) {
+                    result.put(c, fetchCompanyPaidAmount(encounter, c));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The settle items (company or patient, net of cancels) on every
+     * non-cancelled company commitment bill of the same credit company in the
+     * same admission, whichever final bill version the commitment belongs to
+     * (#26163). A commitment with no credit company counts only itself.
+     */
+    private double sumSettled(Bill commitment, CountedServiceType type) {
+        return creditBean.getSettledAmountOnCommitments(fetchCommitmentIdsOfSameCompany(commitment), type);
+    }
+
+    /**
+     * What one credit company has paid in an admission: company receipts net of
+     * cancels on all of that company's commitment bills, across every final
+     * bill version (#26163).
+     */
+    public double fetchCompanyPaidAmount(PatientEncounter encounter, Institution company) {
+        if (encounter == null || company == null) {
+            return 0.0;
+        }
+        String jpql = "select b.id from Bill b "
+                + " where b.retired = false "
+                + " and b.cancelled = false "
+                + " and b.billTypeAtomic = :bta "
+                + " and b.patientEncounter = :pe "
+                + " and b.creditCompany = :cc ";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        params.put("pe", encounter);
+        params.put("cc", company);
+        List<Long> ids = getBillFacade().findLongList(jpql, params);
+        return creditBean.getSettledAmountOnCommitments(ids, CountedServiceType.CREDIT_SETTLE_BY_COMPANY);
+    }
+
+    /**
+     * Ids of the non-cancelled, non-retired company commitment bills of the
+     * same credit company in the same admission as {@code commitment}
+     * (itself included), across every final bill version (#26163).
+     */
+    public List<Long> fetchCommitmentIdsOfSameCompany(Bill commitment) {
+        List<Long> ids = new ArrayList<>();
+        if (commitment == null || commitment.getId() == null) {
+            return ids;
+        }
+        ids.add(commitment.getId());
+        if (commitment.getCreditCompany() == null || commitment.getPatientEncounter() == null) {
+            return ids;
+        }
+        String jpql = "select b.id from Bill b "
+                + " where b.retired = false "
+                + " and b.cancelled = false "
+                + " and b.billTypeAtomic = :bta "
+                + " and b.patientEncounter = :pe "
+                + " and b.creditCompany = :cc ";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.INWARD_FINAL_BILL_PAYMENT_BY_CREDIT_COMPANY);
+        params.put("pe", commitment.getPatientEncounter());
+        params.put("cc", commitment.getCreditCompany());
+        List<Long> found = getBillFacade().findLongList(jpql, params);
+        if (found != null) {
+            for (Long id : found) {
+                if (id != null && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * The part of {@link #getPaidValue} paid with the Credit method (old flows
+     * recorded company money that way). Signed like getPaidValue.
+     */
+    public double getPaidByCreditMethodValue(PatientEncounter patientEncounter) {
+        HashMap hm = new HashMap();
+        String sql = "SELECT sum(b.netTotal) FROM Bill b "
+                + " WHERE b.retired=false "
+                + " and b.billType=:btp "
+                + " and b.paymentMethod=:pm "
+                + " and b.patientEncounter=:pe ";
+        hm.put("btp", BillType.InwardPaymentBill);
+        hm.put("pm", PaymentMethod.Credit);
+        hm.put("pe", patientEncounter);
+        return getBillFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * What credit companies paid against the admission, net of cancelled
+     * receipts (#26152). The receipt bills carry the admission on their items,
+     * not on the bill. Same coverage as the sum the APIs and the discharge
+     * book used before: every non-retired item of a CashRecieveBill bill
+     * (receipts and their cancellations, whatever their billTypeAtomic, so
+     * older receipts with no atomic type are in) for the admission. Receipt
+     * items count positive and the items of the cancellation bill carry the
+     * negative of them, so the sum is net, and the receipt bill's own cancelled
+     * flag is deliberately not filtered. Only inpatient receipts have an
+     * admission on their items, so OPD and pharmacy receipts are not in it.
+     */
+    public double getCreditCompanyReceiptsNet(PatientEncounter patientEncounter) {
+        HashMap hm = new HashMap();
+        String sql = "SELECT sum(bi.netValue) FROM BillItem bi "
+                + " WHERE bi.retired=false "
+                + " and bi.bill.retired=false "
+                + " and bi.bill.billType=:bty "
+                + " and bi.patientEncounter=:pe ";
+        hm.put("bty", BillType.CashRecieveBill);
+        hm.put("pe", patientEncounter);
+        return getBillItemFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * The part of the Post Final Bill Payments (payments, and their
+     * cancellations and refunds as negative rows) that the final bill's
+     * paidAmount carries (#26125). An unapproved final bill is live, so it
+     * carries all of them. An approved final bill is frozen (#23848), so it
+     * carries only the rows created up to its approval time. Deliberately
+     * unfiltered by cancelled, as the cancellation is its own negative row.
+     */
+    public double getPostFinalPaymentTotalIncludedIn(Bill finalBill) {
+        if (finalBill == null || finalBill.getPatientEncounter() == null) {
+            return 0.0;
+        }
+        HashMap hm = new HashMap();
+        String sql = "SELECT sum(b.netTotal) FROM Bill b "
+                + " WHERE b.retired=false "
+                + " and b.billType=:btp "
+                + " and b.patientEncounter=:pe ";
+        hm.put("btp", BillType.PostFinalBillInwardPayment);
+        hm.put("pe", finalBill.getPatientEncounter());
+        if (finalBill.getApproveAt() != null) {
+            sql += " and b.createdAt<=:approveAt ";
+            hm.put("approveAt", finalBill.getApproveAt());
+        }
+        return getBillFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * What the admission had paid before {@code before}, leaving out the post
+     * final payments (#26152): the inward payment bills (signed) plus the credit
+     * company receipts net of their cancels, each created strictly before that
+     * time. Same rules as {@link #recountFinalBillPaid}, scoped in time, so a
+     * reprinted post final receipt does not change when a later receipt arrives.
+     */
+    public double getPaidExcludingPostFinalBefore(PatientEncounter patientEncounter, Date before) {
+        if (patientEncounter == null || before == null) {
+            return 0.0;
+        }
+        HashMap hm = new HashMap();
+        String sql = "SELECT sum(b.netTotal) FROM Bill b "
+                + " WHERE b.retired=false "
+                + " and b.billType=:btp "
+                + " and b.patientEncounter=:pe "
+                + " and b.createdAt<:before ";
+        hm.put("btp", BillType.InwardPaymentBill);
+        hm.put("pe", patientEncounter);
+        hm.put("before", before);
+        double payments = getBillFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
+
+        HashMap hm2 = new HashMap();
+        String sql2 = "SELECT sum(bi.netValue) FROM BillItem bi "
+                + " WHERE bi.retired=false "
+                + " and bi.bill.retired=false "
+                + " and bi.bill.billType=:bty "
+                + " and bi.patientEncounter=:pe "
+                + " and bi.bill.createdAt<:before ";
+        hm2.put("bty", BillType.CashRecieveBill);
+        hm2.put("pe", patientEncounter);
+        hm2.put("before", before);
+        double receipts = getBillItemFacade().findDoubleByJpql(sql2, hm2, TemporalType.TIMESTAMP);
+        return payments + receipts;
     }
 
     public double getPaidValue(PatientEncounter patientEncounter) {
@@ -3121,18 +4511,35 @@ public class InwardBeanController implements Serializable {
     private String formatBhtText(AdmissionType admissionType, Long temp, boolean institutionBasedBht, Institution currentInstitution) {
         String bhtText;
 
-        if (getSessionController().getApplicationPreference().isBhtNumberWithOutAdmissionType()) {
-            bhtText = "BHT";
+        // Zero-pad the running number (0 = no padding, the old behaviour).
+        Integer minDigits = configOptionApplicationController
+                .getIntegerValueByKey("BHT Number Minimum Digits", 0);
+        // Bounded (0..12) so a bad setting cannot overflow the bhtNo column; padded as
+        // plain ASCII so the digits never depend on the server locale.
+        int width = minDigits == null ? 0 : Math.max(0, Math.min(12, minDigits));
+        StringBuilder number = new StringBuilder(Long.toString(temp));
+        while (number.length() < width) {
+            number.insert(0, '0');
+        }
+
+        if (configOptionApplicationController.getBooleanValueByKey("BHT Number Shows Only Year And Number", false)) {
+            // YYYY/NNNN: no admission type code, no "BHT". The institution code
+            // is still added below when each institution has its own series.
+            bhtText = Calendar.getInstance().get(Calendar.YEAR) + "/" + number;
         } else {
-            bhtText = admissionType.getCode().trim();
-        }
+            if (getSessionController().getApplicationPreference().isBhtNumberWithOutAdmissionType()) {
+                bhtText = "BHT";
+            } else {
+                bhtText = admissionType.getCode().trim();
+            }
 
-        if (getSessionController().getApplicationPreference().isBhtNumberWithYear()) {
-            Calendar c = Calendar.getInstance();
-            bhtText = bhtText + "/" + c.get(Calendar.YEAR);
-        }
+            if (billNumberGenerator.isYearInBhtText()) {
+                Calendar c = Calendar.getInstance();
+                bhtText = bhtText + "/" + c.get(Calendar.YEAR);
+            }
 
-        bhtText += "/" + Long.toString(temp);
+            bhtText += "/" + number;
+        }
 
         if (institutionBasedBht && currentInstitution != null
                 && currentInstitution.getInstitutionCode() != null
@@ -3195,7 +4602,49 @@ public class InwardBeanController implements Serializable {
         billFee.setFeeValue(net);
     }
 
+    /**
+     * The admission type in force on the date the fee's bill was created, so a
+     * fee on a bill made before an admission type change is still priced with
+     * the old type (#25814). A fee on a bill not yet dated is priced now, with
+     * the current type; with no history that is always the current type.
+     */
+    private com.divudi.core.entity.inward.AdmissionType admissionTypeForFee(PatientEncounter patientEncounter, BillFee billFee) {
+        Date billDate = (billFee != null && billFee.getBillItem() != null && billFee.getBillItem().getBill() != null)
+                ? billFee.getBillItem().getBill().getCreatedAt() : null;
+        return admissionTypeAtDate(patientEncounter, billDate);
+    }
+
+    public com.divudi.core.entity.inward.AdmissionType admissionTypeAtDate(PatientEncounter patientEncounter, Date date) {
+        if (patientEncounter == null) {
+            return null;
+        }
+        if (date == null) {
+            return patientEncounter.getAdmissionType();
+        }
+        return admissionTypeHistoryService.typeAt(patientEncounter, date);
+    }
+
     public void setBillFeeMargin(BillFee billFee, Item item, PriceMatrix priceMatrix, PatientEncounter patientEncounter) {
+        if (billFee == null || item == null || billFee.getFee() == null) {
+            return;
+        }
+        setBillFeeMargin(billFee, item, priceMatrix, patientEncounter,
+                admissionTypeForFee(patientEncounter, billFee), null, true);
+    }
+
+    /**
+     * As the four-argument form, for a caller that already knows the admission
+     * type in force on the fee's bill date and wants the lookups of one run
+     * remembered (#17562).
+     *
+     * @param typeAtBill the admission type to price the fee with
+     * @param cache values shared by the fees of one run, or null for none
+     * @param writeFee true to save the fee after the margin is set (the fee is
+     * already saved); false when the caller saves it later, so a fee that has
+     * no row yet is not merged into a second copy
+     */
+    public void setBillFeeMargin(BillFee billFee, Item item, PriceMatrix priceMatrix, PatientEncounter patientEncounter,
+            com.divudi.core.entity.inward.AdmissionType typeAtBill, DiscountRunCache cache, boolean writeFee) {
         if (billFee == null || item == null || billFee.getFee() == null) {
             return;
         }
@@ -3211,21 +4660,33 @@ public class InwardBeanController implements Serializable {
                 && !Boolean.FALSE.equals(billFee.getFee().getMarginAllowed())
                 && billFee.getFee().getFeeType() != FeeType.Staff
                 && patientEncounter != null
-                && patientEncounter.getAdmissionType() != null
-                && patientEncounter.getAdmissionType().isAllowToCalculateMargin();
+                && typeAtBill != null
+                && typeAtBill.isAllowToCalculateMargin();
 
         double unitMargin = 0;
         if (marginEligible) {
             // Try CC-specific priceMatrix first; fall back to the caller-provided one.
             PriceMatrix effectivePriceMatrix = priceMatrix;
-            com.divudi.core.entity.Institution cc = resolveSingleCreditCompany(patientEncounter);
+            com.divudi.core.entity.Institution cc = cache != null
+                    ? cache.creditCompany(() -> resolveSingleCreditCompany(patientEncounter))
+                    : resolveSingleCreditCompany(patientEncounter);
             if (cc != null && billFee.getBillItem() != null) {
                 BillItem bi = billFee.getBillItem();
                 double svcValue = bi.getRate() != 0.0 ? Math.abs(bi.getRate()) : unitGross;
-                Department dept = item.getDepartment() != null ? item.getDepartment()
-                        : (bi.getBill() != null ? bi.getBill().getDepartment() : null);
-                PriceMatrix ccMatrix = priceMatrixController.fetchInwardMargin(bi, svcValue, dept,
-                        patientEncounter.getPaymentMethod(), cc, patientEncounter.getAdmissionType(), resolveCurrentRoomCategory(patientEncounter));
+                Department dept = resolveFeeDepartment(patientEncounter);
+                com.divudi.core.entity.inward.RoomCategory roomCategory = resolveCurrentRoomCategory(patientEncounter);
+                PriceMatrix ccMatrix;
+                if (cache == null) {
+                    ccMatrix = priceMatrixController.fetchInwardMargin(bi, svcValue, dept,
+                            patientEncounter.getPaymentMethod(), cc, typeAtBill, roomCategory);
+                } else {
+                    final double value = svcValue;
+                    ccMatrix = cache.matrix(
+                            marginMatrixKey(priceMatrixController.resolveInwardMatrixCategory(bi.getItem(), dept),
+                                    value, dept, patientEncounter.getPaymentMethod(), cc, typeAtBill, roomCategory),
+                            () -> priceMatrixController.fetchInwardMargin(bi, value, dept,
+                                    patientEncounter.getPaymentMethod(), cc, typeAtBill, roomCategory));
+                }
                 if (ccMatrix != null) {
                     effectivePriceMatrix = ccMatrix;
                 }
@@ -3234,7 +4695,9 @@ public class InwardBeanController implements Serializable {
                 unitMargin = (unitGross * effectivePriceMatrix.getMargin()) / 100;
                 billFee.setFeeUnitMargin(unitMargin);
                 billFee.setFeeMargin(unitMargin * qty);
-                billFeeFacade.edit(billFee);
+                if (writeFee) {
+                    billFeeFacade.edit(billFee);
+                }
             }
         }
 
@@ -3243,8 +4706,8 @@ public class InwardBeanController implements Serializable {
         billFee.setFeeDiscount(0.0);
 
         // Apply discount (has its own eligibility guards inside).
-        if (patientEncounter != null && patientEncounter.getAdmissionType() != null) {
-            applyInwardDiscountToBillFee(billFee, item, patientEncounter);
+        if (patientEncounter != null && typeAtBill != null) {
+            applyInwardDiscountToBillFee(billFee, item, patientEncounter, typeAtBill, cache);
         } else {
             billFee.setFeeUnitValue(unitGross);
             billFee.setFeeValue(unitGross * qty);
@@ -3287,6 +4750,26 @@ public class InwardBeanController implements Serializable {
     }
 
     /**
+     * The department the inward margin matrix is looked up against, mirroring
+     * {@code BillBhtController.feeDepartment(PatientEncounter)}: the current
+     * room's facility-charge department when the patient is in a room,
+     * otherwise the encounter's own department. The credit-company-specific
+     * override in {@link #setBillFeeMargin} must use this same ward
+     * department as the base lookup — using the item's or bill's department
+     * instead meant a per-ward CC-specific row was never found (issue #24155).
+     */
+    private Department resolveFeeDepartment(PatientEncounter encounter) {
+        if (encounter == null) {
+            return null;
+        }
+        if (encounter.getCurrentPatientRoom() != null
+                && encounter.getCurrentPatientRoom().getRoomFacilityCharge() != null) {
+            return encounter.getCurrentPatientRoom().getRoomFacilityCharge().getDepartment();
+        }
+        return encounter.getDepartment();
+    }
+
+    /**
      * Apply the Inward Discount Matrix discount to a BillFee.
      *
      * Runs on hospital-portion fees only (skips Staff fees). Skipped when the
@@ -3302,6 +4785,148 @@ public class InwardBeanController implements Serializable {
         if (billFee == null || item == null || patientEncounter == null) {
             return;
         }
+        applyInwardDiscountToBillFee(billFee, item, patientEncounter, admissionTypeForFee(patientEncounter, billFee));
+    }
+
+    /**
+     * Same as the three-argument form, with the admission type to look up the
+     * discount under (the type in force on the fee's bill date, #25814).
+     */
+    public void applyInwardDiscountToBillFee(BillFee billFee, Item item, PatientEncounter patientEncounter,
+            com.divudi.core.entity.inward.AdmissionType admissionTypeAtBill) {
+        applyInwardDiscountToBillFee(billFee, item, patientEncounter, admissionTypeAtBill, null);
+    }
+
+    /**
+     * Values shared by every fee of one discount run (#17562): the encounter's
+     * single credit company (read once) and the discount percents already looked
+     * up, keyed by everything the lookup depends on. It lives only for one run,
+     * so a change in the matrix is seen on the next run.
+     */
+    public static class DiscountRunCache {
+
+        private boolean creditCompanyRead;
+        private com.divudi.core.entity.Institution creditCompany;
+        private final Map<List<Object>, Double> percents = new HashMap<>();
+        private final Map<List<Object>, PriceMatrix> matrices = new HashMap<>();
+
+        /** The encounter's single credit company; read once per run. */
+        public com.divudi.core.entity.Institution creditCompany(java.util.function.Supplier<com.divudi.core.entity.Institution> loader) {
+            if (!creditCompanyRead) {
+                creditCompany = loader.get();
+                creditCompanyRead = true;
+            }
+            return creditCompany;
+        }
+
+        /**
+         * The margin row for a key; a lookup that found no row is remembered too.
+         * A null key (a part not saved yet) always loads.
+         */
+        public PriceMatrix matrix(List<Object> key, java.util.function.Supplier<PriceMatrix> loader) {
+            if (key == null) {
+                return loader.get();
+            }
+            if (matrices.containsKey(key)) {
+                return matrices.get(key);
+            }
+            PriceMatrix loaded = loader.get();
+            matrices.put(key, loaded);
+            return loaded;
+        }
+
+        public Double percent(List<Object> key, java.util.function.DoubleSupplier loader) {
+            if (key == null) {
+                return loader.getAsDouble();
+            }
+            Double known = percents.get(key);
+            if (known == null) {
+                known = loader.getAsDouble();
+                percents.put(key, known);
+            }
+            return known;
+        }
+
+        int size() {
+            return percents.size();
+        }
+    }
+
+    /**
+     * Memo key for one percent lookup. Null when a part is not saved yet (no id),
+     * so two different unsaved rows are never mistaken for one.
+     */
+    public static List<Object> discountPercentKey(Object bhtType, Object scheme, Object admissionType,
+            Object department, Object item, Object creditCompany) {
+        Object[] parts = {bhtType, scheme, admissionType, department, item, creditCompany};
+        List<Object> key = new ArrayList<>(parts.length);
+        for (Object part : parts) {
+            Object id = null;
+            if (part instanceof com.divudi.core.entity.Item) {
+                id = ((com.divudi.core.entity.Item) part).getId();
+            } else if (part instanceof Department) {
+                id = ((Department) part).getId();
+            } else if (part instanceof com.divudi.core.entity.Institution) {
+                id = ((com.divudi.core.entity.Institution) part).getId();
+            } else if (part instanceof com.divudi.core.entity.inward.AdmissionType) {
+                id = ((com.divudi.core.entity.inward.AdmissionType) part).getId();
+            } else if (part instanceof com.divudi.core.entity.PaymentScheme) {
+                id = ((com.divudi.core.entity.PaymentScheme) part).getId();
+            } else {
+                key.add(part);
+                continue;
+            }
+            if (id == null) {
+                if (part != null) {
+                    return null;
+                }
+                key.add(null);
+            } else {
+                key.add(part.getClass().getName() + "#" + id);
+            }
+        }
+        return key;
+    }
+
+    /**
+     * Memo key for one margin lookup: everything the lookup depends on. The item
+     * only matters through its matrix category, so two items of one category
+     * with the same value share a key. Null when a part is not saved yet.
+     */
+    public static List<Object> marginMatrixKey(com.divudi.core.entity.Category category, double serviceValue,
+            Department department, Object paymentMethod, com.divudi.core.entity.Institution creditCompany,
+            com.divudi.core.entity.inward.AdmissionType admissionType, com.divudi.core.entity.inward.RoomCategory roomCategory) {
+        Object[] ids = {
+            category == null ? null : category.getId(),
+            department == null ? null : department.getId(),
+            creditCompany == null ? null : creditCompany.getId(),
+            admissionType == null ? null : admissionType.getId(),
+            roomCategory == null ? null : roomCategory.getId()
+        };
+        Object[] saved = {category, department, creditCompany, admissionType, roomCategory};
+        List<Object> key = new ArrayList<>();
+        key.add("margin");
+        for (int i = 0; i < ids.length; i++) {
+            if (ids[i] == null && saved[i] != null) {
+                return null;
+            }
+            key.add(ids[i]);
+        }
+        key.add(Double.valueOf(serviceValue));
+        key.add(paymentMethod);
+        return key;
+    }
+
+    /**
+     * As the four-argument form; a non-null cache supplies the credit company and
+     * remembers discount percents for the rest of the run. A null cache behaves
+     * exactly as before.
+     */
+    public void applyInwardDiscountToBillFee(BillFee billFee, Item item, PatientEncounter patientEncounter,
+            com.divudi.core.entity.inward.AdmissionType admissionTypeAtBill, DiscountRunCache cache) {
+        if (billFee == null || item == null || patientEncounter == null) {
+            return;
+        }
         if (billFee.getFee() == null
                 || billFee.getFee().getFeeType() == FeeType.Staff
                 || !Boolean.TRUE.equals(item.isDiscountAllowed())
@@ -3314,14 +4939,32 @@ public class InwardBeanController implements Serializable {
         if (matrixDept == null && billFee.getBillItem() != null && billFee.getBillItem().getBill() != null) {
             matrixDept = billFee.getBillItem().getBill().getDepartment();
         }
-        com.divudi.core.entity.Institution creditCompany = resolveSingleCreditCompany(patientEncounter);
-        double pct = priceMatrixController.getInwardDiscountPercent(
-                patientEncounter.getPaymentMethod(),
-                patientEncounter.getPaymentScheme(),
-                patientEncounter.getAdmissionType(),
-                matrixDept,
-                item,
-                creditCompany);
+        com.divudi.core.entity.Institution creditCompany;
+        double pct;
+        if (cache == null) {
+            creditCompany = resolveSingleCreditCompany(patientEncounter);
+            pct = priceMatrixController.getInwardDiscountPercent(
+                    patientEncounter.getPaymentMethod(),
+                    patientEncounter.getPaymentScheme(),
+                    admissionTypeAtBill,
+                    matrixDept,
+                    item,
+                    creditCompany);
+        } else {
+            creditCompany = cache.creditCompany(() -> resolveSingleCreditCompany(patientEncounter));
+            final com.divudi.core.entity.Institution cc = creditCompany;
+            final Department dept = matrixDept;
+            pct = cache.percent(
+                    discountPercentKey(patientEncounter.getPaymentMethod(), patientEncounter.getPaymentScheme(),
+                            admissionTypeAtBill, matrixDept, item, creditCompany),
+                    () -> priceMatrixController.getInwardDiscountPercent(
+                            patientEncounter.getPaymentMethod(),
+                            patientEncounter.getPaymentScheme(),
+                            admissionTypeAtBill,
+                            dept,
+                            item,
+                            cc));
+        }
         double qty = (billFee.getBillItem() != null && billFee.getBillItem().getQty() != null && billFee.getBillItem().getQty() > 0)
                 ? billFee.getBillItem().getQty() : 1.0;
         double unitGross = (billFee.getFeeUnitGrossValue() != null)
@@ -3334,11 +4977,13 @@ public class InwardBeanController implements Serializable {
 
     public void updateBillItemMargin(BillItem billItem, double serviceValue, PatientEncounter patientEncounter, Department matrixDepartment, PriceMatrix priceMatrix) {
         PriceMatrix effectivePriceMatrix = priceMatrix;
+        com.divudi.core.entity.inward.AdmissionType typeAtBill = admissionTypeAtDate(patientEncounter,
+                billItem != null && billItem.getBill() != null ? billItem.getBill().getCreatedAt() : null);
         if (patientEncounter != null) {
             com.divudi.core.entity.Institution creditCompany = resolveSingleCreditCompany(patientEncounter);
             if (creditCompany != null) {
                 PriceMatrix ccMatrix = priceMatrixController.fetchInwardMargin(billItem, serviceValue, matrixDepartment,
-                        patientEncounter.getPaymentMethod(), creditCompany, patientEncounter.getAdmissionType(), resolveCurrentRoomCategory(patientEncounter));
+                        patientEncounter.getPaymentMethod(), creditCompany, typeAtBill, resolveCurrentRoomCategory(patientEncounter));
                 if (ccMatrix != null) {
                     effectivePriceMatrix = ccMatrix;
                 }
@@ -3348,7 +4993,7 @@ public class InwardBeanController implements Serializable {
         List<BillFee> billFees = getBillBean().getBillFee(billItem);
 
         for (BillFee billFee : billFees) {
-            if (patientEncounter != null && patientEncounter.getAdmissionType() != null) {
+            if (patientEncounter != null && typeAtBill != null) {
                 setBillFeeMargin(billFee, billItem.getItem(), effectivePriceMatrix, patientEncounter);
             } else {
                 setBillFeeMargin(billFee, billItem.getItem(), effectivePriceMatrix);
@@ -3363,18 +5008,19 @@ public class InwardBeanController implements Serializable {
 
     public void updateBillItemMargin(BillFee billFee, double serviceValue, PatientEncounter patientEncounter, Department matrixDepartment, PriceMatrix priceMatrix) {
         PriceMatrix effectivePriceMatrix = priceMatrix;
+        com.divudi.core.entity.inward.AdmissionType typeAtBill = admissionTypeForFee(patientEncounter, billFee);
         if (patientEncounter != null && billFee.getBillItem() != null) {
             com.divudi.core.entity.Institution creditCompany = resolveSingleCreditCompany(patientEncounter);
             if (creditCompany != null) {
                 PriceMatrix ccMatrix = priceMatrixController.fetchInwardMargin(billFee.getBillItem(), serviceValue,
-                        matrixDepartment, patientEncounter.getPaymentMethod(), creditCompany, patientEncounter.getAdmissionType(), resolveCurrentRoomCategory(patientEncounter));
+                        matrixDepartment, patientEncounter.getPaymentMethod(), creditCompany, typeAtBill, resolveCurrentRoomCategory(patientEncounter));
                 if (ccMatrix != null) {
                     effectivePriceMatrix = ccMatrix;
                 }
             }
         }
 
-        if (patientEncounter != null && patientEncounter.getAdmissionType() != null) {
+        if (patientEncounter != null && typeAtBill != null) {
             setBillFeeMargin(billFee, billFee.getBillItem().getItem(), effectivePriceMatrix, patientEncounter);
         } else {
             setBillFeeMargin(billFee, billFee.getBillItem().getItem(), effectivePriceMatrix);
@@ -3386,8 +5032,11 @@ public class InwardBeanController implements Serializable {
 
     }
 
-    public void saveBillFee(BillFee bf, BillItem billItem, Bill b, WebUser wu) {
-
+    /**
+     * Sets the links and audit fields a bill fee carries when it is saved on a
+     * bill item, without saving it. {@link #saveBillFee} does this and then saves.
+     */
+    public void prepareBillFee(BillFee bf, BillItem billItem, Bill b, WebUser wu) {
         bf.setCreatedAt(Calendar.getInstance().getTime());
         bf.setCreater(wu);
         bf.setBillItem(billItem);
@@ -3395,6 +5044,11 @@ public class InwardBeanController implements Serializable {
         bf.setPatient(b.getPatient());
 
         bf.setBill(b);
+    }
+
+    public void saveBillFee(BillFee bf, BillItem billItem, Bill b, WebUser wu) {
+
+        prepareBillFee(bf, billItem, b, wu);
         if (bf.getId() == null) {
             getBillFeeFacade().create(bf);
         }
@@ -3474,58 +5128,19 @@ public class InwardBeanController implements Serializable {
         return tmp;
     }
 
+    /** Delegates to {@link TimedItemPricingService#getAllTimedItemFees}. */
     public List<TimedItemFee> getAllTimedItemFees(TimedItem ti) {
-        if (ti == null || ti.getId() == null) {
-            return new ArrayList<>();
-        }
-        HashMap hm = new HashMap();
-        hm.put("id", ti.getId());
-        // The id tiebreak matters: getFeeForBlock() indexes into this list positionally,
-        // so any two fees sharing a sortOrder would otherwise order arbitrarily and the
-        // same stay could be billed at a different tier on different runs. New fees can
-        // no longer collide (TimedItemFeeRules), but rows saved before that still can.
-        String sql = "SELECT tif FROM TimedItemFee tif WHERE tif.retired=false AND tif.item.id=:id ORDER BY tif.sortOrder ASC, tif.id ASC";
-        List<TimedItemFee> fees = getTimedItemFeeFacade().findByJpql(sql, hm);
-        return fees != null ? fees : new ArrayList<>();
+        return timedItemPricingService.getAllTimedItemFees(ti);
     }
 
+    /** Delegates to {@link TimedItemPricingService#getFeeForBlock}. */
     public TimedItemFee getFeeForBlock(List<TimedItemFee> fees, int blockNumber) {
-        if (fees == null || fees.isEmpty()) {
-            return null;
-        }
-        if (blockNumber <= fees.size()) {
-            return fees.get(blockNumber - 1);
-        }
-        TimedItemFee lastFee = fees.get(fees.size() - 1);
-        if (lastFee.isRepeating() || fees.size() == 1) {
-            return lastFee;
-        }
-        return null;
+        return timedItemPricingService.getFeeForBlock(fees, blockNumber);
     }
 
+    /** Delegates to {@link TimedItemPricingService#calTotalTimedChargeForItem}. */
     public double calTotalTimedChargeForItem(TimedItem ti, Date fromTime, Date toTime, boolean foreigner) {
-        List<TimedItemFee> fees = getAllTimedItemFees(ti);
-        if (fees.isEmpty()) {
-            return 0.0;
-        }
-        TimedItemFee firstFee = fees.get(0);
-        double count = calCount(firstFee, fromTime, toTime);
-        int wholeBlocks = (int) count;
-        double total = 0.0;
-        for (int b = 1; b <= wholeBlocks; b++) {
-            TimedItemFee fee = getFeeForBlock(fees, b);
-            if (fee != null) {
-                total += foreigner ? fee.getFfee() : fee.getFee();
-            }
-        }
-        double remainder = count - wholeBlocks;
-        if (remainder > 0) {
-            TimedItemFee fee = getFeeForBlock(fees, wholeBlocks + 1);
-            if (fee != null) {
-                total += (foreigner ? fee.getFfee() : fee.getFee()) * remainder;
-            }
-        }
-        return total;
+        return timedItemPricingService.calTotalTimedChargeForItem(ti, fromTime, toTime, foreigner);
     }
 
     public TimedItemFeeFacade getTimedItemFeeFacade() {
@@ -3536,6 +5151,20 @@ public class InwardBeanController implements Serializable {
         this.timedItemFeeFacade = timedItemFeeFacade;
     }
 
+    /**
+     * Linen charge per day of the stay (the admission type's per-day value),
+     * split by the admission type in force on each day.
+     */
+    public static double linenForDays(com.divudi.core.data.inward.AdmissionTypeTimeline timeline, Date admittedAt, Date dischargedAt) {
+        double linen = 0.0;
+        for (com.divudi.core.data.inward.AdmissionTypeTimeline.TypeDays td : timeline.splitDays(admittedAt, dischargedAt)) {
+            if (td.getAdmissionType() != null && td.getAdmissionType().getDblValue() != null) {
+                linen += td.getAdmissionType().getDblValue() * td.getDays();
+            }
+        }
+        return linen;
+    }
+
     public double calTotalLinen(PatientEncounter patientEncounter) {
 
         if (patientEncounter == null || patientEncounter.getAdmissionType() == null) {
@@ -3544,19 +5173,15 @@ public class InwardBeanController implements Serializable {
 
         double linen = 0.0;
 
-        Long dayCount = CommonFunctions.getDayCount(patientEncounter.getDateOfAdmission(), patientEncounter.getDateOfDischarge());
-
         for (PatientRoom pr : getPatientRooms(patientEncounter)) {
             linen += pr.getAddedLinenCharge();
         }
 
-        if (patientEncounter.getAdmissionType().getDblValue() != null) {
-            if (dayCount != 0) {
-                linen += (patientEncounter.getAdmissionType().getDblValue() * dayCount);
-            } else {
-                linen += (patientEncounter.getAdmissionType().getDblValue() * 1);
-            }
-        }
+        // Days before an admission type change are charged at the old type and the days
+        // after it at the new type (#25814). With no history this is the single current
+        // type for every day, exactly as before.
+        linen += linenForDays(admissionTypeHistoryService.timelineFor(patientEncounter),
+                patientEncounter.getDateOfAdmission(), patientEncounter.getDateOfDischarge());
 
         return linen;
     }
@@ -3617,22 +5242,32 @@ public class InwardBeanController implements Serializable {
         return count;
     }
     
-    private static final List<BillTypeAtomic> INWARD_MEDICINE_BILL_TYPES = Arrays.asList(
-        BillTypeAtomic.PHARMACY_DIRECT_ISSUE,
-        BillTypeAtomic.PHARMACY_DIRECT_ISSUE_CANCELLED,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN,
-        BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION,
-        BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD,
-        BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN,
-        BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION,
-        // Porter-based ward return flow (#21466/#21470) - see issue #22990.
-        BillTypeAtomic.RETURN_MEDICINE_INWARD,
-        BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION
-    );
+    /**
+     * The complete set of {@link BillTypeAtomic} values that make up the
+     * Inward Medicine charge category, across every issue/return flow
+     * (Direct Issue, Direct Issue Discharge, Issue on Request, the
+     * porter-based ward return, and Theatre medicine) plus their
+     * cancellations. This is the single source of truth shared by the
+     * Medicine total ({@link #calculateInwardTotal}, and
+     * {@code BhtSummeryController.setKnownChargeTot()} via
+     * {@link #getInwardMedicineBillTypes()}) and the Medicine issue list
+     * ({@link #fetchIssueTable}) so the two can no longer drift apart the
+     * way they did in issue #23871 (a porter-flow return counted in the
+     * total but missing from the list).
+     */
+    private static final List<BillTypeAtomic> INWARD_MEDICINE_BILL_TYPES = com.divudi.core.data.inward.InwardMedicineBillTypes.ALL;
+
+    /**
+     * Exposes {@link #INWARD_MEDICINE_BILL_TYPES} so callers such as
+     * {@code BhtSummeryController.setKnownChargeTot()} can share the exact
+     * same bill-type universe as {@link #fetchIssueTable} and
+     * {@link #calculateInwardTotal} instead of keeping their own
+     * independently-maintained copy (issue #23871).
+     */
+    public List<BillTypeAtomic> getInwardMedicineBillTypes() {
+        return INWARD_MEDICINE_BILL_TYPES;
+    }
+
     public double calculateInwardTotal(PatientEncounter patientEncounter) {
         if (patientEncounter == null) {
             return 0.0;
@@ -3660,6 +5295,7 @@ public class InwardBeanController implements Serializable {
         total += calCostOfIssue(patientEncounter, BillType.StoreBhtPre, childPatientEncounters);
         total += calculateProfessionalCharges(patientEncounter, childPatientEncounters, false);
         total += calculateDoctorAndNurseCharges(patientEncounter, childPatientEncounters);
+        total += calculateTechnicianCharges(patientEncounter, childPatientEncounters, false);
 
         total += sumTotals(calServiceBillItemsTotalByInwardChargeTypeBulk(patientEncounter, childPatientEncounters));
         total += sumTotals(getTimedItemFeeTotalByInwardChargeTypeBulk(patientEncounter, childPatientEncounters));
@@ -3681,54 +5317,9 @@ public class InwardBeanController implements Serializable {
     }
     
 
+    /** Delegates to {@link TimedItemPricingService#calCount}. */
     public double calCount(TimedItemFee tif, Date admittedDate, Date dischargedDate) {
-
-        // No fee configured at all counts the same as a fee with no duration set:
-        // nothing to bill. RoomFacilityCharge.timedItemFee is a nullable mapping,
-        // so this is reachable from the room paths, and a missing configuration
-        // should not break the page that is rendering the bill.
-        if (tif == null) {
-            return 0;
-        }
-
-        // A one-time fee is charged once for the whole service, however long it
-        // ran — no block counting, and no dependency on elapsed time at all.
-        if (tif.isOneTime()) {
-            return 1;
-        }
-
-        double duration = tif.getDurationMinutes();
-        double overShoot = tif.getOverShootMinutes();
-        //  double tempFee = tif.getFee();
-        double consumeTime = 0;
-
-        if (dischargedDate == null) {
-            dischargedDate = new Date();
-        }
-
-        consumeTime = CommonFunctions.calculateDurationMin(admittedDate, dischargedDate);
-        if (consumeTime == 0) {
-            return 0;
-        }
-        double count = 0;
-        double calculation = 0;
-
-        if (consumeTime != 0 && duration != 0) {
-            if (tif.isBooleanValue()) {
-                //For Minut Calculation (Theatre Charges)
-                count = (consumeTime / duration);
-            } else {
-                //For Room Calculation Hour(For Room Charges)
-                count = (long) (consumeTime / duration);
-            }
-
-            calculation = (consumeTime - (count * duration));
-            if ((overShoot != 0 && overShoot <= calculation) || count == 0) {
-                count++;
-            }
-        }
-
-        return count;
+        return timedItemPricingService.calCount(tif, admittedDate, dischargedDate);
     }
 
     public ItemFeeFacade getItemFeeFacade() {

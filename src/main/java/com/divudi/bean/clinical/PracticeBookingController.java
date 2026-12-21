@@ -474,7 +474,9 @@ public class PracticeBookingController implements Serializable {
             return;
         }
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(billSession.getBill().getPatient());
         opdVisit.setPatientEncounterType(PatientEncounterType.OpdVisit);
@@ -586,12 +588,14 @@ public class PracticeBookingController implements Serializable {
             suggestions = new ArrayList<Staff>();
         } else {
             if (getSpeciality() != null) {
-                sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
+                sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) and p.speciality.id = " + getSpeciality().getId() + " order by p.person.name";
             } else {
-                sql = "select p from Staff p where p.retired=false and ((p.person.name) like '%" + query.toUpperCase() + "%'or  (p.code) like '%" + query.toUpperCase() + "%' ) order by p.person.name";
+                sql = "select p from Staff p where p.retired=false and ((p.person.name) like :q or  (p.code) like :q ) order by p.person.name";
             }
             //////// // System.out.println(sql);
-            suggestions = getStaffFacade().findByJpql(sql);
+            Map<String, Object> qm = new HashMap<>();
+            qm.put("q", "%" + query.toUpperCase() + "%");
+            suggestions = getStaffFacade().findByJpql(sql, qm);
         }
         return suggestions;
     }

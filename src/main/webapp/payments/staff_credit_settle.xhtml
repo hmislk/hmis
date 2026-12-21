@@ -16,20 +16,11 @@
             <h:form  >
                 <p:panel>
                     <f:facet name="header">
-                        <div class="d-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center justify-content-between w-100">
                             <div>
                                 <h:outputText value="Staff Credit Settle"/>
                             </div>
                             <div class="d-flex gap-2">
-                                <p:commandButton 
-                                    class="ui-button-success"
-                                    icon="fas fa-check"
-                                    id="btnSettle"
-                                    value="Settle"
-                                    action="#{staffPaymentBillController.settleStaffCredit()}"
-                                    ajax="false"
-                                    style="width: 150px; ">
-                                </p:commandButton>
                                 <p:commandButton 
                                     icon="fas fa-plus" 
                                     class="ui-button-warning" 
@@ -37,6 +28,16 @@
                                     ajax="false" 
                                     action="#{staffPaymentBillController.createNewSettleBill()}"  >
                                 </p:commandButton>
+                                <p:commandButton 
+                                    class="ui-button-success"
+                                    icon="fas fa-check"
+                                    id="btnSettle"
+                                    value="Settle"
+                                    action="#{staffPaymentBillController.settleStaffCredit()}"
+                                    ajax="false"
+                                    style="min-width:120px">
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSettle"/>
                             </div>
                         </div>
                     </f:facet> 
@@ -92,16 +93,22 @@
                                     <p:inputText value="#{staffPaymentBillController.current.comments}" id="comment"/>
                                                                     </div>
                                 <div class="d-flex gap-2"> 
-                                    <h:panelGroup id="creditCard" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Card' ? 'none' : 'block'} ; ">
-                                        <pa:creditCard paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="creditCard">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Card'}">
+                                            <pa:creditCard paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
 
-                                    <h:panelGroup id="cheque" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Cheque' ? 'none' : 'block'} ; " >
-                                        <pa:cheque paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="cheque">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Cheque'}">
+                                            <pa:cheque paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
 
-                                    <h:panelGroup id="slip" style="display: #{staffPaymentBillController.current.paymentMethod ne 'Slip' ? 'none' : 'block'} ;">
-                                        <pa:slip paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                    <h:panelGroup id="slip">
+                                        <h:panelGroup layout="block" rendered="#{staffPaymentBillController.current.paymentMethod eq 'Slip'}">
+                                            <pa:slip paymentMethodData="#{staffPaymentBillController.staffPaymentMethodData}" valueRequired="false"/>
+                                        </h:panelGroup>
                                     </h:panelGroup>
                                 </div>
                             </p:panel>

@@ -470,6 +470,10 @@
             .welcome-greeting { font-size: 0.82rem; font-weight: 600; color: var(--emerald); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.35rem; }
             .welcome-name { font-family: 'Syne', sans-serif; font-size: 1.6rem; font-weight: 800; color: var(--forest-deep); margin-bottom: 0.75rem; }
             .welcome-subtitle { font-size: 0.88rem; color: var(--text-muted); line-height: 1.65; margin-bottom: 0.5rem; }
+            /* ── NEW PATIENT FORM ─────────────────────────────────── */
+            .new-patient-row { display: flex; gap: 0.75rem; }
+            .new-patient-row .field-group { flex: 1; }
+            @media (max-width: 480px) { .new-patient-row { flex-direction: column; gap: 0; } }
         </style>
         <script type="text/javascript">
             //<![CDATA[
@@ -800,26 +804,104 @@
                                 </div>
                             </h:panelGroup>
 
-                            <!-- STEP 3: No-match rejection -->
-                            <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.noMatchRejected}" layout="block">
+                            <!-- STEP 3: No patient under this phone, or "register a different person": enter details.
+                                 Duplicate rule on save: same phone + name + date of birth links the existing patient (#25849). -->
+                            <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.otpVerified and clientPortalPhoneRegistrationController.creatingNewPatient}" layout="block">
                                 <div class="otp-card">
-                                    <div class="message-card-wrap">
-                                        <i class="fas fa-user-slash big-icon"/>
-                                        <h:panelGroup layout="block" styleClass="card-title">No Matching Patient Record</h:panelGroup>
-                                        <p>
-                                            We could not find an existing patient record for mobile
-                                            number <strong>#{clientPortalPhoneRegistrationController.phoneNumber}</strong>.
-                                            Client Portal registration is only available to patients
-                                            who already have a record with us. Please visit our
-                                            registration kiosk, or ask our front-desk staff to create
-                                            your patient record, then try registering again.
-                                        </p>
+                                    <div class="card-lead-icon"><i class="fas fa-user-plus"/></div>
+                                    <div class="card-title">New Patient Registration</div>
+                                    <div class="card-subtitle">
+                                        Enter your details to register with us. Your PHN is issued by the system.
+                                    </div>
+
+                                    <div class="new-patient-row">
+                                        <div class="field-group">
+                                            <label class="field-label" for="form:newPatientTitle">Title</label>
+                                            <p:selectOneMenu id="newPatientTitle"
+                                                              value="#{clientPortalPhoneRegistrationController.newPatient.person.title}">
+                                                <f:selectItem itemLabel="Select" itemValue=""/>
+                                                <f:selectItems value="#{clientPortalPhoneRegistrationController.titles}" var="t"
+                                                               itemLabel="#{t.label}" itemValue="#{t}"/>
+                                                <p:ajax event="change"
+                                                        listener="#{clientPortalPhoneRegistrationController.updateSexByTitle}"
+                                                        update="newPatientSexGroup"/>
+                                            </p:selectOneMenu>
+                                        </div>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="field-label" for="form:newPatientName">Full Name</label>
+                                        <div class="field-wrap">
+                                            <i class="fas fa-user f-icon"/>
+                                            <h:inputText id="newPatientName"
+                                                         value="#{clientPortalPhoneRegistrationController.newPatient.person.name}"
+                                                         a:placeholder="Enter full name"
+                                                         a:autocomplete="name"/>
+                                        </div>
+                                    </div>
+
+                                    <div class="new-patient-row">
+                                        <div class="field-group">
+                                            <label class="field-label" for="form:newPatientSex">Gender</label>
+                                            <h:panelGroup id="newPatientSexGroup" layout="block">
+                                                <p:selectOneMenu id="newPatientSex"
+                                                                  value="#{clientPortalPhoneRegistrationController.newPatient.person.sex}">
+                                                    <f:selectItem itemLabel="Select" itemValue=""/>
+                                                    <f:selectItems value="#{clientPortalPhoneRegistrationController.sexValues}" var="s"
+                                                                   itemLabel="#{s.label}" itemValue="#{s}"/>
+                                                </p:selectOneMenu>
+                                            </h:panelGroup>
+                                        </div>
+
+                                        <div class="field-group">
+                                            <label class="field-label" for="form:newPatientDob">Date of Birth</label>
+                                            <p:datePicker id="newPatientDob"
+                                                          value="#{clientPortalPhoneRegistrationController.newPatient.person.dob}"
+                                                          pattern="dd/MM/yyyy"
+                                                          placeholder="DD/MM/YYYY"
+                                                          monthNavigator="true"
+                                                          yearNavigator="true"
+                                                          yearRange="c-120:c"/>
+                                        </div>
+                                    </div>
+
+                                    <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.showNic}" layout="block" styleClass="field-group">
+                                        <label class="field-label" for="form:newPatientNic">NIC</label>
+                                        <div class="field-wrap">
+                                            <i class="fas fa-id-card f-icon"/>
+                                            <h:inputText id="newPatientNic" value="#{clientPortalPhoneRegistrationController.newPatient.person.nic}"/>
+                                        </div>
+                                    </h:panelGroup>
+
+                                    <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.showAddress}" layout="block" styleClass="field-group">
+                                        <label class="field-label" for="form:newPatientAddress">Address</label>
+                                        <div class="field-wrap">
+                                            <i class="fas fa-location-dot f-icon"/>
+                                            <h:inputText id="newPatientAddress" value="#{clientPortalPhoneRegistrationController.newPatient.person.address}" a:autocomplete="street-address"/>
+                                        </div>
+                                    </h:panelGroup>
+
+                                    <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.showEmail}" layout="block" styleClass="field-group">
+                                        <label class="field-label" for="form:newPatientEmail">Email</label>
+                                        <div class="field-wrap">
+                                            <i class="fas fa-envelope f-icon"/>
+                                            <h:inputText id="newPatientEmail" value="#{clientPortalPhoneRegistrationController.newPatient.person.email}" a:autocomplete="email"/>
+                                        </div>
+                                    </h:panelGroup>
+
+                                    <div class="btn-send">
+                                        <p:commandButton id="saveNewPatientButton"
+                                                          value="Register"
+                                                          icon="fas fa-user-check"
+                                                          action="#{clientPortalPhoneRegistrationController.saveNewPatient}"
+                                                          update="globalMessages portalContentPanel"
+                                                          title="Create new patient record"/>
                                     </div>
                                 </div>
                             </h:panelGroup>
 
                             <!-- STEP 4: Multi-match picker -->
-                            <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.otpVerified and clientPortalPhoneRegistrationController.multipleMatch and clientPortalPhoneRegistrationController.selectedPatient eq null}" layout="block">
+                            <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.otpVerified and clientPortalPhoneRegistrationController.multipleMatch and clientPortalPhoneRegistrationController.selectedPatient eq null and !clientPortalPhoneRegistrationController.creatingNewPatient}" layout="block">
                                 <div class="patient-select-card">
                                     <div class="card-lead-icon"><i class="fas fa-users"/></div>
                                     <div class="patient-select-title">Select Your Profile</div>
@@ -857,6 +939,14 @@
                                             </div>
                                         </p:column>
                                     </p:dataTable>
+
+                                    <div class="btn-send">
+                                        <p:commandButton value="I am not in this list"
+                                                          icon="fas fa-user-plus"
+                                                          action="#{clientPortalPhoneRegistrationController.registerDifferentPerson}"
+                                                          update="globalMessages portalContentPanel"
+                                                          title="Register as a new patient under this number"/>
+                                    </div>
                                 </div>
                             </h:panelGroup>
 
@@ -872,6 +962,18 @@
                                             password reset option instead.
                                         </p>
                                     </div>
+                                </div>
+                            </h:panelGroup>
+
+                            <!-- Register a different person: reachable even when the matched patient already has an account (family member on a shared phone) -->
+                            <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.otpVerified and clientPortalPhoneRegistrationController.selectedPatient ne null and !clientPortalPhoneRegistrationController.creatingNewPatient and !clientPortalPhoneRegistrationController.registrationComplete}" layout="block">
+                                <div class="resend-wrap">
+                                    Not you?&#160;
+                                    <p:commandLink id="differentPersonLink"
+                                                    value="Register a different person"
+                                                    action="#{clientPortalPhoneRegistrationController.registerDifferentPerson}"
+                                                    update="globalMessages portalContentPanel"
+                                                    title="Register another person under this number"/>
                                 </div>
                             </h:panelGroup>
 
@@ -938,6 +1040,7 @@
                                                           update="globalMessages portalContentPanel"
                                                           title="Create Client Portal account"/>
                                     </div>
+
                                 </div>
                             </h:panelGroup>
 
@@ -952,10 +1055,14 @@
                                     <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.selectedPatient eq null}" layout="block" styleClass="welcome-name">
                                         Welcome!
                                     </h:panelGroup>
+                                    <h:panelGroup rendered="#{clientPortalPhoneRegistrationController.selectedPatientPhn ne null}" layout="block" styleClass="welcome-name">
+                                        Your PHN: #{clientPortalPhoneRegistrationController.selectedPatientPhn}
+                                    </h:panelGroup>
                                     <p class="welcome-subtitle">
-                                        Your Client Portal account has been created
-                                        successfully. You can now use your mobile
-                                        number and password to log in.
+                                        <h:outputText rendered="#{!clientPortalPhoneRegistrationController.registrationApprovalPending}"
+                                                      value="Your Client Portal account has been created successfully. You can now use your mobile number and password to log in."/>
+                                        <h:outputText rendered="#{clientPortalPhoneRegistrationController.registrationApprovalPending}"
+                                                      value="Your registration was received. Staff must approve it before you can use the portal. You can log in with your mobile number and password to see the status."/>
                                     </p>
                                 </div>
                             </h:panelGroup>

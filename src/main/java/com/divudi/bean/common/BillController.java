@@ -59,6 +59,7 @@ import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CountedServiceType;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.entity.FamilyMember;
@@ -72,6 +73,7 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.service.BillService;
+import com.divudi.service.LabSampleLockService;
 import com.divudi.service.PatientDepositService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.ProfessionalPaymentService;
@@ -111,6 +113,9 @@ import org.primefaces.event.TabChangeEvent;
 @SessionScoped
 public class BillController implements Serializable, ControllerWithMultiplePayments {
 
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
+
     private static final long serialVersionUID = 1L;
 
     /**
@@ -118,6 +123,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
      */
     @EJB
     BillNumberGenerator billNumberGenerator;
+    @EJB
+    private com.divudi.ejb.CreditBean creditBean;
     @EJB
     private BillFacade billFacade;
     @EJB
@@ -141,6 +148,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @EJB
     BillService billService;
     @EJB
+    LabSampleLockService labSampleLockService;
+    @EJB
     StaffService staffService;
     @EJB
     PaymentService paymentService;
@@ -162,7 +171,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @Inject
     CollectingCentreBillController collectingCentreBillController;
     @Inject
-    private WebUserController webUserController;
+    WebUserController webUserController;
     @Inject
     private OpdBillController opdBillController;
     @Inject
@@ -360,11 +369,23 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         searchController.createTablePharmacyCreditToPayBills();
     }
 
+    private com.divudi.ejb.CreditBean getCreditBean() {
+        return creditBean;
+    }
+
     public void saveBillOPDCredit() {
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        // Read the bill fresh: the copy held since selection may miss payments saved since (#26741).
+        Bill freshOpdBill = opdBill == null || opdBill.getId() == null ? null : getBillFacade().findWithoutCache(opdBill.getId());
+        if (!(freshOpdBill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("The bill could not be read. Please select it again.");
+            return;
+        }
+        opdBill = (BilledBill) freshOpdBill;
+
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -381,6 +402,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         temp.setDeptId(getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill));
         temp.setInsId(getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.CashRecieveBill, BillClassType.BilledBill, BillNumberSuffix.NONE));
         temp.setBillType(BillType.CashRecieveBill);
+        temp.setBillTypeAtomic(BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
 
         temp.setDepartment(getSessionController().getLoggedUser().getDepartment());
         temp.setInstitution(getSessionController().getLoggedUser().getDepartment().getInstitution());
@@ -404,6 +426,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         reminingCashPaid = opdPaymentCredit;
 
         Payment p = createPayment(temp, paymentMethod);
+        if (p != null) {
+            copyPaymentReferences(temp, p);
+            getPaymentFacade().edit(p);
+            updateDrawerForReceipt(p);
+        }
 
         String sql = "Select bi From BillItem bi where bi.retired=false and bi.bill.id=" + opdBill.getId();
         List<BillItem> billItems = getBillItemFacade().findByJpql(sql);
@@ -415,15 +442,44 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
             calculateBillfeePayments(billFees, p);
         }
-        opdBill.setBalance(opdBill.getBalance() - opdPaymentCredit);
-        opdBill.setCashPaid(calBillPaidValue(opdBill));
-        opdBill.setNetTotal(calBillPaidValue(opdBill));
-        getBillFacade().edit(opdBill);
+        // Recount from the saved receipts in one transaction under a row lock, so a settlement saved in between is not overwritten (#26741).
+        double cashPaidValue = calBillPaidValue(opdBill);
+        Bill recounted = null;
+        try {
+            recounted = getCreditBean().recountCreditSettlementsOfBill(opdBill.getId(), cashPaidValue);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "Credit settlement recount failed for bill id " + opdBill.getId(), ex);
+        }
+        if (recounted == null) {
+            JsfUtil.addErrorMessage("The bill balance could not be updated. Please check the bill.");
+        }
 
         JsfUtil.addSuccessMessage("Paid");
         opdBill = temp;
         printPreview = true;
 
+    }
+
+    // A receipt amount must be above zero; a negative amount would raise the OPD balance and still add to the drawer (#26728).
+    static boolean isPositiveReceiptAmount(double amount) {
+        return amount > 0;
+    }
+
+    // Controller createPayment() makes the Payment row only; the cash drawer is updated here, once (#26340).
+    void updateDrawerForReceipt(Payment payment) {
+        if (payment == null) {
+            return;
+        }
+        drawerController.updateDrawerForIns(payment);
+    }
+
+    // The receipt bill holds the bank, card and cheque details; the Payment row needs them too (#26340).
+    static void copyPaymentReferences(Bill receipt, Payment payment) {
+        payment.setBank(receipt.getBank());
+        payment.setCreditCardRefNo(receipt.getCreditCardRefNo());
+        payment.setChequeRefNo(receipt.getChequeRefNo());
+        payment.setChequeDate(receipt.getChequeDate());
+        payment.setComments(receipt.getComments());
     }
 
     public boolean hasRefunded(BillFee bf) {
@@ -507,7 +563,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
         BilledBill temp = new BilledBill();
 
-        if (opdPaymentCredit == 0) {
+        if (!isPositiveReceiptAmount(opdPaymentCredit)) {
             JsfUtil.addErrorMessage("Please Select Correct Paid Amount");
             return;
         }
@@ -663,8 +719,13 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 //        this.recurseCount = recurseCount;
 //    }
     public boolean findByFilter(String property, String value) {
-        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like '%" + value.toUpperCase() + " %'";
-        Bill b = getBillFacade().findFirstByJpql(sql);
+        if (property == null || value == null || !property.matches("^[A-Za-z][A-Za-z0-9_.]*$")) {
+            return false;
+        }
+        String sql = "Select b From Bill b where b.retired=false and (b." + property + ") like :val";
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("val", "%" + value.toUpperCase() + " %");
+        Bill b = getBillFacade().findFirstByJpql(sql, m);
         if (b != null) {
             return true;
         } else {
@@ -710,7 +771,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         HashMap hash = new HashMap();
         if (qry != null) {
             sql = "select c from BilledBill c "
-                    + " where abs(c.netTotal)-abs(c.paidAmount)>:val "
+                    + " where abs(c.netTotal)-(abs(c.paidAmount)+coalesce(c.writtenOffAmount,0))>:val "
                     + " and c.billType= :btp "
                     + " and c.paymentMethod= :pm "
                     + " and c.cancelledBill is null "
@@ -769,7 +830,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             if (qry != null) {
                 sql = "select c from BilledBill c "
                         + " where ((c.balance IS NOT NULL AND abs(c.balance) > :val) "
-                        + " OR (abs(c.netTotal) + abs(c.vat) - abs(c.paidAmount) - COALESCE(abs(c.refundAmount), 0)) > :val) "
+                        + " OR (abs(c.netTotal) - (abs(c.paidAmount) + COALESCE(abs(c.refundAmount), 0) + coalesce(c.writtenOffAmount,0))) > :val) "
                         + " and c.billTypeAtomic in :btas "
                         + " and c.paymentMethod= :pm "
                         + " and c.cancelledBill is null "
@@ -801,7 +862,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     // Try even simpler query but with balance condition
                     String simpleSql = "select c from BilledBill c "
                             + " where ((c.balance IS NOT NULL AND abs(c.balance) > :val) "
-                            + " OR (abs(c.netTotal) + abs(c.vat) - abs(c.paidAmount) - COALESCE(abs(c.refundAmount), 0)) > :val) "
+                            + " OR (abs(c.netTotal) - (abs(c.paidAmount) + COALESCE(abs(c.refundAmount), 0) + coalesce(c.writtenOffAmount,0))) > :val) "
                             + " and c.billTypeAtomic in :btas "
                             + " and c.paymentMethod= :pm "
                             + " and c.retired=false "
@@ -837,7 +898,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         if (qry != null) {
             jpql = "select c from BilledBill c "
                     + " where ((c.balance IS NOT NULL AND abs(c.balance) > :val) "
-                    + " OR (abs(c.netTotal) + abs(c.vat) - abs(c.paidAmount) - COALESCE(abs(c.refundAmount), 0)) > :val) "
+                    + " OR (abs(c.netTotal) - (abs(c.paidAmount) + COALESCE(abs(c.refundAmount), 0) + coalesce(c.writtenOffAmount,0))) > :val) "
                     + " and c.billTypeAtomic in :btas "
                     + " and c.paymentMethod= :pm "
                     + " and c.cancelledBill is null "
@@ -875,6 +936,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     + " and c.cancelledBill is null "
                     + " and c.refundedBill is null "
                     + " and c.retired=false "
+                    + " and c.patientEncounter.finalBill is not null "
+                    + " and c.referenceBill.id = c.patientEncounter.finalBill.id "
                     + " and ((c.deptId) like :q or"
                     + " (c.patient.person.name) like :q "
                     + " or (c.creditCompany.name) like :q "
@@ -903,7 +966,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             if (qry != null) {
                 sql = "select b from BilledBill b "
                         + " where ((b.balance IS NOT NULL AND abs(b.balance) > :val) "
-                        + " OR (abs(b.netTotal) + abs(b.vat) - abs(b.paidAmount) - COALESCE(abs(b.refundAmount), 0)) > :val) "
+                        + " OR (abs(b.netTotal) - (abs(b.paidAmount) + COALESCE(abs(b.refundAmount), 0) + coalesce(b.writtenOffAmount,0))) > :val) "
                         + " and b.billType in :btps "
                         + " and b.paymentMethod= :pm "
                         + " and b.retired=false "
@@ -932,7 +995,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     // Try even simpler query but with balance condition
                     String simpleSql = "select b from BilledBill b "
                             + " where ((b.balance IS NOT NULL AND abs(b.balance) > :val) "
-                            + " OR (abs(b.netTotal) + abs(b.vat) - abs(b.paidAmount) - COALESCE(abs(b.refundAmount), 0)) > :val) "
+                            + " OR (abs(b.netTotal) - (abs(b.paidAmount) + COALESCE(abs(b.refundAmount), 0) + coalesce(b.writtenOffAmount,0))) > :val) "
                             + " and b.billType in :btps "
                             + " and b.paymentMethod= :pm "
                             + " and b.retired=false "
@@ -1099,7 +1162,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         HashMap hash = new HashMap();
 
         sql = "select c from BilledBill c  where"
-                + " abs(c.netTotal)-abs(c.paidAmount)>:val "
+                + " abs(c.netTotal)-(abs(c.paidAmount)+coalesce(c.writtenOffAmount,0))>:val "
                 + " and c.billType= :btp"
                 + " and c.createdAt is not null "
                 + " and c.deptId is not null "
@@ -1127,7 +1190,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         HashMap hash = new HashMap();
 
         sql = "select b from BilledBill b  where"
-                + " (abs(b.netTotal)-abs(b.paidAmount))>:val "
+                + " (b.netTotal-(coalesce(b.refundAmount,0)+coalesce(b.paidAmount,0)+coalesce(b.writtenOffAmount,0)))>:val "
                 + " and b.billType in :btps"
                 + " and b.createdAt is not null "
                 + " and b.deptId is not null "
@@ -1159,7 +1222,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         HashMap m = new HashMap();
 
         sql = "select c from BilledBill c  where"
-                + " abs(c.netTotal)-abs(c.paidAmount)>:val "
+                + " abs(c.netTotal)-(abs(c.paidAmount)+coalesce(c.writtenOffAmount,0))>:val "
                 + " and c.billType= :btp"
                 + " and c.createdAt between :fd and :td "
                 + " and c.deptId is not null "
@@ -1574,11 +1637,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 getNewPatient().setCreatedAt(new Date());
                 getNewPatient().getPerson().setCreater(getSessionController().getLoggedUser());
                 getNewPatient().getPerson().setCreatedAt(new Date());
-                try {
-                    getPersonFacade().create(getNewPatient().getPerson());
-                } catch (Exception e) {
-                    getPersonFacade().edit(getNewPatient().getPerson());
-                }
+                // Patient.person is cascade = ALL, so creating the patient below also saves its person (#23900).
                 try {
                     getPatientFacade().create(getNewPatient());
                 } catch (Exception e) {
@@ -1882,7 +1941,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 + " and bf.staff=:staff "
                 + " and bf.bill.cancelled=:can"
                 + " and bf.billItem.refunded=:ret"
-                + " and (bf.feeValue - bf.paidValue) > 0 "
+                + " and (bf.feeValue - bf.paidValue) > 0 and (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) "
                 + " and bf.bill.billTypeAtomic in :btcs "
                 + " and bf.fee.feeType=:ft";
 
@@ -2070,7 +2129,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     getPaymentMethodData().getSlip().setTotalValue(Math.abs(batchBill.getNetTotal()));
                     break;
                 case ewallet:
-                    getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                    getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                     getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                     getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -2159,7 +2218,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                         cd.getPaymentMethodData().getSlip().setTotalValue(refundAmount);
                         break;
                     case ewallet:
-                        cd.getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getInstitution());
+                        cd.getPaymentMethodData().getEwallet().setInstitution(originalPayment.getBank() != null ? originalPayment.getBank() : originalPayment.getCreditCompany());
                         cd.getPaymentMethodData().getEwallet().setReferenceNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setNo(originalPayment.getReferenceNo());
                         cd.getPaymentMethodData().getEwallet().setReferralNo(originalPayment.getPolicyNo());
@@ -2603,6 +2662,23 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
     private List<Bill> cancelSingleBills = new ArrayList<>();
 
+    /**
+     * VAT of the individual bills of a batch. Settle adds net total + VAT to
+     * staff credit or welfare, but the batch bill itself does not store VAT, so
+     * the cancellation reverses the individual bills' VAT instead (#25349).
+     */
+    private double individualBillsVat(List<Bill> individualBills) {
+        double total = 0;
+        if (individualBills != null) {
+            for (Bill b : individualBills) {
+                if (b != null) {
+                    total += b.getVat();
+                }
+            }
+        }
+        return total;
+    }
+
     public String cancelOpdBatchBill() {
 
         batchBillCancellationStarted = true;
@@ -2613,6 +2689,18 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         }
         if (getBatchBill().getId() == null) {
             JsfUtil.addErrorMessage("No Saved bill");
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBatchBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBatchBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
             batchBillCancellationStarted = false;
             return "";
         }
@@ -2627,31 +2715,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             }
         }
 
-        if (!configOptionApplicationController.getBooleanValueByKey("Enable the Special Privilege of Canceling OPD Bills", false)) {
-            for (Bill bill : billBean.validBillsOfBatchBill(getBatchBill())) {
-                if (!checkCancelBill(bill)) {
-                    JsfUtil.addErrorMessage("This bill is processed in the Laboratory.");
-                    if (getWebUserController().hasPrivilege("BillCancel")) {
-                        JsfUtil.addErrorMessage("You have Special privilege to cancel This Bill");
-                    } else {
-                        JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                        batchBillCancellationStarted = false;
-                        return "";
-                    }
-                } else {
-                    if (!getWebUserController().hasPrivilege("OpdCancel")) {
-                        JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                        batchBillCancellationStarted = false;
-                        return "";
-                    }
-                }
-            }
-        } else {
-            if (!getWebUserController().hasPrivilege("OpdCancel")) {
-                JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
-                batchBillCancellationStarted = false;
-                return "";
-            }
+        if (!getWebUserController().hasPrivilege("OpdCancel")) {
+            JsfUtil.addErrorMessage("You have no Privilege to Cancel OPD Bills. Please Contact System Administrator.");
+            batchBillCancellationStarted = false;
+            return "";
         }
 
         if (errorsPresentOnOpdBatchBillCancellation()) {
@@ -2718,16 +2785,17 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
             PatientDeposit pd = patientDepositService.getDepositOfThePatient(cancellationBatchBill.getPatient(), sessionController.getDepartment());
             patientDepositService.updateBalance(cancellationBatchBill, pd);
-        } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Credit) {
+        } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Credit
+                || cancellationBatchBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)
             if (cancellationBatchBill.getToStaff() != null) {
-                staffService.updateStaffCredit(cancellationBatchBill.getToStaff(), 0 - Math.abs(cancellationBatchBill.getNetTotal() + getBill().getVat()));
+                staffService.updateStaffCredit(cancellationBatchBill.getToStaff(), 0 - (Math.abs(cancellationBatchBill.getNetTotal()) + Math.abs(individualBillsVat(bills))));
                 JsfUtil.addSuccessMessage("Staff Credit Updated");
                 cancellationBatchBill.setFromStaff(cancellationBatchBill.getToStaff());
                 getBillFacade().edit(cancellationBatchBill);
             }
         } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Staff_Welfare) {
             if (cancellationBatchBill.getToStaff() != null) {
-                staffService.updateStaffWelfare(cancellationBatchBill.getToStaff(), 0 - Math.abs(cancellationBatchBill.getNetTotal() + getBill().getVat()));
+                staffService.updateStaffWelfare(cancellationBatchBill.getToStaff(), 0 - (Math.abs(cancellationBatchBill.getNetTotal()) + Math.abs(individualBillsVat(bills))));
                 JsfUtil.addSuccessMessage("Staff Welfare Updated");
                 cancellationBatchBill.setFromStaff(cancellationBatchBill.getToStaff());
                 getBillFacade().edit(cancellationBatchBill);
@@ -2795,6 +2863,18 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             batchBillCancellationStarted = false;
             return "";
         }
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getBatchBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+        String labLockMessage = labSampleLockService.checkCancelBlocked(getBatchBill());
+        if (labLockMessage != null) {
+            JsfUtil.addErrorMessage(labLockMessage);
+            batchBillCancellationStarted = false;
+            return "";
+        }
         if (!getWebUserController().hasPrivilege("OpdCancel")) {
             JsfUtil.addErrorMessage("You have no privilege to cancel OPD bills. Please contact System Administrator.");
             batchBillCancellationStarted = false;
@@ -2855,9 +2935,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
             PatientDeposit pd = patientDepositService.getDepositOfThePatient(cancellationBatchBill.getPatient(), sessionController.getDepartment());
             patientDepositService.updateBalance(cancellationBatchBill, pd);
-        } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Credit) {
+        } else if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.Credit
+                || cancellationBatchBill.getPaymentMethod() == PaymentMethod.Staff) { // Staff credit too (#25339)
             if (cancellationBatchBill.getToStaff() != null) {
-                staffService.updateStaffCredit(cancellationBatchBill.getToStaff(), 0 - Math.abs(cancellationBatchBill.getNetTotal() + getBill().getVat()));
+                staffService.updateStaffCredit(cancellationBatchBill.getToStaff(), 0 - (Math.abs(cancellationBatchBill.getNetTotal()) + Math.abs(individualBillsVat(bills))));
                 JsfUtil.addSuccessMessage("Staff Credit Updated");
                 cancellationBatchBill.setFromStaff(cancellationBatchBill.getToStaff());
                 getBillFacade().edit(cancellationBatchBill);
@@ -2908,6 +2989,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         individualCancelltionBill.setDepartment(getSessionController().getDepartment());
         individualCancelltionBill.setInstitution(getSessionController().getInstitution());
         individualCancelltionBill.setForwardReferenceBill(cancellationBatchBill);
+        individualCancelltionBill.setReferenceBill(originalBill);
         individualCancelltionBill.setComments(comment);
         billService.saveBill(individualCancelltionBill);
 
@@ -3286,6 +3368,8 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             newBillFee.setSettleValue(0 - originalBillFee.getSettleValue());
             newBillFee.setFeeVat(0 - originalBillFee.getFeeVat());
             newBillFee.setFeeVatPlusValue(0 - originalBillFee.getFeeVatPlusValue());
+            // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#25731).
+            newBillFee.setCollectedByDoctorAtBilling(originalBillFee.isCollectedByDoctorAtBilling());
             newBillFee.setCreatedAt(new Date());
             newBillFee.setCreater(getSessionController().getLoggedUser());
             getBillFeeFacade().create(newBillFee);
@@ -4509,7 +4593,26 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @Inject
     MembershipSchemeController membershipSchemeController;
 
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController != null && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void addMissingRefundStatusForCcRefunds() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "
@@ -4533,6 +4636,9 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     }
 
     public void addMissingValuesForCcCancellationBillItems() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "
@@ -5576,12 +5682,12 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
 
             }
-            remainAmount = total - multiplePaymentMethodTotalValue;
-            return total - multiplePaymentMethodTotalValue;
+            remainAmount = netTotal - multiplePaymentMethodTotalValue;
+            return netTotal - multiplePaymentMethodTotalValue;
 
         }
-        remainAmount = total;
-        return total;
+        remainAmount = netTotal;
+        return netTotal;
     }
 
     @Override
@@ -5589,7 +5695,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         //double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             switch (pm.getPaymentMethod()) {
                 case Cash:
                     pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
@@ -5759,6 +5868,95 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         }
 
         return billSearch.navigateToViewBillByAtomicBillTypeByBillId(billId);
+    }
+
+    static double balanceAsAt(double currentBalance, double laterSettlementsTotal) {
+        return currentBalance + laterSettlementsTotal;
+    }
+
+    /**
+     * Balance as at a receipt: live balance plus later patient receipts plus later
+     * credit company settlement items (cancellations carry negative values, so a later
+     * cancel of an earlier company payment lowers the figure again) (#26738).
+     */
+    static double balanceAsAt(double currentBalance, double laterPatientTotal, double laterCompanyTotal) {
+        return currentBalance + laterPatientTotal + laterCompanyTotal;
+    }
+
+    /**
+     * Company settlement items saved after the patient receipt. The cutoff is the item's own save
+     * time, not the bill id: an approved company voucher is created first and receives its items
+     * later, and Bill and BillItem ids come from separate sequences. Cancel items get their own
+     * save time (copy() does not carry createdAt). An item with no save time falls back to its
+     * bill's creation time (#26738).
+     */
+    static final String LATER_COMPANY_ITEMS_JPQL = "select sum(b.netValue) from BillItem b "
+            + " where b.retired=false and b.referenceBill=:rB "
+            + " and b.bill.billTypeAtomic in :btas "
+            + " and (b.createdAt > :at or (b.createdAt is null and b.bill.createdAt > :at))";
+
+    private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
+    private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
+
+    private void addReceiptAmountsErrorOnce() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            for (javax.faces.application.FacesMessage fm : fc.getMessageList()) {
+                if (RECEIPT_AMOUNTS_ERROR.equals(fm.getSummary())) {
+                    return;
+                }
+            }
+        }
+        JsfUtil.addErrorMessage(RECEIPT_AMOUNTS_ERROR);
+    }
+
+    public Double receiptBalanceAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Bill opd = receipt.getReferenceBill();
+        if (receipt.getId() == null || opd.getId() == null) {
+            return opd.getBalance();
+        }
+        try {
+            Map<String, Object> m1 = new HashMap<>();
+            m1.put("rid", opd.getId());
+            Double live = billFacade.findSingleResultByJpql("select b.balance from Bill b where b.id=:rid", m1);
+            if (live == null) {
+                throw new IllegalStateException("OPD bill not found: " + opd.getId());
+            }
+            Map<String, Object> m2 = new HashMap<>();
+            m2.put("bt", BillType.CashRecieveBill);
+            m2.put("rid", opd.getId());
+            m2.put("id", receipt.getId());
+            Double later = billFacade.findSingleResultByJpql(
+                    "select sum(b.netTotal) from Bill b "
+                    + " where b.retired=false and b.cancelled=false "
+                    + " and b.billType=:bt and b.referenceBill.id=:rid and b.id > :id", m2);
+            // Same query as CreditBean.settledAmountByCompany, limited to bills saved after the receipt (#26738).
+            Map<String, Object> m3 = new HashMap<>();
+            m3.put("rB", opd);
+            m3.put("btas", BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY));
+            m3.put("at", receipt.getCreatedAt());
+            Double laterCompany = billItemFacade.findSingleResultByJpql(
+                    LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
+            return balanceAsAt(live, later == null ? 0.0 : later, laterCompany == null ? 0.0 : laterCompany);
+        } catch (Exception ex) {
+            RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
+            addReceiptAmountsErrorOnce();
+            return null;
+        }
+    }
+
+    public Double receiptPreviousPaymentsAsAt(Bill receipt) {
+        if (receipt == null || receipt.getReferenceBill() == null) {
+            return 0.0;
+        }
+        Double balance = receiptBalanceAsAt(receipt);
+        if (balance == null) {
+            return null;
+        }
+        return receipt.getReferenceBill().getTotal() - balance - receipt.getTotal();
     }
 
 }

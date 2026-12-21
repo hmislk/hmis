@@ -168,12 +168,15 @@ public class ConfigOptionApplicationController implements Serializable {
             loadReportMethodConfigurationDefaults();
             loadAllCashierSummaryConfigurationDefaults();
             loadOpdBillingConfigurationDefaults();
+            loadChannelConfigurationDefaults();
             loadPettyCashBillingConfigurationDefaults();
             loadDatabaseVersionConfigurationDefaults();
             loadAiChatConfigurationDefaults();
             loadStockHistoryArchiveConfigurationDefaults();
             loadSapIntegrationConfigurationDefaults();
             loadInwardConfigurationDefaults();
+            loadSaleForCashierTokenDisplayConfigurationDefaults();
+            loadChannelFiveFiveCustom5BillConfigurationDefaults();
             enumController.resetPaymentMethods();
         } finally {
             isLoadingApplicationOptions = false;
@@ -183,6 +186,13 @@ public class ConfigOptionApplicationController implements Serializable {
     private void loadOpdBillingConfigurationDefaults() {
         // Feature toggle: whether all departments share the same OPD payment methods
         getBooleanValueByKey("All Departments Use Same Payment Methods for OPD Billing", true);
+        // Seeded so an admin can find it; the OPD billing page reads it with the read-only getter (#25731).
+        getBooleanValueByKey(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    private void loadChannelConfigurationDefaults() {
+        // Seeded so an admin can find it before the first channel cancel or refund (#26833).
+        getBooleanValueByKey(com.divudi.bean.channel.BookingControllerViewScope.CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND, false);
     }
 
     private void loadInwardConfigurationDefaults() {
@@ -197,6 +207,61 @@ public class ConfigOptionApplicationController implements Serializable {
         // Replaces "Need to check inward bills before discharge", which was read
         // inverted - see BhtSummeryController.INWARD_BILL_CHECKING_REQUIRED.
         getBooleanValueByKey("Inward bills must be checked before the final bill is settled", true);
+        // Seeded so an admin can find it; the fee page reads it with the read-only getter (#17490).
+        getBooleanValueByKey(INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+        // Theatre surgery service bill item list. Four booleans selecting one
+        // mode, read in a fixed precedence by ItemController.completeTheatreItems
+        // (mapped, then all services and investigations, then all services,
+        // then the default of theatre services only).
+        // Seeded here so an admin can find and toggle them without first having
+        // to open a surgery bill. Overridable per department with the
+        // "<Department Name> - <key>" form.
+        getBooleanValueByKey(ItemController.THEATRE_LIST_MAPPED_SERVICES, false);
+        getBooleanValueByKey(ItemController.THEATRE_LIST_ALL_SERVICES_AND_INVESTIGATIONS, false);
+        getBooleanValueByKey(ItemController.THEATRE_LIST_ALL_SERVICES, false);
+        getBooleanValueByKey(ItemController.THEATRE_LIST_THEATRE_SERVICES_ONLY, true);
+        // Controls whether the printed pharmacy bill handed to the ward on BHT
+        // issue shows any monetary field: item rate/value columns and totals
+        // (still requires NursingIPBillingViewRates, same as the on-screen
+        // 'Nursing IP Billing - Show Rate and Value' table) and the discount
+        // line (still requires IPBillingViewDiscount). A user without the
+        // relevant privilege never sees that field, on screen or on the
+        // printout - this key only controls the separate institution-level
+        // choice of whether a *privileged* user's printout includes it.
+        // Default true = print (issue #23834; Coop wants these details,
+        // Ruhunu does not - toggle off per-hospital as needed).
+        getBooleanValueByKey("Pharmacy Bill Sent to Ward - Show Rate and Value", true);
+    }
+
+    /**
+     * Keys that select the channel 5x5 Custom 5 bill, one for each place that
+     * has a matching Custom 3 key. All are off by default. They are created at
+     * start so that they show in Application Options before a page uses them.
+     */
+    private void loadChannelFiveFiveCustom5BillConfigurationDefaults() {
+        String[] keys = {
+            "Channel Booking By Dates Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Refund Bill is FiveFiveCustom5",
+            "Channel Booking Bill is FiveFiveCustom5",
+            "Channel Booking Settling Bill is FiveFiveCustom5",
+            "Channel Booking Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking Cancel Bill is FiveFiveCustom5",
+            "Channel Booking Refund Bill is FiveFiveCustom5",
+            "Channel Booking By Month Bill is FiveFiveCustom5",
+            "Channel Booking By Month Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Month Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Month Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Month Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Month Refund Bill is FiveFiveCustom5"
+        };
+        for (String key : keys) {
+            getBooleanValueByKey(key, false);
+        }
     }
 
     private void loadPettyCashBillingConfigurationDefaults() {
@@ -259,12 +324,14 @@ public class ConfigOptionApplicationController implements Serializable {
         getBooleanValueByKey("Purchase Return by Quantity and Free Quantity", true);
         getBooleanValueByKey("Purchase Return by Total Quantity", false);
         getBooleanValueByKey("Show Profit Percentage in GRN", true);
+        getBooleanValueByKey("Print Profit % in GRN Bill", true);
         getBooleanValueByKey("Display Colours for Stock Autocomplete Items", true);
         getBooleanValueByKey("Enable Consignment in Pharmacy Purchasing", true);
         getBooleanValueByKey("Consignment Option is checked in new Pharmacy Purchasing Bills", false);
         getBooleanValueByKey("GRN Returns is only after Approval", true);
         getBooleanValueByKey("GRN Return can be done without Approval", true);
         getBooleanValueByKey("Pharmacy - Allow Cross-Department PO Receiving", false);
+        getBooleanValueByKey("Pharmacy - PO Item Search for GRN Shows Only POs with the Item Not Fully Received", false);
 
         // Stock Upload Configuration
         getBooleanValueByKey("Allow Expired Items in Direct Purchase Stock Upload", false);
@@ -831,6 +898,7 @@ public class ConfigOptionApplicationController implements Serializable {
                 + "    </tr>\n"
                 + "</table>\n");
         getBooleanValueByKey("Pharmacy Transfer Request - Show Rate and Value", false);
+        getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false);
 
     }
 
@@ -1041,6 +1109,14 @@ public class ConfigOptionApplicationController implements Serializable {
         getBooleanValueByKey("prevent_password_reuse", false);
         // Admin-triggered JPA L2 cache clear is disabled by default
         getBooleanValueByKey("Allow manual JPA cache clear", false);
+        // Authenticator app (TOTP) two-factor login. Master switch off by default;
+        // when on, users flagged "Require 2FA" (or everyone, if the second key is true)
+        // must enter a 6-digit authenticator code after their password.
+        getBooleanValueByKey("Enable authenticator app two-factor login", false);
+        getBooleanValueByKey("Require authenticator app two-factor login for all users", false);
+        // Seeded so an admin can find it; the login check reads it with the read-only getter
+        getBooleanValueByKey(SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY, false);
+        getShortTextValueByKey("Authenticator app issuer name", "HMIS");
     }
 
     private void loadPharmacyAnalyticsConfigurationDefaults() {
@@ -1123,6 +1199,7 @@ public class ConfigOptionApplicationController implements Serializable {
                 "Pharmacy Analytics - Show Slow Moving",
                 "Pharmacy Analytics - Show Non Moving",
                 "Pharmacy Analytics - Show Prescription Summary",
+                "Pharmacy Analytics - Show Referring Doctor Wise Sale Report",
                 "Pharmacy Analytics - Show Presciption List",
                 "Pharmacy Analytics - Show List of Pharmacy Bills",
                 "Pharmacy Analytics - Show Retail Sale Bill List",
@@ -1249,6 +1326,30 @@ public class ConfigOptionApplicationController implements Serializable {
     private String buildAllCashierCollectionOptionKey(PaymentMethod paymentMethod) {
         String label = paymentMethod != null ? paymentMethod.getLabel() : "Unknown";
         return "Include " + label + " in Collection Total";
+    }
+
+    // Registers the Sale for Cashier TV board options so an admin finds them in
+    // Application Options before the board is first opened. Defaults match the page.
+    private void loadSaleForCashierTokenDisplayConfigurationDefaults() {
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Header", true);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Date and Time", true);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Patient Name", true);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Bill Number", false);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Bill Value", false);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Status Picture", true);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show Status Label", true);
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Show In-Progress Tokens", true);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Called Token Number Font Size in Points", 70);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - In-Progress Token Number Font Size in Points", 25);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Patient Details Font Size in Points", 28);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Status Picture Width in Pixels", 250);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Status Label Font Size in Pixels", 20);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of Called Tokens to Show (0 for All)", 0);
+        getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of In-Progress Tokens to Show (0 for All)", 0);
+        // Anonymous board: off by default, so login stays required. Department id 0 shows nothing.
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Open Without Login", false);
+        getLongValueByKey("Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login", 0L);
+        getShortTextValueByKey("Pharmacy Sale for Cashier Token Display - Additional Department Ids Allowed Without Login", "");
     }
 
     private void loadStockHistoryArchiveConfigurationDefaults() {
@@ -1576,6 +1677,40 @@ public class ConfigOptionApplicationController implements Serializable {
         return type.getLabel();
     }
 
+    /**
+     * Charge type label for the final and interim bills when
+     * "Inward Final and Interim Bill - Use Configured Charge Type Order and
+     * Labels" is on: the "Inward Charge Type Label - X" value when set, then
+     * the old "Inward Charge Type - Name For X" value when set, else
+     * {@code fallback}. The caller passes what the same surface shows with the
+     * option off, so a type with neither value looks the same as with the
+     * option off. Read-only: creates no row. Does not change
+     * {@link #getInwardChargeTypeLabel} or {@link #getInwardChargeTypeFinalBillLabel}.
+     */
+    public String getInwardChargeTypeConfiguredLabel(InwardChargeType type, String fallback) {
+        return com.divudi.core.data.inward.InwardChargeTypeDisplay.resolveLabel(
+                getShortTextValueByKeyReadOnly("Inward Charge Type Label - " + type.name(), ""),
+                getLongTextValueByKeyReadOnly("Inward Charge Type - Name For " + type.getLabel(), ""),
+                fallback);
+    }
+
+    /**
+     * The saved Final Bill Order of a charge type, or null when no order row
+     * exists. Read-only: creates no row (unlike
+     * {@link #getInwardChargeTypeFinalBillOrder}).
+     */
+    public Integer getInwardChargeTypeFinalBillOrderIfSet(InwardChargeType type) {
+        ConfigOption option = getApplicationOption("Inward Charge Type Final Bill Order - " + type.name());
+        if (option == null || option.getValueType() != OptionValueType.INTEGER) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public void saveInwardChargeTypeLabel(InwardChargeType type, String customLabel) {
         String key = "Inward Charge Type Label - " + type.name();
         saveShortTextOption(key, customLabel == null ? "" : customLabel.trim());
@@ -1616,6 +1751,80 @@ public class ConfigOptionApplicationController implements Serializable {
     public void saveInwardChargeTypeFinalBillGroup(InwardChargeType type, String group) {
         String key = "Inward Charge Type Final Bill Group - " + type.name();
         saveShortTextOption(key, group == null ? "" : group.trim());
+    }
+
+    /**
+     * Key holding the VAT rate (percent) for one inward charge type (issue
+     * #17491). Uses the enum {@code name()}, not the label, because labels can
+     * be renamed. Default 0 = no VAT.
+     */
+    public static String inwardVatPercentageKey(InwardChargeType type) {
+        return "Inward VAT Percentage - " + type.name();
+    }
+
+    /**
+     * VAT rate (percent) for one inward charge type; 0 when the key was never
+     * set. Read-only: never creates the ConfigOption row, so bill calculation
+     * writes nothing. A malformed or negative stored value counts as 0.
+     */
+    public double getInwardVatPercentage(InwardChargeType type) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return 0.0;
+        }
+        ConfigOption option = getApplicationOption(inwardVatPercentageKey(type));
+        if (option == null || option.getValueType() != OptionValueType.DOUBLE) {
+            return 0.0;
+        }
+        try {
+            double rate = Double.parseDouble(option.getOptionValue());
+            return isValidInwardVatPercentage(rate) && rate > 0 ? rate : 0.0;
+        } catch (NumberFormatException | NullPointerException e) {
+            return 0.0;
+        }
+    }
+
+    /** A usable VAT rate is a finite number from 0 to 100 (percent). */
+    public static boolean isValidInwardVatPercentage(double rate) {
+        return Double.isFinite(rate) && rate >= 0 && rate <= 100;
+    }
+
+    public void saveInwardVatPercentage(InwardChargeType type, double percentage) {
+        if (type == null || type == InwardChargeType.ComputedVAT || !isValidInwardVatPercentage(percentage)) {
+            return;
+        }
+        setDoubleValueByKey(inwardVatPercentageKey(type), percentage > 0 ? percentage : 0.0);
+    }
+
+    /**
+     * Key holding the "discountable" flag of one inward charge type (issue
+     * #26527). Uses the enum {@code name()}, not the label. Default true.
+     */
+    public static String inwardChargeTypeDiscountableKey(InwardChargeType type) {
+        return "Inward Charge Type Discountable - " + type.name();
+    }
+
+    /**
+     * True when the bill-level discount of the final bill may fall on this
+     * charge type. Read-only: never creates the ConfigOption row. A type with
+     * no key (or a non-boolean row) is discountable, so nothing changes until an
+     * admin unticks a type. The computed VAT row is never discounted.
+     */
+    public boolean isInwardChargeTypeDiscountable(InwardChargeType type) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return false;
+        }
+        return getBooleanValueByKeyReadOnly(inwardChargeTypeDiscountableKey(type), true);
+    }
+
+    /** Saves the flag; a type that is still on the default and stays discountable writes no row. */
+    public void saveInwardChargeTypeDiscountable(InwardChargeType type, boolean discountable) {
+        if (type == null || type == InwardChargeType.ComputedVAT) {
+            return;
+        }
+        if (isInwardChargeTypeDiscountable(type) == discountable) {
+            return;
+        }
+        setBooleanValueByKey(inwardChargeTypeDiscountableKey(type), discountable);
     }
 
     public String getColorValueByKey(String key) {
@@ -1662,6 +1871,22 @@ public class ConfigOptionApplicationController implements Serializable {
         if (option == null || option.getValueType() != OptionValueType.LONG) {
             String dv = defaultValue != null ? "" + defaultValue : "0";
             option = createApplicationOptionIfAbsent(key, OptionValueType.LONG, dv);
+        }
+        try {
+            return Long.parseLong(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Read-only: never creates a row. Used on paths an anonymous request can
+     * reach. Returns null when the option is missing, not a LONG, or unparsable.
+     */
+    public Long getLongValueByKeyReadOnly(String key) {
+        ConfigOption option = getApplicationOption(key);
+        if (option == null || option.getValueType() != OptionValueType.LONG) {
+            return null;
         }
         try {
             return Long.parseLong(option.getOptionValue());
@@ -1731,6 +1956,35 @@ public class ConfigOptionApplicationController implements Serializable {
      */
     public boolean isProfessionalAndAssistingFeesMerged() {
         return getBooleanValueByKeyReadOnly(PROFESSIONAL_AND_ASSISTING_FEES_MERGED, false);
+    }
+
+    /**
+     * Key that lets an inward professional fee be marked "Collected by Doctor" when it is added.
+     * It controls only the marking of NEW fees. A marked fee is not payable by the hospital: it is
+     * left out of the patient's bill total, due and claimable amount and out of the doctor payment
+     * due lists, and is printed on patient bills only as the note "Fees Collected by the Doctor".
+     * The fee is not recorded as paid (paidValue and settleValue stay 0). Turning the key off
+     * later does not change fees already marked. Default false.
+     */
+    public static final String INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR
+            = "Inward Professional Fee - Allow Fee Collected By Doctor";
+
+    public boolean isInwardProfessionalFeeCollectedByDoctorAllowed() {
+        return getBooleanValueByKeyReadOnly(INWARD_PROFESSIONAL_FEE_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    /**
+     * Key that lets a doctor (staff) fee be marked "Collected by Doctor" on the OPD billing page.
+     * It controls only the marking of NEW fees. A marked fee is left out of the bill net total
+     * and the amount paid at the cashier, is not payable by the hospital (left out of the doctor
+     * payment due lists) and the printed bill labels the fee under its item with the doctor's name
+     * and "Collected by the Doctor", with no amount. Turning the key off later does not change fees already marked. Default false.
+     */
+    public static final String OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR
+            = "OPD Billing - Allow Fee Collected By Doctor";
+
+    public boolean isOpdFeeCollectedByDoctorAllowed() {
+        return getBooleanValueByKeyReadOnly(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
     }
 
     /**
@@ -1918,6 +2172,160 @@ public class ConfigOptionApplicationController implements Serializable {
 
     public int getPasswordHistoryLimit() {
         return getIntegerValueByKey("password_history_limit", 5);
+    }
+
+    public boolean isAuthenticatorAppTwoFactorLoginEnabled() {
+        return getBooleanValueByKey("Enable authenticator app two-factor login", false);
+    }
+
+    public boolean isAuthenticatorAppTwoFactorLoginRequiredForAllUsers() {
+        return getBooleanValueByKey("Require authenticator app two-factor login for all users", false);
+    }
+
+    /**
+     * Whether two-factor login protects this account one by one: the
+     * service-login rule used by machine-to-machine logins (lab analysers,
+     * middleware, channelling API), which cannot ask for a code. A user who
+     * is linked, flagged as required, or allowed SMS codes is refused. The
+     * "for all users" switch is not applied, so unflagged service accounts
+     * keep working, unless the separate key
+     * "Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users"
+     * is on: then, while the "for all users" switch is on, only accounts
+     * ticked as service accounts are accepted.
+     */
+    public boolean doesTwoFactorApplyToServiceLogin(WebUser u) {
+        if (u == null || !isAuthenticatorAppTwoFactorLoginEnabled()) {
+            return false;
+        }
+        if (isServiceLoginRestrictedToServiceAccounts() && !u.isServiceAccount()) {
+            return true;
+        }
+        return u.isTwoFactorRequired()
+                || u.isTwoFactorEnrolled()
+                || (isTwoFactorSmsLoginEnabled() && u.isTwoFactorSmsAllowed());
+    }
+
+    /**
+     * True when machine logins must come from accounts ticked as Service
+     * account: the "for all users" switch is on and the new refusal key
+     * (default false) is on.
+     */
+    public boolean isServiceLoginRestrictedToServiceAccounts() {
+        return isAuthenticatorAppTwoFactorLoginRequiredForAllUsers()
+                && getBooleanValueByKeyReadOnly(SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY, false);
+    }
+
+    public static final String SERVICE_LOGIN_ONLY_SERVICE_ACCOUNTS_KEY
+            = "Refuse API logins of accounts not ticked as Service account while two-factor login is required for all users";
+
+    // Set-up window (see TwoFactorAuthController): the system records when each 2FA switch was turned on
+    public static final String TWO_FACTOR_MASTER_KEY = "Enable authenticator app two-factor login";
+    public static final String TWO_FACTOR_ALL_USERS_KEY = "Require authenticator app two-factor login for all users";
+    private static final String TWO_FACTOR_MASTER_ON_AT_KEY = "Two-factor login master switch turned on at (set by the system)";
+    private static final String TWO_FACTOR_ALL_USERS_ON_AT_KEY = "Two-factor all-users switch turned on at (set by the system)";
+
+    /**
+     * Called by the Application Options page after a value is saved: when one
+     * of the two switches changed, records the time it was turned on (0 when
+     * turned off). A set-up window for a user starts no earlier than this.
+     */
+    public void recordTwoFactorSwitchChange(String key, boolean wasOn, boolean isOn) {
+        if (wasOn == isOn) {
+            return;
+        }
+        String timeKey;
+        if (TWO_FACTOR_MASTER_KEY.equals(key)) {
+            timeKey = TWO_FACTOR_MASTER_ON_AT_KEY;
+        } else if (TWO_FACTOR_ALL_USERS_KEY.equals(key)) {
+            timeKey = TWO_FACTOR_ALL_USERS_ON_AT_KEY;
+        } else {
+            return;
+        }
+        setLongValueByKey(timeKey, isOn ? System.currentTimeMillis() : 0L);
+    }
+
+    /**
+     * The later of the times the master switch and the all-users switch were
+     * last turned on; null when neither time was recorded.
+     */
+    public Date getTwoFactorSwitchesOnAt() {
+        long a = onAtOf(TWO_FACTOR_MASTER_ON_AT_KEY, isAuthenticatorAppTwoFactorLoginEnabled());
+        long b = onAtOf(TWO_FACTOR_ALL_USERS_ON_AT_KEY, isAuthenticatorAppTwoFactorLoginRequiredForAllUsers());
+        long t = Math.max(a, b);
+        return t > 0 ? new Date(t) : null;
+    }
+
+    /**
+     * The recorded time a switch was turned on. A switch that is on but has
+     * no recorded time (it was on before times were kept, or the write after
+     * a save failed) gets the current time recorded here, so a covered user
+     * always has a 24-hour set-up period from the first check.
+     */
+    private long onAtOf(String timeKey, boolean switchIsOn) {
+        if (!switchIsOn) {
+            // A switch that is off has no activation time, whatever is stored
+            return 0L;
+        }
+        Long v = getLongValueByKey(timeKey, 0L);
+        long t = v == null ? 0L : v;
+        if (t <= 0) {
+            t = System.currentTimeMillis();
+            // Written only while the stored time is still unset, so a concurrent change is never overwritten
+            Map<String, Object> p = new HashMap<>();
+            p.put("k", timeKey);
+            p.put("v", Long.toString(t));
+            int done = optionFacade.updateByJpql("update ConfigOption o set o.optionValue=:v"
+                    + " where o.optionKey=:k and o.retired=false and (o.optionValue='0' or o.optionValue is null)", p);
+            loadApplicationOptions();
+            if (done != 1) {
+                Long again = getLongValueByKey(timeKey, 0L);
+                t = again == null ? 0L : again;
+            }
+        }
+        return t;
+    }
+
+    public String getAuthenticatorAppIssuerName() {
+        return getShortTextValueByKey("Authenticator app issuer name", "HMIS");
+    }
+
+    // SMS code as the other two-factor login option (TwoFactorSmsController / OtpService)
+    public boolean isTwoFactorSmsLoginEnabled() {
+        return getBooleanValueByKey("Allow SMS code as an alternative to the authenticator app at login", false);
+    }
+
+    public int getTwoFactorSmsValiditySeconds() {
+        return Math.max(30, integerOrDefault(getIntegerValueByKey("Two-factor SMS code - validity seconds", 120), 120));
+    }
+
+    public int getTwoFactorSmsResendCooldownSeconds() {
+        return Math.max(0, integerOrDefault(getIntegerValueByKey("Two-factor SMS code - resend cooldown seconds", 60), 60));
+    }
+
+    public int getTwoFactorSmsMaxCodesPerUserPerHour() {
+        return Math.max(1, integerOrDefault(getIntegerValueByKey("Two-factor SMS code - max codes per user per hour", 5), 5));
+    }
+
+    public int getTwoFactorSmsMaxPerHourForAllUsers() {
+        return Math.max(1, integerOrDefault(getIntegerValueByKey("Two-factor SMS code - max SMS per hour for all users", 200), 200));
+    }
+
+    // A cleared or non-numeric option value comes back as null; use the default instead of unboxing it
+    private static int integerOrDefault(Integer value, int defaultValue) {
+        return value == null ? defaultValue : value;
+    }
+
+    public String getTwoFactorSmsAllowedCountryCodes() {
+        return getShortTextValueByKey("Two-factor SMS code - allowed country codes", "+94");
+    }
+
+    public String getTwoFactorSmsMessageTemplate() {
+        String t = getLongTextValueByKey("Two-factor SMS code - message template",
+                "{code} is your {app_name} login code. Valid for {minutes} minutes. Do not share this code with anyone. Our staff will never ask for it.");
+        if (t == null || !t.contains("{code}")) {
+            return "{code} is your {app_name} login code. Valid for {minutes} minutes. Do not share this code with anyone.";
+        }
+        return t;
     }
 
     public void setIntegerValueByKey(String key, int value) {

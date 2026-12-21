@@ -38,7 +38,7 @@
                                         <p:commandButton 
                                             ajax="false"
                                             value="Cancel Bill" 
-                                            icon="fa fa-cancel"
+                                            icon="fas fa-ban"
                                             class="ui-button-danger" 
                                             action="#{opdBillCancellationController.cancelOpdBill()}">
                                         </p:commandButton>
@@ -68,7 +68,7 @@
                                             value="#{opdBillCancellationController.paymentMethod}"
                                             disabled="#{opdBillCancellationController.paymentMethod eq 'Credit'}" >
                                             <f:selectItem itemLabel="Select a Cancellation Payment Method" ></f:selectItem>
-                                            <f:selectItems value="#{enumController.paymentMethodsForOpdBillCanceling}"/>
+                                            <f:selectItems value="#{enumController.paymentMethodsForOpdBillCancelingWithMultiple}"/>
                                             <p:ajax
                                                 process="cmbPs"
                                                 update="paymentDetails testPanel"
@@ -79,7 +79,7 @@
                                         </p:selectOneMenu>
                                     </p:panel>
 
-                                    <p:panel id="testPanel" >
+                                    <p:panel id="testPanel" visible="false" >
                                         Test Panel
 
                                         Payment Method is 
@@ -91,14 +91,10 @@
                                         <f:facet name="header">
                                             <h:outputText styleClass="fas fa-credit-card me-2"></h:outputText>
                                             <h:outputLabel value="Cancellation Payment Details"></h:outputLabel>
-
-                                            Payment Method is 
-                                            #{opdBillCancellationController.paymentMethod}
-
                                         </f:facet>
 
                                         <h:panelGroup >
-                                            <fieldset disabled="#{opdBillCancellationController.paymentMethod eq 'Credit'}"
+                                            <fieldset disabled="#{opdBillCancellationController.paymentMethod eq 'Credit' ? 'disabled' : null}"
                                                       style="border: none; padding: 0; margin: 0;">
                                                 <h:panelGroup
                                                     class="row"
@@ -126,12 +122,6 @@
                                                     id="creditCard"
                                                     rendered="#{opdBillCancellationController.paymentMethod eq 'Card'}">
 
-                                                    Batch bill
-                                                    #{opdBillCancellationController.bill.backwardReferenceBill}" 
-                                                    
-                                                    Batch bill payment method
-                                                    #{opdBillCancellationController.bill.backwardReferenceBill.paymentMethod}" 
-                                                    
                                                     <!-- If original bill used multiple payment methods, show picker -->
                                                     <h:panelGroup rendered="#{opdBillCancellationController.bill.backwardReferenceBill != null and opdBillCancellationController.bill.backwardReferenceBill.paymentMethod eq 'MultiplePaymentMethods'}" layout="block">
                                                         <div class="card border-primary">
@@ -256,6 +246,10 @@
                                                                                 <div class="col-md-6">
                                                                                     <label class="form-label">Amount:</label>
                                                                                     <p class="form-control-plaintext">#{originalPm.totalValue}</p>
+                                                                                </div>
+                                                                                <div class="col-md-6">
+                                                                                    <label class="form-label">Bank / Institution:</label>
+                                                                                    <p class="form-control-plaintext">#{originalPm.institution.name}</p>
                                                                                 </div>
                                                                                 <div class="col-md-6">
                                                                                     <label class="form-label">Reference:</label>
@@ -471,41 +465,12 @@
                                                     id="multiplePaymentMethods"
                                                     rendered="#{opdBillCancellationController.paymentMethod eq 'MultiplePaymentMethods'}" >
 
-                                                    <!-- Check if original bill used Multiple Payment Methods -->
-                                                    <h:panelGroup rendered="#{opdBillCancellationController.bill.paymentMethod eq 'MultiplePaymentMethods'}" layout="block">
-                                                        <!-- Warning message for original multiple payment method bills -->
-                                                        <div class="alert alert-warning mb-3">
-                                                            <div class="d-flex align-items-start">
-                                                                <i class="fas fa-exclamation-triangle me-2 mt-1"></i>
-                                                                <div>
-                                                                    <h6 class="alert-heading mb-2">
-                                                                        <i class="fas fa-credit-card me-1"></i>
-                                                                        Multiple Payment Method Cannot Be Used for Individual Bill Cancellation
-                                                                    </h6>
-                                                                    <p class="mb-2">
-                                                                        This bill was originally paid using multiple payment methods. Individual bill cancellation with multiple payment methods is not allowed.
-                                                                    </p>
-                                                                    <div class="alert-actions">
-                                                                        <p class="mb-2"><strong>Available Options:</strong></p>
-                                                                        <ul class="mb-2">
-                                                                            <li>Cancel the entire batch bill instead</li>
-                                                                            <li>Use a different single payment method for cancellation (Cash, Card, Cheque, etc.)</li>
-                                                                        </ul>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                    </h:panelGroup>
-
-                                                    <!-- Editable multiple payment methods for bills not originally paid with multiple methods -->
-                                                    <h:panelGroup rendered="#{opdBillCancellationController.bill.paymentMethod ne 'MultiplePaymentMethods'}" layout="block">
-                                                        <pa:multiple_payment_methods
-                                                            id="panelMultiplePaymentDetails"
-                                                            class="w-100"
-                                                            controller="#{opdBillCancellationController}"
-                                                            paymentMethods="#{configOptionController.paymentMethodsUnderMultipleForOpdBilling}"/>
-                                                    </h:panelGroup>
+                                                    <!-- Defaults to the paid methods for a bill paid by Multiple Payment Methods; the cashier may change the lines -->
+                                                    <pa:multiple_payment_methods
+                                                        id="panelMultiplePaymentDetails"
+                                                        class="w-100"
+                                                        controller="#{opdBillCancellationController}"
+                                                        paymentMethods="#{configOptionController.paymentMethodsUnderMultipleForOpdBilling}"/>
 
                                                 </h:panelGroup>
 
@@ -559,7 +524,7 @@
                                             <h:outputText styleClass="fas fa-list-alt"></h:outputText>
                                             <h:outputLabel value="Bill Item Detail" class="mx-2"></h:outputLabel>
                                         </f:facet>
-                                        <p:dataTable rowIndexVar="rowIndex" value="#{opdBillCancellationController.billItems}" var="bip">
+                                        <p:dataTable rowIndexVar="rowIndex" styleClass="p-datatable-sm" value="#{opdBillCancellationController.billItems}" var="bip">
                                             <p:column>
                                                 <f:facet name="header">No</f:facet>
                                                 <h:outputLabel value="#{rowIndex+1}"/>
@@ -601,39 +566,33 @@
                                                         </h:outputText>
                                                     </p:column>
 
-                                                    <p:column headerText="Bank" rendered="#{op.paymentMethod eq 'Card' or op.paymentMethod eq 'Slip' or op.paymentMethod eq 'Cheque' or op.paymentMethod eq 'ewallet' or op.paymentMethod eq 'OnlineSettlement'}">
+                                                    <!-- #18082: column-level rendered cannot use the row var (headers vanished, cells shifted); conditions sit on the cell content -->
+                                                    <p:column headerText="Bank / Company">
                                                         <h:outputText value="#{op.bank.name}" rendered="#{op.bank ne null}"/>
-                                                        <h:outputText value="#{op.institution.name}" rendered="#{op.bank eq null and op.institution ne null}"/>
+                                                        <h:outputText value="#{op.creditCompany.name}" rendered="#{op.bank eq null and (op.paymentMethod eq 'ewallet' or op.paymentMethod eq 'Credit') and op.creditCompany ne null}"/>
+                                                        <h:outputText value="#{op.institution.name}" rendered="#{op.bank eq null and op.institution ne null and (op.paymentMethod eq 'Card' or op.paymentMethod eq 'Slip' or op.paymentMethod eq 'Cheque' or op.paymentMethod eq 'OnlineSettlement')}"/>
+                                                        <h:outputText value="#{op.toStaff.person.name}" rendered="#{op.toStaff ne null and (op.paymentMethod eq 'Staff' or op.paymentMethod eq 'Staff_Welfare')}"/>
                                                     </p:column>
 
-                                                    <p:column headerText="Ref/Card No" rendered="#{op.paymentMethod eq 'Card' or op.paymentMethod eq 'Slip' or op.paymentMethod eq 'Cheque' or op.paymentMethod eq 'ewallet' or op.paymentMethod eq 'OnlineSettlement'}">
+                                                    <p:column headerText="Reference">
                                                         <h:outputText value="#{op.referenceNo}" rendered="#{op.referenceNo ne null and op.referenceNo ne ''}"/>
                                                         <h:outputText value="#{op.chequeRefNo}" rendered="#{(op.referenceNo eq null or op.referenceNo eq '') and op.chequeRefNo ne null and op.chequeRefNo ne ''}"/>
                                                         <h:outputText value="#{op.creditCardRefNo}" rendered="#{(op.referenceNo eq null or op.referenceNo eq '') and op.creditCardRefNo ne null and op.creditCardRefNo ne ''}"/>
+                                                        <h:outputText value="#{op.policyNo}" rendered="#{op.paymentMethod eq 'Credit' and op.policyNo ne null and op.policyNo ne ''}"/>
                                                     </p:column>
 
-                                                    <p:column headerText="Date" rendered="#{op.paymentMethod eq 'Slip' or op.paymentMethod eq 'Cheque' or op.paymentMethod eq 'OnlineSettlement'}">
-                                                        <h:outputText value="#{op.realizedAt}" rendered="#{op.realizedAt ne null}">
-                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
-                                                        </h:outputText>
-                                                        <h:outputText value="#{op.paymentDate}" rendered="#{op.realizedAt eq null and op.paymentDate ne null}">
-                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
-                                                        </h:outputText>
-                                                        <h:outputText value="#{op.chequeDate}" rendered="#{op.realizedAt eq null and op.paymentDate eq null and op.chequeDate ne null}">
-                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
-                                                        </h:outputText>
-                                                    </p:column>
-
-                                                    <p:column headerText="Credit Company" rendered="#{op.paymentMethod eq 'Credit'}">
-                                                        <h:outputText value="#{op.creditCompany.name}" rendered="#{op.creditCompany ne null}"/>
-                                                    </p:column>
-
-                                                    <p:column headerText="Policy No" rendered="#{op.paymentMethod eq 'Credit'}">
-                                                        <h:outputText value="#{op.policyNo}" />
-                                                    </p:column>
-
-                                                    <p:column headerText="Staff" rendered="#{op.paymentMethod eq 'Staff' or op.paymentMethod eq 'Staff_Welfare'}">
-                                                        <h:outputText value="#{op.toStaff.person.name}" rendered="#{op.toStaff ne null}"/>
+                                                    <p:column headerText="Date">
+                                                        <h:panelGroup rendered="#{op.paymentMethod eq 'Slip' or op.paymentMethod eq 'Cheque' or op.paymentMethod eq 'OnlineSettlement'}">
+                                                            <h:outputText value="#{op.realizedAt}" rendered="#{op.realizedAt ne null}">
+                                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
+                                                            </h:outputText>
+                                                            <h:outputText value="#{op.paymentDate}" rendered="#{op.realizedAt eq null and op.paymentDate ne null}">
+                                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
+                                                            </h:outputText>
+                                                            <h:outputText value="#{op.chequeDate}" rendered="#{op.realizedAt eq null and op.paymentDate eq null and op.chequeDate ne null}">
+                                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
+                                                            </h:outputText>
+                                                        </h:panelGroup>
                                                     </p:column>
 
                                                     <p:column headerText="Comments">
@@ -693,7 +652,7 @@
                             </p:selectOneMenu>
                             <p:commandButton ajax="false" icon="fa fa-sync-alt" class="ui-button m-1" title="Redraw Bill"></p:commandButton>
                             <p:commandButton 
-                                value="Print" 
+                                value="Print" title="Print the bill shown below" 
                                 class="ui-button-info m-1"
                                 icon="fa fa-print"
                                 ajax="false">
@@ -703,6 +662,9 @@
                         </div>
                         <h:panelGroup id="groupPrint" >
                             <!-- Bill Print Templates -->
+                            <h:panelGroup rendered="#{sessionController.departmentPreference.opdBillPaperType eq 'FiveFiveCustom4'}" >
+                                <prints:five_five_opd_bill_custom_4 bill="#{opdBillCancellationController.bill}" duplicate="#{opdBillCancellationController.duplicate}"/>
+                            </h:panelGroup>
                             <h:panelGroup rendered="#{sessionController.departmentPreference.opdBillPaperType eq 'FiveFivePaper'}" >       
                                 <prints:five_five_paper_with_headings bill="#{opdBillCancellationController.bill}"/>
                             </h:panelGroup>

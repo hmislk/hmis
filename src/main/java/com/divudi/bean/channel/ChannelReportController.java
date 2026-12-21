@@ -42,7 +42,6 @@ import com.divudi.core.data.dataStructure.WebUserBillsTotal;
 import com.divudi.core.data.dto.ChannelServiceCategorywiseDetailsWrapperDTO;
 import com.divudi.core.data.dto.channel.ChannelAbsentPatientsDTO;
 import com.divudi.core.data.dto.channel.ChannelIncomeDTO;
-import com.divudi.core.data.dto.channel.ChannelShiftCollectionReportDTO;
 import com.divudi.core.data.dto.channel.ChannelUserSummeryDTO;
 import com.divudi.core.data.dto.channel.ChannelUserSummeryDTO.ChannelUserSummeryByDateDTO;
 import com.divudi.core.data.hr.ReportKeyWord;
@@ -480,12 +479,23 @@ public class ChannelReportController implements Serializable {
 
     public void generateChannelBookingBillsForShitEndFromChannelReportController(Long shiftStartBillId){
         categorywiseDetailsWrapperDTO = null;
-        bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        try {
+            bookingsByShiftDto = channelService.fetchAndGenerateChannelBookingBillsForShiftEnd(shiftStartBillId, categoryList, paymentMethods);
+        } catch (RuntimeException e) {
+            logger.error("generateChannelBookingBillsForShitEndFromChannelReportController: could not load the shift report", e);
+            bookingsByShiftDto = null;
+            JsfUtil.addErrorMessage("Could not load the report. Please try again.");
+            return;
+        }
         if (bookingsByShiftDto == null) {
             return;
         }
 
-        bookingsByShiftDto.setProcessedBy(sessionController.getLoggedUser().getWebUserPerson().getName());
+        bookingsByShiftDto.setProcessedBy(sessionController.getLoggedUser().getWebUserPerson().getNameWithTitle());
+
+        if (bookingsByShiftDto.isEmpty()) {
+            JsfUtil.addErrorMessage("No bills match the selected filters for this shift.");
+        }
     }
 
     public void updateChannelBookingBillsForShitEndFromChannelReportController(){
@@ -495,62 +505,28 @@ public class ChannelReportController implements Serializable {
         if (bookingsByShiftDto.getShiftStartBillId() == null) {
             return;
         }
-        bookingsByShiftDto  = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
-        if (bookingsByShiftDto != null) {
-            bookingsByShiftDto.setProcessedBy(sessionController.getLoggedUser().getWebUserPerson().getName());
+        WrapperDtoForChannelFutureIncome updated;
+        try {
+            updated = channelService.updateChannelBookingBillsForShitEnd(bookingsByShiftDto.getShiftStartBillId(), bookingsByShiftDto.getShiftEndBillId(), bookingsByShiftDto.getCashierId(), bookingsByShiftDto.getHospital(), categoryList, paymentMethods, bookingsByShiftDto.getShiftStartAt(), bookingsByShiftDto.getShiftEndAt(), bookingsByShiftDto.getCashierUserName());
+        } catch (RuntimeException e) {
+            logger.error("updateChannelBookingBillsForShitEndFromChannelReportController: could not update the shift report", e);
+            updated = null;
         }
-
-    }
-    
-    
-    /**
-     * Update action of the Summary Collection Report (issue #24248). Reloads
-     * the Cash / Card / Agent sections for the shift already on screen with
-     * the current Category and Payment Method filters, and tells the user
-     * when the shift has no channelling transactions.
-     */
-    public void refreshShiftCollectionReport() {
-        if (bookingsByShiftDto == null || bookingsByShiftDto.getShiftStartBillId() == null) {
-            JsfUtil.addErrorMessage("Please select a shift and click Summary Collection Report first.");
+        if (updated == null) {
+            // The shown rows no longer match the selected filters: hide them and block the export until a refresh succeeds
+            bookingsByShiftDto.setStale(true);
+            JsfUtil.addErrorMessage("Could not update the report. Please try again.");
             return;
         }
-        String processedBy = sessionController.getLoggedUser().getWebUserPerson().getName();
-        bookingsByShiftDto = reloadShiftCollection(bookingsByShiftDto, categoryList, paymentMethods, processedBy);
-
-        ChannelShiftCollectionReportDTO report = bookingsByShiftDto.getShiftCollection();
-        if (report == null || !report.isHasTransactions()) {
-            JsfUtil.addErrorMessage("No channelling transactions by " + bookingsByShiftDto.getCashierUserName()
-                    + " in this shift for the selected Category / Payment Method.");
-        } else {
-            JsfUtil.addSuccessMessage("Report updated.");
+        updated.setProcessedBy(bookingsByShiftDto.getProcessedBy());
+        bookingsByShiftDto = updated;
+        if (bookingsByShiftDto.isEmpty()) {
+            JsfUtil.addErrorMessage("No bills match the selected filters for this shift.");
         }
-    }
 
-    /**
-     * Re-queries the shift collection keeping the shift context (shift
-     * start/end, cashier, hospital) of the report currently shown.
-     */
-    WrapperDtoForChannelFutureIncome reloadShiftCollection(WrapperDtoForChannelFutureIncome current, List<Category> categories,
-            List<PaymentMethod> methods, String processedBy) {
-        WrapperDtoForChannelFutureIncome reloaded = channelService.fetchChannelBookingBillsForShiftEnd(
-                current.getShiftStartBillId(), current.getShiftEndBillId(), current.getCashierId(),
-                current.getHospital(), categories, methods);
-        if (reloaded == null) {
-            reloaded = new WrapperDtoForChannelFutureIncome();
-            reloaded.setShiftCollection(new ChannelShiftCollectionReportDTO());
-            reloaded.setProcessDate(new Date());
-        }
-        reloaded.setShiftStartAt(current.getShiftStartAt());
-        reloaded.setShiftEndAt(current.getShiftEndAt());
-        reloaded.setCashierUserName(current.getCashierUserName());
-        reloaded.setCashierId(current.getCashierId());
-        reloaded.setShiftStartBillId(current.getShiftStartBillId());
-        reloaded.setShiftEndBillId(current.getShiftEndBillId());
-        reloaded.setHospital(current.getHospital());
-        reloaded.setProcessedBy(processedBy);
-        return reloaded;
     }
-
+    
+    
     public void listShiftStartBills() {
         
         categorywiseDetailsWrapperDTO = null;
@@ -565,8 +541,8 @@ public class ChannelReportController implements Serializable {
         Map params = new HashMap<>();
         params.put("ret", false);
         params.put("bta", BillTypeAtomic.FUND_SHIFT_START_BILL);
-        params.put("fd", fromDate);
-        params.put("td", toDate);
+        params.put("fd", getFromDate());
+        params.put("td", getToDate());
 
         if(webUser != null){
              jpql += " and b.creater = :webUser";
@@ -609,7 +585,7 @@ public class ChannelReportController implements Serializable {
             return;
         }
 
-        cardPaymentDetails = channelService.fetchCardPaymentDetailsForChannelIncome(fromDate, toDate, institution, reportStatus);
+        cardPaymentDetails = channelService.fetchCardPaymentDetailsForChannelIncome(getFromDate(), getToDate(), institution, reportStatus);
 
         cardIncomeReportSC = getFiltersForChannelIncomeDailySummaryReport();
     }
@@ -665,7 +641,7 @@ public class ChannelReportController implements Serializable {
             return;
         }
 
-        ReportTemplateRowBundle bundle = channelService.generateChannelIncomeSummeryForSessions(fromDate, toDate, institution, null, null, "Scanning", reportStatus);
+        ReportTemplateRowBundle bundle = channelService.generateChannelIncomeSummeryForSessions(getFromDate(), getToDate(), institution, null, null, "Scanning", reportStatus);
         dataBundle = bundle;
 
     }
@@ -701,6 +677,15 @@ public class ChannelReportController implements Serializable {
         private boolean isRefunded;
         private String refundBillDeptId;
 
+        private String doctorName;
+        private String agentName;
+        private String agentRefNo;
+        private String cardRefNo;
+        private String cardBank;
+        private String status;
+        private Map<PaymentMethod, Double> paymentSplits = new LinkedHashMap<>();
+        private double collectionValue;
+
 
 
         public ChannelIncomeDetailDto(long bsId, long billId, BillTypeAtomic billTypeAtomic, Date appoinmentDate, Date billedDate, String billedBy, String patientName, String patientPhone, PaymentMethod paymentMethod, double doctorFee, double hosFee, double totalAppoinmentFee, String remark, boolean isCancelled, boolean isRefunded, Long cancelBillId) {
@@ -720,6 +705,15 @@ public class ChannelReportController implements Serializable {
             this.isCancelled = isCancelled;
             this.isRefunded = isRefunded;
             this.cancelBillId = cancelBillId != null ? cancelBillId : null;
+        }
+
+        // constructor for the shift-end (summary collection) report
+        public ChannelIncomeDetailDto(long bsId, long billId, String billDeptId, BillTypeAtomic billTypeAtomic, Date appoinmentDate, Date billedDate, String billedBy, String patientName, String patientPhone, PaymentMethod paymentMethod, double doctorFee, double hosFee, double totalAppoinmentFee, String remark, boolean isCancelled, boolean isRefunded, Long cancelBillId, String doctorName, String agentName, String agentRefNo) {
+            this(bsId, billId, billTypeAtomic, appoinmentDate, billedDate, billedBy, patientName, patientPhone, paymentMethod, doctorFee, hosFee, totalAppoinmentFee, remark, isCancelled, isRefunded, cancelBillId);
+            this.billDeptId = billDeptId;
+            this.doctorName = doctorName;
+            this.agentName = agentName;
+            this.agentRefNo = agentRefNo;
         }
 
          // constructor for channel income card payments
@@ -742,6 +736,98 @@ public class ChannelReportController implements Serializable {
             this.cardFee = netTotal;
             this.paymentReference = paymentReference;
             this.creditCompanyName = bankName;
+        }
+
+        public String getDoctorName() {
+            return doctorName;
+        }
+
+        public void setDoctorName(String doctorName) {
+            this.doctorName = doctorName;
+        }
+
+        public String getAgentName() {
+            return agentName;
+        }
+
+        public void setAgentName(String agentName) {
+            this.agentName = agentName;
+        }
+
+        public String getAgentRefNo() {
+            return agentRefNo;
+        }
+
+        public void setAgentRefNo(String agentRefNo) {
+            this.agentRefNo = agentRefNo;
+        }
+
+        public String getCardRefNo() {
+            return cardRefNo;
+        }
+
+        public void setCardRefNo(String cardRefNo) {
+            this.cardRefNo = cardRefNo;
+        }
+
+        public String getCardBank() {
+            return cardBank;
+        }
+
+        public void setCardBank(String cardBank) {
+            this.cardBank = cardBank;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public void setStatus(String status) {
+            this.status = status;
+        }
+
+        public Map<PaymentMethod, Double> getPaymentSplits() {
+            return paymentSplits;
+        }
+
+        public void setPaymentSplits(Map<PaymentMethod, Double> paymentSplits) {
+            this.paymentSplits = paymentSplits != null ? paymentSplits : new LinkedHashMap<>();
+        }
+
+        public double getSplitValue(PaymentMethod pm) {
+            Double v = paymentSplits != null ? paymentSplits.get(pm) : null;
+            return v != null ? v : 0.0;
+        }
+
+        /**
+         * A copy of this row for one payment method part of a Multiple
+         * Payment Methods bill, with the fees of that part. The copy is shown
+         * in the section of that payment method.
+         */
+        public ChannelIncomeDetailDto copyForPaymentPart(PaymentMethod partMethod, double partCollection, double partHosFee, double partDoctorFee, double partTotalFee) {
+            ChannelIncomeDetailDto c = new ChannelIncomeDetailDto(bsId, billId, billDeptId, billTypeAtomic, appoinmentDate, billedDate, billedBy, patientName, patientPhone,
+                    partMethod, partDoctorFee, partHosFee, partTotalFee, remark, isCancelled, isRefunded, cancelBillId, doctorName, agentName, agentRefNo);
+            c.setBillType(billType);
+            c.setCreditCompanyName(creditCompanyName);
+            c.setPaymentReference(paymentReference);
+            c.cardFee = cardFee;
+            c.setCancelledBillDeptId(cancelledBillDeptId);
+            c.setRefundBillDeptId(refundBillDeptId);
+            c.setStatus(status);
+            c.setCollectionValue(partCollection);
+            if (partMethod == PaymentMethod.Card) {
+                c.setCardRefNo(cardRefNo);
+                c.setCardBank(cardBank);
+            }
+            return c;
+        }
+
+        public double getCollectionValue() {
+            return collectionValue;
+        }
+
+        public void setCollectionValue(double collectionValue) {
+            this.collectionValue = collectionValue;
         }
 
         public BillTypeAtomic getBillTypeAtomic() {
@@ -929,7 +1015,314 @@ public class ChannelReportController implements Serializable {
         }
     }
 
+    public static class PaymentMethodSectionDto {
+
+        private PaymentMethod paymentMethod;
+        private String label;
+        private List<ChannelIncomeDetailDto> rows = new ArrayList<>();
+        private double hosFeeTotal;
+        private double doctorFeeTotal;
+        private double totalAmount;
+        private double collectionTotal;
+        private int billCount;
+        private List<PaymentMethod> splitMethods = new ArrayList<>();
+        private Map<PaymentMethod, Double> splitTotals = new LinkedHashMap<>();
+
+        public boolean isMultiple() {
+            return paymentMethod == PaymentMethod.MultiplePaymentMethods;
+        }
+
+        public double getSplitTotal(PaymentMethod pm) {
+            Double v = splitTotals != null ? splitTotals.get(pm) : null;
+            return v != null ? v : 0.0;
+        }
+
+        public PaymentMethod getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public void setPaymentMethod(PaymentMethod paymentMethod) {
+            this.paymentMethod = paymentMethod;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public void setLabel(String label) {
+            this.label = label;
+        }
+
+        public List<ChannelIncomeDetailDto> getRows() {
+            return rows;
+        }
+
+        public void setRows(List<ChannelIncomeDetailDto> rows) {
+            this.rows = rows;
+        }
+
+        public double getHosFeeTotal() {
+            return hosFeeTotal;
+        }
+
+        public void setHosFeeTotal(double hosFeeTotal) {
+            this.hosFeeTotal = hosFeeTotal;
+        }
+
+        public double getDoctorFeeTotal() {
+            return doctorFeeTotal;
+        }
+
+        public void setDoctorFeeTotal(double doctorFeeTotal) {
+            this.doctorFeeTotal = doctorFeeTotal;
+        }
+
+        public double getTotalAmount() {
+            return totalAmount;
+        }
+
+        public void setTotalAmount(double totalAmount) {
+            this.totalAmount = totalAmount;
+        }
+
+        public double getCollectionTotal() {
+            return collectionTotal;
+        }
+
+        public void setCollectionTotal(double collectionTotal) {
+            this.collectionTotal = collectionTotal;
+        }
+
+        public int getBillCount() {
+            return billCount;
+        }
+
+        public void setBillCount(int billCount) {
+            this.billCount = billCount;
+        }
+
+        public List<PaymentMethod> getSplitMethods() {
+            return splitMethods;
+        }
+
+        public void setSplitMethods(List<PaymentMethod> splitMethods) {
+            this.splitMethods = splitMethods;
+        }
+
+        public Map<PaymentMethod, Double> getSplitTotals() {
+            return splitTotals;
+        }
+
+        public void setSplitTotals(Map<PaymentMethod, Double> splitTotals) {
+            this.splitTotals = splitTotals;
+        }
+    }
+
+    public static class PaymentMethodCollectionDto {
+
+        private PaymentMethod paymentMethod;
+        private String label;
+        private double amount;
+
+        public PaymentMethod getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public void setPaymentMethod(PaymentMethod paymentMethod) {
+            this.paymentMethod = paymentMethod;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public void setLabel(String label) {
+            this.label = label;
+        }
+
+        public double getAmount() {
+            return amount;
+        }
+
+        public void setAmount(double amount) {
+            this.amount = amount;
+        }
+    }
+
+    /**
+     * One channel doctor payment (voucher) or its cancellation made by the cashier in a shift.
+     * Amount is the cash that went out: a payment is positive, a cancellation is negative (#26849).
+     */
+    public static class DoctorVoucherPaymentDto {
+
+        private Long billId;
+        private String billDeptId;
+        private BillTypeAtomic billTypeAtomic;
+        private Date paidAt;
+        private String doctorName;
+        private PaymentMethod paymentMethod;
+        private double amount;
+        private boolean cancelled;
+        private Date sessionDate;
+        private String sessionName;
+
+        public DoctorVoucherPaymentDto(Long billId, String billDeptId, BillTypeAtomic billTypeAtomic, Date paidAt, String doctorName,
+                PaymentMethod paymentMethod, double netTotal, boolean cancelled, Long paidBillId) {
+            this.billId = billId;
+            this.billDeptId = billDeptId;
+            this.billTypeAtomic = billTypeAtomic;
+            this.paidAt = paidAt;
+            this.doctorName = doctorName;
+            this.paymentMethod = paymentMethod;
+            // Payment bills store a negative net total and cancellations a positive one; the sign is set by the type
+            double value = Math.abs(netTotal);
+            this.amount = isCancellation() ? 0 - value : value;
+            this.cancelled = cancelled;
+            this.paidBillId = paidBillId;
+        }
+
+        private Long paidBillId;
+
+        /**
+         * The bill whose session this row shows: the payment itself, or for a
+         * cancellation the payment it cancels.
+         */
+        public Long getSessionBillId() {
+            return isCancellation() && paidBillId != null ? paidBillId : billId;
+        }
+
+        public void setSession(Date sessionDate, String sessionName) {
+            this.sessionDate = sessionDate;
+            this.sessionName = sessionName;
+        }
+
+        public final boolean isCancellation() {
+            return billTypeAtomic == BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN;
+        }
+
+        public String getType() {
+            return isCancellation() ? "Cancellation" : "Payment";
+        }
+
+        public Long getBillId() {
+            return billId;
+        }
+
+        public String getBillDeptId() {
+            return billDeptId;
+        }
+
+        public BillTypeAtomic getBillTypeAtomic() {
+            return billTypeAtomic;
+        }
+
+        public Date getPaidAt() {
+            return paidAt;
+        }
+
+        public String getDoctorName() {
+            return doctorName;
+        }
+
+        public PaymentMethod getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public double getAmount() {
+            return amount;
+        }
+
+        public boolean isCancelled() {
+            return cancelled;
+        }
+
+        public Date getSessionDate() {
+            return sessionDate;
+        }
+
+        public String getSessionName() {
+            return sessionName;
+        }
+    }
+
     public static class WrapperDtoForChannelFutureIncome {
+
+        private List<PaymentMethodSectionDto> sections = new ArrayList<>();
+        private List<PaymentMethodCollectionDto> collections = new ArrayList<>();
+        private double grandCollectionTotal;
+        private List<PaymentMethod> summaryMethods = new ArrayList<>();
+        private List<DoctorVoucherPaymentDto> doctorVoucherPayments = new ArrayList<>();
+        private double doctorVoucherPaymentTotal;
+        // True after a failed refresh: the rows do not match the selected filters
+        private boolean stale;
+
+        public boolean isStale() {
+            return stale;
+        }
+
+        public void setStale(boolean stale) {
+            this.stale = stale;
+        }
+
+        public boolean isEmpty() {
+            return !hasBookings() && !hasDoctorVoucherPayments();
+        }
+
+        public boolean hasBookings() {
+            return incomeDtos != null && !incomeDtos.isEmpty();
+        }
+
+        public boolean hasDoctorVoucherPayments() {
+            return doctorVoucherPayments != null && !doctorVoucherPayments.isEmpty();
+        }
+
+        public List<DoctorVoucherPaymentDto> getDoctorVoucherPayments() {
+            return doctorVoucherPayments;
+        }
+
+        public void setDoctorVoucherPayments(List<DoctorVoucherPaymentDto> doctorVoucherPayments) {
+            this.doctorVoucherPayments = doctorVoucherPayments;
+        }
+
+        public double getDoctorVoucherPaymentTotal() {
+            return doctorVoucherPaymentTotal;
+        }
+
+        public void setDoctorVoucherPaymentTotal(double doctorVoucherPaymentTotal) {
+            this.doctorVoucherPaymentTotal = doctorVoucherPaymentTotal;
+        }
+
+        public List<PaymentMethodSectionDto> getSections() {
+            return sections;
+        }
+
+        public void setSections(List<PaymentMethodSectionDto> sections) {
+            this.sections = sections;
+        }
+
+        public List<PaymentMethodCollectionDto> getCollections() {
+            return collections;
+        }
+
+        public void setCollections(List<PaymentMethodCollectionDto> collections) {
+            this.collections = collections;
+        }
+
+        public double getGrandCollectionTotal() {
+            return grandCollectionTotal;
+        }
+
+        public void setGrandCollectionTotal(double grandCollectionTotal) {
+            this.grandCollectionTotal = grandCollectionTotal;
+        }
+
+        public List<PaymentMethod> getSummaryMethods() {
+            return summaryMethods;
+        }
+
+        public void setSummaryMethods(List<PaymentMethod> summaryMethods) {
+            this.summaryMethods = summaryMethods;
+        }
 
         private List<ChannelIncomeDetailDto> incomeDtos;
         private List<ChannelIncomeSummeryDto> summeryDtos;
@@ -957,9 +1350,6 @@ public class ChannelReportController implements Serializable {
         private double allHosFeeTotal;
         private double allDoctorFeeTotal;
         private double allTotalAmount;
-
-        // Segregated Cash / Card / Agent shift end collection (issue #24248)
-        private ChannelShiftCollectionReportDTO shiftCollection;
 
         public double getAllCashTotal() {
             return allCashTotal;
@@ -1135,15 +1525,7 @@ public class ChannelReportController implements Serializable {
 
         public void setCashierId(Long cashierId) {
             this.cashierId = cashierId;
-        }
-
-        public ChannelShiftCollectionReportDTO getShiftCollection() {
-            return shiftCollection;
-        }
-
-        public void setShiftCollection(ChannelShiftCollectionReportDTO shiftCollection) {
-            this.shiftCollection = shiftCollection;
-        }
+        }        
 
     }
 
@@ -1162,6 +1544,20 @@ public class ChannelReportController implements Serializable {
         private double totalActiveAppoinments;
         private double totalCancelAppoinments;
         private double totalRefundAppoinments;
+        private Map<PaymentMethod, Double> methodTotals = new LinkedHashMap<>();
+
+        public Map<PaymentMethod, Double> getMethodTotals() {
+            return methodTotals;
+        }
+
+        public void setMethodTotals(Map<PaymentMethod, Double> methodTotals) {
+            this.methodTotals = methodTotals;
+        }
+
+        public double getMethodTotal(PaymentMethod pm) {
+            Double v = methodTotals != null ? methodTotals.get(pm) : null;
+            return v != null ? v : 0.0;
+        }
 
         public double getTotalRefundAppoinments() {
             return totalRefundAppoinments;
@@ -1279,12 +1675,7 @@ public class ChannelReportController implements Serializable {
     }
 
     public void fetchChannelIncomeSummeryByUserWise() {
-        if (fromDate == null || toDate == null) {
-            JsfUtil.addErrorMessage("Date range is not selected.");
-            return;
-        }
-
-        if (fromDate.after(toDate)) {
+        if (getFromDate().after(getToDate())) {
             JsfUtil.addErrorMessage("From date should be before to toDate.");
             return;
         }
@@ -1293,10 +1684,14 @@ public class ChannelReportController implements Serializable {
             return;
         }
 
-        wrapperDto = channelService.fetchChannelIncomeByUser(fromDate, toDate, institution, webUser, categoryList, reportStatus, reportStatus, paymentMethods);
+        wrapperDto = channelService.fetchChannelIncomeByUser(getFromDate(), getToDate(), institution, webUser, categoryList, reportStatus, reportStatus, paymentMethods);
 
         if (wrapperDto == null) {
             return;
+        }
+
+        if (wrapperDto.getIncomeDtos() == null || wrapperDto.getIncomeDtos().isEmpty()) {
+            JsfUtil.addErrorMessage("No bills match the selected filters.");
         }
 
         wrapperDto.setProcessedBy(sessionController.getLoggedUser().getWebUserPerson().getName());
@@ -1313,7 +1708,7 @@ public class ChannelReportController implements Serializable {
             return;
         }
 
-        ReportTemplateRowBundle bundle = channelService.generateChannelIncomeSummeryForSessions(fromDate, toDate, institution, null, null, "Agent", reportStatus);
+        ReportTemplateRowBundle bundle = channelService.generateChannelIncomeSummeryForSessions(getFromDate(), getToDate(), institution, null, null, "Agent", reportStatus);
         dataBundle = bundle;
     }
 
@@ -1339,8 +1734,8 @@ public class ChannelReportController implements Serializable {
                 + "AND s.originatingSession.retired = false "
                 + "AND s.sessionDate BETWEEN :fromDate AND :toDate";
 
-        m.put("fromDate", fromDate);
-        m.put("toDate", toDate);
+        m.put("fromDate", getFromDate());
+        m.put("toDate", getToDate());
 
         if (speciality != null) {
             m.put("sp", speciality);
@@ -1396,8 +1791,8 @@ public class ChannelReportController implements Serializable {
         bts.add(BillType.ChannelCash);
         bts.add(BillType.ChannelPaid);
 
-        m.put("fd", fromDate);
-        m.put("td", toDate);
+        m.put("fd", getFromDate());
+        m.put("td", getToDate());
         m.put("bts", bts);
 
         ////System.out.println("j = " + j);
@@ -1501,7 +1896,8 @@ public class ChannelReportController implements Serializable {
         String sql = "SELECT b FROM BillSession b "
                 + "  where type(b.bill)=:class "
                 + " and b.bill.billType in :bt "
-                + " and b.bill.retired=false ";
+                + " and b.bill.retired=false "
+                + " and (b.bill.billTypeAtomic is null or b.bill.billTypeAtomic != :bta) ";
 
         if (reportKeyWord.getSpeciality() != null) {
             sql += " and b.staff.speciality=:sp";
@@ -1557,6 +1953,7 @@ public class ChannelReportController implements Serializable {
 
         }
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("frm", getFromDate());
         hm.put("to", getToDate());
         hm.put("class", bill.getClass());
@@ -1573,7 +1970,8 @@ public class ChannelReportController implements Serializable {
                 + " FROM BillSession b "
                 + "  where type(b.bill)=:class "
                 + " and b.bill.billType in :bt "
-                + " and b.bill.retired=false ";
+                + " and b.bill.retired=false "
+                + " and (b.bill.billTypeAtomic is null or b.bill.billTypeAtomic != :bta) ";
 
         if (reportKeyWord.getSpeciality() != null) {
             sql += " and b.staff.speciality=:sp ";
@@ -1633,6 +2031,7 @@ public class ChannelReportController implements Serializable {
                 + " order by b.bill.billType ";
 
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("frm", getFromDate());
         hm.put("to", getToDate());
         hm.put("class", bill.getClass());
@@ -1820,7 +2219,8 @@ public class ChannelReportController implements Serializable {
         String sql = "SELECT sum(b.bill.netTotal) FROM BillSession b "
                 + "  where type(b.bill)=:class "
                 + " and b.bill.billType in :bt "
-                + " and b.bill.retired=false ";
+                + " and b.bill.retired=false "
+                + " and (b.bill.billTypeAtomic is null or b.bill.billTypeAtomic != :bta) ";
 
         if (reportKeyWord.getSpeciality() != null) {
             sql += " and b.staff.speciality=:sp";
@@ -1876,6 +2276,7 @@ public class ChannelReportController implements Serializable {
 
         }
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("frm", getFromDate());
         hm.put("to", getToDate());
         hm.put("class", bill.getClass());
@@ -2049,10 +2450,12 @@ public class ChannelReportController implements Serializable {
                 + " where b.billType in :bt "
                 + " and b.retired=false "
                 + " and type(b)=:class "
+                + " and (b.billTypeAtomic is null or b.billTypeAtomic != :bta) "
                 + " and b.createdAt between :fDate and :tDate "
                 + " order by b.singleBillSession.sessionDate ";
 
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("class", bill.getClass());
         hm.put("fDate", getFromDate());
         hm.put("tDate", getToDate());
@@ -2182,11 +2585,13 @@ public class ChannelReportController implements Serializable {
         String sql = " select b from Bill b "
                 + " where b.billType in :bt "
                 + " and b.retired=false "
+                + " and (b.billTypeAtomic is null or b.billTypeAtomic != :bta) "
                 + " and b.department=:dep "
                 + " and b.createdAt between :fDate and :tDate "
                 + " order by b.singleBillSession.sessionDate ";
 
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("dep", dep);
         hm.put("fDate", getFromDate());
         hm.put("tDate", getToDate());
@@ -2800,6 +3205,7 @@ public class ChannelReportController implements Serializable {
                 + " and bf.bill.singleBillSession.sessionDate between :fd and :td "
                 + " and bf.bill.billType in :bt "
                 + " and type(bf.bill)=:class "
+                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic != :bta) "
                 + " and bf.fee.feeType in :ft ";
 
         if (getWebUser() != null) {
@@ -2814,6 +3220,7 @@ public class ChannelReportController implements Serializable {
         m.put("class", bill.getClass());
         m.put("ft", fts);
         m.put("bt", bts);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         billFeeList = getBillFeeFacade().findByJpql(sql, m, TemporalType.TIMESTAMP);
 
@@ -2874,6 +3281,7 @@ public class ChannelReportController implements Serializable {
                 + " and bf.bill.singleBillSession.sessionDate between :fd and :td "
                 + " and bf.bill.billType in :bt "
                 + " and type(bf.bill)=:class "
+                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic != :bta) "
                 + " and bf.fee.feeType =:ft ";
 
         if (getWebUser() != null) {
@@ -2888,6 +3296,7 @@ public class ChannelReportController implements Serializable {
         m.put("class", bill.getClass());
         m.put("ft", feeType);
         m.put("bt", bts);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         billFeeList = getBillFeeFacade().findByJpql(sql, m, TemporalType.TIMESTAMP);
 
@@ -2904,6 +3313,7 @@ public class ChannelReportController implements Serializable {
                 + " bf.bill.retired=false "
                 + " and bf.bill.billType=:bt "
                 + " and type(bf.bill)=:class "
+                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic != :bta) "
                 + " and bf.fee.feeType =:ft "
                 + " and bf.feeValue>0 ";
 
@@ -2920,8 +3330,10 @@ public class ChannelReportController implements Serializable {
         }
 
         if (paid) {
-            sql += " and bf.bill.paidBill is not null "
+            // A completed online booking has no paidBill link of its own; its pending bill carries it (#24927)
+            sql += " and (bf.bill.paidBill is not null or bf.bill.billTypeAtomic = :apiCompleted) "
                     + " and bf.bill.paidAmount!=0 ";
+            m.put("apiCompleted", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
         }
         if (sessoinDate) {
             sql += " and bf.bill.singleBillSession.sessionDate between :fd and :td ";
@@ -2934,6 +3346,7 @@ public class ChannelReportController implements Serializable {
         m.put("class", BilledBill.class);
         m.put("ft", ft);
         m.put("bt", bt);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 //        m.put("fn", "Scan Fee");
 
         double d = getBillFeeFacade().findAggregateLong(sql, m, TemporalType.TIMESTAMP);
@@ -2950,6 +3363,7 @@ public class ChannelReportController implements Serializable {
                 + " bf.bill.retired=false "
                 + " and bf.bill.billType=:bt "
                 + " and type(bf.bill)=:class "
+                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic != :bta) "
                 + " and bf.fee.feeType =:ft "
                 + " and bf.feeValue>0 ";
 
@@ -2961,8 +3375,10 @@ public class ChannelReportController implements Serializable {
         }
 
         if (paid) {
-            sql += " and bf.bill.paidBill is not null "
+            // A completed online booking has no paidBill link of its own; its pending bill carries it (#24927)
+            sql += " and (bf.bill.paidBill is not null or bf.bill.billTypeAtomic = :apiCompleted) "
                     + " and bf.bill.paidAmount!=0 ";
+            m.put("apiCompleted", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
         }
         if (sessoinDate) {
             sql += " and bf.bill.singleBillSession.sessionDate between :fd and :td ";
@@ -2975,6 +3391,7 @@ public class ChannelReportController implements Serializable {
         m.put("class", BilledBill.class);
         m.put("ft", fts);
         m.put("bt", bt);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 //        m.put("fn", "Scan Fee");
 
         List<Bill> b = getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP);
@@ -3042,7 +3459,8 @@ public class ChannelReportController implements Serializable {
         Map m = new HashMap();
 
         sql = " select count(distinct(bi.bill)) from BillItem  bi  "
-                + " where bi.retired=false ";
+                + " where bi.retired=false "
+                + " and (bi.bill.billTypeAtomic is null or bi.bill.billTypeAtomic != :bta) ";
 
         if (sessoinDate) {
             sql += " and bi.bill.singleBillSession.sessionDate between :fd and :td ";
@@ -3066,6 +3484,7 @@ public class ChannelReportController implements Serializable {
         }
 
         m.put("fd", getFromDate());
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         m.put("td", getToDate());
 
         double d = getBillFeeFacade().findAggregateLong(sql, m, TemporalType.TIMESTAMP);
@@ -3126,7 +3545,7 @@ public class ChannelReportController implements Serializable {
         if (staff != null) {
             staffs.add(staff);
         } else {
-            staffs.addAll(getChannelPaymentStaffbyClassType(bts, BillType.PaymentBill, fromDate, toDate));
+            staffs.addAll(getChannelPaymentStaffbyClassType(bts, BillType.PaymentBill, getFromDate(), getToDate()));
         }
 
         for (Staff stf : staffs) {
@@ -3135,9 +3554,9 @@ public class ChannelReportController implements Serializable {
             doctorPaymentSummeryRow.setConsultant(stf);
 
             if (bySession) {
-                doctorPaymentSummeryRow.setDoctorPaymentSummeryRowSubs(getDoctorPaymentSummeryRowSubsBySession(bts, BillType.ChannelProPayment, stf, fromDate, toDate));
+                doctorPaymentSummeryRow.setDoctorPaymentSummeryRowSubs(getDoctorPaymentSummeryRowSubsBySession(bts, BillType.ChannelProPayment, stf, getFromDate(), getToDate()));
             } else {
-                doctorPaymentSummeryRow.setDoctorPaymentSummeryRowSubs(getDoctorPaymentSummeryRowSubs(bts, BillType.ChannelProPayment, stf, fromDate, toDate));
+                doctorPaymentSummeryRow.setDoctorPaymentSummeryRowSubs(getDoctorPaymentSummeryRowSubs(bts, BillType.ChannelProPayment, stf, getFromDate(), getToDate()));
             }
             if (!doctorPaymentSummeryRow.getDoctorPaymentSummeryRowSubs().isEmpty()) {
                 doctorPaymentSummeryRows.add(doctorPaymentSummeryRow);
@@ -3158,7 +3577,7 @@ public class ChannelReportController implements Serializable {
         if (staff != null) {
             staffs.add(staff);
         } else {
-            staffs.addAll(getChannelPaymentStaffbyClassType(bts, BillType.PaymentBill, fromDate, toDate));
+            staffs.addAll(getChannelPaymentStaffbyClassType(bts, BillType.PaymentBill, getFromDate(), getToDate()));
         }
 
         for (Staff stf : staffs) {
@@ -3182,10 +3601,10 @@ public class ChannelReportController implements Serializable {
         List<ServiceSession> sessions = new ArrayList<>();
         double ptCount = 0;
 
-        for (ServiceSession ss : getServiceSessions(fromDate, toDate, staff)) {
+        for (ServiceSession ss : getServiceSessions(getFromDate(), getToDate(), staff)) {
             DoctorPaymentSummeryRowSub dpsrs = new DoctorPaymentSummeryRowSub();
             dpsrs.setServiceSession(ss);
-            dpsrs.setBills(getChannelPaymentBillListbyClassTypes(bts, bt, null, fromDate, toDate, staff, ss));
+            dpsrs.setBills(getChannelPaymentBillListbyClassTypes(bts, bt, null, getFromDate(), getToDate(), staff, ss));
 
             dpsrs.setStaffFeeTotal(getStaffFeeTotal(dpsrs.getBills()));
 
@@ -3314,11 +3733,11 @@ public class ChannelReportController implements Serializable {
         BillType[] billTypes = {BillType.ChannelCash, BillType.ChannelAgent, BillType.ChannelPaid};
         List<BillType> bts = Arrays.asList(billTypes);
 
-        Date nowDate = fromDate;
+        Date nowDate = getFromDate();
         Calendar cal = Calendar.getInstance();
         cal.setTime(nowDate);
 
-        while (nowDate.before(toDate)) {
+        while (nowDate.before(getToDate())) {
             DateFormat df = new SimpleDateFormat("dd-MMM-yyyy");
             String formattedDate = df.format(nowDate);
 
@@ -3348,7 +3767,7 @@ public class ChannelReportController implements Serializable {
         if (staff != null) {
             staffs.add(staff);
         } else {
-            staffs.addAll(getChannelUnPaidStaffbyClassType(bts, fromDate, toDate));
+            staffs.addAll(getChannelUnPaidStaffbyClassType(bts, getFromDate(), getToDate()));
         }
 
         for (Staff staff : staffs) {
@@ -3580,8 +3999,8 @@ public class ChannelReportController implements Serializable {
 
         sql += " order by b.insId ";
 
-        hm.put("fd", fromDate);
-        hm.put("td", toDate);
+        hm.put("fd", getFromDate());
+        hm.put("td", getToDate());
 
         List<Bill> b = getBillFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
 
@@ -3612,6 +4031,7 @@ public class ChannelReportController implements Serializable {
                 + " else pe.name end, ''), "
                 + " coalesce(c.name, '-'), "
                 + " b.paymentMethod, "
+                + " b.staff.person.title, "
                 + " coalesce(b.staff.person.name, ''), "
                 + " coalesce(b.staffFee, 0.0), "
                 + " coalesce(b.hospitalFee, 0.0), "
@@ -3646,8 +4066,8 @@ public class ChannelReportController implements Serializable {
 
         params.put("onlineCompletedPayment", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
         params.put("onlineCancellation", BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
-        params.put("fd", fromDate);
-        params.put("td", toDate);
+        params.put("fd", getFromDate());
+        params.put("td", getToDate());
         params.put("pmo", PaymentMethod.OnCall);
 
         if (staff != null) {
@@ -3732,8 +4152,8 @@ public class ChannelReportController implements Serializable {
 
         sql += " order by b.createdAt desc ";
 
-        hm.put("fd", fromDate);
-        hm.put("td", toDate);
+        hm.put("fd", getFromDate());
+        hm.put("td", getToDate());
 
         List<Bill> b = getBillFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
         List<Bill> billList = new ArrayList<>();
@@ -3858,9 +4278,9 @@ public class ChannelReportController implements Serializable {
         BillType[] billTypes = {BillType.ChannelAgent, BillType.ChannelCash, BillType.ChannelPaid};
         List<BillType> bts = Arrays.asList(billTypes);
 
-        channelBills.addAll(channelBillListByBillType(createdDate, new BilledBill(), bts, fromDate, toDate));
-        channelBillsCancelled.addAll(channelBillListByBillType(createdDate, new CancelledBill(), bts, fromDate, toDate));
-        channelBillsRefunded.addAll(channelBillListByBillType(createdDate, new RefundBill(), bts, fromDate, toDate));
+        channelBills.addAll(channelBillListByBillType(createdDate, new BilledBill(), bts, getFromDate(), getToDate()));
+        channelBillsCancelled.addAll(channelBillListByBillType(createdDate, new CancelledBill(), bts, getFromDate(), getToDate()));
+        channelBillsRefunded.addAll(channelBillListByBillType(createdDate, new RefundBill(), bts, getFromDate(), getToDate()));
 
         doctorFeeBilledTotal = getStaffFeeTotal(channelBills);
         doctorFeeCancellededTotal = getStaffFeeTotal(channelBillsCancelled);
@@ -3937,7 +4357,7 @@ public class ChannelReportController implements Serializable {
         BillType[] billTypes = {BillType.ChannelCash, BillType.ChannelAgent, BillType.ChannelOnCall, BillType.ChannelStaff};
         List<BillType> bts = Arrays.asList(billTypes);
 
-        for (Staff s : getStaffbyClassType(bts, fromDate, toDate)) {
+        for (Staff s : getStaffbyClassType(bts, getFromDate(), getToDate())) {
 
             BookingCountSummryRow row = new BookingCountSummryRow();
             double[] arr = new double[4];
@@ -4135,6 +4555,7 @@ public class ChannelReportController implements Serializable {
                 + " and bf.bill.singleBillSession.sessionDate between :fd and :td "
                 + " and bf.bill.billType in :bt "
                 + " and type(bf.bill)=:class "
+                + " and (bf.bill.billTypeAtomic is null or bf.bill.billTypeAtomic != :bta) "
                 + " and bf.fee.feeType in :ft ";
 
         if (getWebUser() != null) {
@@ -4144,11 +4565,12 @@ public class ChannelReportController implements Serializable {
 
         sql += " order by bf.bill.insId ";
 
-        m.put("fd", fromDate);
-        m.put("td", toDate);
+        m.put("fd", getFromDate());
+        m.put("td", getToDate());
         m.put("class", bill.getClass());
         m.put("ft", fts);
         m.put("bt", bts);
+        m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         return getBillFeeFacade().findDoubleByJpql(sql, m, TemporalType.TIMESTAMP);
     }
@@ -4295,7 +4717,8 @@ public class ChannelReportController implements Serializable {
 
         String sql = " select b from Bill b "
                 + " where b.billType in :bt "
-                + " and b.retired=false ";
+                + " and b.retired=false "
+                + " and (b.billTypeAtomic is null or b.billTypeAtomic != :bta) ";
         if (createdDate) {
             sql += " and b.createdAt between :fDate and :tDate ";
         } else {
@@ -4304,6 +4727,7 @@ public class ChannelReportController implements Serializable {
         sql += " order by b.singleBillSession.sessionDate,b.singleBillSession.serviceSession.startingTime ";
 
         hm.put("bt", bts);
+        hm.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
         hm.put("fDate", getFromDate());
         hm.put("tDate", getToDate());
 
@@ -4376,8 +4800,8 @@ public class ChannelReportController implements Serializable {
                 + " and type(bf.bill)=:class "
                 + " and bf.fee.feeType=:ft ";
 
-        m.put("fd", fromDate);
-        m.put("td", toDate);
+        m.put("fd", getFromDate());
+        m.put("td", getToDate());
         m.put("class", bill.getClass());
         m.put("ft", feeType);
         m.put("bt", bt);
@@ -4496,17 +4920,22 @@ public class ChannelReportController implements Serializable {
                 + " where bs.retired=false "
                 + " and type(bs.bill)=:class "
                 + " and bs.bill.billType in :tbs "
+                + " and (bs.bill.billTypeAtomic is null or bs.bill.billTypeAtomic != :bta) "
                 + " and bs.sessionInstance=:si"
                 + " order by bs.serialNo";
         HashMap hh = new HashMap();
         hh.put("class", BilledBill.class);
         hh.put("si", sessionInstance);
+        hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
 
         List<BillType> bts = new ArrayList<>();
         bts.add(BillType.ChannelAgent);
         bts.add(BillType.ChannelCash);
         bts.add(BillType.ChannelOnCall);
         bts.add(BillType.ChannelStaff);
+        bts.add(BillType.ChannelCredit);
+        bts.add(BillType.ChannelResheduleWithPayment);
+        bts.add(BillType.ChannelResheduleWithOutPayment);
         hh.put("tbs", bts);
         nurseViewSessions = getBillSessionFacade().findByJpql(sql, hh, TemporalType.TIMESTAMP);
 
@@ -4519,12 +4948,14 @@ public class ChannelReportController implements Serializable {
                     + " From BillSession bs "
                     + " where bs.retired=false "
                     + " and bs.bill.billType in :tbs "
+                    + " and (bs.bill.billTypeAtomic is null or bs.bill.billTypeAtomic != :bta) "
                     + " and bs.sessionInstance=:si"
                     + " and bs.sessionDate= :ssDate"
                     + " order by bs.serialNo";
             HashMap hh = new HashMap();
             hh.put("ssDate", sessionInstance.getSessionDate());
             hh.put("si", sessionInstance);
+            hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
             List<BillType> bts = new ArrayList<>();
             bts.add(BillType.ChannelAgent);
             bts.add(BillType.ChannelCash);
@@ -4719,10 +5150,12 @@ public class ChannelReportController implements Serializable {
                     + " bs.bill.cancelled=false and "
                     + " bs.bill.refunded=false and "
                     + " bs.bill.billType in :tbs and "
+                    + " (bs.bill.billTypeAtomic is null or bs.bill.billTypeAtomic != :bta) and "
                     + " bs.serviceSession.id=" + serviceSession.getId() + " and bs.sessionDate= :ssDate"
                     + " order by bs.serialNo";
             HashMap hh = new HashMap();
             hh.put("ssDate", serviceSession.getSessionDate());
+            hh.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_PENDING_PAYMENT);
             List<BillType> bts = new ArrayList<>();
             bts.add(BillType.ChannelAgent);
             bts.add(BillType.ChannelCash);
@@ -4966,7 +5399,7 @@ public class ChannelReportController implements Serializable {
     public void createAgentHistoryTable() {
         agentHistorys = new ArrayList<>();
 
-        agentHistorys = createAgentHistory(fromDate, toDate, institution, null);
+        agentHistorys = createAgentHistory(getFromDate(), getToDate(), institution, null);
 
     }
 
@@ -4975,7 +5408,7 @@ public class ChannelReportController implements Serializable {
         HistoryType[] hts = {HistoryType.CollectingCentreBalanceUpdateBill, HistoryType.CollectingCentreDeposit, HistoryType.CollectingCentreDepositCancel, HistoryType.CollectingCentreBilling};
         List<HistoryType> historyTypes = Arrays.asList(hts);
 
-        agentHistorys = createAgentHistory(fromDate, toDate, institution, historyTypes);
+        agentHistorys = createAgentHistory(getFromDate(), getToDate(), institution, historyTypes);
 
     }
 
@@ -5053,7 +5486,7 @@ public class ChannelReportController implements Serializable {
     public void processUserWiseSummeryReport() {
         userSummaryDtos = new ArrayList<>();
 
-        userSummaryDtos = channelService.fetchChannelUserSummeryDTOs(fromDate, institution, department, paymentMethod);
+        userSummaryDtos = channelService.fetchChannelUserSummeryDTOs(getFromDate(), institution, department, paymentMethod);
 
         if (userSummaryDtos == null) {
             return;
@@ -5483,7 +5916,7 @@ public class ChannelReportController implements Serializable {
         try {
             String fileName = "Channel_Scanning_Income_Report";
             
-            String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
             if (dates != null && !dates.isEmpty()) {
                 fileName += "_" + dates;
             }
@@ -5511,7 +5944,7 @@ public class ChannelReportController implements Serializable {
         StreamedContent downloadingExcel = null;
         try {
             String fileName = "Channel_Scanning_Income_Report";
-            String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
             if (dates != null && !dates.isEmpty()) {
                 fileName += "_" + dates;
             }
@@ -5583,7 +6016,7 @@ public class ChannelReportController implements Serializable {
         if (cardIncomeReportSC != null && cardIncomeReportSC.get("From Date") instanceof Date && cardIncomeReportSC.get("To Date") instanceof Date) {
             dates = CommonFunctions.dateRangeForFileName((Date) cardIncomeReportSC.get("From Date"), (Date) cardIncomeReportSC.get("To Date"), sessionController.getApplicationPreference().getLongDateFormat());
         } else {
-            dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
         }
         if (dates != null && !dates.isEmpty()) {
             fileName += "_" + dates;
@@ -5622,7 +6055,7 @@ public class ChannelReportController implements Serializable {
         if (absentPatientsSC != null && absentPatientsSC.get("From Date") instanceof Date && absentPatientsSC.get("To Date") instanceof Date) {
             dates = CommonFunctions.dateRangeForFileName((Date) absentPatientsSC.get("From Date"), (Date) absentPatientsSC.get("To Date"), sessionController.getApplicationPreference().getLongDateFormat());
         } else {
-            dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
         }
         if (dates != null && !dates.isEmpty()) {
             fileName += "_" + dates;
@@ -5701,7 +6134,7 @@ public class ChannelReportController implements Serializable {
         try {
             String fileName = "Channel_Income_Daily_Summary_Report";
             
-            String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
             if (dates != null && !dates.isEmpty()) {
                 fileName += "_" + dates;
             }
@@ -5747,7 +6180,7 @@ public class ChannelReportController implements Serializable {
         StreamedContent downloadingExcel = null;
         try {
             String fileName = "Channel_Income_Daily_Summary_Report";
-            String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
             if (dates != null && !dates.isEmpty()) {
                 fileName += "_" + dates;
             }
@@ -5763,7 +6196,8 @@ public class ChannelReportController implements Serializable {
 
     // Excel Export: Channel Summary Collection Report
     public StreamedContent getChannelSummaryCollectionReportAsExcel() {
-        if (bookingsByShiftDto == null || bookingsByShiftDto.getShiftCollection() == null) {
+        // A shift with only doctor voucher payments can also be exported (#26849)
+        if (bookingsByShiftDto == null || bookingsByShiftDto.isEmpty() || bookingsByShiftDto.isStale()) {
             JsfUtil.addErrorMessage("Please generate the Summary Collection report before exporting.");
             return null;
         }
@@ -5771,7 +6205,7 @@ public class ChannelReportController implements Serializable {
         StreamedContent downloadingExcel = null;
         try {
             String fileName = "Channel_Summary_Collection_Report";
-            String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
             if (dates != null && !dates.isEmpty()) {
                 fileName += "_" + dates;
             }
@@ -5814,7 +6248,7 @@ public class ChannelReportController implements Serializable {
     // Excel Export fileName : channel income
     public String getIncomeWithAgentBookingReportFileName() {
         String fileName = "Income_With_Agent_Booking_Report";
-        String dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+        String dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
         if (dates != null && !dates.isEmpty()) {
             fileName += "_" + dates;
         }
@@ -5826,8 +6260,8 @@ public class ChannelReportController implements Serializable {
     public Map<String, Object> getFiltersForChannelIncomeReports() {
         Map<String, Object> params = new LinkedHashMap<>();
         String dateTimeFormat = sessionController.getApplicationPreference().getLongDateTimeFormat();
-        String formattedFromDate = fromDate != null ? new SimpleDateFormat(dateTimeFormat).format(fromDate) : "Not available";
-        String formattedToDate = toDate != null ? new SimpleDateFormat(dateTimeFormat).format(toDate) : "Not available";
+        String formattedFromDate = new SimpleDateFormat(dateTimeFormat).format(getFromDate());
+        String formattedToDate = new SimpleDateFormat(dateTimeFormat).format(getToDate());
         String reportStatusString = "Details View";
         if (reportStatus != null && !reportStatus.isEmpty() && reportStatus.equalsIgnoreCase("Summery")) {
             reportStatusString = "Summary View";
@@ -5846,8 +6280,8 @@ public class ChannelReportController implements Serializable {
         Map<String, Object> params = new LinkedHashMap<>();
         SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
 
-        params.put("From Date", fromDate);
-        params.put("To Date", toDate);
+        params.put("From Date", getFromDate());
+        params.put("To Date", getToDate());
         params.put("Consultant", staff != null ? (staff.getPerson() != null ? staff.getPerson().getCapitalNameWithTitle() : "N/A") : "All");
         params.put("Payment Method", getSelectedPaymentMethodsAsString());
 
@@ -5884,7 +6318,7 @@ public class ChannelReportController implements Serializable {
         if (cardIncomeReportSC != null && cardIncomeReportSC.get("From Date") instanceof Date && cardIncomeReportSC.get("To Date") instanceof Date) {
             dates = CommonFunctions.dateRangeForFileName((Date) cardIncomeReportSC.get("From Date"), (Date) cardIncomeReportSC.get("To Date"), sessionController.getApplicationPreference().getLongDateFormat());
         } else {
-            dates = CommonFunctions.dateRangeForFileName(fromDate, toDate, sessionController.getApplicationPreference().getLongDateFormat());
+            dates = CommonFunctions.dateRangeForFileName(getFromDate(), getToDate(), sessionController.getApplicationPreference().getLongDateFormat());
         }
         if (dates != null && !dates.isEmpty()) {
             fileName += "_" + dates;
@@ -5940,8 +6374,8 @@ public class ChannelReportController implements Serializable {
             }
         }
 
-        params.put("From Date", fromDate);
-        params.put("To Date", toDate);
+        params.put("From Date", getFromDate());
+        params.put("To Date", getToDate());
         params.put("Institution", institution != null ? institution.getName() : "All Institutions");
         params.put("Report Status", reportStatusString);
         params.put("User", webUser != null ? webUser.getName() : "All Users");
@@ -5965,7 +6399,7 @@ public class ChannelReportController implements Serializable {
         if (userSummeryRpSC != null && userSummeryRpSC.get("Appointment Date") instanceof String) {
             dates = (String) userSummeryRpSC.get("Appointment Date");
         } else {
-            dates = CommonFunctions.dateRangeForFileName(fromDate, null, sessionController.getApplicationPreference().getLongDateFormat(), true);
+            dates = CommonFunctions.dateRangeForFileName(getFromDate(), null, sessionController.getApplicationPreference().getLongDateFormat(), true);
         }
         if (dates != null && !dates.isEmpty()) {
             fileName += "_" + dates;
@@ -6006,7 +6440,7 @@ public class ChannelReportController implements Serializable {
     public Map<String, Object> getFiltersForUserWiseSummeryReport() {
         Map<String, Object> params = new LinkedHashMap<>();
 
-        params.put("Appointment Date", new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateFormat()).format(fromDate));
+        params.put("Appointment Date", new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateFormat()).format(getFromDate()));
         params.put("Institution", institution != null ? institution.getName() : "All Institutions");
         params.put("Department", department != null ? department.getName() : "All Departments");
         params.put("Payment Method", paymentMethod != null ? paymentMethod.getLabel() : "All Payment Methods");

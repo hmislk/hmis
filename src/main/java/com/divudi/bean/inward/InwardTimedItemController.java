@@ -28,6 +28,7 @@ import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.PatientItem;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.inward.EncounterComponent;
 import com.divudi.core.entity.inward.TimedItem;
 import com.divudi.core.entity.inward.TimedItemFee;
@@ -37,13 +38,16 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.EncounterComponentFacade;
 import com.divudi.core.facade.PatientItemFacade;
 import com.divudi.core.facade.TimedItemFeeFacade;
+import com.divudi.service.AuditService;
 import java.io.Serializable;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -96,6 +100,8 @@ public class InwardTimedItemController implements Serializable {
     EncounterComponentFacade encounterComponentFacade;
     @EJB
     BillNumberGenerator billNumberBean;
+    @EJB
+    private AuditService auditService;
 
     Date frmDate;
     Date toDate;
@@ -239,12 +245,8 @@ public class InwardTimedItemController implements Serializable {
             return true;
         }
 
-        if (getBatchBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Final Payment is Finalized");
-            return true;
-        }
-
-        if (inwardBean.blockIfDischarged(getBatchBill().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return true;
         }
 
@@ -269,6 +271,11 @@ public class InwardTimedItemController implements Serializable {
         }
 
         PatientItem newPatientItem = getTimedEncounterComponent().getBillFee().getPatientItem();
+        // Without a start there is nothing to measure from, so the service would be charged 0.00.
+        if (newPatientItem.getFromTime() == null) {
+            JsfUtil.addErrorMessage("Enter the Start Time");
+            return;
+        }
         if (newPatientItem.getToTime() != null && newPatientItem.getFromTime() != null) {
             if (newPatientItem.getToTime().before(newPatientItem.getFromTime())) {
                 JsfUtil.addErrorMessage("Service Not Finalize check Service Start Time & End Time");
@@ -283,9 +290,14 @@ public class InwardTimedItemController implements Serializable {
         timedEncounterComponent.setPatientEncounter(getBatchBill().getPatientEncounter());
         timedEncounterComponent.setChildEncounter(getBatchBill().getProcedure());
         timedEncounterComponent.setOrderNo(getTimedEncounterComponents().size());
-        getTimedEncounterComponents().add(timedEncounterComponent);
+        EncounterComponent addedComponent = timedEncounterComponent;
+        getTimedEncounterComponents().add(addedComponent);
 
-        saveSurgeryTimedService();
+        if (!saveSurgeryTimedServiceChecked()) {
+            // Refused: take back only the component this attempt added; keep the input for a retry.
+            getTimedEncounterComponents().removeIf(c -> c == addedComponent);
+            return;
+        }
 
         timedEncounterComponent = null;
     }
@@ -314,7 +326,7 @@ public class InwardTimedItemController implements Serializable {
         getBillFeeFacade().edit(bf);
         updateBillItem(bf.getBillItem());
         updateBill(bf.getBill());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
     }
 
     private void updateBillItem(BillItem billItem) {
@@ -338,6 +350,15 @@ public class InwardTimedItemController implements Serializable {
         if (generalChecking()) {
             return;
         }
+        applyTimedServiceUpdate(bf);
+    }
+
+    /**
+     * Saves and re-prices one surgery timed service. The caller has already run
+     * the refusals; they are not repeated here, so a change made on the row in
+     * memory cannot be refused after the fact.
+     */
+    private void applyTimedServiceUpdate(BillFee bf) {
         if (bf.getPatientItem().getToTime() != null && bf.getPatientItem().getFromTime() != null) {
             if (bf.getPatientItem().getToTime().before(bf.getPatientItem().getFromTime())) {
                 JsfUtil.addErrorMessage("Service Not Finalize check Service Start Time & End Time");
@@ -356,6 +377,34 @@ public class InwardTimedItemController implements Serializable {
         surgeryBillController.refreshTimedEncounterComponents();
     }
 
+    /**
+     * Stops a running surgery timed service now: records the current time as
+     * its End Time and re-prices it. The service stays on the bill (#23940).
+     */
+    public void stopTimedService(BillFee bf) {
+        if (bf == null || bf.getPatientItem() == null || bf.getPatientItem().getToTime() != null) {
+            return;
+        }
+        // Run updateTimedService's refusals before touching the row: this
+        // page's list holds the row in memory, so a refused stop would
+        // otherwise leave an unsaved End Time on screen and hide Stop.
+        if (batchBill != null && surgeryBillController.isSurgeryLockedForAdditions(batchBill)) {
+            JsfUtil.addErrorMessage("This surgery has been validated and is locked. Revert validation to make changes.");
+            return;
+        }
+        if (generalChecking()) {
+            return;
+        }
+        Date now = new Date();
+        Date fromTime = bf.getPatientItem().getFromTime();
+        if (fromTime != null && !now.after(fromTime)) {
+            JsfUtil.addErrorMessage("This service's Start Time is in the future, so it cannot be stopped yet.");
+            return;
+        }
+        bf.getPatientItem().setToTime(now);
+        applyTimedServiceUpdate(bf);
+    }
+
     public void removeTimedEncFromList(EncounterComponent encounterComponent) {
         removeEncounterComponentFromList(encounterComponent, getTimedEncounterComponents());
     }
@@ -368,17 +417,16 @@ public class InwardTimedItemController implements Serializable {
         if (generalChecking()) {
             return;
         }
-        if (encounterComponent.getBillItem() != null && encounterComponent.getBillItem().isFromPackage()) {
-            JsfUtil.addErrorMessage("This item is included in the admission's package and cannot be removed.");
+        if (encounterComponent.getBillFee() != null
+                && isCheckedAndLocked(encounterComponent.getBillFee().getPatientItem())) {
             return;
         }
-
         retiredEncounterComponent(encounterComponent);
         retiredBillFee(encounterComponent.getBillFee());
 
         updateBillItem(encounterComponent.getBillItem());
         updateBill(encounterComponent.getBillItem().getBill());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
         surgeryBillController.refreshTimedEncounterComponents();
     }
 
@@ -397,34 +445,68 @@ public class InwardTimedItemController implements Serializable {
             removingFee.setRetirer(getSessionController().getLoggedUser());
             getBillFeeFacade().edit(removingFee);
 
-            PatientItem patientItem = removingFee.getPatientItem();
-            removePatientItem(patientItem);
+            // The caller has run the refusals before its first write.
+            retirePatientItem(removingFee.getPatientItem());
         }
 
     }
 
     public void removePatientItem(PatientItem patientItem) {
-        if (patientItem != null && patientItem.getBillItem() != null && patientItem.getBillItem().isFromPackage()) {
-            JsfUtil.addErrorMessage("This item is included in the admission's package and cannot be removed.");
-            return;
-        }
         if (patientItem != null && isLockedForChanges(patientItem.getPatientEncounter())) {
             return;
         }
         if (isCheckedAndLocked(patientItem)) {
             return;
         }
+        retirePatientItem(patientItem);
+    }
+
+    private void retirePatientItem(PatientItem patientItem) {
         if (patientItem != null) {
             patientItem.setRetirer(getSessionController().getLoggedUser());
             patientItem.setRetiredAt(new Date());
             patientItem.setRetired(true);
             getPatientItemFacade().edit(patientItem);
             retireTimedServiceBill(patientItem);
+            logTimedServiceRemovalAudit(patientItem, patientItem.getPatientEncounter());
 
             createPatientItems();
 
-            JsfUtil.addSuccessMessage("Removed successfully.");
+            JsfUtil.addSuccessMessage("Timed service deleted.");
         }
+    }
+
+    /**
+     * Links the removal to the encounter's event-history timeline (#23722) —
+     * without this, a removed timed service's own Bill drops out of the
+     * timeline's {@code retired=false} billing query with nothing left behind
+     * to show it was ever there.
+     * <p>
+     * Public so {@code SurgeryBillController#removeTimeService} can call it
+     * rather than duplicate this, the same reuse pattern already used by
+     * {@link #retireTimedServiceBill(PatientItem)}.
+     */
+    public void logTimedServiceRemovalAudit(PatientItem patientItem, PatientEncounter pe) {
+        if (auditService == null || patientItem == null || pe == null) {
+            return;
+        }
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("item", patientItem.getItem() != null ? patientItem.getItem().getName() : null);
+        before.put("fromTime", patientItem.getFromTime());
+        before.put("toTime", patientItem.getToTime());
+        before.put("serviceValue", patientItem.getServiceValue());
+
+        WebUser loggedUser = getSessionController().getLoggedUser();
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("retired", true);
+        // WebUserPerson can be null (see SessionController#selectDepartment's
+        // own "No person" guard) - fall back to the WebUser's own name rather
+        // than NPE after the retirement above has already been persisted.
+        after.put("removedBy", loggedUser.getWebUserPerson() != null
+                ? loggedUser.getWebUserPerson().getName() : loggedUser.getName());
+
+        auditService.logEncounterAudit(pe, "Remove Timed Service",
+                before, after, loggedUser, "PatientItem", patientItem.getId());
     }
 
     /**
@@ -438,7 +520,7 @@ public class InwardTimedItemController implements Serializable {
      */
     public void retireTimedServiceBill(PatientItem patientItem) {
         BillItem bi = patientItem.getBillItem();
-        if (bi == null || bi.isFromPackage()) {
+        if (bi == null) {
             return;
         }
         bi.setRetired(true);
@@ -576,25 +658,31 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public void saveSurgeryTimedService() {
+        saveSurgeryTimedServiceChecked();
+    }
+
+    /** Same as {@link #saveSurgeryTimedService()}; returns false when a check refused the save. */
+    boolean saveSurgeryTimedServiceChecked() {
         if (batchBill != null && surgeryBillController.isSurgeryLockedForAdditions(batchBill)) {
             JsfUtil.addErrorMessage("This surgery has been validated and is locked. Revert validation to make changes.");
-            return;
+            return false;
         }
 
         if (generalChecking()) {
-            return;
+            return false;
         }
 
         if (!getTimedEncounterComponents().isEmpty()) {
             saveTimeServiceBill();
         }
 
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
         surgeryBillController.refreshTimedEncounterComponents();
 
         JsfUtil.addSuccessMessage("Surgery Detail Successfull Updated");
 
         //makeNull();
+        return true;
     }
 
     public Bill getBatchBill() {
@@ -680,12 +768,14 @@ public class InwardTimedItemController implements Serializable {
         if (pe == null) {
             return false;
         }
-        if (pe.isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Final payment has been settled for this admission. Timed services can no longer be changed.");
-            return true;
-        }
-        if (pe.isDischarged()) {
-            JsfUtil.addErrorMessage("This patient has been discharged. Timed services can no longer be changed.");
+        if (inwardBean.refuseChargesOnLatestState(pe)) {
+            PatientEncounter fresh = inwardBean.reloadAdmission(pe);
+            // A row action passes the row's own copy of the admission, so
+            // match by id.
+            PatientEncounter shown = getCurrent() == null ? null : getCurrent().getPatientEncounter();
+            if (shown != null && shown.getId() != null && shown.getId().equals(pe.getId())) {
+                getCurrent().setPatientEncounter(fresh);
+            }
             return true;
         }
         if (pe.isNursingDischarged() && !webUserController.hasPrivilege("InwardAddChargesAfterNursingDischarge")) {
@@ -863,8 +953,7 @@ public class InwardTimedItemController implements Serializable {
      * <p>
      * The BillItem is what the inward totals actually sum (see
      * {@code InwardBeanController.calServiceBillItemsTotalByInwardChargeTypeBulk}),
-     * so it must never be left holding a stale duration. Package-locked items
-     * are skipped — their price is fixed by the package.
+     * so it must never be left holding a stale duration.
      * <p>
      * The discount comes from the BillItem, which is the side the inward
      * discount routines clear when no price matrix applies; reading it from the
@@ -876,9 +965,6 @@ public class InwardTimedItemController implements Serializable {
             return;
         }
         BillItem bi = patientItem.getBillItem();
-        if (bi.isFromPackage()) {
-            return;
-        }
         double discount = bi.getDiscount();
         bi.setGrossValue(patientItem.getServiceValue());
         bi.setNetValue(patientItem.getServiceValue() + bi.getMarginValue() - discount);
@@ -900,10 +986,6 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public void finalizeService(PatientItem pic) {
-        if (pic != null && pic.getBillItem() != null && pic.getBillItem().isFromPackage()) {
-            JsfUtil.addErrorMessage("This item is included in the admission's package and its charge cannot be changed.");
-            return;
-        }
         if (pic != null && isLockedForChanges(pic.getPatientEncounter())) {
             return;
         }
@@ -951,6 +1033,21 @@ public class InwardTimedItemController implements Serializable {
 
     }
 
+    /**
+     * Stops a running timed service now: records the current time as its
+     * Stopped Time and re-prices it. The service stays on the bill (#23940).
+     */
+    public void stopService(PatientItem pic) {
+        if (pic == null || pic.getToTime() != null) {
+            return;
+        }
+        pic.setToTime(new Date());
+        finalizeService(pic);
+        // finalizeService returns early without reloading when the service is
+        // locked; reload so a refused stop does not leave the unsaved time on screen.
+        createPatientItems();
+    }
+
     public void createPatientItems() {
         String sql = "SELECT i FROM PatientItem i where type(i.item)=TimedItem "
                 + " and i.retired=false and i.patientEncounter=:pe";
@@ -973,6 +1070,9 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public List<PatientItem> getItems() {
+        if (items == null && getCurrent().getPatientEncounter() != null) {
+            createPatientItems();
+        }
         return items;
     }
 

@@ -25,6 +25,7 @@ import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.Amp;
+import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.pharmacy.Ampp;
 import com.divudi.core.entity.pharmacy.ItemBatch;
 import com.divudi.core.entity.pharmacy.MeasurementUnit;
@@ -43,6 +44,7 @@ import com.divudi.core.entity.clinical.Prescription;
 import com.divudi.core.facade.AmpFacade;
 import com.divudi.core.facade.AmppFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.CategoryFacade;
 import com.divudi.core.facade.IssueRateMarginsFacade;
@@ -70,6 +72,8 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Singleton;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import javax.persistence.TemporalType;
 import com.divudi.bean.common.ConfigOptionApplicationController;
@@ -102,6 +106,31 @@ import java.math.BigDecimal;
 @Singleton
 public class PharmacyBean {
 
+    /**
+     * Runs a save that makes several stock changes in ONE transaction, holding
+     * this bean's lock for the whole save (#26021).
+     * <p>
+     * The stock methods of this bean hold its write lock only for each call.
+     * Inside one longer transaction a save would keep the stock row locks it
+     * took between those calls, so a second save could wait on a row while
+     * holding this lock, and the first wait on this lock: neither finishes
+     * until the database lock timeout. Holding the lock for the whole save
+     * avoids that; nested calls from the same thread re-enter the lock.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public void runStockSave(Runnable work) {
+        work.run();
+    }
+
+    /**
+     * Same as {@link #runStockSave(Runnable)}, for a save that returns a
+     * result (#26057).
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public <T> T runStockSave(java.util.function.Supplier<T> work) {
+        return work.get();
+    }
+
     @EJB
     PharmaceuticalItemCategoryFacade PharmaceuticalItemCategoryFacade;
     @EJB
@@ -122,6 +151,8 @@ public class PharmacyBean {
     private CategoryFacade categoryFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -255,6 +286,9 @@ public class PharmacyBean {
         Bill newPre = new PreBill();
         newPre.invertQty();
         newPre.copy(bill);
+        // copy() clones the original BillFinanceDetails; the caller replaces it with new ones.
+        // Clear the clone so it is not saved as a row that no bill points to (#26979).
+        newPre.setBillFinanceDetails(null);
         newPre.setBilledBill(bill);
         newPre.setDeptId(getBillNumberBean().institutionBillNumberGenerator(department, bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
         newPre.setInsId(getBillNumberBean().institutionBillNumberGenerator(department.getInstitution(), bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
@@ -276,6 +310,9 @@ public class PharmacyBean {
         Bill newPre = new PreBill();
         newPre.invertQty();
         newPre.copy(bill);
+        // copy() clones the original BillFinanceDetails; the caller replaces it with new ones.
+        // Clear the clone so it is not saved as a row that no bill points to (#26979).
+        newPre.setBillFinanceDetails(null);
         newPre.setBilledBill(bill);
         newPre.setDeptId(getBillNumberBean().institutionBillNumberGenerator(department, bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
         newPre.setInsId(getBillNumberBean().institutionBillNumberGenerator(department.getInstitution(), bill.getBillType(), BillClassType.PreBill, billNumberSuffix));
@@ -485,13 +522,24 @@ public class PharmacyBean {
      * @param cancellationBill The cancellation pre-bill
      */
     private void createFinanceDetailsForCancellationBill(Bill cancellationBill) {
-        if (cancellationBill == null || cancellationBill.getBillItems() == null || cancellationBill.getBillItems().isEmpty()) {
+        if (cancellationBill == null) {
+            return;
+        }
+        createFinanceDetailsForCancellationBill(cancellationBill, cancellationBill.getBillItems());
+    }
+
+    /**
+     * Same as above, aggregating from the given items. The caller passes the items it has in
+     * memory, because a bill that was reloaded after the persistence context was cleared holds
+     * only the rows already flushed.
+     */
+    private void createFinanceDetailsForCancellationBill(Bill cancellationBill, List<BillItem> items) {
+        if (cancellationBill == null || items == null || items.isEmpty()) {
             return;
         }
 
         // Create bill finance details
         BillFinanceDetails billFinanceDetails = new BillFinanceDetails();
-        billFinanceDetails.setBill(cancellationBill);
 
         // Initialize aggregated values
         BigDecimal totalCostValue = BigDecimal.ZERO;
@@ -500,7 +548,7 @@ public class PharmacyBean {
         BigDecimal totalWholesaleValue = BigDecimal.ZERO;
 
         // Aggregate values from bill items
-        for (BillItem billItem : cancellationBill.getBillItems()) {
+        for (BillItem billItem : items) {
             if (billItem == null || billItem.getBillItemFinanceDetails() == null) {
                 continue;
             }
@@ -527,7 +575,10 @@ public class PharmacyBean {
         billFinanceDetails.setTotalRetailSaleValue(totalRetailSaleValue);
         billFinanceDetails.setTotalWholesaleValue(totalWholesaleValue);
 
-        // Set the finance details on the bill (will be cascaded on save)
+        // A new entity is saved with create(), before it is linked. A later edit() of the bill
+        // then only updates the link; it does not save a second copy (#26979). The bill is
+        // already managed in this transaction, so setBillFinanceDetails() also sets the back reference.
+        getBillFinanceDetailsFacade().create(billFinanceDetails);
         cancellationBill.setBillFinanceDetails(billFinanceDetails);
     }
 
@@ -577,6 +628,23 @@ public class PharmacyBean {
 
     }
 
+    /**
+     * Gives back the managed instance of a bill that was saved earlier in this transaction.
+     * Saving the item stock (addToStock -> editAndCommit) flushes and CLEARS the persistence
+     * context, so the bill created before it is detached afterwards. Linking a new
+     * BillFinanceDetails to that detached instance makes the back reference cascade to it, and
+     * the instance returned to the caller is then not the one that is saved: the caller's later
+     * edit (type, number, finance values) never reaches the row (#26979). A bill that is still
+     * managed (not flushed, or not cleared) is returned unchanged.
+     */
+    private Bill managedInstanceOf(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null) {
+            return savedBill;
+        }
+        Bill found = getBillFacade().find(savedBill.getId());
+        return found != null ? found : savedBill;
+    }
+
     public Bill reAddToStock(Bill bill, WebUser user, Department department, BillNumberSuffix billNumberSuffix) {
 //        if (bill.isCancelled()) {
 //            JsfUtil.addErrorMessage("Bill Already Cancelled");
@@ -584,14 +652,18 @@ public class PharmacyBean {
 //        }
         Bill preBill = createPreBill(bill, user, department, billNumberSuffix);
         List<BillItem> list = savePreBillItems(bill, preBill, user, department);
+        // The stock save may have detached preBill; continue with the managed instance.
+        Bill savedPreBill = managedInstanceOf(preBill);
+        if (savedPreBill == preBill) {
+            preBill.setBillItems(list);
+        }
+        preBill = savedPreBill;
 
         bill.setForwardReferenceBill(preBill);
         getBillFacade().edit(bill);
 
-        preBill.setBillItems(list);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(preBill);
+        createFinanceDetailsForCancellationBill(preBill, list);
 
         getBillFacade().edit(preBill);
 
@@ -620,13 +692,18 @@ public class PharmacyBean {
 
         List<BillItem> listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill = createBillItemsForPharmacyRetailSaleCancellationPreBillWithStockReturn(originalBill, newCancellationPreBillCreated, user, department);
 
+        // The stock save may have detached the pre-bill; continue with the managed instance.
+        Bill savedCancellationPreBill = managedInstanceOf(newCancellationPreBillCreated);
+        if (savedCancellationPreBill == newCancellationPreBillCreated) {
+            newCancellationPreBillCreated.setBillItems(listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
+        }
+        newCancellationPreBillCreated = savedCancellationPreBill;
+
         originalBill.setForwardReferenceBill(newCancellationPreBillCreated);
         getBillFacade().edit(originalBill);
 
-        newCancellationPreBillCreated.setBillItems(listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(newCancellationPreBillCreated);
+        createFinanceDetailsForCancellationBill(newCancellationPreBillCreated, listOfNewlyCreatedBillItemsForPharmacyRetailSaleCancellationPreBill);
 
         getBillFacade().edit(newCancellationPreBillCreated);
 
@@ -639,14 +716,18 @@ public class PharmacyBean {
         }
         Bill preBill = createPreBillForIssueCancel(bill, user, department, billNumberSuffix);
         List<BillItem> list = savePreBillItems(bill, preBill, user, department);
+        // The stock save may have detached preBill; continue with the managed instance.
+        Bill savedPreBill = managedInstanceOf(preBill);
+        if (savedPreBill == preBill) {
+            preBill.setBillItems(list);
+        }
+        preBill = savedPreBill;
 
         bill.setForwardReferenceBill(preBill);
         getBillFacade().edit(bill);
 
-        preBill.setBillItems(list);
-
         // Create bill-level finance details by aggregating from bill items
-        createFinanceDetailsForCancellationBill(preBill);
+        createFinanceDetailsForCancellationBill(preBill, list);
 
         getBillFacade().edit(preBill);
 
@@ -911,6 +992,25 @@ public class PharmacyBean {
         return true;
     }
 
+    /**
+     * Sets a staff stock's quantity and records a staff history row. The history
+     * is written for the staff member who owns the freshly reloaded row, never a
+     * possibly stale caller-held owner (#24791).
+     */
+    public boolean resetStaffStock(PharmaceuticalBillItem ph, Stock stock, double qty) {
+        if (stock == null || stock.getId() == null) {
+            return false;
+        }
+        stock = getStockFacade().findWithoutCache(stock.getId());
+        if (stock == null || stock.getStaff() == null) {
+            return false;
+        }
+        stock.setStock(qty);
+        getStockFacade().editAndCommit(stock);
+        addToStockHistory(ph, stock, stock.getStaff());
+        return true;
+    }
+
     public Stock addToStock(PharmaceuticalBillItem pharmaceuticalBillItem, double qty, Staff staff) {
         String sql;
         HashMap hm = new HashMap();
@@ -1124,6 +1224,86 @@ public class PharmacyBean {
             getStockFacade().editAndCommit(s);
         }
         addToStockHistory(pharmaceuticalBillItem, s, staff);
+        return true;
+    }
+
+    /**
+     * Checks that the porter named on an issue made against a ward request
+     * still holds, in staff stock, everything that was handed to them at issue
+     * (see PharmacySaleBhtController.transferIssuedStockToPorter). Cancelling
+     * the issue before ward receipt has to take that stock back out.
+     *
+     * @return null when the porter holds enough (or the issue has no porter);
+     * otherwise a message for the user naming the first short item and batch.
+     */
+    public String porterStockShortfallForIssueCancellation(Bill issueBill) {
+        if (issueBill == null || issueBill.getToStaff() == null || issueBill.getBillItems() == null) {
+            return null;
+        }
+        Staff porter = issueBill.getToStaff();
+        Map<Long, Double> requiredByBatch = new HashMap<>();
+        Map<Long, BillItem> sampleByBatch = new HashMap<>();
+        for (BillItem bi : issueBill.getBillItems()) {
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
+            if (pbi == null || pbi.getItemBatch() == null || pbi.getItemBatch().getId() == null) {
+                continue;
+            }
+            Long batchId = pbi.getItemBatch().getId();
+            requiredByBatch.merge(batchId, Math.abs(pbi.getQty()), Double::sum);
+            sampleByBatch.put(batchId, bi);
+        }
+        for (Map.Entry<Long, Double> e : requiredByBatch.entrySet()) {
+            BillItem bi = sampleByBatch.get(e.getKey());
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
+            Map<String, Object> params = new HashMap<>();
+            params.put("batch", pbi.getItemBatch());
+            params.put("staff", porter);
+            Stock porterStock = getStockFacade().findFirstByJpql(
+                    "SELECT s FROM Stock s WHERE s.itemBatch = :batch AND s.staff = :staff", params, true);
+            double available = porterStock == null ? 0.0 : porterStock.getStock();
+            // Same rule as deductFromStock(PharmaceuticalBillItem, double, Staff), so a
+            // quantity this check approves can always be deducted.
+            if (available < e.getValue()) {
+                return "Cannot cancel: porter no longer holds enough stock of " + bi.getItem().getName()
+                        + " batch " + pbi.getItemBatch().getBatchNo()
+                        + " (need " + e.getValue() + ", available " + available + ").";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Takes the issued quantities of an issue made against a ward request back
+     * out of the porter's staff stock (with stock history). Call after
+     * porterStockShortfallForIssueCancellation returned null and BEFORE the
+     * department stock is restored, so a failure here leaves nothing changed.
+     *
+     * If any line cannot be deducted, the lines already deducted are added back
+     * to the porter and false is returned; the caller must then stop the
+     * cancellation.
+     *
+     * @return true when every line was deducted (or the issue has no porter)
+     */
+    public boolean deductPorterStockForIssueCancellation(Bill issueBill) {
+        if (issueBill == null || issueBill.getToStaff() == null || issueBill.getBillItems() == null) {
+            return true;
+        }
+        Staff porter = issueBill.getToStaff();
+        List<PharmaceuticalBillItem> deducted = new ArrayList<>();
+        for (BillItem bi : issueBill.getBillItems()) {
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
+            if (pbi == null || pbi.getItemBatch() == null) {
+                continue;
+            }
+            if (deductFromStock(pbi, Math.abs(pbi.getQty()), porter)) {
+                deducted.add(pbi);
+            } else {
+                for (PharmaceuticalBillItem done : deducted) {
+                    addToStock(done, Math.abs(done.getQty()), porter);
+                }
+                return false;
+            }
+        }
         return true;
     }
 
@@ -2303,11 +2483,14 @@ public class PharmacyBean {
             v.setVmp(ampp.getAmp().getVmp());
             v.setDblValue(ampp.getDblValue());
             v.setPackUnit(packUnit);
-            try {
-                v.setName(ampp.getAmp().getVmp().getName() + "(" + ampp.getDblValue() + " " + ampp.getVmpp().getPackUnit().getName() + ")");
-            } catch (Exception e) {
-                //System.err.println("Error : " + e.getMessage());
-            }
+            // Name it from the pack unit passed in, as the item API's find-or-create does. It used
+            // ampp.getVmpp().getPackUnit(), which is null for a new AMPP, and the swallowed
+            // exception left the VMPP without a name (#25205).
+            Vmp vmp = ampp.getAmp().getVmp();
+            String vmpName = vmp != null && vmp.getName() != null ? vmp.getName() : "";
+            String unitName = packUnit != null && packUnit.getName() != null ? packUnit.getName() : "";
+            v.setName(vmpName + " (" + ampp.getDblValue() + " " + unitName + ")");
+            v.setCreatedAt(Calendar.getInstance().getTime());
             getVmppFacade().create(v);
         }
         return v;
@@ -2386,6 +2569,10 @@ public class PharmacyBean {
 
     public BillFacade getBillFacade() {
         return billFacade;
+    }
+
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
     }
 
     public void setBillFacade(BillFacade billFacade) {
@@ -2787,6 +2974,70 @@ public class PharmacyBean {
             double retailRate   = getLastRetailRateByPharmaceuticalBillItem(rateItem, dept);
             return new ItemRatesDTO(purchaseRate, retailRate, purchaseRate);
         }
+    }
+
+    /**
+     * Per-unit purchase, retail and cost rates from the newest GRN / Direct
+     * Purchase line of an item, counting single units and packs together: for
+     * an Amp or any of its Ampps, the lines of the Amp and of all its Ampps.
+     * Cancellation bills are ignored. Multiply by the units per pack to price a
+     * pack. With "Manage Costing" off the rates come from the item batch, which
+     * is already per unit and shared by units and packs.
+     *
+     * @param item Amp, Ampp, Vmp or Vmpp
+     * @param dept used only when "Manage Costing" is off
+     */
+    public ItemRatesDTO getLastUnitRatesIncludingPacks(Item item, Department dept) {
+        Item rateItem = item;
+        if (item instanceof Ampp && ((Ampp) item).getAmp() != null) {
+            rateItem = ((Ampp) item).getAmp();
+        } else if (item instanceof Vmpp && ((Vmpp) item).getVmp() != null) {
+            rateItem = ((Vmpp) item).getVmp();
+        }
+        if (rateItem == null) {
+            return new ItemRatesDTO(0.0, 0.0, 0.0);
+        }
+        if (!configOptionApplicationController.getBooleanValueByKey("Manage Costing", true)) {
+            return getLastRatesForItem(rateItem, dept);
+        }
+        // One query per item id: with several ids at once the database reads bill items
+        // backwards by id instead of using the item index.
+        Map<String, Object> packParams = new HashMap<>();
+        packParams.put("id", rateItem.getId());
+        List<Long> itemIds = new ArrayList<>();
+        itemIds.add(rateItem.getId());
+        itemIds.addAll(getItemFacade().findLongValuesByJpql(
+                "SELECT p.id FROM Ampp p WHERE p.amp.id = :id", packParams));
+        String jpql = "SELECT f.lineGrossRate, f.retailSaleRate, f.retailSaleRatePerUnit, f.totalCostRate, f.unitsPerPack, bi.id "
+                + "FROM BillItem bi JOIN bi.billItemFinanceDetails f "
+                + "WHERE bi.retired = false "
+                + "AND bi.bill.retired = false "
+                + "AND bi.bill.cancelled = false "
+                + "AND TYPE(bi.bill) <> :cancellation "
+                + "AND bi.item.id = :id "
+                + "AND (bi.bill.billType = :t OR bi.bill.billType = :t1) "
+                + "ORDER BY bi.id DESC";
+        Map<String, Object> params = new HashMap<>();
+        params.put("cancellation", CancelledBill.class);
+        params.put("t", BillType.PharmacyGrnBill);
+        params.put("t1", BillType.PharmacyPurchaseBill);
+        Object[] row = null;
+        for (Long itemId : itemIds) {
+            params.put("id", itemId);
+            List<?> rows = getBillItemFacade().findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 1);
+            if (!rows.isEmpty()) {
+                Object[] candidate = (Object[]) rows.get(0);
+                // Column 5 is bi.id: the highest id is the newest purchase line.
+                if (row == null || ((Number) candidate[5]).longValue() > ((Number) row[5]).longValue()) {
+                    row = candidate;
+                }
+            }
+        }
+        if (row == null) {
+            return new ItemRatesDTO(0.0, 0.0, 0.0);
+        }
+        return ItemRatesDTO.perUnit((BigDecimal) row[0], (BigDecimal) row[1], (BigDecimal) row[2],
+                (BigDecimal) row[3], (BigDecimal) row[4]);
     }
 
     public double getLastPurchaseRate(Item item, Department dept) {

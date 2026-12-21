@@ -63,6 +63,7 @@ import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.bean.pharmacy.GrnReturnWorkflowController;
+import com.divudi.bean.pharmacy.PharmacyReturnwithouttresing;
 import com.divudi.bean.pharmacy.PharmacyBillSearch;
 import com.divudi.bean.pharmacy.PharmacyController;
 import com.divudi.core.data.BillCategory;
@@ -279,6 +280,9 @@ public class SearchController implements Serializable {
 
     @Inject
     private GrnReturnWorkflowController grnReturnWorkflowController;
+
+    @Inject
+    private PharmacyReturnwithouttresing pharmacyReturnwithouttresing;
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Class Variables">
     private String visitType;
@@ -410,6 +414,11 @@ public class SearchController implements Serializable {
     private PatientEncounter patientEncounter;
     private Staff staff;
     private Item item;
+    // Item selected on the Pharmacy Bill Search by Item report (issue #24250).
+    private Item billSearchItem;
+    // Free-text item name / code entered on Pharmacy Bill Search by Bill Type Atomic (issue #24366).
+    private String billSearchItemName;
+    private String billSearchItemCode;
     private double dueTotal;
     private double doneTotal;
     private double netTotal;
@@ -527,6 +536,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToPharmacyReturnWithoutReceipt() {
+        // Start a fresh return; otherwise the session bean still shows the last settled bill's print preview (#16854).
+        pharmacyReturnwithouttresing.resetAll();
         return "/pharmacy/pharmacy_return_withouttresing?faces-redirect=true";
     }
 
@@ -1099,12 +1110,30 @@ public class SearchController implements Serializable {
                 + "LEFT JOIN canCreator.webUserPerson canCreatorPerson "
                 + "WHERE b.retired = false "
                 + "AND b.billType = :billType "
+                + "AND b.billTypeAtomic <> :excludedBillTypeAtomic "
                 + "AND b.institution = :institution "
                 + "AND b.fromDepartment = :fromDepartment "
                 + "AND b.createdAt BETWEEN :fromDate AND :toDate "
                 + "ORDER BY b.createdAt DESC";
         Map<String, Object> params = new HashMap<>();
         params.put("billType", BillType.PharmacyTransferRequest);
+        // Filtering on billType alone also matched the PHARMACY_TRANSFER_REQUEST_CANCELLED
+        // records, which Bill.copy() gives the same billType/fromDepartment/institution as
+        // the request they cancel. They appeared here as extra rows with a negative total
+        // and - because a cancellation record carries no checkedBy and is not itself
+        // flagged cancelled - with the Edit button ENABLED. Editing and saving one called
+        // saveTransferRequestPreBillAndBillItems(), which flipped its billTypeAtomic to
+        // PHARMACY_TRANSFER_REQUEST_PRE: a cancellation record became a live request, and
+        // the original pre-bill's cancelledBill then pointed at something that was no
+        // longer a cancellation (issue #23809).
+        //
+        // Excludes only the cancellation records, deliberately. Restricting this to
+        // PHARMACY_TRANSFER_REQUEST_PRE would also drop the approved copies, which is a
+        // larger semantic change to a query whose department/type semantics have already
+        // caused regressions (#22944, #23039) - the approved copies are merely duplicate
+        // rows here (they carry checkedBy, so their Edit button is already disabled),
+        // not a data-integrity risk. That duplication is left for a separate change.
+        params.put("excludedBillTypeAtomic", BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
         params.put("institution", sessionController.getInstitution());
         params.put("fromDepartment", sessionController.getDepartment());
         params.put("fromDate", getFromDate());
@@ -1414,7 +1443,25 @@ public class SearchController implements Serializable {
         bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege or the privilege its page uses (Search). Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdminOr("Search")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void retireAlllistedBills() {
+        if (!requireAdmin()) {
+            return;
+        }
         for (Bill b : bills) {
             b.setRetired(true);
             b.setRetiredAt(new Date());
@@ -2047,8 +2094,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -2824,6 +2870,40 @@ public class SearchController implements Serializable {
                 .sum();
     }
 
+    public double getOpdSaleSummaryCashTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCashAmount);
+    }
+
+    public double getOpdSaleSummaryCardTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCardAmount);
+    }
+
+    public double getOpdSaleSummaryCreditTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getCreditAmount);
+    }
+
+    public double getOpdSaleSummaryOtherTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getOtherAmount);
+    }
+
+    public double getOpdSaleSummaryPaymentGrandTotal() {
+        return sumOpdSaleSummary(OpdSaleSummaryDTO::getTotalAmount);
+    }
+
+    private double sumOpdSaleSummary(java.util.function.Function<OpdSaleSummaryDTO, Double> getter) {
+        if (opdSaleSummaryDtos == null || opdSaleSummaryDtos.isEmpty()) {
+            return 0.0;
+        }
+        double total = 0.0;
+        for (OpdSaleSummaryDTO dto : opdSaleSummaryDtos) {
+            Double v = getter.apply(dto);
+            if (v != null) {
+                total += v;
+            }
+        }
+        return total;
+    }
+
     public double getOpdSaleSummaryServiceChargeTotal() {
         if (opdSaleSummaryDtos == null || opdSaleSummaryDtos.isEmpty()) {
             return 0.0;
@@ -3168,8 +3248,16 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            // Bound to a String param it never matched; return bills store negative totals and users type the positive amount (issue #24483).
+            try {
+                Double netTotalValue = Double.parseDouble(getSearchKeyword().getNetTotal().trim().replace(",", ""));
+                sql += " and abs(abs(b.netTotal) - :netTotal) < 0.01 ";
+                m.put("netTotal", Math.abs(netTotalValue));
+            } catch (NumberFormatException e) {
+                JsfUtil.addErrorMessage("Invalid number format for Net Total");
+                bills = new ArrayList<>(); // don't run the search without the filter the user typed
+                return;
+            }
         }
 
         sql += " order by b.createdAt desc  ";
@@ -3210,8 +3298,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -3330,8 +3417,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getBhtNo() != null && !getSearchKeyword().getBhtNo().trim().equals("")) {
@@ -3540,8 +3626,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -3610,8 +3695,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -3640,37 +3724,6 @@ public class SearchController implements Serializable {
         for (Bill b : bills) {
             netTotal += b.getNetTotal();
         }
-    }
-
-    public String searchMyPharmacyBills() {
-        BillType billtype = BillType.PharmacyPre;
-        String sql;
-        if (false) {
-            Bill b = new Bill();
-            b.getPatient().getPerson();
-            sessionController.getLoggedUser().getWebUserPerson();
-        }
-        sql = "Select b from PreBill b where "
-                + " b.billType=:bt"
-                + " and b.billedBill is null "
-                + " and b.patient.person=:person";
-        sql += " order by b.createdAt desc  ";
-        Map m = new HashMap();
-        m.put("bt", billtype);
-        m.put("person", sessionController.getLoggedUser().getWebUserPerson());
-
-        boolean maxNum = true;
-        if (maxNum == true) {
-            bills = getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP, 25);
-        } else {
-            bills = getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP);
-        }
-        netTotal = 0.0;
-        for (Bill b : bills) {
-            netTotal += b.getNetTotal();
-        }
-
-        return "/mobile/my_pharmacy_bills";
     }
 
     double netTotalValue;
@@ -3768,8 +3821,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -4014,23 +4066,11 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            try {
-                Double netTotal = Double.parseDouble(getSearchKeyword().getNetTotal().trim());
-                jpql.append(" and b.netTotal = :netTotal");
-                m.put("netTotal", netTotal);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            jpql.append(JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m));
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
-            try {
-                Double total = Double.parseDouble(getSearchKeyword().getTotal().trim());
-                jpql.append(" and b.total = :total");
-                m.put("total", total);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            jpql.append(JsfUtil.exactAmountFilter("b.total", "total", getSearchKeyword().getTotal(), "Total", m));
         }
 
         jpql.append(" order by b.createdAt desc");
@@ -4129,8 +4169,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -4179,8 +4218,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -4258,8 +4296,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            m.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", m);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -4270,7 +4307,7 @@ public class SearchController implements Serializable {
         sql += " order by b.createdAt desc  ";
 //
         //     //////
-        bills = getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP, 50);
+        bills = getBillFacade().findByJpqlWithoutCache(sql, m, TemporalType.TIMESTAMP, 50);
 
     }
 
@@ -4840,8 +4877,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and  ((b.netTotal) = :netTotal )";
-            params.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getFromInstitution() != null && !getSearchKeyword().getFromInstitution().trim().equals("")) {
@@ -5037,8 +5073,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and  ((b.netTotal) = :netTotal )";
-            params.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getFromInstitution() != null && !getSearchKeyword().getFromInstitution().trim().equals("")) {
@@ -5222,8 +5257,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getFromInstitution() != null && !getSearchKeyword().getFromInstitution().trim().equals("")) {
@@ -5322,8 +5356,21 @@ public class SearchController implements Serializable {
     /**
      * Populates {@link #transferRequestDtos} using DTO projections. Each
      * request DTO additionally loads its issued bill DTOs for display.
+     *
+     * <p>Cancelled requests are listed too, with their cancelled flag, time and
+     * canceller, so a request cancelled from this list stays visible with a
+     * Cancelled status instead of disappearing (#18282). The page already
+     * disables Issue for a cancelled row. LEFT JOINs on the cancellation bill:
+     * an implicit path (b.cancelledBill.createdAt) would be an inner join and
+     * drop every request that was never cancelled.</p>
      */
-    public void createRequestTableDto() {
+    /**
+     * Builds the JPQL for {@link #createRequestTableDto()}. Checks both the
+     * approved request ({@code b}) and its paired pre-bill ({@code ref}) so
+     * approved requests whose pre-bill was cancelled also display as Cancelled
+     * (#26726).
+     */
+    static String buildTransferRequestListDtoJpql(boolean hasBillNoFilter) {
         String jpql = "select new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
                 + " b.id, "
                 + " b.deptId, "
@@ -5331,25 +5378,46 @@ public class SearchController implements Serializable {
                 + " b.department.name, "
                 + " b.creater.webUserPerson.name, "
                 + " b.completed, "
-                + " b.fullyIssued)"
+                + " b.fullyIssued, "
+                + " b.cancelled, "
+                + " ref.cancelled, "
+                + " cb.createdAt, "
+                + " refCb.createdAt, "
+                + " coalesce(cbp.name, refCbp.name))"
                 + " from Bill b"
+                + " left join b.cancelledBill cb"
+                + " left join cb.creater cbu"
+                + " left join cbu.webUserPerson cbp"
+                + " left join b.referenceBill ref"
+                + " left join ref.cancelledBill refCb"
+                + " left join refCb.creater refCbu"
+                + " left join refCbu.webUserPerson refCbp"
                 + " where b.retired=false "
-                + " and b.cancelled=false "
                 + " and  b.toDepartment=:toDep"
                 + " and b.billTypeAtomic = :billTypeAtomic"
                 + " and b.createdAt between :fromDate and :toDate";
+        if (hasBillNoFilter) {
+            jpql += " and ((b.deptId) like :billNo)";
+        }
+        // Open requests first, so cancelled ones never push them out of the 50-row limit.
+        // CASE keeps the order null-safe for databases where the cancelled column holds NULL.
+        jpql += " order by case when b.cancelled = true or ref.cancelled = true then 1 else 0 end, b.createdAt desc";
+        return jpql;
+    }
+
+    public void createRequestTableDto() {
+        boolean hasBillNoFilter = getSearchKeyword().getBillNo() != null
+                && !getSearchKeyword().getBillNo().trim().equals("");
+        String jpql = buildTransferRequestListDtoJpql(hasBillNoFilter);
         HashMap<String, Object> params = new HashMap<>();
         params.put("fromDate", getFromDate());
         params.put("toDate", getToDate());
         params.put("toDep", getSessionController().getDepartment());
         params.put("billTypeAtomic", BillTypeAtomic.PHARMACY_TRANSFER_REQUEST);
 
-        if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            jpql += " and ((b.deptId) like :billNo)";
+        if (hasBillNoFilter) {
             params.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
         }
-
-        jpql += " order by b.createdAt desc";
 
         transferRequestDtos = (List<PharmacyTransferRequestListDTO>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 50, true);
 
@@ -5371,12 +5439,12 @@ public class SearchController implements Serializable {
         // LEFT JOINs are required: implicit path navigation (b.referenceBill.id) generates
         // an inner join that silently excludes bills where referenceBill_ID is NULL
         // (e.g. bills created via native SQL that only set backwardReferenceBill).
-        String jpql = "select new com.divudi.core.data.dto.PharmacyTransferRequestIssueDTO(b.id, b.deptId)"
+        // Cancelled issue bills are kept so the page can show them in red (#25374).
+        String jpql = "select new com.divudi.core.data.dto.PharmacyTransferRequestIssueDTO(b.id, b.deptId, b.cancelled)"
                 + " from Bill b"
                 + " left join b.referenceBill ref"
                 + " left join b.backwardReferenceBill bref"
                 + " where b.retired = false"
-                + " and b.cancelled = false"
                 + " and b.billTypeAtomic = :bta"
                 + " and (ref.id = :rid or bref.id = :rid)";
         HashMap<String, Object> params = new HashMap<>();
@@ -5794,13 +5862,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
-            try {
-                Double total = Double.parseDouble(getSearchKeyword().getTotal().trim());
-                jpql.append(" and bi.netValue = :total");
-                m.put("total", total);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            jpql.append(JsfUtil.exactAmountFilter("bi.netValue", "total", getSearchKeyword().getTotal(), "Total", m));
         }
 
         if (getSearchKeyword().getItemName() != null && !getSearchKeyword().getItemName().trim().equals("")) {
@@ -6985,7 +7047,8 @@ public class SearchController implements Serializable {
         String jpql = "SELECT new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
                 + "b.id, b.deptId, b.createdAt, COALESCE(toDept.name, ''), "
                 + "COALESCE(creatorPerson.name, ''), b.cancelled, "
-                + "canBill.createdAt, COALESCE(canCreatorPerson.name, ''), b.netTotal) "
+                + "canBill.createdAt, COALESCE(canCreatorPerson.name, ''), b.netTotal, "
+                + "COALESCE(canBill.comments, '')) "
                 + "FROM Bill b "
                 + "LEFT JOIN b.toDepartment toDept "
                 + "LEFT JOIN b.creater creator "
@@ -7205,8 +7268,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bi.bill.netTotal) = :netTotal )";
-            tmp.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bi.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", tmp);
         }
 
         return sql;
@@ -7240,8 +7302,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            tmp.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", tmp);
         }
 
         return sql;
@@ -7647,6 +7708,11 @@ public class SearchController implements Serializable {
                 .getBooleanValueByKey("Pharmacy - Allow Cross-Department PO Receiving", false);
     }
 
+    private boolean isPoItemSearchLimitedToPendingItems() {
+        return configOptionApplicationController
+                .getBooleanValueByKey("Pharmacy - PO Item Search for GRN Shows Only POs with the Item Not Fully Received", false);
+    }
+
     /**
      * DTO-based version of createPoTablePharmacy for optimized performance.
      * Uses direct DTO query to avoid N+1 problem and entity graph loading. Does
@@ -7745,21 +7811,39 @@ public class SearchController implements Serializable {
             }
 
             if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().isEmpty()) {
-                try {
-                    BigDecimal netTotalValue = new BigDecimal(getSearchKeyword().getNetTotal().trim());
-                    jpql += "AND b.netTotal = :netTotal ";
-                    params.put("netTotal", netTotalValue);
-                } catch (NumberFormatException e) {
-                    // Ignore invalid number format
-                }
+                jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
             }
 
             if (getSearchKeyword().getItemName() != null && !getSearchKeyword().getItemName().trim().isEmpty()) {
-                jpql += "AND b.id IN (SELECT bItem.bill.id "
-                        + "FROM BillItem bItem "
-                        + "WHERE bItem.retired = false "
-                        + "AND UPPER(bItem.item.name) LIKE :itm) ";
                 params.put("itm", "%" + getSearchKeyword().getItemName().trim().toUpperCase() + "%");
+                if (!isPoItemSearchLimitedToPendingItems()) {
+                    jpql += "AND b.id IN (SELECT bItem.bill.id "
+                            + "FROM BillItem bItem "
+                            + "WHERE bItem.retired = false "
+                            + "AND UPPER(bItem.item.name) LIKE :itm) ";
+                } else {
+                    // Only POs where the searched item is still pending: approved,
+                    // non-cancelled GRNs have not yet received its full qty or free qty.
+                    jpql += "AND b.id IN (SELECT bItem.bill.id "
+                            + "FROM BillItem bItem "
+                            + "WHERE bItem.retired = false "
+                            + "AND UPPER(bItem.item.name) LIKE :itm "
+                            + "AND (ABS(bItem.pharmaceuticalBillItem.qty) > (SELECT COALESCE(SUM(ABS(g.pharmaceuticalBillItem.qty)), 0) "
+                            + "FROM BillItem g "
+                            + "WHERE g.referanceBillItem = bItem "
+                            + "AND g.retired = false "
+                            + "AND g.bill.retired = false "
+                            + "AND g.bill.cancelled = false "
+                            + "AND g.bill.billTypeAtomic IN :grnBtas) "
+                            + "OR ABS(bItem.pharmaceuticalBillItem.freeQty) > (SELECT COALESCE(SUM(ABS(gf.pharmaceuticalBillItem.freeQty)), 0) "
+                            + "FROM BillItem gf "
+                            + "WHERE gf.referanceBillItem = bItem "
+                            + "AND gf.retired = false "
+                            + "AND gf.bill.retired = false "
+                            + "AND gf.bill.cancelled = false "
+                            + "AND gf.bill.billTypeAtomic IN :grnBtas))) ";
+                    params.put("grnBtas", Arrays.asList(BillTypeAtomic.PHARMACY_GRN, BillTypeAtomic.PHARMACY_WHOLESALE_GRN_BILL));
+                }
             }
         }
 
@@ -7832,8 +7916,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            tmp.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", tmp);
         }
 
         sql += " order by b.createdAt desc  ";
@@ -8261,7 +8344,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " (b.bill.billType=:btp or b.bill.billType=:btpc) "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + "  b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8296,7 +8379,9 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getBhtNo() != null && !getSearchKeyword().getBhtNo().trim().equals("")) {
-            sql += " and  ((b.paidForBillFee.bill.patientEncounter.bhtNo) like :bht )";
+            // Split-mode OPD bills keep the BHT only on their batch bill (backwardReferenceBill).
+            sql += " and (b.bill.id in (select eb.id from Bill eb where eb.patientEncounter.bhtNo like :bht)"
+                    + " or b.bill.id in (select ib.id from Bill ib where ib.backwardReferenceBill.patientEncounter.bhtNo like :bht)) ";
             temMap.put("bht", "%" + getSearchKeyword().getBhtNo().trim().toUpperCase() + "%");
         }
 
@@ -8334,7 +8419,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " (b.bill.billType=:btp or b.bill.billType=:btpc) "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + "  b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8374,7 +8459,9 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getBhtNo() != null && !getSearchKeyword().getBhtNo().trim().equals("")) {
-            sql += " and  ((b.paidForBillFee.bill.patientEncounter.bhtNo) like :bht )";
+            // Split-mode OPD bills keep the BHT only on their batch bill (backwardReferenceBill).
+            sql += " and (b.bill.id in (select eb.id from Bill eb where eb.patientEncounter.bhtNo like :bht)"
+                    + " or b.bill.id in (select ib.id from Bill ib where ib.backwardReferenceBill.patientEncounter.bhtNo like :bht)) ";
             temMap.put("bht", "%" + getSearchKeyword().getBhtNo().trim().toUpperCase() + "%");
         }
         sql += "  order by b.staff.id    ";
@@ -8382,7 +8469,8 @@ public class SearchController implements Serializable {
         temMap.put("fromDate", getFromDate());
         temMap.put("btp", BillType.OpdBill);
         temMap.put("btpc", BillType.CollectingCentreBill);
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
 //        List<BillFee> removeingBillFees = new ArrayList<>();
 //        for (BillFee bf : billFees) {
 //            sql = "SELECT bi FROM BillItem bi where bi.retired=false and bi.referanceBillItem.id=" + bf.getBillItem().getId();
@@ -8408,7 +8496,7 @@ public class SearchController implements Serializable {
         sql = "select b from BillFee b where b.retired=false and "
                 + " b.bill.billType=:btp "
                 + " and b.bill.cancelled=false "
-                + " and (b.feeValue - b.paidValue) > 0 and"
+                + " and (b.feeValue - b.paidValue) > 0 and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and"
                 + " b.bill.createdAt between :fromDate"
                 + " and :toDate ";
 
@@ -8577,6 +8665,7 @@ public class SearchController implements Serializable {
                 //Ending of newly added code
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 //                + " and  b.bill.billTime between :fromDate and :toDate ";
                 + " and  b.bill.createdAt between :fromDate and :toDate ";
 
@@ -8606,18 +8695,18 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getSpeciality() != null && !getSearchKeyword().getSpeciality().trim().equals("")) {
-            sql += " and  ((b.staff.speciality.name) like :special )";
-            temMap.put("special", "%" + getSearchKeyword().getSpeciality().trim().toUpperCase() + "%");
+            sql += " and  b.staff.speciality.name = :special ";
+            temMap.put("special", getSearchKeyword().getSpeciality().trim());
         }
 
         if (getSearchKeyword().getStaffName() != null && !getSearchKeyword().getStaffName().trim().equals("")) {
-            sql += " and  ((b.staff.person.name) like :staff )";
-            temMap.put("staff", "%" + getSearchKeyword().getStaffName().trim().toUpperCase() + "%");
+            sql += " and  b.staff.person.name = :staffName ";
+            temMap.put("staffName", getSearchKeyword().getStaffName().trim());
         }
 
         if (getSearchKeyword().getItemName() != null && !getSearchKeyword().getItemName().trim().equals("")) {
-            sql += " and  ((b.billItem.item.name) like :staff )";
-            temMap.put("staff", "%" + getSearchKeyword().getItemName().trim().toUpperCase() + "%");
+            sql += " and  ((b.billItem.item.name) like :itemName )";
+            temMap.put("itemName", "%" + getSearchKeyword().getItemName().trim().toUpperCase() + "%");
         }
 
         sql += "  order by b.createdAt desc   ";
@@ -8628,7 +8717,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 50);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8671,6 +8761,7 @@ public class SearchController implements Serializable {
                 //Ending of newly added code
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 //                + " and  b.bill.billTime between :fromDate and :toDate ";
                 + " and  b.bill.createdAt between :fromDate and :toDate ";
 
@@ -8700,23 +8791,24 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getSpeciality() != null && !getSearchKeyword().getSpeciality().trim().equals("")) {
-            sql += " and  ((b.staff.speciality.name) like :special )";
-            temMap.put("special", "%" + getSearchKeyword().getSpeciality().trim().toUpperCase() + "%");
+            sql += " and  b.staff.speciality.name = :special ";
+            temMap.put("special", getSearchKeyword().getSpeciality().trim());
         }
 
         if (getSearchKeyword().getStaffName() != null && !getSearchKeyword().getStaffName().trim().equals("")) {
-            sql += " and  ((b.staff.person.name) like :staff )";
-            temMap.put("staff", "%" + getSearchKeyword().getStaffName().trim().toUpperCase() + "%");
+            sql += " and  b.staff.person.name = :staffName ";
+            temMap.put("staffName", getSearchKeyword().getStaffName().trim());
         }
 
         if (getSearchKeyword().getItemName() != null && !getSearchKeyword().getItemName().trim().equals("")) {
-            sql += " and  ((b.billItem.item.name) like :staff )";
-            temMap.put("staff", "%" + getSearchKeyword().getItemName().trim().toUpperCase() + "%");
+            sql += " and  ((b.billItem.item.name) like :itemName )";
+            temMap.put("itemName", "%" + getSearchKeyword().getItemName().trim().toUpperCase() + "%");
         }
 
         sql += "  order by b.staff.id    ";
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         List<BillFee> removeingBillFees = new ArrayList<>();
         for (BillFee bf : billFees) {
             temMap = new HashMap();
@@ -8747,6 +8839,7 @@ public class SearchController implements Serializable {
                 + " and (b.bill.billType=:btp or b.bill.billType=:btp2 )"
                 + " and b.fee.feeType=:feeType"
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and  b.bill.billDate between :fromDate and :toDate ";
 
         if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
@@ -8792,7 +8885,8 @@ public class SearchController implements Serializable {
         temMap.put("btp2", BillType.InwardProfessional);
         temMap.put("feeType", FeeType.Staff);
 
-        billFees = getBillFeeFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        billFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(sql, temMap, TemporalType.TIMESTAMP, "b.bill.patient");
         calTotalSplittingHeldProfessionalFees();
     }
 
@@ -8871,6 +8965,7 @@ public class SearchController implements Serializable {
                 + " and (b.bill.billType=:btp or b.bill.billType=:btp2 )"
                 + " and b.bill.cancelled=false "
                 + " and (b.feeValue - b.paidValue) > 0"
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and  b.bill.billDate between :fromDate and :toDate ";
 
         if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
@@ -10362,14 +10457,22 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            String netTotalString = getSearchKeyword().getNetTotal().trim();
+            // Tolerance compare: stored totals carry float noise (e.g. 1940.0000000000002); strip thousands separators (issue #24427).
+            String netTotalString = getSearchKeyword().getNetTotal().trim().replace(",", "");
             try {
                 Double netTotalValue = Double.parseDouble(netTotalString);
-                jpql += "and b.netTotal = :netTotal ";
+                jpql += "and abs(b.netTotal - :netTotal) < 0.01 ";
                 params.put("netTotal", netTotalValue);
             } catch (NumberFormatException e) {
                 JsfUtil.addErrorMessage("Invalid number format for Net Total");
+                return new ArrayList<>(); // don't run the search without the filter the user typed
             }
+        }
+
+        // The page binds an Item autocomplete to searchKeyword.item (issue #24427).
+        if (getSearchKeyword().getItem() != null) {
+            jpql += "and exists (select bi from BillItem bi where bi.bill = b and bi.retired = false and bi.item = :item) ";
+            params.put("item", getSearchKeyword().getItem());
         }
 
         jpql += "order by b.createdAt desc ";
@@ -10409,14 +10512,22 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            String netTotalString = getSearchKeyword().getNetTotal().trim();
+            // Tolerance compare: stored totals carry float noise (e.g. 1940.0000000000002); strip thousands separators (issue #24427).
+            String netTotalString = getSearchKeyword().getNetTotal().trim().replace(",", "");
             try {
                 Double netTotalValue = Double.parseDouble(netTotalString);
-                jpql += "and b.netTotal = :netTotal ";
+                jpql += "and abs(b.netTotal - :netTotal) < 0.01 ";
                 params.put("netTotal", netTotalValue);
             } catch (NumberFormatException e) {
                 JsfUtil.addErrorMessage("Invalid number format for Net Total");
+                return new ArrayList<>(); // don't run the search without the filter the user typed
             }
+        }
+
+        // The page binds an Item autocomplete to searchKeyword.item (issue #24427).
+        if (getSearchKeyword().getItem() != null) {
+            jpql += "and exists (select bi from BillItem bi where bi.bill = b and bi.retired = false and bi.item = :item) ";
+            params.put("item", getSearchKeyword().getItem());
         }
 
         jpql += "order by b.createdAt desc ";
@@ -10541,7 +10652,83 @@ public class SearchController implements Serializable {
     public String navigateToPharmacyBillSearch() {
         printPreview = true;
         duplicateBillView = true;
+        billSearchItemName = null;
+        billSearchItemCode = null;
+        // Result tables on this page hide their own keyword inputs, so clear any
+        // keywords left over from other search pages (issue #24366).
+        searchKeyword = null;
         return "/pharmacy/pharmacy_search_by_bill_type_atomic?faces-redirect=true";
+    }
+
+    public String navigateToPharmacyBillSearchByItem() {
+        printPreview = true;
+        duplicateBillView = true;
+        billSearchItem = null;
+        pharmacyBillSearch.setResultView(null);
+        return "/pharmacy/pharmacy_bill_search_by_item?faces-redirect=true";
+    }
+
+    /**
+     * Pharmacy Bill Search by Bill Type page (issue #24250).
+     */
+    public void searchPharmacyBillsByBillType() {
+        if (billType == null) {
+            JsfUtil.addErrorMessage("Please Select Bill Type");
+            return;
+        }
+        pharmacyBillSearch.searchPharmacyBills(billType, null, null, maxResult);
+    }
+
+    /**
+     * Pharmacy Bill Search by Bill Type Atomic page (issue #24250).
+     */
+    public void searchPharmacyBillsByBillTypeAtomic() {
+        if (billTypeAtomic == null) {
+            JsfUtil.addErrorMessage("Please Select Bill Type");
+            return;
+        }
+        pharmacyBillSearch.searchPharmacyBills(null, billTypeAtomic, null,
+                billSearchItemName, billSearchItemCode, maxResult);
+    }
+
+    /**
+     * Pharmacy Bill Search by Item report (issue #24250): bills of the selected
+     * bill type atomic that contain the selected item.
+     */
+    public void searchPharmacyBillsByItem() {
+        if (billTypeAtomic == null) {
+            JsfUtil.addErrorMessage("Please Select Bill Type");
+            return;
+        }
+        if (billSearchItem == null) {
+            JsfUtil.addErrorMessage("Please Select an Item");
+            return;
+        }
+        pharmacyBillSearch.searchPharmacyBills(null, billTypeAtomic, billSearchItem, maxResult);
+    }
+
+    public Item getBillSearchItem() {
+        return billSearchItem;
+    }
+
+    public void setBillSearchItem(Item billSearchItem) {
+        this.billSearchItem = billSearchItem;
+    }
+
+    public String getBillSearchItemName() {
+        return billSearchItemName;
+    }
+
+    public void setBillSearchItemName(String billSearchItemName) {
+        this.billSearchItemName = billSearchItemName;
+    }
+
+    public String getBillSearchItemCode() {
+        return billSearchItemCode;
+    }
+
+    public void setBillSearchItemCode(String billSearchItemCode) {
+        this.billSearchItemCode = billSearchItemCode;
     }
 
     public String navigateToItemizedSaleSummary() {
@@ -10557,6 +10744,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToOptimizedItemizedSaleSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/opd/analytics/itemized_sale_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -10573,6 +10762,8 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToCombinedItemizedServiceSummary() {
+        // Both itemized summary pages share this list; do not show the other page's rows.
+        opdSaleSummaryDtos = null;
         return "/inward/inward_itemized_service_summary_dto.xhtml?faces-redirect=true";
     }
 
@@ -10601,42 +10792,83 @@ public class SearchController implements Serializable {
     }
 
     public void addToStock() {
+        // The bean is session scoped. Show the list again unless this request adds stock, so a
+        // stale tab never shows the preview of another tab and its messages stay visible.
+        printPreview = false;
         if (getSelectedBills().isEmpty()) {
-            JsfUtil.addErrorMessage("Please select a bill from the list to proceed.");
+            JsfUtil.addErrorMessage("No bill is selected, so nothing was added to stock. The list may have changed (for example in another tab). Press Process and select a bill again.");
             return;
         }
-        bill = new Bill();
-        bill.setBillDate(new Date());
-        bill.setBillTime(new Date());
-        bill.setCreatedAt(new Date());
+        // Claim every selected pre-bill first. A pre-bill that is already cancelled, already
+        // has an add-to-stock bill or is paid is refused, so a repeated click or a second
+        // request cannot return the same stock again.
+        List<Bill> claimedBills = new ArrayList<>();
+        for (Bill selected : new ArrayList<>(getSelectedBills())) {
+            Bill claimed = claimPreBillForAddToStock(selected);
+            if (claimed != null) {
+                claimedBills.add(claimed);
+            }
+        }
+        // Clear the selection so the same bills cannot be submitted again.
+        selectedBills = null;
+        if (claimedBills.isEmpty()) {
+            createPreBillsNotPaid();
+            return;
+        }
 
-        bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
-        bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
+        try {
+            bill = new Bill();
+            bill.setBillDate(new Date());
+            bill.setBillTime(new Date());
+            bill.setCreatedAt(new Date());
 
-        bill.setBillClassType(BillClassType.Bill);
-        bill.setBillType(BillType.PharmacyAddtoStock);
-        bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
+            bill.setDeptId(billController.getBillNumberGenerator().departmentBillNumberGenerator(getSessionController().getDepartment(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill));
+            bill.setInsId(billController.getBillNumberGenerator().institutionBillNumberGenerator(getSessionController().getInstitution(), getSessionController().getDepartment(), BillType.PharmacyAddtoStock, BillClassType.BilledBill, BillNumberSuffix.NONE));
 
-        bill.setCreater(getSessionController().getLoggedUser());
-        bill.setDepartment(getSessionController().getDepartment());
-        bill.setInstitution(sessionController.getInstitution());
+            bill.setBillClassType(BillClassType.Bill);
+            bill.setBillType(BillType.PharmacyAddtoStock);
+            bill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK_BATCH_BILL);
 
-        getBillFacade().create(bill);
+            bill.setCreater(getSessionController().getLoggedUser());
+            bill.setDepartment(getSessionController().getDepartment());
+            bill.setInstitution(sessionController.getInstitution());
+
+            getBillFacade().create(bill);
+        } catch (RuntimeException e) {
+            // No stock was returned yet: give every claim back so the user can try again.
+            logger.error("Add to stock: could not create the batch bill", e);
+            for (Bill c : claimedBills) {
+                releasePreBillClaim(c);
+            }
+            JsfUtil.addErrorMessage("Add to stock failed before any stock was returned. Please try again.");
+            createPreBillsNotPaid();
+            return;
+        }
 
         List<BillItem> billItems = new ArrayList<>();
 
         double totalValue = 0.0;
+        int processedCount = 0;
 
-        for (Bill b : getSelectedBills()) {
-            b = getBillFacade().find(b.getId());
-            if (b.getReferenceBill() != null) {
-                JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " alrady Paid can't add to stock.");
+        for (Bill b : claimedBills) {
+            Bill prebill;
+            try {
+                prebill = getPharmacyBean().reAddToStock(b, getSessionController().getLoggedUser(),
+                        getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
+                prebill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
+                getBillFacade().edit(prebill);
+            } catch (RuntimeException e) {
+                logger.error("Add to stock failed for pre-bill id {}", b.getId(), e);
+                releasePreBillClaim(b);
+                JsfUtil.addErrorMessage("Add to stock failed for Bill " + b.getDeptId() + ". Please check the bill before you try again.");
                 continue;
             }
-            if (b.checkActiveCashPreBill()) {
-                continue;
-            }
 
+            b.setCancelled(true);
+            b.setCancelledBill(prebill);
+            getBillFacade().edit(b);
+
+            processedCount++;
             totalValue += b.getNetTotal();
 
             for (BillItem bi : b.getBillItems()) {
@@ -10659,17 +10891,13 @@ public class SearchController implements Serializable {
                 billItemFacade.edit(nbi);
                 billItems.add(nbi);
             }
-
-            Bill prebill = getPharmacyBean().reAddToStock(b, getSessionController().getLoggedUser(),
-                    getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
-            prebill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
-            getBillFacade().edit(prebill);
-
-            if (prebill != null) {
-                b.setCancelled(true);
-                b.setCancelledBill(prebill);
-                getBillFacade().edit(b);
-            }
+        }
+        if (processedCount == 0) {
+            // Every stock return failed: retire the empty batch bill and keep the list view.
+            bill.setRetired(true);
+            getBillFacade().edit(bill);
+            createPreBillsNotPaid();
+            return;
         }
         bill.setNetTotal(totalValue);
         bill.setBillItems(billItems);
@@ -10678,6 +10906,74 @@ public class SearchController implements Serializable {
         createPreBillsNotPaid();
         printPreview = true;
         duplicateBillView = false;
+    }
+
+    /**
+     * Claims one pre-bill for "Add To Stock". Returns the fresh pre-bill when this request
+     * won the claim, or null (with an error message) when the pre-bill is paid, already
+     * cancelled, or already has an add-to-stock or cancellation bill.
+     *
+     * The checks read fresh data and the final conditional UPDATE is atomic: only one of
+     * several overlapping requests can change cancelled from false to true, so the stock of
+     * one pre-bill is returned once only (repeat clicks put it back several times).
+     */
+    private Bill claimPreBillForAddToStock(Bill selected) {
+        if (selected == null || selected.getId() == null) {
+            return null;
+        }
+        Bill b = getBillFacade().findWithoutCache(selected.getId());
+        if (b == null) {
+            JsfUtil.addErrorMessage("A selected bill was not found.");
+            return null;
+        }
+        if (b.getReferenceBill() != null) {
+            JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " already Paid can't add to stock.");
+            return null;
+        }
+        if (b.checkActiveCashPreBill()) {
+            JsfUtil.addErrorMessage("This Bill " + b.getDeptId() + " already Paid can't add to stock.");
+            return null;
+        }
+        String alreadyDone = "This Bill " + b.getDeptId() + " is already cancelled or its stock was already added back. It was skipped.";
+        if (b.isCancelled() || b.getCancelledBill() != null || b.getForwardReferenceBill() != null) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        // Flags can be stale: also look for a bill that cancels this pre-bill.
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", b.getId());
+        m.put("ret", false);
+        long existing = getBillFacade().findLongByJpqlStrict(
+                "select count(x) from Bill x where x.backwardReferenceBill.id = :id and x.retired = :ret", m);
+        if (existing > 0) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", b.getId());
+        int claimed = getBillFacade().updateByJpql("update Bill b set b.cancelled = true "
+                + "where b.id = :id and b.cancelled = false "
+                + "and b.cancelledBill is null and b.forwardReferenceBill is null and b.referenceBill is null", p);
+        if (claimed != 1) {
+            JsfUtil.addErrorMessage(alreadyDone);
+            return null;
+        }
+        return getBillFacade().findWithoutCache(b.getId());
+    }
+
+    /**
+     * Gives back the claim of claimPreBillForAddToStock when the add-to-stock work failed
+     * before it created a cancelling bill, so the user can try again.
+     */
+    private void releasePreBillClaim(Bill b) {
+        try {
+            Map<String, Object> p = new HashMap<>();
+            p.put("id", b.getId());
+            getBillFacade().updateByJpql("update Bill b set b.cancelled = false "
+                    + "where b.id = :id and b.cancelledBill is null and b.forwardReferenceBill is null", p);
+        } catch (RuntimeException e) {
+            logger.error("Could not release add-to-stock claim for pre-bill id {}", b.getId(), e);
+        }
     }
 
     public void cancelIssueToUnitBills() {
@@ -10692,11 +10988,14 @@ public class SearchController implements Serializable {
             return;
         }
         if (b instanceof PreBill) {
+            // The cancel moves the original off its header: keep the header to recompute it after.
+            final Bill headerBeforeCancel = b.getForwardReferenceBill();
             Bill prebill = getPharmacyBean().readdStockForIssueBills((PreBill) b, getSessionController().getLoggedUser(),
                     getSessionController().getDepartment(), BillNumberSuffix.DIC);
             b.setCancelled(true);
             b.setCancelledBill(prebill);
             getBillFacade().edit(b);
+            getBillBean().refreshSurgeryHeaderAfterChildChange(headerBeforeCancel);
             JsfUtil.addSuccessMessage("Cancelled");
         } else {
             JsfUtil.addErrorMessage("Not an Issue Bill. Can not cancell");
@@ -10722,8 +11021,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -11054,23 +11352,11 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            try {
-                Double netTotal = Double.parseDouble(getSearchKeyword().getNetTotal().trim());
-                sql += " and  ((token.bill.netTotal) = :netTotal )";
-                parameters.put("netTotal", netTotal);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            sql += JsfUtil.exactAmountFilter("token.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", parameters);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
-            try {
-                Double total = Double.parseDouble(getSearchKeyword().getTotal().trim());
-                sql += " and  ((token.bill.total) = :total )";
-                parameters.put("total", total);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            sql += JsfUtil.exactAmountFilter("token.bill.total", "total", getSearchKeyword().getTotal(), "Total", parameters);
         }
 
         if (getSearchKeyword().getTokenNumber() != null && !getSearchKeyword().getTokenNumber().trim().equals("")) {
@@ -11118,23 +11404,11 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            try {
-                Double netTotal = Double.parseDouble(getSearchKeyword().getNetTotal().trim());
-                sql += " and  ((token.bill.netTotal) = :netTotal )";
-                parameters.put("netTotal", netTotal);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            sql += JsfUtil.exactAmountFilter("token.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", parameters);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
-            try {
-                Double total = Double.parseDouble(getSearchKeyword().getTotal().trim());
-                sql += " and  ((token.bill.total) = :total )";
-                parameters.put("total", total);
-            } catch (NumberFormatException e) {
-                // Ignore invalid number format
-            }
+            sql += JsfUtil.exactAmountFilter("token.bill.total", "total", getSearchKeyword().getTotal(), "Total", parameters);
         }
 
         if (getSearchKeyword().getTokenNumber() != null && !getSearchKeyword().getTokenNumber().trim().equals("")) {
@@ -11384,8 +11658,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -11433,8 +11706,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -11523,8 +11795,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -11571,8 +11842,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -12168,8 +12438,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -12231,8 +12500,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -12393,8 +12661,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -12484,8 +12751,7 @@ public class SearchController implements Serializable {
             temMap.put("billNo", "%" + searchKw.getBillNo().trim().toUpperCase() + "%");
         }
         if (searchKw != null && searchKw.getNetTotal() != null && !searchKw.getNetTotal().trim().equals("")) {
-            sql += " and  ((bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + searchKw.getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bill.netTotal", "netTotal", searchKw.getNetTotal(), "Net Total", temMap);
         }
         if (searchKw != null && searchKw.getTotal() != null && !searchKw.getTotal().trim().equals("")) {
             sql += " and  ((bill.total) like :total )";
@@ -12752,8 +13018,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -12848,8 +13113,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -13007,8 +13271,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bf.bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bf.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -13100,8 +13363,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((bf.bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("bf.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -13252,8 +13514,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -13333,8 +13594,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15371,8 +15631,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15417,8 +15676,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15461,8 +15719,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15509,8 +15766,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15564,8 +15820,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -15611,8 +15866,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getFromInstitution() != null && !getSearchKeyword().getFromInstitution().trim().equals("")) {
@@ -15742,8 +15996,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getBhtNo() != null && !getSearchKeyword().getBhtNo().trim().equals("")) {
@@ -16039,6 +16292,11 @@ public class SearchController implements Serializable {
             hm.put("staff", "%" + getSearchKeyword().getStaffName().trim().toUpperCase() + "%");
         }
 
+        if (configOptionApplicationController.getBooleanValueByKey("Only Show Completed Channel Bookings On Doctor Payments")) {
+            sql += " and b.bill.singleBillSession.completed=:com ";
+            hm.put("com", true);
+        }
+
         sql += " order by b.speciality.name ";
 
         //hm.put("ins", sessionController.getInstitution());
@@ -16047,9 +16305,10 @@ public class SearchController implements Serializable {
         hm.put("class", BilledBill.class);
 
         if (getReportKeyWord().isAdditionalDetails()) {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
+            // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, "b.bill.patient");
         } else {
-            billFees = billFeeFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP, 50);
+            billFees = billFeeFacade.findByJpqlWithLeftJoinFetch(sql, hm, TemporalType.TIMESTAMP, 50, "b.bill.patient");
         }
 
     }
@@ -16166,8 +16425,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getFromInstitution() != null && !getSearchKeyword().getFromInstitution().trim().equals("")) {
@@ -16211,8 +16469,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
@@ -16273,8 +16530,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.bill.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.bill.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getItemName() != null && !getSearchKeyword().getItemName().trim().equals("")) {
@@ -16330,8 +16586,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += " order by b.deptId desc ";
@@ -16486,8 +16741,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += "order by b.deptId desc";
@@ -16541,8 +16795,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += " order by b.deptId desc  ";
@@ -16591,8 +16844,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += " order by b.deptId desc  ";
@@ -16704,8 +16956,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += " order by b.deptId desc  ";
@@ -16722,61 +16973,46 @@ public class SearchController implements Serializable {
 
     }
 
+    /**
+     * Maximum rows returned by the inward payment/deposit bill searches.
+     *
+     * These searches used to cap at 50 with nothing in the UI to say so, which
+     * silently dropped rows over any reasonably wide date range and read to the
+     * user as missing bill numbers - while the paginator still reported
+     * "(1 of 1)". The cap is kept, because an unbounded query over a busy
+     * hospital's history is not safe to hand a session-scoped list, but it is
+     * raised and the pages now warn when it is reached.
+     */
+    private static final int INWARD_BILL_SEARCH_MAX_RESULTS = 1000;
+
+    /**
+     * True when the last inward payment/deposit search filled
+     * {@link #INWARD_BILL_SEARCH_MAX_RESULTS} and results may therefore have
+     * been cut off. Bound by both search pages to show a warning.
+     */
+    private boolean inwardBillSearchTruncated;
+
     public void createInwardPaymentBills() {
-        Date startTime = new Date();
-
-        String sql;
-        Map temMap = new HashMap();
-        sql = "select b from BilledBill b where"
-                + " b.billType = :billType "
-                + " and b.billTypeAtomic = :bta "
-                + " and b.createdAt between :fromDate and :toDate "
-                + " and b.retired=false  ";
-
-        if (getSearchKeyword().getPatientName() != null && !getSearchKeyword().getPatientName().trim().equals("")) {
-            sql += " and  ((b.patientEncounter.patient.person.name) like :patientName )";
-            temMap.put("patientName", "%" + getSearchKeyword().getPatientName().trim().toUpperCase() + "%");
-        }
-
-        if (getSearchKeyword().getNumber() != null && !getSearchKeyword().getNumber().trim().equals("")) {
-            sql += " and  (((b.patientEncounter.patient.code) =:number ) or ((b.patientEncounter.patient.phn) =:number )) ";
-            temMap.put("number", getSearchKeyword().getNumber().trim().toUpperCase());
-        }
-
-        if (getSearchKeyword().getPatientPhone() != null && !getSearchKeyword().getPatientPhone().trim().equals("")) {
-            sql += " and  ((b.patientEncounter.patient.person.phone) like :patientPhone )";
-            temMap.put("patientPhone", "%" + getSearchKeyword().getPatientPhone().trim().toUpperCase() + "%");
-        }
-
-        if (getSearchKeyword().getBhtNo() != null && !getSearchKeyword().getBhtNo().trim().equals("")) {
-            sql += " and  ((b.patientEncounter.bhtNo) like :bht )";
-            temMap.put("bht", "%" + getSearchKeyword().getBhtNo().trim().toUpperCase() + "%");
-        }
-
-        if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            sql += " and  ((b.insId) like :billNo )";
-            temMap.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
-        }
-
-        if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
-        }
-
-        sql += " order by b.deptId desc  ";
-
-        temMap.put("billType", BillType.InwardPaymentBill);
-        temMap.put("bta", BillTypeAtomic.INWARD_PAYMENT);
-        temMap.put("toDate", toDate);
-        temMap.put("fromDate", fromDate);
-
-        bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 50);
-
+        bills = fetchInwardPaymentBillsByAtomicType(BillTypeAtomic.INWARD_PAYMENT);
     }
 
     public void createInwardDepositBills() {
-        Date startTime = new Date();
+        bills = fetchInwardPaymentBillsByAtomicType(BillTypeAtomic.INWARD_DEPOSIT);
+    }
 
+    /**
+     * Shared query behind the inward payment and deposit bill searches, which
+     * differ only by billTypeAtomic. They were near-identical copies, so a fix
+     * to one had to be remembered for the other.
+     *
+     * Ordered by id rather than deptId. deptId is a String, so ordering on it
+     * is lexicographic, not numeric - it only coincidentally matched bill-number
+     * order because the serial is zero-padded behind a constant prefix, and it
+     * falls apart as soon as the padding width changes or a per-type prefix is
+     * configured. The serial is generated in id order, so id descending is the
+     * bill-number order the user expects and survives any prefix change.
+     */
+    private List<Bill> fetchInwardPaymentBillsByAtomicType(BillTypeAtomic billTypeAtomic) {
         String sql;
         Map temMap = new HashMap();
         sql = "select b from BilledBill b where"
@@ -16811,19 +17047,27 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
-        sql += " order by b.deptId desc  ";
+        sql += " order by b.id desc  ";
 
         temMap.put("billType", BillType.InwardPaymentBill);
-        temMap.put("bta", BillTypeAtomic.INWARD_DEPOSIT);
+        temMap.put("bta", billTypeAtomic);
         temMap.put("toDate", toDate);
         temMap.put("fromDate", fromDate);
 
-        bills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, 50);
+        List<Bill> fetchedBills = getBillFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP, INWARD_BILL_SEARCH_MAX_RESULTS);
+        inwardBillSearchTruncated = fetchedBills != null && fetchedBills.size() >= INWARD_BILL_SEARCH_MAX_RESULTS;
+        return fetchedBills;
+    }
 
+    public boolean isInwardBillSearchTruncated() {
+        return inwardBillSearchTruncated;
+    }
+
+    public int getInwardBillSearchMaxResults() {
+        return INWARD_BILL_SEARCH_MAX_RESULTS;
     }
 
     public void createInwardRefundBills() {
@@ -16863,8 +17107,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += " order by b.deptId desc  ";
@@ -17116,8 +17359,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         sql += "order by b.deptId desc";
@@ -17161,13 +17403,23 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            sql += " and  ((b.insId) like :billNo )";
+            sql += " and  (((b.deptId) like :billNo )or((b.insId) like :billNo ))";
             temMap.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            try {
+                Double netTotalValue = Double.parseDouble(getSearchKeyword().getNetTotal().trim().replace(",", ""));
+                if (netTotalValue.isNaN() || netTotalValue.isInfinite()) {
+                    throw new NumberFormatException();
+                }
+                sql += " and abs(b.netTotal - :netTotal) < 0.01 ";
+                temMap.put("netTotal", netTotalValue);
+            } catch (NumberFormatException e) {
+                JsfUtil.addErrorMessage("Invalid Net Total value. Please enter a valid number.");
+                bills = new ArrayList<>(); // don't show results that ignore the filter the user typed
+                return;
+            }
         }
 
         sql += " order by b.insId desc";
@@ -17209,13 +17461,23 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getBillNo() != null && !getSearchKeyword().getBillNo().trim().equals("")) {
-            sql += " and  ((b.insId) like :billNo )";
+            sql += " and  (((b.deptId) like :billNo )or((b.insId) like :billNo ))";
             temMap.put("billNo", "%" + getSearchKeyword().getBillNo().trim().toUpperCase() + "%");
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            try {
+                Double netTotalValue = Double.parseDouble(getSearchKeyword().getNetTotal().trim().replace(",", ""));
+                if (netTotalValue.isNaN() || netTotalValue.isInfinite()) {
+                    throw new NumberFormatException();
+                }
+                sql += " and abs(b.netTotal - :netTotal) < 0.01 ";
+                temMap.put("netTotal", netTotalValue);
+            } catch (NumberFormatException e) {
+                JsfUtil.addErrorMessage("Invalid Net Total value. Please enter a valid number.");
+                bills = new ArrayList<>(); // don't show results that ignore the filter the user typed
+                return;
+            }
         }
 
         sql += "order by b.deptId desc";
@@ -17253,8 +17515,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getNumber() != null && !getSearchKeyword().getNumber().trim().equals("")) {
@@ -17361,8 +17622,7 @@ public class SearchController implements Serializable {
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            sql += " and  ((b.netTotal) = :netTotal )";
-            temMap.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", temMap);
         }
 
         if (getSearchKeyword().getNumber() != null && !getSearchKeyword().getNumber().trim().equals("")) {
@@ -17514,12 +17774,8 @@ public class SearchController implements Serializable {
     public String navigateToCancelPurchaseOrder() {
         grnReturnWorkflowController.setActiveIndex(2);
         makeNull();
-        Calendar c1 = Calendar.getInstance();
-        c1.set(Calendar.MONTH, c1.get(Calendar.MONTH) - 2);
-        fromDate = c1.getTime();
-        Calendar c2 = Calendar.getInstance();
-        c2.set(Calendar.MONTH, c2.get(Calendar.MONTH) - 1);
-        toDate = c2.getTime();
+        fromDate = CommonFunctions.getStartOfMonth();
+        toDate = CommonFunctions.getEndOfDay();
         return "/pharmacy/pharmacy_purhcase_order_list_to_cancel?faces-redirect=true";
     }
 
@@ -17719,6 +17975,7 @@ public class SearchController implements Serializable {
                 + " and b.bill.billType in :bts "
                 + " and b.bill.cancelled=false "
                 + " and (b.feeValue - b.paidValue) > 0 "
+                + " and (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) "
                 + " and b.bill.createdAt between :fromDate and :toDate ";
 
         sql += " order by b.staff.person.name ";
@@ -17932,6 +18189,36 @@ public class SearchController implements Serializable {
 
     public void createItemizedSalesSummary() {
         bundle = generateItemizedSalesSummary();
+    }
+
+    private WebUser itemizedSalesUser;
+    private List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos;
+
+    public WebUser getItemizedSalesUser() {
+        return itemizedSalesUser;
+    }
+
+    public void setItemizedSalesUser(WebUser itemizedSalesUser) {
+        this.itemizedSalesUser = itemizedSalesUser;
+    }
+
+    public List<OpdSaleSummaryDTO> getOpdSaleSummaryUserWiseDtos() {
+        return opdSaleSummaryUserWiseDtos;
+    }
+
+    public void setOpdSaleSummaryUserWiseDtos(List<OpdSaleSummaryDTO> opdSaleSummaryUserWiseDtos) {
+        this.opdSaleSummaryUserWiseDtos = opdSaleSummaryUserWiseDtos;
+    }
+
+    public String navigateToItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = null;
+        opdSaleSummaryDtos = null;
+        return "/opd/analytics/itemized_sale_summary_user_wise.xhtml?faces-redirect=true";
+    }
+
+    public void createItemizedSalesSummaryUserWise() {
+        opdSaleSummaryUserWiseDtos = billService.fetchOpdSaleSummaryUserWise(getFromDate(), getToDate(), institution, site,
+                department, category, item, itemizedSalesUser);
     }
 
     public void createItemizedSalesSummaryDto() {
@@ -18167,7 +18454,10 @@ public class SearchController implements Serializable {
             double opdDepositTotal = opdPatientDepositPayments.getTotal();
             opdPatientDepositPayments.setTotal(-opdDepositTotal);
             bundle.getBundles().add(opdPatientDepositPayments);
-            collectionForTheDay -= Math.abs(getSafeTotal(opdPatientDepositPayments));
+            // Deduct the raw signed utilization (the bundle total above is inverted for display), not
+            // Math.abs(): on a day where deposit-paid cancellations return more to deposits than was used,
+            // net utilization is negative and must be added back, not deducted (issue #23968).
+            collectionForTheDay -= opdDepositTotal;
 
             // Pharmacy Patient Deposit Payments - bills paid using deposits (deducted from collection for the day)
             ReportTemplateRowBundle pharmacyPatientDepositPayments = generatePharmacyPatientDepositPayments();
@@ -18177,7 +18467,7 @@ public class SearchController implements Serializable {
             pharmacyPatientDepositPayments.setTotal(-pharmacyDepositTotal);
             bundle.getBundles().add(pharmacyPatientDepositPayments);
             double collectionBeforeDeduction = collectionForTheDay;
-            double deductionAmount = Math.abs(getSafeTotal(pharmacyPatientDepositPayments));
+            double deductionAmount = pharmacyDepositTotal; // raw signed utilization - see OPD above
             collectionForTheDay -= deductionAmount;
 
             // Inpatient Patient Deposit Payments - bills paid using deposits (deducted from collection for the day)
@@ -18187,7 +18477,7 @@ public class SearchController implements Serializable {
             double inwardDepositTotal = inwardPatientDepositPayments.getTotal();
             inwardPatientDepositPayments.setTotal(-inwardDepositTotal);
             bundle.getBundles().add(inwardPatientDepositPayments);
-            collectionForTheDay -= Math.abs(getSafeTotal(inwardPatientDepositPayments));
+            collectionForTheDay -= inwardDepositTotal; // raw signed utilization - see OPD above
 
             // Final collection for the day
             ReportTemplateRowBundle collectionForTheDayBundle = new ReportTemplateRowBundle();
@@ -18312,7 +18602,7 @@ public class SearchController implements Serializable {
             bundle.getBundles().add(patientDepositUtilization);
 
             // 3. Carried out Patient Deposit Value (Receipts - Utilization)
-            double carriedOutDepositValue = patientDepositReceiptsSummary.getTotal() - Math.abs(getSafeTotal(patientDepositUtilization));
+            double carriedOutDepositValue = patientDepositReceiptsSummary.getTotal() - getSafeTotal(patientDepositUtilization); // signed (this bundle is not inverted) - see OPD above
             ReportTemplateRowBundle carriedOutPatientDeposit = new ReportTemplateRowBundle();
             carriedOutPatientDeposit.setName("Carried out Patient Deposit Value");
             carriedOutPatientDeposit.setBundleType("carriedOutPatientDeposit");
@@ -18948,6 +19238,41 @@ public class SearchController implements Serializable {
             collectingCentrePaymentCancelBundle.setName("Collecting Centre Payment Cancellations");
             bundle.getBundles().add(collectingCentrePaymentCancelBundle);
             collectionForTheDay += getSafeTotal(collectingCentrePaymentCancelBundle);
+
+// Generate Channel Paid Bookings, Cancellations and Refunds (#26771, #26773, #26776).
+// Same bill types as the Cashier Detailed report. All payment methods are included;
+// a Multiple Payment Methods bill has one Payment row per method, so each part
+// goes to the column of its own method.
+            List<BillTypeAtomic> channelPaidBookings = new ArrayList<>();
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT_ONLINE);
+            ReportTemplateRowBundle channelPaidBookingsBundle = generatePaymentMethodColumnsByBills(channelPaidBookings);
+            channelPaidBookingsBundle.setBundleType("ChannelBookingsWithPayment");
+            channelPaidBookingsBundle.setName("Channel Paid Bookings");
+            bundle.getBundles().add(channelPaidBookingsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingCancellations = new ArrayList<>();
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
+            ReportTemplateRowBundle channelPaidBookingCancellationsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingCancellations);
+            channelPaidBookingCancellationsBundle.setBundleType("ChannelBookingsCancellation");
+            channelPaidBookingCancellationsBundle.setName("Channel Paid Bookings Cancellations");
+            bundle.getBundles().add(channelPaidBookingCancellationsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingCancellationsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingRefunds = new ArrayList<>();
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            ReportTemplateRowBundle channelPaidBookingRefundsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingRefunds);
+            channelPaidBookingRefundsBundle.setBundleType("ChannelBookingsRefunds");
+            channelPaidBookingRefundsBundle.setName("Channel Paid Bookings Refunds");
+            bundle.getBundles().add(channelPaidBookingRefundsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingRefundsBundle);
 
 // COMMENTED OUT: Duplicate processing of OPD_CREDIT_COMPANY_PAYMENT_RECEIVED
 // This section was causing duplicate counting - now handled in unified Outpatient Credit Settling section
@@ -20073,7 +20398,7 @@ public class SearchController implements Serializable {
     }
 
     public List<OpdSaleSummaryDTO> generateItemizedSalesSummaryDto() {
-        return billService.fetchOpdSaleSummaryDTOs(fromDate, toDate, institution, site,
+        return billService.fetchOpdSaleSummaryDTOsWithPaymentBreakdown(fromDate, toDate, institution, site,
                 department, category, item);
     }
 
@@ -20325,7 +20650,7 @@ public class SearchController implements Serializable {
         String jpql = "select bf "
                 + " from BillFee bf "
                 + " join bf.billItem bi "
-                + " where bf.retired=:bfr "
+                + " where (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) and bf.retired=:bfr "
                 + " and bi.bill.retired=:br "
                 + " and bf.fee.feeType=:ft "
                 + " and bi.bill.createdAt between :fd and :td ";
@@ -24430,6 +24755,12 @@ public class SearchController implements Serializable {
 
     public void setStaff(Staff staff) {
         this.staff = staff;
+    }
+
+    // Doctor Name suggestions for the search keyword filters: limited to the
+    // Speciality filter when it is filled, all doctors when it is empty
+    public List<Staff> completeStaffForSearchKeywordSpeciality(String query) {
+        return staffController.completeStaffByNameAndSpecialityName(query, getSearchKeyword().getSpeciality());
     }
 
     // fetch staff list for filtering based on speciality change in the search criteria

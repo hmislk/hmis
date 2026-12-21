@@ -20,6 +20,7 @@ import com.divudi.core.entity.membership.RestrictedPaymentMethod;
 import com.divudi.core.facade.AllowedPaymentMethodFacade;
 import com.divudi.core.facade.RestrictedPaymentMethodFacade;
 import com.divudi.core.facade.PaymentSchemeFacade;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.membership.PaymentSchemeDuplicationService;
 import com.divudi.core.util.JsfUtil;
 import java.io.Serializable;
@@ -60,6 +61,8 @@ public class PaymentSchemeController implements Serializable {
     RestrictedPaymentMethodFacade restrictedPaymentMethodFacade;
     @EJB
     private PaymentSchemeDuplicationService paymentSchemeDuplicationService;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
     @Inject
@@ -214,8 +217,8 @@ public class PaymentSchemeController implements Serializable {
         selectedItems = getFacade().findByJpql("select c from PaymentScheme c"
                 + " where c.retired=false "
                 + " and c.membershipScheme is null "
-                + " and (c.name) like '%" + getSelectText().toUpperCase() + "%' "
-                + " order by c.name");
+                + " and (c.name) like :q "
+                + " order by c.name", java.util.Map.of("q", "%" + getSelectText().toUpperCase() + "%"));
         return selectedItems;
     }
 
@@ -276,9 +279,19 @@ public class PaymentSchemeController implements Serializable {
             return;
         }
 
+        if (getCurrent().getMinimumBillValue() != null && getCurrent().getMinimumBillValue() < 0) {
+            JsfUtil.addErrorMessage("Minimum Bill Value to Qualify cannot be below 0");
+            return;
+        }
+
         if (getCurrent().getId() != null && getCurrent().getId() > 0) {
-            getFacade().edit(paymentScheme);
+            // Retires the ranges of the scheme when the Flat Rate tick is removed. This also applies while the
+            // option is off: the screen can still hold an untick that was made while it was on (#26591).
+            int retiredRanges = flatRateDiscountService.updateScheme(paymentScheme, getSessionController().getLoggedUser());
             JsfUtil.addSuccessMessage("Updated Successfully.");
+            if (retiredRanges > 0) {
+                JsfUtil.addSuccessMessage("Flat Rate was removed from the scheme. Ranges removed: " + retiredRanges);
+            }
         } else {
             paymentScheme.setCreatedAt(new Date());
             paymentScheme.setCreater(getSessionController().getLoggedUser());

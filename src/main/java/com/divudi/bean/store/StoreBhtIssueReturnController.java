@@ -5,6 +5,7 @@
 package com.divudi.bean.store;
 
 import com.divudi.bean.common.PriceMatrixController;
+import com.divudi.bean.common.BillBeanController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.inward.InwardBeanController;
@@ -57,6 +58,8 @@ public class StoreBhtIssueReturnController implements Serializable {
     private PharmacyController pharmacyController;
     @Inject
     private SessionController sessionController;
+    @Inject
+    private BillBeanController billBean;
     @EJB
     private BillNumberGenerator billNumberBean;
     @EJB
@@ -245,6 +248,10 @@ public class StoreBhtIssueReturnController implements Serializable {
 //            JsfUtil.addErrorMessage("Checked Bill. Can not Return");
 //            return;
 //        }
+        if (inwardBean.refuseChangesAfterFinalBill(getBill().getPatientEncounter())) {
+            getBill().setPatientEncounter(inwardBean.reloadAdmission(getBill().getPatientEncounter()));
+            return;
+        }
         saveReturnBill();
         saveComponent();
 
@@ -252,8 +259,15 @@ public class StoreBhtIssueReturnController implements Serializable {
 
         getBillFacade().edit(getReturnBill());
 
-        getBill().getReturnBhtIssueBills().add(getReturnBill());
+        // The lazy returnBhtIssueBills list may already hold the just-persisted return
+        // (it loads from the DB on first access); adding it again duplicated the row
+        // in the cached bill and on the BHT issue search page (issue #24109).
+        if (!getBill().getReturnBhtIssueBills().contains(getReturnBill())) {
+            getBill().getReturnBhtIssueBills().add(getReturnBill());
+        }
         getBillFacade().edit(getBill());
+        // The return is saved: recompute the surgery header (acts only on a surgery header).
+        billBean.refreshSurgeryHeaderAfterChildChange(getReturnBill().getForwardReferenceBill());
 
         /// setOnlyReturnValue();
         printPreview = true;

@@ -4,6 +4,7 @@
  */
 package com.divudi.bean.pharmacy;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillClassType;
@@ -74,6 +75,8 @@ public class PurchaseReturnController implements Serializable {
      * Controllers
      */
     @Inject
+    ConfigOptionApplicationController configOptionApplicationController;
+    @Inject
     PharmacyCalculation pharmacyCalculation;
     @Inject
     private PharmaceuticalItemController pharmaceuticalItemController;
@@ -142,6 +145,15 @@ public class PurchaseReturnController implements Serializable {
     public void onEdit(BillItem tmp) {
         //    PharmaceuticalBillItem tmp = (PharmaceuticalBillItem) event.getObject();
 
+        // A negative return qty would flip the sign of the stock and value postings (#23385).
+        if (tmp.getQty() < 0) {
+            tmp.setQty(0.0);
+            JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+        }
+        if (tmp.getPharmaceuticalBillItem() != null && tmp.getPharmaceuticalBillItem().getFreeQty() < 0) {
+            tmp.getPharmaceuticalBillItem().setFreeQty(0.0);
+            JsfUtil.addErrorMessage("Returning Free Qty cannot be negative");
+        }
         double remain = getRemainingQty(tmp.getReferanceBillItem());
         if (tmp.getQty() > remain) {
             tmp.setQty(remain);
@@ -288,13 +300,24 @@ public class PurchaseReturnController implements Serializable {
     }
 
     public void settle() {
+        // onEdit() fires per row; a fast submit can still reach here with a negative
+        // qty, so check again before anything is saved (#23385).
+        for (BillItem bi : getBillItems()) {
+            if (bi.getQty() < 0 || (bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getFreeQty() < 0)) {
+                JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+                return;
+            }
+        }
         if (checkGrnItems()) {
             JsfUtil.addErrorMessage("Items for this GRN Already issued so you can't cancel ");
             return;
 
         }
         saveReturnBill();
-        Payment p = createPayment(getReturnBill(), getReturnBill().getPaymentMethod());
+        Payment p = null;
+        if (configOptionApplicationController.getBooleanValueByKey("Generate Payments for GRN, GRN Returns, Direct Purchase, and Direct Purchase Returns", false)) {
+            p = createPayment(getReturnBill(), getReturnBill().getPaymentMethod());
+        }
         saveComponent(p);
 
         pharmacyCalculation.calculateRetailSaleValueAndFreeValueAtPurchaseRate(getBill());

@@ -127,7 +127,7 @@
                             </h:panelGroup>
 
                             <!-- Guardian -->
-                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1">
+                            <h:panelGroup layout="block" styleClass="col-6 d-flex mb-1" rendered="#{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Guardian', true)}">
                                 <span style="width: 130px;">Guardian</span>
                                 <span style="width: 12px; text-align: center;">:</span>
                                 <span class="flex-fill ps-2">
@@ -205,16 +205,16 @@
                                  on, this whole block is skipped in favour of the grouped block
                                  below (charge types sharing a Final Bill Group print as one line). -->
                             <h:panelGroup rendered="#{!bhtSummeryController.bundleGroupedChargeTypesOnFinalBill}">
-                            <ui:repeat value="#{cc.attrs.bill.billItems}" var="bip" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Organized Final Bill Charge Types',false)}" >
+                            <ui:repeat value="#{bhtSummeryController.getDisplayOrderedBillItems(cc.attrs.bill.billItems)}" var="bip" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Organized Final Bill Charge Types',false)}" >
                                 <h:panelGroup rendered="#{(bip.adjustedValue!=0 and  bip.inwardChargeType ne 'ProfessionalCharge' )
                                                           or
-                                                          ((bip.adjustedValue!=0 or bip.hasFreeOfChargeProFee) and cc.attrs.showProfessional eq true and bip.inwardChargeType eq 'ProfessionalCharge')}"
+                                                          (cc.attrs.showProfessional eq true and bip.inwardChargeType eq 'ProfessionalCharge' and (bip.adjustedValue!=0 or bip.hasFreeOfChargeProFee))}"
                                               style="font-size: 12px;">
                                     <tr style="width: 100%; font-weight: 400; line-height: 18px;" >
                                         <td style="text-align: left; font-size: 13px !important;
                                                     max-width: 150px; white-space: nowrap;
                                                     overflow: visible; text-overflow: ellipsis;">
-                                            <h:outputLabel value="#{bip.inwardChargeType.name}"/>
+                                            <h:outputLabel value="#{bhtSummeryController.getChargeTypeDisplayName(bip.inwardChargeType)}"/>
                                         </td>
                                         <td style="margin-top: 10px;">
                                             <h:panelGroup style="font-size: 10px;" >
@@ -232,7 +232,7 @@
 
                                                                     <td style="text-align: left;font-size: 10px!important;" width="90%">
                                                                         <h:panelGroup>
-                                                                            #{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null}"/>
+                                                                            #{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/>
                                                                         </h:panelGroup>
                                                                     </td>
                                                                     <td  style="text-align: right;font-size: 10px!important; padding-left: 15px;" width="100%">
@@ -529,6 +529,36 @@
                                                             </ui:repeat>
                                                         </table>
                                                     </h:panelGroup>
+                                                    <!-- Theatre stays billed under Operation Theatre Charges: list each stay like Room Charges -->
+                                                    <h:panelGroup rendered="#{bip.inwardChargeType eq 'OperationTheatreCharges'}">
+                                                        <table>
+                                                            <ui:repeat value="#{bip.billFees}" var="fe" rendered="#{!configOptionApplicationController.getBooleanValueByKey('Hide Room Charges Details in Final Bill',false)}">
+                                                                <h:panelGroup>
+                                                                    <tr>
+                                                                        <td>
+                                                                            <h:outputLabel value="#{fe.referencePatientRoom.name}" style="text-align: center; font-size: 9px!important;" />
+                                                                        </td>
+                                                                        <td>
+                                                                            <h:outputLabel value=" || " style="text-align: center; font-size: 9px!important; width: 10px; text-align: left;" />
+                                                                        </td>
+                                                                        <td>
+                                                                            <h:outputLabel value="#{fe.referencePatientRoom.printAdmittedAt}" style="text-align: center; font-size: 9px!important;">
+                                                                                <f:convertDateTime pattern="dd/MM/yyyy hh mm a" />
+                                                                            </h:outputLabel>
+                                                                        </td>
+                                                                        <td>
+                                                                            <h:outputLabel value=" || " style="text-align: center; font-size: 9px!important; width: 20px; text-align: center;" />
+                                                                        </td>
+                                                                        <td>
+                                                                            <h:outputLabel value="#{fe.referencePatientRoom.printDischargeAt}" style="text-align: center; font-size: 9px!important;">
+                                                                                <f:convertDateTime pattern="dd/MM/yyyy hh mm a" />
+                                                                            </h:outputLabel>
+                                                                        </td>
+                                                                    </tr>
+                                                                </h:panelGroup>
+                                                            </ui:repeat>
+                                                        </table>
+                                                    </h:panelGroup>
                                                 </h:panelGroup>
                                             </td>
                                             <td style="width: 30%; text-align: right; font-size: 13px!important;">
@@ -657,7 +687,7 @@
 
                                     <!-- Loop through ProfessionalCharge last -->
                                     <ui:repeat value="#{cc.attrs.bill.billItems}" var="bip">
-                                        <h:panelGroup rendered="#{bip.inwardChargeType eq 'ProfessionalCharge' and (bip.adjustedValue != 0 or bip.hasFreeOfChargeProFee)}" style="font-size: 12px;">
+                                        <h:panelGroup rendered="#{cc.attrs.showProfessional eq true and bip.inwardChargeType eq 'ProfessionalCharge' and (bip.adjustedValue != 0 or bip.hasFreeOfChargeProFee)}" style="font-size: 12px;">
                                             <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                                 <td style="text-align: left; font-size: 13px !important;
                                                     max-width: 150px; white-space: nowrap;
@@ -675,7 +705,7 @@
                                                                     <h:panelGroup style="line-height: 1.0;" rendered="#{(fe.feeAdjusted ne 0 or fe.freeOfCharge) and fe.bill.cancelled eq false and fe.bill.billClass eq 'class com.divudi.core.entity.BilledBill'}">
                                                                         <tr>
                                                                             <td style="text-align: left; font-size: 10px!important;">
-                                                                                <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null}"/></h:panelGroup>
+                                                                                <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/></h:panelGroup>
                                                                             </td>
                                                                             <td style="text-align: right; font-size: 10px!important; padding-left: 25px;">
                                                                                 <h:outputText value="#{configOptionApplicationController.getShortTextValueByKey('Inward Final Bill - Label For Free Professional Fee', 'Free of Charge')}" rendered="#{fe.freeOfCharge and fe.feeAdjusted eq 0}"/>
@@ -714,7 +744,7 @@
 
                                 <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Display All Doctor Chargers as a One and Show Sum Value of a Doctor',false)}">
                                     <!-- Loop through ProfessionalCharge last -->
-                                    <ui:repeat value="#{bhtSummeryController.getSummaryOfDoctorChargers(cc.attrs.bill.billItems,cc.attrs.bill.patientEncounter)}" var="bip">
+                                    <ui:repeat value="#{bhtSummeryController.getSummaryOfDoctorChargers(cc.attrs.bill.billItems,cc.attrs.bill.patientEncounter,cc.attrs.showProfessional)}" var="bip">
                                         <h:panelGroup rendered="#{(bip.inwardChargeType eq 'ProfessionalCharge' or bip.inwardChargeType eq 'DoctorAndNurses') and (bip.adjustedValue != 0 or bip.hasFreeOfChargeProFee)}" style="font-size: 12px;">
                                             <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                                 <td style="text-align: left; font-size: 13px !important;
@@ -733,7 +763,7 @@
                                                                     <h:panelGroup  rendered="#{fe.feeAdjusted gt 0 or fe.feeValue gt 0 or fe.freeOfCharge}">
                                                                         <tr>
                                                                             <td style="text-align: left; font-size: 10px!important;">
-                                                                                <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null}"/></h:panelGroup>
+                                                                                <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/></h:panelGroup>
                                                                             </td>
                                                                             <td>&emsp;</td>
                                                                             <td style="text-align: right; font-size: 10px!important;">
@@ -788,8 +818,8 @@
                                     <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                         <td style="text-align: left; font-size: 13px !important;
                                                     max-width: 150px; white-space: nowrap;
-                                                    overflow: visible; text-overflow: ellipsis;">
-                                            <h:outputLabel value="#{row.label}" />
+                                                    overflow: hidden; text-overflow: ellipsis;">
+                                            <h:outputLabel value="#{row.label}" style="display: inline;" />
                                         </td>
                                         <td style="margin-top: -10px;">
                                             &nbsp;
@@ -810,8 +840,8 @@
                                             <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                                 <td style="text-align: left; font-size: 13px !important;
                                                             max-width: 150px; white-space: nowrap;
-                                                            overflow: visible; text-overflow: ellipsis;">
-                                                    <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" />
+                                                            overflow: hidden; text-overflow: ellipsis;">
+                                                    <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" style="display: inline;" />
                                                 </td>
                                                 <td style="margin-top: -10px;">
                                                     <table>
@@ -860,8 +890,8 @@
                                                 <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                                     <td style="text-align: left; font-size: 13px !important;
                                                                 max-width: 150px; white-space: nowrap;
-                                                                overflow: visible; text-overflow: ellipsis;">
-                                                        <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" />
+                                                                overflow: hidden; text-overflow: ellipsis;">
+                                                        <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" style="display: inline;" />
                                                     </td>
                                                     <td style="margin-top: -10px;">
                                                         <table>
@@ -869,7 +899,7 @@
                                                                 <h:panelGroup style="line-height: 1.0;" rendered="#{(fe.feeAdjusted ne 0 or fe.freeOfCharge) and fe.bill.cancelled eq false and fe.bill.billClass eq 'class com.divudi.core.entity.BilledBill'}">
                                                                     <tr>
                                                                         <td style="text-align: left; font-size: 10px!important;">
-                                                                            <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null}"/></h:panelGroup>
+                                                                            <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/></h:panelGroup>
                                                                         </td>
                                                                         <td style="text-align: right; font-size: 10px!important; padding-left: 25px;">
                                                                             <h:outputText value="#{configOptionApplicationController.getShortTextValueByKey('Inward Final Bill - Label For Free Professional Fee', 'Free of Charge')}" rendered="#{fe.freeOfCharge and fe.feeAdjusted eq 0}"/>
@@ -905,6 +935,65 @@
                                     </h:panelGroup>
                                 </h:panelGroup>
 
+                                <!-- Technician Fee: same per-staff breakdown as Consultant/Assistant
+                                     Fee above. getBundledFinalBillRows() excludes this charge type
+                                     from the generic bundled rows for the same reason — without a
+                                     dedicated block it printed as a bare total with no staff name
+                                     (issue #24209). Deliberately OUTSIDE both the "disabled" and
+                                     "Display All Doctor Chargers as a One" branches above/below — it
+                                     reads bip.proFees directly off the bill items (not through
+                                     getSummaryOfDoctorChargers, which only aggregates
+                                     ProfessionalCharge/DoctorAndNurses), so it must stay unconditional
+                                     or it silently disappears under the aggregation toggle (caught in
+                                     review: CodeRabbit on PR #24281). -->
+                                <ui:repeat value="#{cc.attrs.bill.billItems}" var="bip">
+                                    <h:panelGroup rendered="#{bip.inwardChargeType eq 'TechnicianAndParamedicalCharge' and (bip.adjustedValue != 0 or bip.hasFreeOfChargeProFee)}" style="font-size: 12px;">
+                                        <tr style="width: 100%; font-weight: 400; line-height: 18px;">
+                                            <td style="text-align: left; font-size: 13px !important;
+                                                        max-width: 150px; white-space: nowrap;
+                                                        overflow: hidden; text-overflow: ellipsis;">
+                                                <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" style="display: inline;" />
+                                            </td>
+                                            <td style="margin-top: -10px;">
+                                                <table>
+                                                    <ui:repeat value="#{bip.proFees}" var="fe">
+                                                        <h:panelGroup style="line-height: 1.0;" rendered="#{(fe.feeAdjusted ne 0 or fe.freeOfCharge) and fe.bill.cancelled eq false and fe.bill.billClass eq 'class com.divudi.core.entity.BilledBill'}">
+                                                            <tr>
+                                                                <td style="text-align: left; font-size: 10px!important;">
+                                                                    <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/></h:panelGroup>
+                                                                </td>
+                                                                <td style="text-align: right; font-size: 10px!important; padding-left: 25px;">
+                                                                    <h:outputText value="#{configOptionApplicationController.getShortTextValueByKey('Inward Final Bill - Label For Free Professional Fee', 'Free of Charge')}" rendered="#{fe.freeOfCharge and fe.feeAdjusted eq 0}"/>
+                                                                    <h:outputLabel value="#{fe.feeAdjusted}" rendered="#{!(fe.freeOfCharge and fe.feeAdjusted eq 0)}">
+                                                                        <f:convertNumber pattern="#,##0.00" />
+                                                                    </h:outputLabel>
+                                                                </td>
+                                                            </tr>
+                                                        </h:panelGroup>
+                                                    </ui:repeat>
+                                                        <h:panelGroup rendered="#{bip.unattributedProfessionalFeeValue ge 0.01}">
+                                                            <tr>
+                                                                <td style="text-align: left; font-size: 10px!important;">
+                                                                    <h:panelGroup>#{configOptionApplicationController.getShortTextValueByKey('Inward Final Bill - Label For Other Professional Charges', 'Other Professional Charges')}</h:panelGroup>
+                                                                </td>
+                                                                <td style="text-align: right; font-size: 10px!important; padding-left: 25px;">
+                                                                    <h:outputLabel value="#{bip.unattributedProfessionalFeeValue}">
+                                                                        <f:convertNumber pattern="#,##0.00" />
+                                                                    </h:outputLabel>
+                                                                </td>
+                                                            </tr>
+                                                        </h:panelGroup>
+                                                </table>
+                                            </td>
+                                            <td style="width: 30%; text-align: right; font-size: 13px!important;">
+                                                <h:outputLabel value="#{bip.adjustedValue}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputLabel>
+                                            </td>
+                                        </tr>
+                                    </h:panelGroup>
+                                </ui:repeat>
+
                                 <!-- Alternate rendering when the hospital wants every doctor's fees
                                      (DoctorAndNurses + ProfessionalCharge) summed into one row per
                                      doctor instead of one row per fee. Passes showProfessional through
@@ -919,8 +1008,8 @@
                                             <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                                 <td style="text-align: left; font-size: 13px !important;
                                                             max-width: 150px; white-space: nowrap;
-                                                            overflow: visible; text-overflow: ellipsis;">
-                                                    <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" />
+                                                            overflow: hidden; text-overflow: ellipsis;">
+                                                    <h:outputLabel value="#{configOptionApplicationController.getInwardChargeTypeFinalBillLabel(bip.inwardChargeType)}" style="display: inline;" />
                                                 </td>
                                                 <td style="margin-top: -10px;">
                                                     <table>
@@ -928,7 +1017,7 @@
                                                             <h:panelGroup rendered="#{fe.feeAdjusted gt 0 or fe.feeValue gt 0 or fe.freeOfCharge}">
                                                                 <tr>
                                                                     <td style="text-align: left; font-size: 10px!important;">
-                                                                        <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null}"/></h:panelGroup>
+                                                                        <h:panelGroup>#{fe.staff.person.nameWithTitle}<h:outputText value=" (#{fe.staff.speciality.name})" rendered="#{fe.staff.speciality ne null and configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show Professional Speciality', true)}"/></h:panelGroup>
                                                                     </td>
                                                                     <td>&emsp;</td>
                                                                     <td style="text-align: right; font-size: 10px!important;">
@@ -1013,6 +1102,15 @@
                                 </tr>
                             </h:panelGroup>
 
+                            <!--DISCOUNT COMMENT (#25699)-->
+                            <h:panelGroup rendered="#{cc.attrs.bill.discount ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
+                                <tr>
+                                    <td colspan="3" style="text-align: left;font-size: 12px;">
+                                        <h:outputLabel value="Discount Comment: "/><h:outputText value="#{cc.attrs.bill.discountCommentText}"/>
+                                    </td>
+                                </tr>
+                            </h:panelGroup>
+
                             <h:panelGroup >
                                 <tr>
                                     <td>&nbsp;</td>
@@ -1043,7 +1141,8 @@
                                 </tr>
                             </h:panelGroup>
 
-                            <h:panelGroup rendered="#{cc.attrs.showProfessional}">
+                            <!-- Payments block. Copies without professional fees show it only with the option on, and then without the Due lines (#26027). -->
+                            <h:panelGroup rendered="#{cc.attrs.showProfessional or configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 3 - Show Payments On Copies Without Professional Fees', false)}">
                                 <h:panelGroup
                                     rendered="#{cc.attrs.bill.paidAmount !=0 and cc.attrs.bill.settledAmountByPatient !=0 }">
 
@@ -1058,11 +1157,11 @@
                                                     <h:panelGroup style="line-height: 1.05;" rendered="#{b.netTotal ne 0}">
 
                                                         <div class="d-flex gap-3" style="font-size: 11px;">
-                                                            <h:outputLabel value="#{b.deptId}" style="width: 110px;"/>
+                                                            <h:outputLabel value="#{b.deptId}" style="min-width: 150px; flex-shrink: 0; white-space: nowrap;"/>
 
                                                             <h:outputLabel value="#{b.paymentMethod}"  style="width: 40px;" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Payment Method on Payments on Final Bill On Final Bill Print',false)}"/>
 
-                                                            <h:outputLabel value="#{b.netTotal}" style="text-align: right;">
+                                                            <h:outputLabel value="#{b.netTotal}" style="min-width: 80px; text-align: right; margin-left: 1rem;">
                                                                 <f:convertNumber pattern="#,##0.00"/>
                                                             </h:outputLabel>
 
@@ -1152,6 +1251,7 @@
                                     </tr>
                                 </h:panelGroup>
 
+                                <h:panelGroup rendered="#{cc.attrs.showProfessional}">
                                 <h:panelGroup rendered="#{not empty bhtSummeryController.creditCompanyDueBreakdownForPrint(cc.attrs.bill)}">
                                     <ui:repeat value="#{bhtSummeryController.creditCompanyDueBreakdownForPrint(cc.attrs.bill)}" var="due">
                                         <tr>
@@ -1185,13 +1285,19 @@
                                         </td>
                                     </tr>
                                 </h:panelGroup>
+                                </h:panelGroup>
 
                             </h:panelGroup>
 
                         </table>
+                        <h:panelGroup layout="block" rendered="#{inwardBeanController.hasFeesCollectedByDoctor(cc.attrs.bill.patientEncounter)}">
+                            <div style="font-size: 11px; margin-top: 6px; text-align: left;">
+                                <h:outputText value="Fees Collected by the Doctor" />
+                            </div>
+                        </h:panelGroup>
                     </div>
 
-                    <div class="row mt-4" style="font-size: 11px;">
+                    <div class="row mt-4 #{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Prepared By Signature On Left', false) ? 'flex-row-reverse' : ''}" style="font-size: 11px;">
                         <div class="col-5">
                             <div class="d-grid justify-content-center">
                                 <h:outputLabel value="-----------------------------" />
@@ -1203,7 +1309,7 @@
                             <div class="d-grid justify-content-center">
                                 <h:outputLabel value="-----------------------------" />
                                 <h:outputLabel value="Prepared by" class="w-100 d-flex justify-content-center"/>
-                                <h:outputLabel value="#{cc.attrs.bill.creater.webUserPerson.name}" class="w-100 d-flex justify-content-center"/>
+                                <h:outputLabel value="#{configOptionApplicationController.getBooleanValueByKey('Inward Final Bill - Custom Bill 4 - Show User Code At Prepared By', false) and cc.attrs.bill.creater ne null and not empty cc.attrs.bill.creater.code ? cc.attrs.bill.creater.code : cc.attrs.bill.creater.webUserPerson.name}" class="w-100 d-flex justify-content-center"/>
                             </div>
                         </div>
                     </div>

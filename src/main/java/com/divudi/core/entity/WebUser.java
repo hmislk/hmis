@@ -113,6 +113,48 @@ public class WebUser implements Serializable {
     private boolean restrictLoginByIp = false;
     private String allowedIpAddresses;
 
+    // Authenticator app (TOTP) two-factor login.
+    // Every twoFactor* column is insert-only here: a merge of a whole WebUser (department switch, theme, role
+    // screens, API) must never write an old copy of these back. They are changed only by the UPDATE statements
+    // in TwoFactorAuthController, TwoFactorSmsController, WebUserController and TwoFactorSecretMigration.
+    @Column(name = "TWOFACTORREQUIRED", updatable = false)
+    private boolean twoFactorRequired = false;
+    @Column(name = "TWOFACTORENROLLED", updatable = false)
+    private boolean twoFactorEnrolled = false;
+    @JsonIgnore
+    @Column(name = "TWOFACTORSECRET", updatable = false)
+    private String twoFactorSecret;
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    @Column(name = "TWOFACTORENROLLEDAT", updatable = false)
+    private Date twoFactorEnrolledAt;
+    @JsonIgnore
+    @Column(name = "TWOFACTORLASTUSEDSTEP", updatable = false)
+    private Long twoFactorLastUsedStep;
+    // Invalid authenticator codes since the last valid one; reaching the limit locks the account until an admin unlocks it
+    @Column(name = "TWOFACTORFAILEDATTEMPTS", updatable = false)
+    private int twoFactorFailedAttempts = 0;
+    @Column(name = "TWOFACTORLOCKED", updatable = false)
+    private boolean twoFactorLocked = false;
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    @Column(name = "TWOFACTORLOCKEDAT", updatable = false)
+    private Date twoFactorLockedAt;
+    // SMS code as the other two-factor option: allowed by an admin, used only after the user verifies the mobile number
+    @Column(name = "TWOFACTORSMSALLOWED", updatable = false)
+    private boolean twoFactorSmsAllowed = false;
+    @Column(name = "TWOFACTORMOBILE", updatable = false)
+    private String twoFactorMobile;
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    @Column(name = "TWOFACTORMOBILEVERIFIEDAT", updatable = false)
+    private Date twoFactorMobileVerifiedAt;
+    // Start of the 24 h set-up window: set when an admin ticks "required" or resets the authenticator
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    @Column(name = "TWOFACTORSETUPWINDOWSTARTEDAT", updatable = false)
+    private Date twoFactorSetupWindowStartedAt;
+    // Service account: a machine login (lab analyser, middleware, channelling API) that cannot give a second-step code.
+    // Insert-only like the twoFactor* columns; changed only by the UPDATE in TwoFactorAuthController.saveServiceAccountFlag
+    @Column(name = "SERVICEACCOUNT", updatable = false)
+    private boolean serviceAccount = false;
+
     public Staff getStaff() {
         return staff;
     }
@@ -430,6 +472,117 @@ public class WebUser implements Serializable {
             }
         }
         return false;
+    }
+
+    public boolean isTwoFactorRequired() {
+        return twoFactorRequired;
+    }
+
+    public void setTwoFactorRequired(boolean twoFactorRequired) {
+        this.twoFactorRequired = twoFactorRequired;
+    }
+
+    public boolean isTwoFactorEnrolled() {
+        return twoFactorEnrolled;
+    }
+
+    public void setTwoFactorEnrolled(boolean twoFactorEnrolled) {
+        this.twoFactorEnrolled = twoFactorEnrolled;
+    }
+
+    public String getTwoFactorSecret() {
+        return twoFactorSecret;
+    }
+
+    public void setTwoFactorSecret(String twoFactorSecret) {
+        this.twoFactorSecret = twoFactorSecret;
+    }
+
+    public Date getTwoFactorEnrolledAt() {
+        return twoFactorEnrolledAt;
+    }
+
+    public void setTwoFactorEnrolledAt(Date twoFactorEnrolledAt) {
+        this.twoFactorEnrolledAt = twoFactorEnrolledAt;
+    }
+
+    public Long getTwoFactorLastUsedStep() {
+        return twoFactorLastUsedStep;
+    }
+
+    public void setTwoFactorLastUsedStep(Long twoFactorLastUsedStep) {
+        this.twoFactorLastUsedStep = twoFactorLastUsedStep;
+    }
+
+    public int getTwoFactorFailedAttempts() {
+        return twoFactorFailedAttempts;
+    }
+
+    public void setTwoFactorFailedAttempts(int twoFactorFailedAttempts) {
+        this.twoFactorFailedAttempts = twoFactorFailedAttempts;
+    }
+
+    public boolean isTwoFactorLocked() {
+        return twoFactorLocked;
+    }
+
+    public void setTwoFactorLocked(boolean twoFactorLocked) {
+        this.twoFactorLocked = twoFactorLocked;
+    }
+
+    public Date getTwoFactorLockedAt() {
+        return twoFactorLockedAt;
+    }
+
+    public void setTwoFactorLockedAt(Date twoFactorLockedAt) {
+        this.twoFactorLockedAt = twoFactorLockedAt;
+    }
+
+    public boolean isTwoFactorSmsAllowed() {
+        return twoFactorSmsAllowed;
+    }
+
+    public void setTwoFactorSmsAllowed(boolean twoFactorSmsAllowed) {
+        this.twoFactorSmsAllowed = twoFactorSmsAllowed;
+    }
+
+    public String getTwoFactorMobile() {
+        return twoFactorMobile;
+    }
+
+    public void setTwoFactorMobile(String twoFactorMobile) {
+        this.twoFactorMobile = twoFactorMobile;
+    }
+
+    public Date getTwoFactorMobileVerifiedAt() {
+        return twoFactorMobileVerifiedAt;
+    }
+
+    public void setTwoFactorMobileVerifiedAt(Date twoFactorMobileVerifiedAt) {
+        this.twoFactorMobileVerifiedAt = twoFactorMobileVerifiedAt;
+    }
+
+    public boolean isServiceAccount() {
+        return serviceAccount;
+    }
+
+    public void setServiceAccount(boolean serviceAccount) {
+        this.serviceAccount = serviceAccount;
+    }
+
+    public Date getTwoFactorSetupWindowStartedAt() {
+        return twoFactorSetupWindowStartedAt;
+    }
+
+    public void setTwoFactorSetupWindowStartedAt(Date twoFactorSetupWindowStartedAt) {
+        this.twoFactorSetupWindowStartedAt = twoFactorSetupWindowStartedAt;
+    }
+
+    /**
+     * True once the user has confirmed the mobile number used for SMS codes.
+     */
+    public boolean isTwoFactorMobileVerified() {
+        return twoFactorMobile != null && !twoFactorMobile.trim().isEmpty() && twoFactorMobileVerifiedAt != null;
     }
 
     public Institution getSite() {

@@ -362,14 +362,32 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             double multiplePaymentMethodTotalValue = 0.0;
-            for (ComponentDetail cd : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCash().getTotalValue();
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCreditCard().getTotalValue();
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCheque().getTotalValue();
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
-                multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
-
+            for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                if (cd == null || cd.getPaymentMethodData() == null || cd.getPaymentMethod() == null) {
+                    continue;
+                }
+                switch (cd.getPaymentMethod()) {
+                    case Cash:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCash().getTotalValue();
+                        break;
+                    case Card:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCreditCard().getTotalValue();
+                        break;
+                    case Cheque:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCheque().getTotalValue();
+                        break;
+                    case ewallet:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getEwallet().getTotalValue();
+                        break;
+                    case PatientDeposit:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getPatient_deposit().getTotalValue();
+                        break;
+                    case Slip:
+                        multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getSlip().getTotalValue();
+                        break;
+                    default:
+                        break;
+                }
             }
             return getPreBill().getNetTotal() - multiplePaymentMethodTotalValue;
         }
@@ -380,8 +398,17 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
     public void recieveRemainAmountAutomatically() {
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
-            int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            int arrSize = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
+            if (arrSize == 0) {
+                return;
+            }
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
+            if (pm.getPaymentMethodData() == null) {
+                return;
+            }
             if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                 pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
             } else if (pm.getPaymentMethod() == PaymentMethod.Card) {
@@ -514,6 +541,16 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -529,7 +566,9 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         pat.getPerson().setCreater(getSessionController().getLoggedUser());
         pat.getPerson().setCreatedAt(new Date());
 
-        if (pat.getPerson().getId() == null) {
+        // Patient.person is cascade = ALL, so creating a new patient below also saves its person.
+        // Persisting the person separately here wrote a second, unreferenced PERSON row (#23900).
+        if (pat.getPerson().getId() == null && pat.getId() != null) {
             getPersonFacade().create(pat.getPerson());
         }
         if (pat.getId() == null) {
@@ -1755,6 +1794,10 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         if (errorCheckForSaleBill()) {
@@ -2861,9 +2904,9 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
 
             // UPDATE VALUE FIELDS in BillItemFinanceDetails (for retail sales, use totalQty including free)
-            bifd.setValueAtCostRate(costRate.multiply(totalQty));
-            bifd.setValueAtPurchaseRate(purchaseRate.multiply(totalQty));
-            bifd.setValueAtRetailRate(retailRate.multiply(totalQty));
+            bifd.setValueAtCostRate(costRate.multiply(totalQty).negate());
+            bifd.setValueAtPurchaseRate(purchaseRate.multiply(totalQty).negate());
+            bifd.setValueAtRetailRate(retailRate.multiply(totalQty).negate());
 
 
             // UPDATE QUANTITIES in BillItemFinanceDetails

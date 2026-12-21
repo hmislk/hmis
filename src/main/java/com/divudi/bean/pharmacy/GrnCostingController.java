@@ -1378,8 +1378,8 @@ public class GrnCostingController implements Serializable {
             double receivedFreeQty = Math.abs(grnFreeQtyMap.getOrDefault(poItemId, 0.0))
                     - Math.abs(grnCancelledFreeQtyMap.getOrDefault(poItemId, 0.0));
 
-            double remains = Math.abs(pbiInApprovedOrder.getQty()) - Math.abs(receivedQty);
-            double remainFreeQty = pbiInApprovedOrder.getFreeQty() - Math.abs(receivedFreeQty);
+            double remains = Math.max(0.0, Math.abs(pbiInApprovedOrder.getQty()) - Math.abs(receivedQty));
+            double remainFreeQty = Math.max(0.0, pbiInApprovedOrder.getFreeQty() - Math.abs(receivedFreeQty));
 
             if (remains > 0 || remainFreeQty > 0) {
                 BillItem newlyCreatedBillItemForGrn = new BillItem();
@@ -1490,8 +1490,8 @@ public class GrnCostingController implements Serializable {
 
         for (BillItem importBi : importGrnBill.getBillItems()) {
             PharmaceuticalBillItem i = importBi.getPharmaceuticalBillItem();
-            double remains = i.getQty() - calculateRemainigQtyFromOrder(i);
-            double remainFreeQty = i.getFreeQty() - calculateRemainingFreeQtyFromOrder(i);
+            double remains = Math.max(0.0, i.getQty() - calculateRemainigQtyFromOrder(i));
+            double remainFreeQty = Math.max(0.0, i.getFreeQty() - calculateRemainingFreeQtyFromOrder(i));
 
             if (remains > 0 || remainFreeQty > 0) {
                 BillItem bi = new BillItem();
@@ -1979,7 +1979,22 @@ public class GrnCostingController implements Serializable {
      */
     private void clampQuantityToRemaining(BillItem tmp, BillItemFinanceDetails f) {
         if (tmp.getReferanceBillItem() != null) {
-            double remains = getRemainingQty(tmp.getPharmaceuticalBillItem());
+            // getRemainingQty() returns a unit-based quantity, but f.getQuantity()
+            // is in packs for Ampp lines (BillItem quantities for Ampp are always
+            // packs - see generateBillComponent()). Convert the remaining units to
+            // the line's own unit, so the comparison is apples-to-apples for both
+            // Amp (units-per-pack 1) and Ampp items (CodeRabbit #24005).
+            double remainsInUnits = getRemainingQty(tmp.getPharmaceuticalBillItem());
+            double unitsPerPack = 1.0;
+            if (tmp.getItem() instanceof Ampp) {
+                double dblVal = tmp.getItem().getDblValue();
+                unitsPerPack = dblVal > 0.0 ? dblVal : 1.0;
+            }
+            // A PO that is already overcommitted (prior GRNs + sibling rows already
+            // exceed the ordered qty) can make the units-based remainder negative;
+            // floor at zero instead of writing a negative quantity onto this line
+            // (CodeRabbit #24005).
+            double remains = Math.max(remainsInUnits / unitsPerPack, 0.0);
             if (remains < f.getQuantity().doubleValue()) {
                 f.setQuantity(java.math.BigDecimal.valueOf(remains));
                 tmp.setTmpQty(remains);
@@ -2028,6 +2043,12 @@ public class GrnCostingController implements Serializable {
             return;
         }
         recalculateFinancialsBeforeAddingBillItem(f);
+
+        // Same message as the save check; warning only, the rate is not changed.
+        String purchaseAboveRetailWarning = purchaseAboveRetailMessage(java.util.Collections.singletonList(tmp));
+        if (!purchaseAboveRetailWarning.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailWarning);
+        }
 
         // Redistribute bill discount after retail rate changes (even if discount is 0 to clear previous distributions)
         ensureBillDiscountSynchronization();
@@ -2968,6 +2989,12 @@ public class GrnCostingController implements Serializable {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
+        syncLinesWithSubmittedRates();
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(getBillItems());
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            JsfUtil.addErrorMessage(purchaseAboveRetailMsg);
+            return;
+        }
         doRequestWithSaveApprove();
     }
 
@@ -2979,6 +3006,22 @@ public class GrnCostingController implements Serializable {
      * persisted draft as part of a Finalize/Approve action that has already
      * been authorized under its own privilege.
      */
+    /**
+     * Saves lines added to an existing GRN before the bill is merged. A merge
+     * would save a copy of a new line and leave this one without an id, so the
+     * next merge orphans the copy and its delete fails (#25285).
+     */
+    private void persistNewBillItems() {
+        for (BillItem i : getCurrentGrnBillPre().getBillItems()) {
+            if (i.getId() == null) {
+                i.setBill(getCurrentGrnBillPre());
+                i.setCreatedAt(new Date());
+                i.setCreater(getSessionController().getLoggedUser());
+                getBillItemFacade().create(i);
+            }
+        }
+    }
+
     private void doRequestWithSaveApprove() {
         // Simple save method for costing save/approve workflow
         // Allow saving with incomplete data - no validation required
@@ -3016,6 +3059,7 @@ public class GrnCostingController implements Serializable {
         if (getCurrentGrnBillPre().getId() == null) {
             getBillFacade().create(getCurrentGrnBillPre());
         } else {
+            persistNewBillItems();
             getBillFacade().edit(getCurrentGrnBillPre());
         }
 
@@ -3100,6 +3144,9 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate required fields for finalization
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -3148,6 +3195,28 @@ public class GrnCostingController implements Serializable {
         printPreview = true;
 
         JsfUtil.addSuccessMessage("GRN Finalized");
+        warnFreeOnlyLinesWithoutPurchaseRate();
+    }
+
+    /**
+     * Reminds the user about free-only lines with no purchase rate. Their free
+     * value is zero. This is a prompt only: a rate cannot be enforced (#24932).
+     */
+    private void warnFreeOnlyLinesWithoutPurchaseRate() {
+        List<String> itemNames = new ArrayList<>();
+        for (BillItem bi : getBillItems()) {
+            BillItemFinanceDetails f = bi.getBillItemFinanceDetails();
+            if (f != null && bi.getItem() != null
+                    && !BigDecimalUtil.isPositive(f.getQuantity())
+                    && BigDecimalUtil.isPositive(f.getFreeQuantity())
+                    && !BigDecimalUtil.isPositive(f.getLineGrossRate())) {
+                itemNames.add(bi.getItem().getName());
+            }
+        }
+        if (!itemNames.isEmpty()) {
+            JsfUtil.addWarningMessage("No purchase rate on free-only items: " + String.join(", ", itemNames)
+                    + ". Their free value will be zero. Enter a purchase rate if you know it.");
+        }
     }
 
     public String errorCheck(Bill b, List<BillItem> billItems) {
@@ -3174,7 +3243,12 @@ public class GrnCostingController implements Serializable {
         }
 
         if (checkItemBatch(billItems)) {
-            msg = "Please Fill Batch deatail and Sale Price to All Item";
+            msg = "Please Fill Batch detail and Sale Price to All Item";
+        }
+
+        String purchaseAboveRetailMsg = purchaseAboveRetailMessage(billItems);
+        if (!purchaseAboveRetailMsg.isEmpty()) {
+            msg = purchaseAboveRetailMsg;
         }
 
         if (b.getReferenceInstitution() == null) {
@@ -3229,51 +3303,136 @@ public class GrnCostingController implements Serializable {
             return "";
         }
 
+        boolean enableFreeQtyValidation = configOptionApplicationController.getBooleanValueByKey("Enable Free Quantity Validation in GRN", false);
+
+        // Root cause of the recurring "GRN amount exceeds PO amount" defect
+        // (RH General Stores, PO/RH/GSK/26/01621 vs GRN/RH/GSK/26/01634): this
+        // used to check each GRN line individually against the PO's ordered
+        // qty, so two lines referencing the same PO item (e.g. one added via
+        // the "Duplicate" button) could each pass on their own even though
+        // their combined total exceeded the PO. Group by the referenced PO
+        // line first and validate the combined total for that PO item.
+        java.util.Map<BillItem, java.util.List<BillItem>> linesByPoItem = new java.util.LinkedHashMap<>();
         for (BillItem grnItem : billItems) {
             if (grnItem.getReferanceBillItem() == null || grnItem.getPharmaceuticalBillItem() == null) {
                 continue;
             }
+            linesByPoItem.computeIfAbsent(grnItem.getReferanceBillItem(), k -> new java.util.ArrayList<>()).add(grnItem);
+        }
 
-            BillItem purchaseOrderItem = grnItem.getReferanceBillItem();
+        for (java.util.Map.Entry<BillItem, java.util.List<BillItem>> entry : linesByPoItem.entrySet()) {
+            BillItem purchaseOrderItem = entry.getKey();
+            List<BillItem> grnLinesForThisPoItem = entry.getValue();
+
             PharmaceuticalBillItem poItem = purchaseOrderItem.getPharmaceuticalBillItem();
-
             if (poItem == null) {
                 continue;
             }
 
-            PharmaceuticalBillItem currentGrnPbi = grnItem.getPharmaceuticalBillItem();
-
             double orderedQty = poItem.getQty();
             double orderedFreeQty = poItem.getFreeQty();
-            double currentGrnQty = currentGrnPbi.getQty();
-            double currentGrnFreeQty = currentGrnPbi.getFreeQty();
 
-            System.out.println("Item: " + grnItem.getItem().getName() + " - Ordered: " + orderedQty + ", Current GRN: " + currentGrnQty);
-            System.out.println("Item: " + grnItem.getItem().getName() + " - Ordered Free: " + orderedFreeQty + ", Current GRN Free: " + currentGrnFreeQty);
-
-            double totalReceivedFromAllGrns = calculateRemainigQtyFromOrder(poItem);
-            double totalFreeReceivedFromAllGrns = calculateRemainingFreeQtyFromOrder(poItem);
-
-            double previouslyReceivedQty = totalReceivedFromAllGrns;
-            double previouslyReceivedFreeQty = totalFreeReceivedFromAllGrns;
-
-
-            if (orderedQty < previouslyReceivedQty + currentGrnQty) {
-                return "Item " + grnItem.getItem().getName() + " cannot receive " + currentGrnQty
-                        + " as it exceeds ordered quantity. Ordered: " + orderedQty + ", Already received: " + previouslyReceivedQty
-                        + ", Remaining: " + (orderedQty - previouslyReceivedQty);
+            double currentGrnQty = 0.0;
+            double currentGrnFreeQty = 0.0;
+            String itemName = grnLinesForThisPoItem.get(0).getItem().getName();
+            String negativeLineWarning = null;
+            for (BillItem grnItem : grnLinesForThisPoItem) {
+                double lineQty = grnItem.getPharmaceuticalBillItem().getQty();
+                double lineFreeQty = grnItem.getPharmaceuticalBillItem().getFreeQty();
+                // A negative line quantity could otherwise offset a positive
+                // over-limit line in the sum below (e.g. +20 and -10 summing to
+                // 10 for a 10-unit PO), passing this check while GRN approval
+                // still credits Math.abs() of each line to stock independently
+                // (CodeRabbit #24005). Flag the specific offending line/value
+                // rather than a blanket rejection, then keep summing the rest
+                // of the (valid, positive) lines so the real over/under total
+                // for this PO item is still visible in the error message.
+                if (lineQty < 0 || lineFreeQty < 0) {
+                    negativeLineWarning = "Item " + grnItem.getItem().getName()
+                            + ": a line has a negative Receiving Qty (" + lineQty
+                            + ") or Free Qty (" + lineFreeQty + "). Remove or correct that line - "
+                            + "GRN receiving quantities cannot be negative; use a Return if stock needs to go back.";
+                    continue;
+                }
+                currentGrnQty += lineQty;
+                currentGrnFreeQty += lineFreeQty;
+            }
+            if (negativeLineWarning != null) {
+                return negativeLineWarning;
             }
 
-            // Feature flag controlled free quantity validation
-            boolean enableFreeQtyValidation = configOptionApplicationController.getBooleanValueByKey("Enable Free Quantity Validation in GRN", false);
-            if (enableFreeQtyValidation && orderedFreeQty < previouslyReceivedFreeQty + currentGrnFreeQty) {
-                return "Item " + grnItem.getItem().getName() + " cannot receive " + currentGrnFreeQty
+            double previouslyReceivedQty = calculateRemainigQtyFromOrder(poItem);
+            double previouslyReceivedFreeQty = calculateRemainingFreeQtyFromOrder(poItem);
+            // Remaining is floored at 0 (#25284): once an earlier GRN has
+            // over-received, a line clamped to 0 is valid and must pass, while
+            // any positive quantity is still refused.
+            double remainingQty = Math.max(0.0, orderedQty - previouslyReceivedQty);
+            double remainingFreeQty = Math.max(0.0, orderedFreeQty - previouslyReceivedFreeQty);
+
+            if (currentGrnQty > remainingQty) {
+                return "Item " + itemName + " cannot receive " + currentGrnQty
+                        + " as it exceeds ordered quantity. Ordered: " + orderedQty + ", Already received: " + previouslyReceivedQty
+                        + ", Remaining: " + remainingQty;
+            }
+
+            if (enableFreeQtyValidation && currentGrnFreeQty > remainingFreeQty) {
+                return "Item " + itemName + " cannot receive " + currentGrnFreeQty
                         + " free quantity as it exceeds ordered free quantity. Ordered free: " + orderedFreeQty
                         + ", Already received free: " + previouslyReceivedFreeQty
-                        + ", Remaining free: " + (orderedFreeQty - previouslyReceivedFreeQty);
+                        + ", Remaining free: " + remainingFreeQty;
             }
         }
 
+        return "";
+    }
+
+    /**
+     * Brings every line up to date with the values submitted by the page (a Save, Finalize or
+     * Approve post can arrive before the Retail box blur ajax has run), the same steps the
+     * retail and purchase rate listeners run. Called before the rate check at those actions.
+     */
+    private void syncLinesWithSubmittedRates() {
+        boolean any = false;
+        for (BillItem bi : getBillItems()) {
+            if (bi == null || bi.isRetired() || bi.getBillItemFinanceDetails() == null) {
+                continue;
+            }
+            recalculateFinancialsBeforeAddingBillItem(bi.getBillItemFinanceDetails());
+            any = true;
+        }
+        if (!any) {
+            return;
+        }
+        ensureBillDiscountSynchronization();
+        calculateBillTotalsFromItems();
+        distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
+        recalculateProfitMarginsForAllItems();
+        calDifference();
+    }
+
+    /**
+     * Message for the first received line whose net purchase rate per unit is higher than its
+     * retail rate per unit, or an empty string when every line is fine. This is a hard block at
+     * save, finalize and approve; it does not read the Direct Purchase option "Allow Retail Rate
+     * Below Purchase Rate in Pharmacy Purchasing".
+     */
+    private String purchaseAboveRetailMessage(List<BillItem> list) {
+        if (list == null) {
+            return "";
+        }
+        for (BillItem i : list) {
+            if (i == null || i.isRetired()) {
+                continue;
+            }
+            PharmaceuticalBillItem ph = i.getPharmaceuticalBillItem();
+            if (ph == null) {
+                continue;
+            }
+            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
+                String name = i.getItem() == null ? "an item" : i.getItem().getName();
+                return "Purchase rate is higher than the retail rate for " + name + ".";
+            }
+        }
         return "";
     }
 
@@ -3288,9 +3447,6 @@ public class GrnCostingController implements Serializable {
                 if (ph.getDoe() == null || ph.getStringValue() == null || ph.getStringValue().trim().isEmpty()) {
                     return true;
                 }
-            }
-            if (ph.getQty() != 0.0 && ph.getPurchaseRate() > ph.getRetailRate()) {
-                return true;
             }
 
         }
@@ -3320,6 +3476,9 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate required fields for finalization
+        // Bring the lines up to date with the submitted values first, so the invoice
+        // difference below is checked against the recalculated total.
+        syncLinesWithSubmittedRates();
         if (Math.abs(difference) > 1) {
             JsfUtil.addErrorMessage("The invoice does not match..! Check again");
             return;
@@ -3389,7 +3548,7 @@ public class GrnCostingController implements Serializable {
         // Handle Institution ID generation separately
         String insId;
         if (billNumberGenerationStrategyForInstitutionIdIsPrefixInsYearCount) {
-            insId = getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
+            insId = (billNumberGenerationStrategyForDepartmentIdIsPrefixInsYearCount) ? deptId : getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
                     sessionController.getDepartment(),
                     BillTypeAtomic.PHARMACY_GRN
             );
@@ -3446,8 +3605,10 @@ public class GrnCostingController implements Serializable {
                         if (poPbi != null) {
                             //getRemainingQty() is double, can NOT be null
                             //At this point grnBillItem.getPharmaceuticalBillItem() is NOT null as it is used above. its getQty is double, so can not be null
-                            poPbi.setRemainingQty(Math.abs(poPbi.getRemainingQty()) - Math.abs(grnBillItem.getPharmaceuticalBillItem().getQty()));
-                            poPbi.setRemainingFreeQty(Math.abs(poPbi.getRemainingFreeQty()) - Math.abs(grnBillItem.getPharmaceuticalBillItem().getFreeQty()));
+                            double currentRemaining = Math.max(0.0, poPbi.getRemainingQty());
+                            double currentRemainingFree = Math.max(0.0, poPbi.getRemainingFreeQty());
+                            poPbi.setRemainingQty(Math.max(0.0, currentRemaining - Math.abs(grnBillItem.getPharmaceuticalBillItem().getQty())));
+                            poPbi.setRemainingFreeQty(Math.max(0.0, currentRemainingFree - Math.abs(grnBillItem.getPharmaceuticalBillItem().getFreeQty())));
                             poPbi.setCompletedQty(Math.abs(poPbi.getCompletedQty()) + Math.abs(grnBillItem.getPharmaceuticalBillItem().getQty()));
                             poPbi.setCompletedFreeQty(Math.abs(poPbi.getCompletedFreeQty()) + Math.abs(grnBillItem.getPharmaceuticalBillItem().getFreeQty()));
                             billItemFacade.editAndCommit(poBillItem);
@@ -3599,6 +3760,13 @@ public class GrnCostingController implements Serializable {
         }
 
         if (BigDecimalUtil.isNullOrZero(totalBasis)) {
+            // Nothing to distribute on a bill of free-only lines. Clear any cost left from
+            // when a line still had a paid quantity, or it would reach the batch (#24932).
+            for (BillItem bi : billItems) {
+                if (bi.getBillItemFinanceDetails() != null) {
+                    bi.getBillItemFinanceDetails().setTotalCostRate(BigDecimal.ZERO);
+                }
+            }
             return;
         }
 
@@ -3709,7 +3877,7 @@ public class GrnCostingController implements Serializable {
             if (f.getLineNetRate() == null || f.getLineNetRate().compareTo(BigDecimal.ZERO) == 0) {
                 BigDecimal lineNetRate = quantity.compareTo(BigDecimal.ZERO) > 0
                         ? lineNetTotal.divide(quantity, 4, RoundingMode.HALF_UP)
-                        : BigDecimal.ZERO;
+                        : lineGrossRate.subtract(BigDecimalUtil.valueOrZero(f.getLineDiscountRate()));
                 f.setLineNetRate(lineNetRate);
             }
 
@@ -3794,9 +3962,11 @@ public class GrnCostingController implements Serializable {
         BigDecimal lineGrossTotal = lineGrossRate.multiply(qty);
         BigDecimal lineDiscountValue = lineDiscountRate.multiply(qty);
         BigDecimal lineNetTotal = lineGrossTotal.subtract(lineDiscountValue);
+        // A free-only line (qty 0) keeps its entered rate, as Direct Purchase does. Its line
+        // totals stay 0, so bill totals and cost are unaffected (#24932).
         BigDecimal lineNetRate = BigDecimalUtil.isPositive(qty)
                 ? lineNetTotal.divide(qty, 4, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+                : lineGrossRate.subtract(lineDiscountRate);
 
         Item item = billItemFinanceDetails.getBillItem().getItem();
         BigDecimal totalQty = qty.add(freeQty);
@@ -3867,11 +4037,7 @@ public class GrnCostingController implements Serializable {
         billItemFinanceDetails.setCostRate(lineCostRate.multiply(unitsPerPack));
 
         // Set purchaseRate (line net rate - purchase rate after discount, as user enters)
-        billItemFinanceDetails.setPurchaseRate(
-                BigDecimalUtil.isPositive(qty)
-                ? lineNetTotal.divide(qty, 4, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO
-        );
+        billItemFinanceDetails.setPurchaseRate(lineNetRate);
 
         // Calculate valueAtCostRate = lineCostRate × totalQtyInUnits (cost rate is in units)
         billItemFinanceDetails.setValueAtCostRate(
@@ -4479,15 +4645,34 @@ public class GrnCostingController implements Serializable {
         return getPharmaceuticalBillItemFacade().findDoubleByJpql(sql, hm);
     }
 
+    // Root cause of the recurring "GRN amount exceeds PO amount" defect
+    // (RH General Stores, PO/RH/GSK/26/01621 vs GRN/RH/GSK/26/01634): this
+    // used calculateRemainingFreeQtyFromOrder() - the FREE-quantity-received
+    // function - to cap the ORDINARY quantity field, so it always returned
+    // the full ordered qty regardless of what had already been received.
+    // It also never accounted for sibling rows already added to the GRN
+    // currently being edited (e.g. via the "Duplicate" button), so two rows
+    // referencing the same PO item could each independently be set to the
+    // full ordered qty. Fixed to subtract both the qty already received in
+    // other, previously-saved GRNs (calculateRemainigQtyFromOrder) and the
+    // qty already committed to sibling in-memory rows of this GRN.
     public double getRemainingQty(PharmaceuticalBillItem ph) {
-        String sql = "Select p from PharmaceuticalBillItem p where p.billItem.id = " + ph.getBillItem().getReferanceBillItem().getId();
+        BillItem poBillItem = ph.getBillItem().getReferanceBillItem();
+        String sql = "Select p from PharmaceuticalBillItem p where p.billItem.id = " + poBillItem.getId();
         PharmaceuticalBillItem po = getPharmaceuticalBillItemFacade().findFirstByJpql(sql);
 
-        double poQty, remainsFree;
-        poQty = po.getQtyInUnit();
-        remainsFree = poQty - calculateRemainingFreeQtyFromOrder(po);
+        double poQty = po.getQtyInUnit();
+        double alreadyReceivedInOtherGrns = calculateRemainigQtyFromOrder(po);
 
-        return remainsFree;
+        double committedInSiblingRowsOfThisGrn = 0.0;
+        for (BillItem sibling : findAllBillItemsRefernceToOriginalItem(poBillItem)) {
+            if (sibling.getPharmaceuticalBillItem() == ph) {
+                continue;
+            }
+            committedInSiblingRowsOfThisGrn += sibling.getPharmaceuticalBillItem().getQty();
+        }
+
+        return poQty - alreadyReceivedInOtherGrns - committedInSiblingRowsOfThisGrn;
     }
 
     public ItemBatch saveItemBatch(BillItem tmp) {

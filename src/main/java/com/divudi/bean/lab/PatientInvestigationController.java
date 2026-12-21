@@ -49,6 +49,7 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.InvestigationItemValueType;
 import com.divudi.core.data.dto.SampleDTO;
 import com.divudi.core.data.lab.BillBarcode;
+import com.divudi.core.data.lab.CollectingCentreBillingType;
 import com.divudi.core.data.lab.ListingEntity;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.data.lab.PatientInvestigationWrapper;
@@ -75,6 +76,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -89,7 +91,6 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.Temporal;
 import javax.persistence.TemporalType;
-import kotlin.random.RandomKt;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -169,6 +170,11 @@ public class PatientInvestigationController implements Serializable {
     LimsMiddlewareController limsMiddlewareController;
     @Inject
     InvestigationController investigationController;
+    @Inject
+    WebUserController webUserController;
+    @javax.ejb.EJB
+    private com.divudi.service.LabSampleLockService labSampleLockService;
+    private String sampleCollectionCancelReason;
 
     /**
      * Class Variables
@@ -214,6 +220,7 @@ public class PatientInvestigationController implements Serializable {
     private Staff referringDoctor;
     private Investigation investigation;
     private String investigationName;
+    private CollectingCentreBillingType collectingCentreBillingType;
     private String itemName;
     private Department department;
     private SearchDateType searchDateType;
@@ -645,6 +652,20 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public String navigateToCreatePatientReportBypassingSampleProcess() {
+        if (!(webUserController.hasPrivilege("LabDataentry")
+                || webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests"))) {
+            JsfUtil.addErrorMessage("You do not have the privilege to create this report");
+            return "";
+        }
+        if (!webUserController.hasPrivilege("LabDataentry")
+                && !webUserController.hasPrivilege("LabAutherizing")
+                && (current == null
+                || current.getInvestigation() == null
+                || !current.getInvestigation().isBypassSampleWorkflow())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to create this report");
+            return "";
+        }
         if (current == null || current.getBillItem() == null || current.getBillItem().getBill() == null) {
             JsfUtil.addErrorMessage("No patient investigation selected");
             return "";
@@ -1559,6 +1580,10 @@ public class PatientInvestigationController implements Serializable {
         return items;
     }
 
+    public void setItems(List<PatientInvestigation> items) {
+        this.items = items;
+    }
+
     public List<PatientInvestigation> getLstToSamle() {
         return lstToSamle;
     }
@@ -1732,7 +1757,9 @@ public class PatientInvestigationController implements Serializable {
             if (selectText == null || selectText.trim().isEmpty()) {
                 temSql = "SELECT i FROM PatientInvestigation i where i.retired=false and i.collected = true and i.sampledAt between :fromDate and :toDate and i.receiveDepartment.id = " + getSessionController().getDepartment().getId();
             } else {
-                temSql = "select pi from PatientInvestigation pi join pi.investigation i join pi.billItem.bill b join b.patient.person p   where ((p.name) like '%" + selectText.toUpperCase() + "%' or (b.insId) like '%" + selectText.toUpperCase() + "%' or p.phone like '%" + selectText + "%' or (i.name) like '%" + selectText.toUpperCase() + "%' )  and pi.retired=false and b.createdAt between :fromDate and :toDate and pi.receiveDepartment.id = " + getSessionController().getDepartment().getId();
+                temSql = "select pi from PatientInvestigation pi join pi.investigation i join pi.billItem.bill b join b.patient.person p   where ((p.name) like :q or (b.insId) like :q or p.phone like :qraw or (i.name) like :q )  and pi.retired=false and b.createdAt between :fromDate and :toDate and pi.receiveDepartment.id = " + getSessionController().getDepartment().getId();
+                temMap.put("q", "%" + selectText.toUpperCase() + "%");
+                temMap.put("qraw", "%" + selectText + "%");
             }
 
             temMap.put("toDate", getToDate());
@@ -2387,6 +2414,112 @@ public class PatientInvestigationController implements Serializable {
         JsfUtil.addSuccessMessage("The selected samples are returned to the logged-in department.");
     }
 
+    public boolean canCancelSampleCollection(PatientSample ps) {
+        return webUserController.hasPrivilege("LabRevertSample")
+                && labSampleLockService.canCancelSampleCollection(ps);
+    }
+
+    /**
+     * Cancels the collection of the selected samples (selectedPatientSamples),
+     * using sampleCollectionCancelReason.
+     */
+    public void cancelSampleCollection() {
+        if (!webUserController.hasPrivilege("LabRevertSample")) {
+            JsfUtil.addErrorMessage("You do not have the 'Lab Revert Sample' privilege.");
+            return;
+        }
+        if (selectedPatientSamples == null || selectedPatientSamples.isEmpty()) {
+            JsfUtil.addErrorMessage("No samples selected");
+            return;
+        }
+        if (sampleCollectionCancelReason == null || sampleCollectionCancelReason.trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Please enter a reason for cancelling the sample collection.");
+            return;
+        }
+        int done = 0;
+        for (PatientSample ps : selectedPatientSamples) {
+            PatientSample reloadSample = ps.getId() == null ? ps : patientSampleFacade.find(ps.getId());
+            String error = labSampleLockService.cancelSampleCollection(reloadSample, sessionController.getLoggedUser(), sampleCollectionCancelReason);
+            if (error != null) {
+                JsfUtil.addErrorMessage(error);
+                continue;
+            }
+            done++;
+        }
+        listingEntity = ListingEntity.PATIENT_SAMPLES;
+        if (done > 0) {
+            sampleCollectionCancelReason = null;
+            selectedPatientSamples = new ArrayList<>();
+            // Refresh the listed rows in place so the table shows the reset status.
+            if (patientSamples != null) {
+                List<PatientSample> refreshed = new ArrayList<>();
+                for (PatientSample listed : patientSamples) {
+                    PatientSample fresh = listed.getId() == null ? null : patientSampleFacade.find(listed.getId());
+                    refreshed.add(fresh != null ? fresh : listed);
+                }
+                patientSamples = refreshed;
+            }
+            JsfUtil.addSuccessMessage("Sample collection cancelled for " + done + " sample(s).");
+        }
+    }
+
+    public String getSampleCollectionCancelReason() {
+        return sampleCollectionCancelReason;
+    }
+
+    public void setSampleCollectionCancelReason(String sampleCollectionCancelReason) {
+        this.sampleCollectionCancelReason = sampleCollectionCancelReason;
+    }
+
+    // Row buttons on lab/samples_to_collect.xhtml (#25564). Each runs the same
+    // code as the Sample Management page buttons, for the one sample in the row.
+    public void collectSampleFromRow(PatientSample ps) {
+        if (!selectRowSample(ps)) {
+            return;
+        }
+        collectSamples();
+        afterRowSampleAction();
+    }
+
+    public void sendSampleToLabFromRow(PatientSample ps) {
+        if (!selectRowSample(ps)) {
+            return;
+        }
+        sendSamplesToLab(true);
+        afterRowSampleAction();
+    }
+
+    public void revertSampleCollectionFromRow(PatientSample ps) {
+        if (!selectRowSample(ps)) {
+            return;
+        }
+        cancelSampleCollection();
+        afterRowSampleAction();
+    }
+
+    private boolean selectRowSample(PatientSample ps) {
+        if (ps == null || ps.getId() == null) {
+            JsfUtil.addErrorMessage("No sample selected");
+            return false;
+        }
+        selectedPatientSamples = new ArrayList<>();
+        selectedPatientSamples.add(ps);
+        return true;
+    }
+
+    private void afterRowSampleAction() {
+        selectedPatientSamples = new ArrayList<>();
+        if (patientSamples == null) {
+            return;
+        }
+        List<PatientSample> refreshed = new ArrayList<>();
+        for (PatientSample listed : patientSamples) {
+            PatientSample fresh = listed.getId() == null ? null : patientSampleFacade.find(listed.getId());
+            refreshed.add(fresh != null ? fresh : listed);
+        }
+        patientSamples = refreshed;
+    }
+
     public void rejectSamples() {
         if (selectedPatientSamples == null || selectedPatientSamples.isEmpty()) {
             JsfUtil.addErrorMessage("No samples selected");
@@ -2512,6 +2645,14 @@ public class PatientInvestigationController implements Serializable {
         for (Bill tb : affectedBills.values()) {
             tb.setStatus(PatientInvestigationStatus.SAMPLE_REJECTED);
             billFacade.edit(tb);
+        }
+
+        for (PatientInvestigation rpi : rejectedPtixs.values()) {
+            if (labSampleLockService.allSamplesRejected(rpi)) {
+                rpi.setSampleCollected(false);
+                rpi.setCollected(false);
+                getFacade().edit(rpi);
+            }
         }
 
         sampleRejectionComment = null;
@@ -2812,6 +2953,7 @@ public class PatientInvestigationController implements Serializable {
         this.printIndividualBarcodes = false;
         this.listingEntity = null;
         this.investigationName = null;
+        this.collectingCentreBillingType = null;
         this.sampleSearchStrategy = null;
         clearReportData();
         clearAlternativeReportData();
@@ -2897,6 +3039,11 @@ public class PatientInvestigationController implements Serializable {
         if (patientName != null && !patientName.trim().isEmpty()) {
             jpql += " AND pi.billItem.bill.patient.person.name LIKE :patientName";
             params.put("patientName", "%" + getPatientName().trim() + "%");
+        }
+
+        if (collectingCentreBillingType != null) {
+            jpql += " AND pi.billItem.bill.ccBillingType = :ccBillingType";
+            params.put("ccBillingType", collectingCentreBillingType);
         }
 
         if (type != null && !type.trim().isEmpty()) {
@@ -3096,6 +3243,11 @@ public class PatientInvestigationController implements Serializable {
         if (patientName != null && !patientName.trim().isEmpty()) {
             jpql += " AND b.patient.person.name LIKE :patientName";
             params.put("patientName", "%" + getPatientName().trim() + "%");
+        }
+
+        if (collectingCentreBillingType != null) {
+            jpql += " AND b.ccBillingType = :ccBillingType";
+            params.put("ccBillingType", collectingCentreBillingType);
         }
 
         if (type != null && !type.trim().isEmpty()) {
@@ -3364,7 +3516,8 @@ public class PatientInvestigationController implements Serializable {
         }
         jpql += " ORDER BY r.id DESC";
         params.put("ret", false);
-        patientReports = patientReportFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated
@@ -3780,6 +3933,11 @@ public class PatientInvestigationController implements Serializable {
             params.put("patientName", "%" + getPatientName().trim() + "%");
         }
 
+        if (collectingCentreBillingType != null) {
+            jpql += " AND i.billItem.bill.ccBillingType = :ccBillingType ";
+            params.put("ccBillingType", collectingCentreBillingType);
+        }
+
         if (type != null && !type.trim().isEmpty()) {
             jpql += " AND i.billItem.bill.ipOpOrCc = :tp ";
             params.put("tp", getType().trim());
@@ -3819,7 +3977,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
 
-        items = getFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void listPatientInvestigationsForCcs() {
@@ -4424,6 +4583,11 @@ public class PatientInvestigationController implements Serializable {
             params.put("patientName", "%" + getPatientName().trim() + "%");
         }
 
+        if (collectingCentreBillingType != null) {
+            jpql += " AND i.billItem.bill.ccBillingType = :ccBillingType ";
+            params.put("ccBillingType", collectingCentreBillingType);
+        }
+
         if (type != null && !type.trim().isEmpty()) {
             jpql += " AND i.billItem.bill.ipOpOrCc = :tp ";
             params.put("tp", getType().trim());
@@ -4549,6 +4713,11 @@ public class PatientInvestigationController implements Serializable {
         if (patientName != null && !patientName.trim().isEmpty()) {
             jpql += " AND b.patient.person.name LIKE :patientName";
             params.put("patientName", "%" + getPatientName().trim() + "%");
+        }
+
+        if (collectingCentreBillingType != null) {
+            jpql += " AND b.ccBillingType = :ccBillingType";
+            params.put("ccBillingType", collectingCentreBillingType);
         }
 
         if (type != null && !type.trim().isEmpty()) {
@@ -5147,11 +5316,30 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public void listBarcodeGeneratedPatientSamplesYetToCollect() {
-        patientSamples = findGeneratedSamplesYetToCollect();
+        patientSamples = findSamplesByBarcodeTime(false);
     }
 
     public void listBarcodeGeneratedPatientSamplesCollected() {
-        patientSamples = findGeneratedSamplesCollected();
+        patientSamples = findSamplesByBarcodeTime(true);
+    }
+
+    // Lists for lab/samples_to_collect.xhtml (#25564). Sample Management's
+    // Generate Barcodes sets barcodeGeneratedAt but not the barcodeGenerated
+    // flag, so filter on the time; a new sample has sampleCollected null.
+    private List<PatientSample> findSamplesByBarcodeTime(boolean collected) {
+        String jpql = "SELECT ps FROM PatientSample ps"
+                + " WHERE ps.retired=:ret"
+                + " AND ps.barcodeGeneratedAt between :fromDate and :toDate"
+                + (collected
+                        ? " AND ps.sampleCollected=:sc"
+                        : " AND (ps.sampleCollected=:sc OR ps.sampleCollected IS NULL)")
+                + " ORDER BY ps.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("sc", collected);
+        params.put("fromDate", getFromDate());
+        params.put("toDate", getToDate());
+        return patientSampleFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
     }
 
     public List<PatientSample> findGeneratedSamplesYetToCollect() {
@@ -5255,7 +5443,43 @@ public class PatientInvestigationController implements Serializable {
     private List<PatientReportItemValue> column1AntibioticList;
     private List<PatientReportItemValue> column2AntibioticList;
 
+    /**
+     * Antibiotic columns for the grouped Microbiology report: each organism
+     * (report group) is split into two balanced columns on its own.
+     */
     public List<PatientReportItemValue> findAntibioticForMicrobiologyReport(List<PatientReportItemValue> ptivList) {
+        return findAntibioticForMicrobiologyReport(ptivList, true);
+    }
+
+    /**
+     * Antibiotic columns for a report that lists all antibiotics in one block,
+     * ignoring organisms (e.g. requests/report.xhtml): the whole list is split
+     * into two balanced columns, so organisms with one result each do not all
+     * end up in the first column.
+     */
+    public List<PatientReportItemValue> findAntibioticForMicrobiologyReportUngrouped(List<PatientReportItemValue> ptivList) {
+        return findAntibioticForMicrobiologyReport(ptivList, false);
+    }
+
+    /**
+     * First column of the whole-report (ungrouped) split of the current report.
+     * Separate from {@link #getColumn1AntibioticList()}, whose getter rebuilds
+     * the per-organism split on every call.
+     */
+    public List<PatientReportItemValue> getColumn1AntibioticListUngrouped() {
+        populateAntibioticListsFromCurrentReport(false);
+        return column1AntibioticList;
+    }
+
+    /**
+     * Second column of the whole-report (ungrouped) split of the current report.
+     */
+    public List<PatientReportItemValue> getColumn2AntibioticListUngrouped() {
+        populateAntibioticListsFromCurrentReport(false);
+        return column2AntibioticList;
+    }
+
+    private List<PatientReportItemValue> findAntibioticForMicrobiologyReport(List<PatientReportItemValue> ptivList, boolean splitPerGroup) {
         List<PatientReportItemValue> antibioticItems = new ArrayList<>();
         column1AntibioticList = new ArrayList<>();
         column2AntibioticList = new ArrayList<>();
@@ -5276,15 +5500,24 @@ public class PatientInvestigationController implements Serializable {
                 ? "" : ptiv.getInvestigationItem().getName(),
                 String.CASE_INSENSITIVE_ORDER));
 
+        // Split each organism (report group) on its own: the report renders one
+        // section per group and filters these lists by group name, so a single
+        // split over all groups leaves each section's columns unbalanced.
+        Map<String, List<PatientReportItemValue>> itemsByGroup = new LinkedHashMap<>();
+        for (PatientReportItemValue ptiv : antibioticItems) {
+            String groupName = !splitPerGroup
+                    || ptiv.getPatientReportGroup() == null
+                    || ptiv.getPatientReportGroup().getGroupName() == null
+                    ? "" : ptiv.getPatientReportGroup().getGroupName();
+            itemsByGroup.computeIfAbsent(groupName, k -> new ArrayList<>()).add(ptiv);
+        }
+
         // Fill the first column top-to-bottom with the first half (rounded up)
         // and the rest into the second column, e.g. 11 -> 6 + 5, 12 -> 6 + 6.
-        int firstColumnCount = (antibioticItems.size() + 1) / 2;
-        for (int i = 0; i < antibioticItems.size(); i++) {
-            if (i < firstColumnCount) {
-                column1AntibioticList.add(antibioticItems.get(i));
-            } else {
-                column2AntibioticList.add(antibioticItems.get(i));
-            }
+        for (List<PatientReportItemValue> groupItems : itemsByGroup.values()) {
+            int firstColumnCount = (groupItems.size() + 1) / 2;
+            column1AntibioticList.addAll(groupItems.subList(0, firstColumnCount));
+            column2AntibioticList.addAll(groupItems.subList(firstColumnCount, groupItems.size()));
         }
 
         return antibioticItems;
@@ -5297,6 +5530,10 @@ public class PatientInvestigationController implements Serializable {
      * that does not re-run the navigation action).
      */
     private void populateAntibioticListsFromCurrentReport() {
+        populateAntibioticListsFromCurrentReport(true);
+    }
+
+    private void populateAntibioticListsFromCurrentReport(boolean splitPerGroup) {
         if (patientReportController == null
                 || patientReportController.getCurrentPatientReport() == null
                 || patientReportController.getCurrentPatientReport().getPatientReportItemValues() == null) {
@@ -5304,7 +5541,7 @@ public class PatientInvestigationController implements Serializable {
             column2AntibioticList = new ArrayList<>();
             return;
         }
-        findAntibioticForMicrobiologyReport(patientReportController.getCurrentPatientReport().getPatientReportItemValues());
+        findAntibioticForMicrobiologyReport(patientReportController.getCurrentPatientReport().getPatientReportItemValues(), splitPerGroup);
     }
 
     public void markSelectedAsReceived() {
@@ -6116,6 +6353,18 @@ public class PatientInvestigationController implements Serializable {
         this.investigationName = investigationName;
     }
 
+    public CollectingCentreBillingType getCollectingCentreBillingType() {
+        return collectingCentreBillingType;
+    }
+
+    public void setCollectingCentreBillingType(CollectingCentreBillingType collectingCentreBillingType) {
+        this.collectingCentreBillingType = collectingCentreBillingType;
+    }
+
+    public CollectingCentreBillingType[] getCollectingCentreBillingTypes() {
+        return CollectingCentreBillingType.values();
+    }
+
     public List<PatientReportItemValue> getColumn1AntibioticList() {
         populateAntibioticListsFromCurrentReport();
         return column1AntibioticList;
@@ -6264,7 +6513,8 @@ public class PatientInvestigationController implements Serializable {
         params.put("ret", false);
         params.put("bill", bill);
 
-        items = getFacade().findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        items = getFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "i.billItem.bill.patient");
     }
 
     public void navigateToSamplesFromSelectedBill(Bill bill) {
@@ -6302,7 +6552,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("pi", patientInvestigation);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     public void navigateToPatientReportsFromSelectedBill(Bill bill) {
@@ -6319,7 +6570,8 @@ public class PatientInvestigationController implements Serializable {
 
         params.put("ret", false);
         params.put("bill", bill);
-        patientReports = patientReportFacade.findByJpql(jpql, params);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        patientReports = patientReportFacade.findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "r.patientInvestigation.billItem.bill.patient");
     }
 
     @Deprecated

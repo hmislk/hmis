@@ -13,27 +13,27 @@
                 <h:form >
                     <p:panel header="Opd Credit DUE Report Print" styleClass="w-100">
                         <f:facet name="header"  >
-                            <div class="d-flex justify-content-between">
-                                <h:outputText value="Opd Credit DUE Report Print" class="mt-2"/>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <h:outputText value="Opd Credit DUE Report Print" styleClass="fw-bold"/>
                                 <div class="d-flex gap-2">
-                                    <p:commandButton 
-                                        icon="fa-solid fa-print"
-                                        class="ui-button-info"
-                                        style="width: 150px"
-                                        ajax="false" 
-                                        value="Print">
-                                        <p:printer target="reportView" />
-                                    </p:commandButton>
-                                    <p:commandButton 
-                                        ajax="false" 
-                                        value="Back to Report" 
-                                        style="width: 200px"
-                                        icon="fa fa-arrow-left"
-                                        class="ui-button-warning"
+                                    <p:commandButton
+                                        ajax="false"
+                                        value="Back to Report"
+                                        icon="fas fa-arrow-left"
+                                        styleClass="ui-button-info ui-button-outlined"
                                         action="credit_company_opd_due?faces-redirect=true" >
                                     </p:commandButton>
                                 </div>
-
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        icon="fas fa-print"
+                                        styleClass="ui-button-success"
+                                        style="min-width:120px"
+                                        ajax="false"
+                                        value="Print">
+                                        <p:printer target="reportView" />
+                                    </p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
 
@@ -188,6 +188,9 @@
                                                     </th>
                                                 </ui:fragment>
                                                 <th style="width: 17mm; font-weight: 700; text-align: center;">
+                                                    <h:outputText value="Refund Amount" />
+                                                </th>
+                                                <th style="width: 17mm; font-weight: 700; text-align: center;">
                                                     <h:outputText value="Paid Amount" />
                                                 </th>
                                                 <th style="width: 17mm; font-weight: 700; text-align: center;">
@@ -200,7 +203,7 @@
                                         <tbody>
                                             <ui:repeat value="#{creditCompanyDueController.items}" var="i">
                                                 <tr>
-                                                    <td colspan="#{configOptionApplicationController.getBooleanValueByKey('OPD Due Search - Hide Staff Fee', false) ? 8 : 9}"
+                                                    <td colspan="#{configOptionApplicationController.getBooleanValueByKey('OPD Due Search - Hide Staff Fee', false) ? 9 : 10}"
                                                         style="font-weight:bold; text-align: left;">
 
                                                         <h:outputText value="#{i.institution.name}" style="margin-left: 1mm;" />
@@ -240,12 +243,17 @@
                                                             </td>
                                                         </ui:fragment>
                                                         <td style="width: 17mm; text-align: right;">
+                                                            <h:outputText value="#{p.bill.refundAmount}" style="margin-right: 1mm;">
+                                                                <f:convertNumber pattern="#,##0.00" />
+                                                            </h:outputText>
+                                                        </td>
+                                                        <td style="width: 17mm; text-align: right;">
                                                             <h:outputText value="#{p.bill.paidAmount}" style="margin-right: 1mm;">
                                                                 <f:convertNumber pattern="#,##0.00" />
                                                             </h:outputText>
                                                         </td>
                                                         <td style="width: 17mm; text-align: right;">
-                                                            <h:outputText value="#{p.bill.netTotal - p.bill.paidAmount}" style="margin-right: 1mm;">
+                                                            <h:outputText value="#{p.bill.netTotal - (p.bill.refundAmount + p.bill.paidAmount + p.bill.writtenOffAmount)}" style="margin-right: 1mm;">
                                                                 <f:convertNumber pattern="#,##0.00" />
                                                             </h:outputText>
                                                         </td>
@@ -268,13 +276,19 @@
                                                     </ui:fragment>
 
                                                     <td style="text-align:right;">
+                                                        <h:outputText value="#{i.refundTotal}" style="margin-right: 1mm;">
+                                                            <f:convertNumber pattern="#,##0.00"/>
+                                                        </h:outputText>
+                                                    </td>
+
+                                                    <td style="text-align:right;">
                                                         <h:outputText value="#{i.paidTotal}" style="margin-right: 1mm;">
                                                             <f:convertNumber pattern="#,##0.00"/>
                                                         </h:outputText>
                                                     </td>
 
                                                     <td style="text-align:right;">
-                                                        <h:outputText value="#{i.total - i.paidTotal}" style="margin-right: 1mm;">
+                                                        <h:outputText value="#{i.dueTotal}" style="margin-right: 1mm;">
                                                             <f:convertNumber pattern="#,##0.00"/>
                                                         </h:outputText>
                                                     </td>

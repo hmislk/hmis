@@ -199,9 +199,14 @@ Tablet, Capsule, ml).
   "departmentType": "Pharmacy",
   "ampId": 404,
   "dblValue": 100.0,
-  "packUnitId": 303
+  "packUnitId": 303,
+  "vmppId": 505
 }
 ```
+
+*Note:* `vmppId` is optional. When omitted and the AMP has a VMP, a matching VMPP is automatically found or created for (VMP, `dblValue`, `packUnitId`). When explicitly provided, it must reference an active (unretired) VMPP matching the AMP's VMP, pack size (`dblValue`), and pack unit. Response `AmppDto` returns `vmpId`, `vmpName`, `vmppId`, and `vmppName`.
+
+*Known limitation:* the automatic lookup has no database unique constraint behind it, so two concurrent requests for the same (VMP, `dblValue`, `packUnitId`) can create duplicate VMPPs. `PharmacyBean.getVmpp`, used by the GUI, behaves the same way.
 
 **Example - Create VTM:**
 ```bash
@@ -233,6 +238,8 @@ only unique among non-retired rows of that type.
 **PUT** `/api/pharmaceutical_items/{type}/{id}`
 
 Only provided fields are updated (null fields are ignored).
+
+*AMPP VMPP Update Behavior:* When updating an AMPP, `vmppId` can be explicitly provided (validated against the AMP's VMP, pack size, and pack unit). If omitted and `dblValue`, `packUnitId`, or `ampId` changes, the matching VMPP is automatically re-resolved or created; if the updated pack fields (e.g. `dblValue <= 0` or missing unit) or AMP no longer permit resolution, the stale VMPP association is cleared. A rejected AMPP update saves nothing and creates no VMPP. On AMPP create and update, an `ampId`, `packUnitId` or `vmppId` that does not exist returns HTTP 404; any other rejected `vmppId` returns HTTP 400.
 
 **Example:**
 ```bash
@@ -377,7 +384,7 @@ All responses follow this standard format:
 | 400 | Bad request (validation error, invalid type, missing required field) |
 | 401 | Unauthorized (invalid or missing API key) |
 | 404 | Not found |
-| 409 | Conflict (already retired / not retired / duplicate name on create) |
+| 409 | Conflict (already retired / not retired / duplicate name on create, or on AMPP update) |
 | 500 | Internal server error |
 
 ## Response DTO Fields by Type
@@ -392,7 +399,12 @@ All responses follow this standard format:
 - `id`, `name`, `code`, `descreption`, `retired`, `inactive`, `vtmId`, `vtmName`, `dosageFormId`, `dosageFormName`, `issueUnitId`, `issueUnitName`, `strengthUnitId`, `strengthUnitName`
 
 ### AMP Response
-- `id`, `name`, `code`, `barcode`, `inactive`, `vmpId`, `vmpName`, `categoryId`, `categoryName`, `dosageFormId`, `dosageFormName`, `issueUnitId`, `issueUnitName`, `strengthUnitId`, `strengthUnitName`
+- `id`, `name`, `code`, `barcode`, `inactive`, `vmpId`, `vmpName`, `categoryId`, `categoryName`, `dosageFormId`, `dosageFormName`, `issueUnitId`, `issueUnitName`, `strengthUnitId`, `strengthUnitName`, `discountAllowed`, `allowFractions`, `consumptionAllowed`, `refundsAllowed`
+
+`refundsAllowed` is checked when a pharmacy sale return is saved. An AMP with
+`refundsAllowed: false` is rejected with "Item '…' is not allowed to be
+returned". Set it with `PUT /api/pharmaceutical_items/amp/{id}` and body
+`{"refundsAllowed": true}`.
 
 Note: `issueUnitId`/`strengthUnitId`/`issueUnitName`/`strengthUnitName` are
 populated on `GET`/`POST`/`PUT` (single-item) responses but not yet on the
@@ -403,7 +415,7 @@ write to confirm what was saved.
 - `id`, `name`, `code`, `retired`, `inactive`, `vmpId`, `vmpName`
 
 ### AMPP Response
-- `id`, `name`, `code`, `retired`, `inactive`, `dblValue`, `packUnitName`, `ampId`, `ampName`
+- `id`, `name`, `code`, `retired`, `inactive`, `dblValue`, `packUnitName`, `ampId`, `ampName`, `vmpId`, `vmpName`, `vmppId`, `vmppName`
 
 ### Category / Dosage Form Response
 - `id`, `name`, `code`, `description`, `retired`
@@ -597,6 +609,90 @@ curl -X POST "http://localhost:8080/api/pharmacy/backfill_grn_bifd" \
     "toDate": "2026-02-26",
     "approvedBy": "Dr. Ariyaratne",
     "auditComment": "Backfill BIFD for GRN bills missing finance details"
+  }'
+```
+
+---
+
+### POST `/api/pharmacy/backfill_transfer_bifd`
+
+Backfills missing `BillFinanceDetail` (BFD) and `BillItemFinanceDetail` (BIFD) records for
+historical pharmacy stock transfer bills (issue and receive). Transfers saved before finance
+details existed show 0 in the Stock Transfer Report. Values are rebuilt from the
+`PharmaceuticalBillItem` rows (rates at transfer time, falling back to the item batch). Cost
+falls back to the purchase rate when the batch has no cost rate; the count is reported and
+written to the bill's audit comment.
+
+Rows that exist but are empty count as missing: opening some views on old bills can save
+BFD/BIFD rows with null values (`filledBifds` / `filledBfds`). The backfill creates missing
+rows and fills only null fields, never overwriting a stored value, so it is safe to re-run.
+
+It reads only the columns it needs and writes with bulk updates, so a month takes seconds.
+Run month by month, and use `"dryRun": true` first to review the summary.
+
+**Authentication:** `Finance: <api_key>` header
+
+**Request Body:**
+```json
+{
+  "fromDate": "2025-01-01",
+  "toDate": "2025-01-31",
+  "approvedBy": "<approver name>",
+  "auditComment": "Backfill finance details for historical stock transfers",
+  "departmentId": <department id>,
+  "billTypeAtomics": ["PHARMACY_ISSUE", "PHARMACY_RECEIVE"],
+  "dryRun": true
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `fromDate` | Yes | Start date inclusive, format `yyyy-MM-dd` (must not be after `toDate`) |
+| `toDate` | Yes | End date inclusive, format `yyyy-MM-dd` |
+| `auditComment` | Yes | Audit trail comment stored on every corrected bill |
+| `approvedBy` | Yes | Name of the authorising administrator |
+| `departmentId` | No | Limit scope to a specific department (null = all departments) |
+| `billTypeAtomics` | No | `PHARMACY_ISSUE`, `PHARMACY_RECEIVE`. Defaults to both. Other values return 400 |
+| `dryRun` | No | `true` = compute and report only, nothing is saved. Default `false` |
+
+**Success Response:**
+```json
+{
+  "status": "success",
+  "code": 200,
+  "data": {
+    "totalBillsFound": 120,
+    "processedBills": 118,
+    "skippedBills": 2,
+    "createdBifds": 410,
+    "filledBifds": 0,
+    "createdBfds": 95,
+    "filledBfds": 0,
+    "skippedItems": 1,
+    "costFallbackItems": 300,
+    "totalPurchaseValue": 1250000.0,
+    "totalRetailValue": 1500000.0,
+    "totalCostValue": 1250000.0,
+    "dryRun": true,
+    "errors": []
+  }
+}
+```
+
+The three `total*Value` figures are absolute sums. BFD totals are stored negative for issues and
+positive for receives; BIFD `valueAt*` values are positive for both.
+
+**Example:**
+```bash
+curl -X POST "http://localhost:8080/api/pharmacy/backfill_transfer_bifd" \
+  -H "Finance: <finance_api_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "fromDate": "2025-01-01",
+    "toDate": "2025-01-31",
+    "approvedBy": "<approver name>",
+    "auditComment": "Backfill finance details for historical stock transfers",
+    "dryRun": true
   }'
 ```
 

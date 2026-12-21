@@ -53,6 +53,8 @@ public class WebUserRoleUserController implements Serializable {
     private SessionController sessionController;
     @Inject
     private UserPrivilageController userPrivilageController;
+    @Inject
+    WebUserController webUserController;
     
     private WebUserRoleUser current;
     private WebUserRole webUserRole;
@@ -96,6 +98,9 @@ public class WebUserRoleUserController implements Serializable {
         
         for(WebUserRolePrivilege wurp:rolePrivileges){
             Privileges p = wurp.getPrivilege();
+            if (p == null) {
+                continue;
+            }
             userPrivilageController.addUserPrivilege(p, user, department);
         }
     }
@@ -153,6 +158,10 @@ public class WebUserRoleUserController implements Serializable {
     }
 
     public void addUsers() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Select UserRole");
             return;
@@ -173,7 +182,10 @@ public class WebUserRoleUserController implements Serializable {
             if (userRolePrivilage == null) {
                 JsfUtil.addErrorMessage("There are No Permission to add!");
             } else {
-                userPrivilageController.saveWebUserPrivileges(current.getWebUser(), userRolePrivilage, department);
+                if (!userPrivilageController.saveWebUserPrivileges(current.getWebUser(), userRolePrivilage, department)) {
+                    JsfUtil.addErrorMessage("The user was not added to the role, because the privileges could not be saved.");
+                    return;
+                }
                 WebUserRoleUser ru = new WebUserRoleUser();
                 ru.setWebUserRole(current.getWebUserRole());
                 ru.setWebUser(current.getWebUser());
@@ -258,6 +270,10 @@ public class WebUserRoleUserController implements Serializable {
     }
 
     public void save(WebUserRoleUser ru) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (ru == null) {
             return;
         }
@@ -269,6 +285,10 @@ public class WebUserRoleUserController implements Serializable {
     }
 
     public void removeUserRole(WebUserRoleUser roleUser) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if(roleUser == null){
             JsfUtil.addErrorMessage("Error in UserRole");
                 return;

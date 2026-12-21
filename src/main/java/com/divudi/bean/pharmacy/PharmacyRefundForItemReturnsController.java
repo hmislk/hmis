@@ -65,6 +65,7 @@ import com.divudi.core.facade.StockFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.PharmacyItemRefundFlags;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.PharmacyBean;
@@ -93,6 +94,9 @@ import org.primefaces.event.TabChangeEvent;
 @Named
 @SessionScoped
 public class PharmacyRefundForItemReturnsController implements Serializable, ControllerWithMultiplePayments {
+
+    @javax.ejb.EJB
+    private com.divudi.service.CreditCompanyClaimService creditCompanyClaimService;
 
     /**
      * Creates a new instance of PharmacySaleController
@@ -214,8 +218,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and  ((b.netTotal) = :netTotal )";
-            params.put("netTotal", "%" + getSearchKeyword().getNetTotal().trim().toUpperCase() + "%");
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -259,7 +262,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -269,7 +272,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -291,8 +294,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and ((b.netTotal) = :netTotal) ";
-            params.put("netTotal", getSearchKeyword().getNetTotal().trim());
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -335,7 +337,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -345,7 +347,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -368,8 +370,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and ((b.netTotal) = :netTotal) ";
-            params.put("netTotal", getSearchKeyword().getNetTotal().trim());
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -412,7 +413,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -422,7 +423,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -445,8 +446,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         }
 
         if (getSearchKeyword().getNetTotal() != null && !getSearchKeyword().getNetTotal().trim().equals("")) {
-            jpql += " and ((b.netTotal) = :netTotal) ";
-            params.put("netTotal", getSearchKeyword().getNetTotal().trim());
+            jpql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", getSearchKeyword().getNetTotal(), "Net Total", params);
         }
 
         if (getSearchKeyword().getTotal() != null && !getSearchKeyword().getTotal().trim().equals("")) {
@@ -518,8 +518,17 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     public void recieveRemainAmountAutomatically() {
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (getRefundBill().getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
-            int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            int arrSize = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
+            if (arrSize == 0) {
+                return;
+            }
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
+            if (pm.getPaymentMethodData() == null) {
+                return;
+            }
             if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                 pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
             } else if (pm.getPaymentMethod() == PaymentMethod.Card) {
@@ -1121,8 +1130,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         // Generate Institution ID independently according to configuration
         String insId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Retail Sale Return Item Payments - Prefix + Institution Code + Year + Yearly Number", false)) {
-            insId = getBillNumberBean().institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(
-                    getSessionController().getDepartment(), BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS);
+            insId = deptId; // Same number as deptId: do not consume the yearly counter twice
         } else if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Retail Sale Return Item Payments - Prefix + Institution Code + Department Code + Year + Yearly Number", false)
                 || configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Retail Sale Return Item Payments - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
             insId = deptId;
@@ -1247,9 +1255,11 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         double currentRefundAmount = billToUpdate.getRefundAmount();
         billToUpdate.setRefundAmount(currentRefundAmount + refundAmount);
 
-        // Update paidAmount - deduct the refund amount only when paid amount exists
+        // Update paidAmount - deduct the refund amount only when paid amount exists.
+        // A credit bill's paidAmount records credit settlements only, so a refund leaves
+        // it unchanged; its due is netTotal - refundAmount - paidAmount (#25465, as #25463 for OPD).
         double currentPaidAmount = billToUpdate.getPaidAmount();
-        if (currentPaidAmount > 0) {
+        if (currentPaidAmount > 0 && billToUpdate.getPaymentMethod() != PaymentMethod.Credit) {
             double updatedPaidAmount = currentPaidAmount - refundAmount;
             billToUpdate.setPaidAmount(Math.max(0d, updatedPaidAmount));
         }
@@ -1524,6 +1534,25 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
             //        getPharmacyBean().deductFromStock(tbi.getItem(), tbi.getQty(), tbi.getBill().getDepartment());
 //            getRefundBill().getBillItems().add(sbi);
+        }
+    }
+
+    /**
+     * Flags the original sale items as refunded once the refund and the
+     * balances are saved. A failure is logged and never undoes the refund
+     * (#24485).
+     */
+    private void markOriginalItemsRefunded() {
+        try {
+            for (BillItem tbi : itemReturnBill.getBillItems()) {
+                BillItem originalBillItem = tbi.getReferanceBillItem();
+                if (PharmacyItemRefundFlags.markRefunded(originalBillItem)) {
+                    getBillItemFacade().editAndFlush(originalBillItem);
+                }
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(PharmacyRefundForItemReturnsController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Could not mark the original items refunded", e);
         }
     }
 
@@ -2298,6 +2327,28 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     }
 
     /**
+     * (Newly Added: 2nd Dec 2026, 12:50 PM, to fix the #25416 - 'Bill No' Not Displayed in Pharmacy Refund Bill Details, issue)
+     * Gets the original sale bill for displaying the Bill No.
+     *
+     * @return The original sale bill, or null if not found
+     */
+    public Bill getOriginalSaleBillForDisplay() {
+        if (getItemReturnBill() == null || getItemReturnBill().getBillItems() == null) {
+            return null;
+        }
+
+        for (BillItem item : getItemReturnBill().getBillItems()) {
+            if (item != null
+                    && item.getReferanceBillItem() != null
+                    && item.getReferanceBillItem().getBill() != null) {
+                return item.getReferanceBillItem().getBill();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Checks if the original bill used Credit payment method.
      * This can be used in the UI to restrict payment method selection.
      *
@@ -2339,6 +2390,13 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     public void settleRefundForReturnItems() {
         editingQty = null;
 
+        // Also the original bill: its sale and pre-bill are the bills updateOriginalBillForRefund() changes.
+        String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getItemReturnBill(),
+                getItemReturnBill() == null ? null : getItemReturnBill().getReferenceBill());
+        if (openClaimMessage != null) {
+            JsfUtil.addErrorMessage(openClaimMessage);
+            return;
+        }
         // Validate that payment total matches refund total
         if (validatePaymentRefundMatch()) {
             return; // Validation failed, error message already displayed
@@ -2372,6 +2430,8 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
 //        getBillFacade().edit(getRefundBill());
         paymentService.updateBalances(refundPayments);
+
+        markOriginalItemsRefunded();
 
         Long tmpBillId = getRefundBill().getId();
 

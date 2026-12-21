@@ -5,6 +5,7 @@
 package com.divudi.core.entity;
 
 import com.divudi.core.data.FeeType;
+import com.divudi.core.data.inward.InwardChargeType;
 import com.divudi.core.entity.inward.InpatientPackageItem;
 import com.divudi.core.entity.inward.PatientRoom;
 import java.io.Serializable;
@@ -12,6 +13,8 @@ import java.util.Date;
 import java.util.Objects;
 import java.util.UUID;
 import javax.persistence.Entity;
+import javax.persistence.EnumType;
+import javax.persistence.Enumerated;
 import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
@@ -66,6 +69,8 @@ public class BillFee implements Serializable, RetirableEntity {
     Department department;
     @ManyToOne
     Speciality speciality;
+    @Enumerated(EnumType.STRING)
+    private InwardChargeType professionalFeeCategory;
     //FeeDate, FeeTime
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     Date FeeAt;
@@ -126,6 +131,10 @@ public class BillFee implements Serializable, RetirableEntity {
     // Indicates if the fee has been collected directly by the surgeon/doctor
     private boolean feeCollectedByDoctor;
 
+    // Set only by the "Collected by Doctor" switch on the inward professional fee add page and the OPD billing page
+    // (#17490, #25731 for OPD). Kept apart from feeCollectedByDoctor, which the surgery payment page sets.
+    private boolean collectedByDoctorAtBilling;
+
     // Per-item professional payment hold — blocks payment of this specific fee only
     // (mirrors PatientEncounter.professionalPaymentsOnHold, which holds the whole BHT). (Issue #22383)
     private Boolean feePaymentOnHold = false;
@@ -141,7 +150,6 @@ public class BillFee implements Serializable, RetirableEntity {
     int orderNo;
 
     private Double overriddenRate;
-    private boolean fromPackage;
     @ManyToOne
     private InpatientPackageItem sourcePackageItem;
 
@@ -201,14 +209,6 @@ public class BillFee implements Serializable, RetirableEntity {
         this.overriddenRate = overriddenRate;
     }
 
-    public boolean isFromPackage() {
-        return fromPackage;
-    }
-
-    public void setFromPackage(boolean fromPackage) {
-        this.fromPackage = fromPackage;
-    }
-
     public InpatientPackageItem getSourcePackageItem() {
         return sourcePackageItem;
     }
@@ -251,8 +251,10 @@ public class BillFee implements Serializable, RetirableEntity {
         feeUnitMargin = billFee.getFeeUnitMargin();
         feeUnitDiscount = billFee.getFeeUnitDiscount();
         overriddenRate = billFee.getOverriddenRate();
-        fromPackage = billFee.isFromPackage();
         sourcePackageItem = billFee.getSourcePackageItem();
+        professionalFeeCategory = billFee.getProfessionalFeeCategory();
+        // A reversal mirrors its original, so a doctor-collected fee stays out of the sums (#25731).
+        collectedByDoctorAtBilling = billFee.isCollectedByDoctorAtBilling();
     }
 
     public void copyWithoutFinancialData(BillFee billFee) {
@@ -265,8 +267,8 @@ public class BillFee implements Serializable, RetirableEntity {
         department = billFee.getDepartment();
         speciality = billFee.getSpeciality();
         FeeAt = billFee.getFeeAt();
-        fromPackage = billFee.isFromPackage();
         sourcePackageItem = billFee.getSourcePackageItem();
+        professionalFeeCategory = billFee.getProfessionalFeeCategory();
     }
 
     public double getFeeVatPlusValue() {
@@ -714,6 +716,14 @@ public class BillFee implements Serializable, RetirableEntity {
         this.speciality = speciality;
     }
 
+    public InwardChargeType getProfessionalFeeCategory() {
+        return professionalFeeCategory;
+    }
+
+    public void setProfessionalFeeCategory(InwardChargeType professionalFeeCategory) {
+        this.professionalFeeCategory = professionalFeeCategory;
+    }
+
     public double getPaidValue() {
         return paidValue;
     }
@@ -941,6 +951,14 @@ public class BillFee implements Serializable, RetirableEntity {
 
     public void setFeeCollectedByDoctor(boolean feeCollectedByDoctor) {
         this.feeCollectedByDoctor = feeCollectedByDoctor;
+    }
+
+    public boolean isCollectedByDoctorAtBilling() {
+        return collectedByDoctorAtBilling;
+    }
+
+    public void setCollectedByDoctorAtBilling(boolean collectedByDoctorAtBilling) {
+        this.collectedByDoctorAtBilling = collectedByDoctorAtBilling;
     }
 
     public Boolean getFeePaymentOnHold() {

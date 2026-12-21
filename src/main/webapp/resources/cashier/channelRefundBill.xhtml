@@ -65,7 +65,9 @@
                 <h:outputLabel rendered="#{b.paymentMethod=='Cash'}" value="#{b.vat+b.netTotal}" >
                     <f:convertNumber pattern="#,##0.00"/>
                 </h:outputLabel>
-                <h:outputLabel rendered="#{b.paymentMethod!='Cash'}" value="0.00" />
+                <h:outputLabel rendered="#{b.paymentMethod!='Cash'}" value="#{cc.attrs.data.splitValue(b,'Cash')}">
+                    <f:convertNumber pattern="#,##0.00"/>
+                </h:outputLabel>
             </p:column>
             <p:column headerText="Credit" style=" text-align: right" >
                 <f:facet name="header">  
@@ -74,7 +76,9 @@
                 <h:outputLabel rendered="#{b.paymentMethod=='Credit' or b.paymentMethod=='Agent'}" value="#{b.vat+b.netTotal}"  >
                     <f:convertNumber pattern="#,##0.00"/>
                 </h:outputLabel>
-                <h:outputLabel rendered="#{b.paymentMethod!='Credit' and b.paymentMethod!='Agent'}" value="0.00"/>
+                <h:outputLabel rendered="#{b.paymentMethod!='Credit' and b.paymentMethod!='Agent'}" value="#{cc.attrs.data.splitValue(b,'Credit')}">
+                    <f:convertNumber pattern="#,##0.00"/>
+                </h:outputLabel>
 
             </p:column>
             <p:column headerText="C Card" style=" text-align: right" >
@@ -84,7 +88,9 @@
                 <h:outputLabel rendered="#{b.paymentMethod=='Card'}" value="#{b.vat+b.netTotal}" >
                     <f:convertNumber pattern="#,##0.00"/>
                 </h:outputLabel>
-                <h:outputLabel rendered="#{b.paymentMethod!='Card'}" value="0.00"/>
+                <h:outputLabel rendered="#{b.paymentMethod!='Card'}" value="#{cc.attrs.data.splitValue(b,'Card')}">
+                    <f:convertNumber pattern="#,##0.00"/>
+                </h:outputLabel>
             </p:column>
 
             <p:column headerText="Cheque" style=" text-align: right" >
@@ -94,7 +100,9 @@
                 <h:outputLabel rendered="#{b.paymentMethod=='Cheque'}" value="#{b.vat+b.netTotal}" >
                     <f:convertNumber pattern="#,##0.00"/>
                 </h:outputLabel>
-                <h:outputLabel rendered="#{b.paymentMethod!='Cheque'}" value="0.00"/>
+                <h:outputLabel rendered="#{b.paymentMethod!='Cheque'}" value="#{cc.attrs.data.splitValue(b,'Cheque')}">
+                    <f:convertNumber pattern="#,##0.00"/>
+                </h:outputLabel>
             </p:column>
 
             <p:column headerText="Slip" style=" text-align: right" >
@@ -104,7 +112,9 @@
                 <h:outputLabel rendered="#{b.paymentMethod=='Slip'}" value="#{b.vat+b.netTotal}" >
                     <f:convertNumber pattern="#,##0.00"/>
                 </h:outputLabel>
-                <h:outputLabel rendered="#{b.paymentMethod!='Slip'}" value="0.00"/>
+                <h:outputLabel rendered="#{b.paymentMethod!='Slip'}" value="#{cc.attrs.data.splitValue(b,'Slip')}">
+                    <f:convertNumber pattern="#,##0.00"/>
+                </h:outputLabel>
             </p:column>
 
             <p:columnGroup type="footer"> 

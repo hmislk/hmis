@@ -1,16 +1,6 @@
 ---
 name: dev-issue-unattended
-description: >
-  Run one or more GitHub issues through their full lifecycle end-to-end with
-  NO pauses for user input — investigate, decide the approach, gather test
-  context, and run the CI/review loop entirely autonomously, documenting
-  every judgment call for after-the-fact review instead of asking. Accepts
-  a single issue, a batch of issue numbers/URLs, or an unfiled bug/request
-  described in plain text. Use ONLY when the user has explicitly said they
-  will be unreachable (away from the computer, asleep, offline) and wants
-  the issue(s) shipped as mergeable PR(s) without them. Do not use this for
-  normal work — use dev-issue instead, which asks for input at the same
-  points this skill auto-resolves.
+description: 'Run GitHub issue(s) end-to-end with NO user input: decide, implement, drive CI/review, log judgment calls. Use ONLY when the user said they are unreachable (away, asleep). Otherwise use dev-issue.'
 argument-hint: "[issue-number|issue-url][, issue-number|issue-url ...] | problem description"
 ---
 
@@ -104,9 +94,16 @@ documented here, and warrants stopping and asking rather than guessing.
   while proving nothing — but locally that is a judgement call, not a hard
   limit, and direct SQL is fine when it is simply the faster route. See
   step 4.
-- Never put institution names, patient/doctor names, or credentials in any
-  GitHub issue, PR, or comment (same rule as `dev-issue`, non-negotiable here
-  too since there's no human proofreading before it posts).
+- Never put a specific hospital's data in any GitHub issue, PR, or comment:
+  patient/doctor/staff names, production record identifiers (bill/BHT/PHN
+  numbers, entity IDs), affected-record counts, production schema names,
+  cutover dates, per-staff statistics, data-fix logs, or credentials. Describe
+  the defect, not the deployment — see
+  [What May Go Into a GitHub Issue, PR, or Comment](../../../developer_docs/git/github-public-content-policy.md).
+  Naming which hospital *reported* the bug is allowed; publishing its data is
+  not. Non-negotiable here especially, since there's no human proofreading
+  before it posts: run the `hmis-public-guard` subagent on every text before
+  posting, and post only after a `PASS`.
 - Never resolve genuinely ambiguous behavior — where the codebase, git
   history, and related issues give no clear signal either way — by picking an
   option silently. That is exactly the "stop and flag" case in steps 3 and 14.
@@ -187,8 +184,11 @@ reporter bring it back with a live discussion if it's still happening.
    observe the described behavior. Closing for now — if this is still
    occurring, let's discuss and file a fresh issue with updated repro
    details."
-3. `gh issue close <n> --repo hmislk/hmis --reason "not planned"`.
-4. Check that both the comment and the close actually succeeded before
+3. `gh issue close <n> --repo hmislk/hmis --reason "not planned"`, then set
+   the board status to **Dev Completed** and read it back. QA works from
+   board status, so a closed issue left in Backlog is never checked. See
+   [Project Board §4](../../../developer_docs/github/project-board-integration.md#4-closing-an-issue-without-a-pr).
+4. Check that the comment, the close and the status change all succeeded before
    calling this outcome final — if the close command errors after the
    comment posted, note that in the batch summary rather than assuming the
    issue is closed.
@@ -196,6 +196,11 @@ reporter bring it back with a live discussion if it's still happening.
    batch summary (step 15), then continue to the next issue.
 
 ## 1. Setup
+
+**Develop only against `origin/development`.** Run `git fetch origin`, branch
+from `origin/development`, build and test on that base, and target the PR at
+`development`. Never branch from or target `master` or a production/staging
+branch here (hotfixes use `hotfix-deploy`, not this skill).
 
 **If given an issue number:** run the `start-issue` skill for it, as
 `dev-issue` step 1 does.
@@ -304,7 +309,9 @@ ORDER BY <recency> LIMIT 5;
 ## 5. Develop
 
 Same as `dev-issue` step 5 — delegate by file type (`java-backend-developer`,
-`jsf-frontend-dev`), review each agent's actual diff before moving on.
+`jsf-frontend-dev`), review each agent's actual diff before moving on. Any
+edited `.xhtml` (not on a hotfix branch) is also upgraded to the UI guidelines
+in its own commit (`ui-guidelines` skill, "Touched page = upgraded page").
 
 ## 5a. Regenerate the DDL if the schema changed
 
@@ -322,8 +329,18 @@ Check the server log for deploy errors before moving on.
 
 ## 7. Test with Playwright + verify in DB
 
-Same as `dev-issue` step 7: exercise the feature with the department/records
+**Mandatory gate.** In unattended mode no PR is opened until an end-to-end test
+of the changed workflow has passed against the rebuilt local deployment
+(Playwright through the menus and/or the API, with DB or API read-back). Record
+the evidence. If it cannot be run or does not pass after step 8, do not push
+or open a PR: end the issue as a stop and report why.
+
+Dispatching `hmis-qa-verifier` with the acceptance checks is the preferred way
+to run this gate; its `FAIL` means not passed. Same as `dev-issue` step 7: exercise the feature with the department/records
 from step 4, screenshot each meaningful stage into `tmp/`, verify in the DB.
+On a DB copied from production, blank patient, doctor and staff names and
+bill/BHT numbers before each screenshot, or crop them out right after, so
+every screenshot can be published in step 10 without another pass.
 **Reach every page through the menus, never by URL** — a URL-loaded page renders
 against uninitialised session state and produces false findings
 (`playwright-e2e` §2). Record the menu path in the PR. With no user to correct
@@ -359,7 +376,10 @@ step 9/11.
    at all.
 2. **Run `/code-review`** at that effort level against the working diff —
    the uncommitted changes on the branch, before the first commit/push, not
-   against an already-open PR.
+   against an already-open PR. Also dispatch `hmis-rules-reviewer`, plus
+   `hmis-security-reviewer` when the diff touches auth, tokens, signed links,
+   `ws/`, privileges or no-login pages, and `hmis-ux-reviewer` (non-blocking)
+   when it has `.xhtml`.
 3. **Triage each finding into one of three buckets:**
    - **In-scope, confirmed bug** → fix it, rebuild/redeploy, re-run the
      relevant Playwright/DB verification from step 7, and fold the fix into
@@ -375,15 +395,16 @@ step 9/11.
      13) so a human can look later.
 4. **Document the pass** in that same PR section — which findings came up,
    which bucket each landed in, and why — the same judgment-call-logging
-   convention already used for steps 3 and 13.
+   convention already used for steps 3 and 13. Name what ran (`/code-review
+   <level>` or the `hmis-rules-reviewer` agent). "Self-review (inline)",
+   meaning you re-read your own diff, is not this step.
 
 Step 14's CodeRabbit/Codex loop is unchanged by this step — this is an
 earlier, additional layer, not a replacement.
 
 ## 9. Record learnings
 
-Same as `dev-issue` step 9 — append new Playwright/dev gotchas to
-`developer_docs/testing/playwright-e2e-workflow.md` if any surfaced.
+Same as `dev-issue` step 9.
 
 ## 10. Publish evidence and update the wiki
 
@@ -393,6 +414,19 @@ text the change makes wrong, or create/skip the page with the reason stated),
 and linking the updated page(s) in the issue comment. Publishing an image
 without wiring it into a page leaves it orphaned; that is not a completed
 step 10.
+
+**The wiki push is mandatory.** Commit and push `../hmis.wiki` before you
+open the PR. A wiki change left uncommitted or unpushed in `../hmis.wiki`
+means step 10 is not done; never report it as "prepared locally" or "pending
+approval". Invoking this skill authorizes the push. The PR's Documentation
+section links the published page, never a local file. If the push itself
+fails, fix the cause (pull/rebase, retry) and push before the run ends.
+
+**"No wiki change" needs a reason a user would accept.** It fits only a
+change users cannot see (refactor, log line, internal guard with no
+message). A new or changed message, filter, total, column or screen
+behaviour gets a page edit with its screenshot. If the screen has no page,
+create one.
 
 Two additions for unattended runs:
 
@@ -433,6 +467,18 @@ limit above before writing it, same as an issue or PR body.
 
 ## 13. Create the PR
 
+Precondition: the step 7 end-to-end test passed and its evidence is in the
+PR body. Without it, do not create the PR. Base is `development`.
+
+The PR body must contain:
+- at least one redacted screenshot for each changed screen, embedded from
+  the wiki (`https://raw.githubusercontent.com/wiki/hmislk/hmis/images/<file>.png`),
+  with the menu path and DB read-back in text. API-only changes post the
+  redacted request/response instead;
+- the step 8a review line naming what ran and its findings.
+
+A body with test steps in prose but no image is missing its evidence.
+
 Same as `dev-issue` step 13 — including its required **Documentation**
 section linking the wiki page(s) updated in step 10 (or stating that none was
 needed, and why) — plus a **"Decisions made without approval"** section up
@@ -441,17 +487,33 @@ exactly what to double-check first. Any wiki prose you rewrote belongs in
 that list. Redact this body per the hard limit above too — same as every
 other publication point.
 
+After the PR opens, set every issue it closes to **Reviewing & Merging** on board #11 and read the
+status back (dev-issue step 13). In batch mode check the board for the whole batch before step 15;
+the summary quotes the read-back status per issue.
+
 ## 14. Review loop (until mergeable) — waiting without the user present
 
 Repeat, up to **3 cycles**:
 
-1. Use `Monitor` (poll `gh pr checks <PR#> --json name,bucket`, emit each
-   newly-resolved check) to wait for CI instead of a synchronous watch. Use
+1. Use `Monitor` (poll plain `gh pr checks <PR#>` and parse its
+   tab-separated output, column 2 = pass/fail/pending; older `gh` such as
+   2.45 has no `--json` here; emit each newly-resolved check) to wait for CI instead of a synchronous watch. Use
    `ScheduleWakeup` as a fallback heartbeat (~20 min) in case the monitor is
    missed, per this project's autonomous-session pattern.
 2. If checks fail: investigate, fix, push, go to 1.
 3. Once checks pass: run the `review-pr` skill. Auto-apply fixes matching its
-   documented false-positive/valid-fix patterns.
+   documented false-positive/valid-fix patterns. Decline and resolve bot
+   suggestions that change the design or flow, or bring a pattern most of the
+   codebase does not use (PR Review §2a); record each in the PR's judgment-call
+   log for the lead developer instead of implementing it.
+   **If CodeRabbit or Codex is rate-limited or out of usage** (its check or
+   comment says "rate limited", "usage limit" or similar), the PR has no
+   independent review. Dispatch the `hmis-rules-reviewer` agent
+   on `gh pr diff <PR#>` (several PRs can go to one agent).
+   Post its findings and what you did with each as a PR comment. Fix the
+   valid ones on the branch, then re-run step 7 for anything you changed.
+   Do this before reporting the PR mergeable; don't wait for the bot's limit
+   to reset.
 4. A genuinely ambiguous review comment is a hard-limit stop, same as step 3
    — post your assessment as a reply and end the run rather than guess.
 5. Checks passing and no unresolved comments are necessary but not
@@ -466,6 +528,17 @@ Repeat, up to **3 cycles**:
 3 cycles without convergence → stop, summarize the sticking point, end the
 run (same as `dev-issue`).
 
+## 14a. File what you found along the way
+
+The run is not finished while a defect you noticed but did not fix lives only in chat or `tmp/`. From step 2 onward, keep a **Found along the way** list (in the batch's `tmp/` master plan, or `tmp/<issue>/found.md`). Anything outside the issue's scope goes on that list, not into the PR.
+
+Before Notify:
+1. **Confirm each item** against the code, or reproduce it. Drop anything unconfirmed, and say in Notify that you dropped it. A growl you didn't see is not proof of a silent failure.
+2. **Search first**: `gh issue list --state all --search "<keywords>"`. If an open issue matches, comment on it. If a closed one fixed the same bug on another page, cite it in the new issue.
+3. **File one issue per defect**, following step 0's public-content rules: symptom, cause with `file:line`, steps, expected, fix direction, and honest impact (say so if it is unreachable or low).
+4. **List the new issue links** in Notify.
+5. **Fix every follow-up in the same run, until it has a mergeable PR.** The aim is fewer open issues; an issue this run files and leaves open makes the count go up. Run steps 1–14 on each filed issue (its own branch and PR) until step 14 shows it mergeable: in batch mode add it to the batch; in a single free-text run, process it after the main issue. "It touches a money path" or "it needs care" is not a reason to leave it; take that care. Only a hard limit (step 0) or a step 2–5 outcome ends a follow-up without a PR, and that outcome is posted on the follow-up issue like any other. Never merge: in Notify, list every follow-up with its PR under **Follow-ups**, and any that stopped with the reason.
+
 ## 15. Notify
 
 Produce one skimmable summary covering **every issue in the batch** (a
@@ -477,9 +550,17 @@ single issue is just a batch of one), one line each:
 - `#N — closed, could not reproduce` (link to the closing comment)
 - `#N — stopped: <short reason>` (link to the blocker comment)
 - `#N — could not resolve issue number/URL`
+- `Found along the way → #K` (one line per issue filed in step 14a)
 
 For issues that shipped, include what was found, every decision made and
 why (from step 3/13), what was verified and how, and links to the
 issue/PR/wiki — same depth as a solo run. For issues that didn't ship, the
 link to the comment is enough; don't re-summarize what's already written
 there. **Never merge.**
+
+**Retrospective.** List what cost extra steps or went wrong. Grep the docs for
+each; drop any already documented and say so in one line. For each remaining
+one, give what happened, why it will recur, the file, and the exact text to
+add, under a `Retrospective proposals` heading for the user to approve on
+return. Never open the doc PR unattended. If none: "No retrospective
+findings."

@@ -30,6 +30,7 @@ public class PharmacyTransferRequestListDTO implements Serializable {
     private Boolean checked;
     private Boolean approved;
     private Double netTotal;
+    private String cancellationReason;
     private List<PharmacyTransferRequestIssueDTO> issuedBills = new ArrayList<>();
 
     // ------------------------------------------------------------------
@@ -124,6 +125,37 @@ public class PharmacyTransferRequestListDTO implements Serializable {
         this.fullyIssued = fullyIssued;
     }
 
+    /**
+     * Constructor for the Issue for Requests list, which now shows cancelled
+     * requests as well (#18282): the completed/fullyIssued flags plus the
+     * request's cancelled flag and its cancellation time and canceller.
+     */
+    public PharmacyTransferRequestListDTO(Long billId, String deptId, Date createdAt,
+            String fromDepartmentName, String creatorName, Boolean completed, Boolean fullyIssued,
+            Boolean cancelled, Date cancelledAt, String cancellerName) {
+        this(billId, deptId, createdAt, fromDepartmentName, creatorName, completed, fullyIssued);
+        this.cancelled = cancelled != null && cancelled;
+        this.cancelledAt = cancelledAt;
+        this.cancellerName = cancellerName;
+    }
+
+    /**
+     * Constructor for the Issue for Requests list when the request has a paired
+     * bill (#26726): the row is cancelled if either the request or its paired
+     * bill is cancelled, and the request's own cancellation time wins over the
+     * paired bill's. The values are combined here because CASE and COALESCE in
+     * a JPQL constructor argument do not return the parameter types (a COALESCE
+     * of two timestamps returns LocalDateTime, not Date).
+     */
+    public PharmacyTransferRequestListDTO(Long billId, String deptId, Date createdAt,
+            String fromDepartmentName, String creatorName, Boolean completed, Boolean fullyIssued,
+            Boolean cancelled, Boolean referenceCancelled, Date cancelledAt, Date referenceCancelledAt,
+            String cancellerName) {
+        this(billId, deptId, createdAt, fromDepartmentName, creatorName, completed, fullyIssued,
+                Boolean.TRUE.equals(cancelled) || Boolean.TRUE.equals(referenceCancelled),
+                cancelledAt != null ? cancelledAt : referenceCancelledAt, cancellerName);
+    }
+
     // Basic constructor without cancellation details
     public PharmacyTransferRequestListDTO(Long billId, Object deptId, Date createdAt,
             Object fromDepartmentName, Object creatorName) {
@@ -168,6 +200,21 @@ public class PharmacyTransferRequestListDTO implements Serializable {
         this.cancellerName = cancellerName;
         this.completed = false;
         this.netTotal = netTotal;
+    }
+
+    /**
+     * Constructor for the transfer-request "to approve" list page, adding the
+     * cancellation/rejection reason on top of the existing 9-arg constructor.
+     * The reason is the cancellation bill's comment, which both the requesting
+     * department's cancel and the approving store's reject record there.
+     */
+    public PharmacyTransferRequestListDTO(Long billId, String deptId, Date createdAt,
+            String toDepartmentName, String creatorName, Boolean cancelled,
+            Date cancelledAt, String cancellerName, Double netTotal,
+            String cancellationReason) {
+        this(billId, deptId, createdAt, toDepartmentName, creatorName, cancelled,
+                cancelledAt, cancellerName, netTotal);
+        this.cancellationReason = cancellationReason;
     }
 
     // ------------------------------------------------------------------
@@ -284,6 +331,14 @@ public class PharmacyTransferRequestListDTO implements Serializable {
 
     public void setCancellerName(String cancellerName) {
         this.cancellerName = cancellerName;
+    }
+
+    public String getCancellationReason() {
+        return cancellationReason;
+    }
+
+    public void setCancellationReason(String cancellationReason) {
+        this.cancellationReason = cancellationReason;
     }
 
     public List<PharmacyTransferRequestIssueDTO> getIssuedBills() {

@@ -55,6 +55,7 @@ public class ApiKeyController implements Serializable {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private ApiKey current;
     private ApiKey removing;
+    private Long removingId;
     private List<ApiKey> items = null;
 
     public String toManageMyApiKeys() {
@@ -135,7 +136,7 @@ public class ApiKeyController implements Serializable {
                 + " where a.retired=false "
                 + " and a.webUser=:wu "
                 + " and a.dateOfExpiary > :ed "
-                + " order by a.dateOfExpiary";
+                + " order by a.dateOfExpiary, a.id";
         Map m = new HashMap();
         m.put("wu", sessionController.getLoggedUser());
         m.put("ed", new Date());
@@ -173,8 +174,7 @@ public class ApiKeyController implements Serializable {
         String j;
         j = "select a "
                 + " from ApiKey a "
-                + " where a.keyValue=:kv"
-                + " and a.retired=false";
+                + " where a.keyValue=:kv";
         Map m = new HashMap();
         m.put("kv", keyValue);
         return getFacade().findFirstByJpql(j, m);
@@ -206,6 +206,30 @@ public class ApiKeyController implements Serializable {
         if (getCurrent().getKeyType() == null
                 || !selectableTypes(loggedUserHoldsAdmin()).contains(getCurrent().getKeyType())) {
             JsfUtil.addErrorMessage("This key type is not allowed for your account.");
+            return;
+        }
+
+        Date expiry = getCurrent().getDateOfExpiary();
+        if (expiry == null) {
+            JsfUtil.addErrorMessage("Please enter the Date of Expiary");
+            return;
+        }
+        // The column is a DATE, so the key expires at 00:00 of the chosen day:
+        // a key expiring today would be invalid at once.
+        Calendar tomorrow = Calendar.getInstance();
+        tomorrow.set(Calendar.HOUR_OF_DAY, 0);
+        tomorrow.set(Calendar.MINUTE, 0);
+        tomorrow.set(Calendar.SECOND, 0);
+        tomorrow.set(Calendar.MILLISECOND, 0);
+        tomorrow.add(Calendar.DATE, 1);
+        if (expiry.before(tomorrow.getTime())) {
+            JsfUtil.addErrorMessage("The Date of Expiary must be after today");
+            return;
+        }
+        Calendar limit = Calendar.getInstance();
+        limit.add(Calendar.YEAR, 10);
+        if (expiry.after(limit.getTime())) {
+            JsfUtil.addErrorMessage("The Date of Expiary cannot be more than 10 years from today");
             return;
         }
 
@@ -267,12 +291,43 @@ public class ApiKeyController implements Serializable {
         if (!canChangeMyApiKeys()) {
             JsfUtil.addErrorMessage("You do not have the privilege to manage API keys.");
             removing = null;
+            removingId = null;
+            return;
+        }
+        removingId = null;
+        removing = null;
+        String idParam = FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().get("apiKeyId");
+        try {
+            if (idParam != null && !idParam.trim().isEmpty()) {
+                removingId = Long.valueOf(idParam.trim());
+            }
+        } catch (NumberFormatException e) {
+            removingId = null;
+        }
+        if (removingId == null) {
+            JsfUtil.addErrorMessage("Key not found.");
+            return;
+        }
+        removing = getFacade().findWithoutCache(removingId);
+        if (removing == null) {
+            JsfUtil.addErrorMessage("Key not found.");
+            removingId = null;
             return;
         }
         if (removing != null && (removing.getWebUser() == null
                 || !removing.getWebUser().equals(sessionController.getLoggedUser()))) {
             JsfUtil.addErrorMessage("Key not found.");
             removing = null;
+            removingId = null;
+            return;
+        }
+        if (removing != null && removing.isRetired()) {
+            JsfUtil.addErrorMessage("Key already removed.");
+            recreateModel();
+            listMyApiKeys();
+            removing = null;
+            removingId = null;
             return;
         }
         if (removing != null) {
@@ -287,6 +342,7 @@ public class ApiKeyController implements Serializable {
         recreateModel();
         listMyApiKeys();
         removing = null;
+        removingId = null;
     }
 
     private ApiKeyFacade getFacade() {
@@ -303,6 +359,14 @@ public class ApiKeyController implements Serializable {
 
     public void setRemoving(ApiKey removing) {
         this.removing = removing;
+    }
+
+    public Long getRemovingId() {
+        return removingId;
+    }
+
+    public void setRemovingId(Long removingId) {
+        this.removingId = removingId;
     }
 
     /**

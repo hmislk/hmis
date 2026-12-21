@@ -376,7 +376,10 @@ public class OpticianSaleController implements Serializable, ControllerWithPatie
         double remainAmount = calculatRemainForMultiplePaymentTotal();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             int arrSize = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().size();
-            ComponentDetail pm = paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethod() == PaymentMethod.Cash) {
                 pm.getPaymentMethodData().getCash().setTotalValue(remainAmount);
             } else if (pm.getPaymentMethod() == PaymentMethod.Card) {
@@ -524,7 +527,9 @@ public class OpticianSaleController implements Serializable, ControllerWithPatie
             getPatient().setCreatedAt(new Date());
             getPatient().getPerson().setCreater(getSessionController().getLoggedUser());
             getPatient().getPerson().setCreatedAt(new Date());
-            if (getPatient().getPerson().getId() == null) {
+            // Patient.person is cascade = ALL, so creating a new patient below also saves its person.
+            // Persisting the person separately here wrote a second, unreferenced PERSON row (#23900).
+            if (getPatient().getPerson().getId() == null && getPatient().getId() != null) {
                 getPersonFacade().create(getPatient().getPerson());
             }
             if (getPatient().getId() == null) {

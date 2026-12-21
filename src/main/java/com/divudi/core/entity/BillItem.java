@@ -152,7 +152,6 @@ public class BillItem implements Serializable, RetirableEntity {
     @Enumerated(EnumType.STRING)
     InwardChargeType inwardChargeType;
     private Double overriddenRate;
-    private boolean fromPackage;
     @ManyToOne
     private InpatientPackageItem sourcePackageItem;
     String agentRefNo;
@@ -318,7 +317,6 @@ public class BillItem implements Serializable, RetirableEntity {
         consideredForCosting = billItem.isConsideredForCosting();
         primaryStaff = billItem.getPrimaryStaff();
         overriddenRate = billItem.getOverriddenRate();
-        fromPackage = billItem.isFromPackage();
         sourcePackageItem = billItem.getSourcePackageItem();
         //  referanceBillItem=billItem.getReferanceBillItem();
         // Copy BillItemFinanceDetails if present (access field directly to avoid auto-creation)
@@ -366,7 +364,6 @@ public class BillItem implements Serializable, RetirableEntity {
         consideredForCosting = billItem.isConsideredForCosting();
         primaryStaff = billItem.getPrimaryStaff();
         overriddenRate = billItem.getOverriddenRate();
-        fromPackage = billItem.isFromPackage();
         sourcePackageItem = billItem.getSourcePackageItem();
 
         // Access field directly to avoid auto-creation, then use getter for cloning
@@ -401,7 +398,6 @@ public class BillItem implements Serializable, RetirableEntity {
         agentRefNo = billItem.getAgentRefNo();
         consideredForCosting = billItem.isConsideredForCosting();
         primaryStaff = billItem.getPrimaryStaff();
-        fromPackage = billItem.isFromPackage();
         sourcePackageItem = billItem.getSourcePackageItem();
     }
 
@@ -527,6 +523,11 @@ public class BillItem implements Serializable, RetirableEntity {
         return "com.divudi.core.entity.BillItem[ id=" + id + " ]";
     }
 
+    /** The pharmaceutical bill item if one exists; never creates one. */
+    public PharmaceuticalBillItem getPharmaceuticalBillItemIfPresent() {
+        return pharmaceuticalBillItem;
+    }
+
     public PharmaceuticalBillItem getPharmaceuticalBillItem() {
         if (pharmaceuticalBillItem == null) {
             pharmaceuticalBillItem = new PharmaceuticalBillItem();
@@ -549,6 +550,16 @@ public class BillItem implements Serializable, RetirableEntity {
 
     public void setRate(double Rate) {
         this.Rate = Rate;
+    }
+
+    /**
+     * Sets the rate to the unit gross value charged (grossValue / qty), so
+     * the rate matches the fee used for the patient (local or foreign). If
+     * the quantity is missing or zero, the quantity is taken as 1.
+     */
+    public void syncRateWithGrossValue() {
+        double q = (qty == null || qty <= 0.0) ? 1.0 : qty;
+        this.Rate = grossValue / q;
     }
 
     public double getDiscountRate() {
@@ -839,14 +850,6 @@ public class BillItem implements Serializable, RetirableEntity {
 
     public void setOverriddenRate(Double overriddenRate) {
         this.overriddenRate = overriddenRate;
-    }
-
-    public boolean isFromPackage() {
-        return fromPackage;
-    }
-
-    public void setFromPackage(boolean fromPackage) {
-        this.fromPackage = fromPackage;
     }
 
     public InpatientPackageItem getSourcePackageItem() {
@@ -1322,6 +1325,11 @@ public class BillItem implements Serializable, RetirableEntity {
         return prescription != null && prescription.getId() != null;
     }
 
+    /** The prescription as set, or null; unlike getPrescription() it never creates one. */
+    public Prescription peekPrescription() {
+        return prescription;
+    }
+
     public void setPrescription(Prescription prescription) {
         this.prescription = prescription;
     }
@@ -1332,6 +1340,11 @@ public class BillItem implements Serializable, RetirableEntity {
 
     public void setReagentFee(double reagentFee) {
         this.reagentFee = reagentFee;
+    }
+
+    /** True when finance details exist, without creating them. */
+    public boolean hasBillItemFinanceDetails() {
+        return billItemFinanceDetails != null;
     }
 
     /**

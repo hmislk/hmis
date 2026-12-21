@@ -69,7 +69,7 @@
                             <div>
                                 <div>
                                     <b>
-                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left"></h:outputLabel>
+                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left;font-size: 20px;font-weight: bold"></h:outputLabel>
                                     </b>
                                 </div>
                             </div>
@@ -93,8 +93,11 @@
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill ne null ? (cc.attrs.bill.referenceBill.onlineBooking ne null ? true : false) : false }"
                                        value="Online Booking from #{cc.attrs.bill.referenceBill.onlineBooking.agency.name}"
                                        ></h:outputLabel>
-                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.billType ne 'ChannelAgent'}" value="System Booking"></h:outputLabel>
-                        <h:outputLabel rendered="#{cc.attrs.bill.billType eq 'ChannelAgent' and cc.attrs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_WITH_PAYMENT'}"
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}"
+                                       value="Online Booking from #{cc.attrs.bill.onlineBookingForPrint.agency.name}"
+                                       ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.billType ne 'ChannelAgent' and not (cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null)}" value="System Booking"></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.billType eq 'ChannelAgent' and cc.attrs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_WITH_PAYMENT' and not (cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null)}"
                                        value="Agent Booking from #{cc.attrs.bill.creditCompany.name}"
                                        ></h:outputLabel>
                     </td>
@@ -111,6 +114,7 @@
                     </td>
                     <td>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill ne null ? (cc.attrs.bill.referenceBill.onlineBooking ne null ? true : false) : false }" value="#{cc.attrs.bill.referenceBill.onlineBooking.title}. #{cc.attrs.bill.referenceBill.onlineBooking.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
 
@@ -127,6 +131,7 @@
                     </td>
                     <td>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null}" value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.referenceBill ne null ? (cc.attrs.bill.referenceBill.onlineBooking ne null ? true : false) : false }" value="#{cc.attrs.bill.referenceBill.onlineBooking.phoneNo}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
                 </tr>

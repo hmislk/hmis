@@ -15,7 +15,7 @@
                     <div class="col-md-3" >
                         <h:form>
 
-                            <p:accordionPanel widgetVar="basic"
+                            <p:accordionPanel id="reportsAccordion" widgetVar="basic"
                                               activeIndex="#{emrController.activeIndexOfReports}"
                                               >
                                 <p:tab title="⭐ Favorites">
@@ -41,6 +41,11 @@
                                                 <p:commandButton value="Daily Visits" class="w-100" ajax="false"
                                                                  action="#{patientEncounterController.listAllEncounters()}" />
                                                 <fav:favoriteStar reportKey="emrAnalytics_dailyVisits" label="Daily Visits" category="Clinical Data" />
+                                            </h:panelGroup>
+                                            <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('EmrVisitsByDiagnosisReport') and userFavoriteReportController.isFavorite('emrAnalytics_visitsByDiagnosis')}">
+                                                <p:commandButton value="Visits by Diagnosis" class="w-100" ajax="false"
+                                                                 action="#{emrDiagnosisReportController.navigateToEmrDiagnosisReport()}" />
+                                                <fav:favoriteStar reportKey="emrAnalytics_visitsByDiagnosis" label="Visits by Diagnosis" category="Clinical Data" />
                                             </h:panelGroup>
                                             <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('emrAnalytics_diagnosis')}">
                                                 <p:commandButton value="Diagnosis" class="w-100" ajax="false" action="#{diagnosisController.navigateToListDiagnoses()}" />
@@ -83,6 +88,11 @@
                                             </p:commandButton><!-- comment -->
                                             <fav:favoriteStar reportKey="emrAnalytics_dailyVisits" label="Daily Visits" category="Clinical Data" />
                                         </div>
+                                        <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{webUserController.hasPrivilege('EmrVisitsByDiagnosisReport')}">
+                                            <p:commandButton value="Visits by Diagnosis" class="w-100" ajax="false"
+                                                             action="#{emrDiagnosisReportController.navigateToEmrDiagnosisReport()}" />
+                                            <fav:favoriteStar reportKey="emrAnalytics_visitsByDiagnosis" label="Visits by Diagnosis" category="Clinical Data" />
+                                        </h:panelGroup>
                                     </div>
                                 </p:tab>
                                 <p:tab title="Clinical Metadata">

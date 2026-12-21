@@ -30,11 +30,39 @@ git checkout <branch-name>
 
 Always fetch first — Codex may have auto-pushed fixes you don't have locally.
 
+### 1a. Contributor PR opened against `master`
+Run `git fetch origin pull/<N>/head:pr-<N>` and
+`git log --oneline origin/development..pr-<N>`.
+If it lists commits that aren't the PR's own, check that they are
+`master`-only (not cherry-picked copies of `development` commits).
+If so, retargeting alone pulls them into the diff. Ask the author
+to move only their commits
+(`git rebase --onto origin/development <last-master-commit> pr-<N>`;
+a plain `git rebase origin/development` replays the `master`
+commits too), or rebuild the branch from `origin/development` by
+cherry-picking only their commits oldest-first (list them with
+`git log --reverse --oneline`, so parents apply before children; keeps
+authorship), then retarget.
+
 ### 2. Investigate Comments
 
 - Read the PR link and each reviewer comment carefully
 - Use Claude to read the relevant code context (`Read`, `Grep`, `Glob`)
 - Understand *why* the comment was raised before deciding if it's valid
+
+### 2a. Decline design, flow and off-pattern suggestions (lead developer rule, 2026-11-13)
+
+Review bots (CodeRabbit, Codex) fix bugs inside the PR's design; they do not change the design. **Decline the suggestion and resolve the thread yourself** when it:
+
+- changes the design or the business flow: new workflow steps or states, moving a task to another page, role or department, adding a config option, changing who may do what;
+- brings in a pattern most of the codebase does not use (e.g. row locking or `@Version` on one entity, a new library, a new layer, a different transaction model), unless introducing that pattern is the PR's purpose;
+- contradicts a documented policy (CLAUDE.md, `developer_docs/**/*-policy.md`).
+
+Reply in one line, then resolve: `Declined: <changes the design/flow | not the pattern used elsewhere, e.g. <where>>. Out of scope for this PR.` Do not use "please …" wording (it starts CodeRabbit Chat, see below).
+
+If you still think the suggestion has merit, do **not** implement it. Note it and raise it with the lead developer later (final report, or a hub `ask_user` with real options).
+
+Still fix as usual: concrete defects within the PR's own design, such as a wrong condition, a missing null or failure check, a check and an action that use different rules, or a missing rollback of the PR's own steps.
 
 ### 3. Discuss Before Fixing (SOS)
 
@@ -54,7 +82,7 @@ Always fetch first — Codex may have auto-pushed fixes you don't have locally.
 
 ### 4a. Code Review After Applying CodeRabbit Fixes — MANDATORY
 
-**After applying any CodeRabbit (or other automated reviewer) suggestion, always review the changed code with the `java-health-code-reviewer` agent before pushing.** Automated tools frequently generate suggestions with wrong method names, incorrect types, or API calls that do not exist in this codebase, causing compilation errors.
+**After applying any CodeRabbit (or other automated reviewer) suggestion, always review the changed code with the `hmis-rules-reviewer` agent before pushing.** Automated tools frequently generate suggestions with wrong method names, incorrect types, or API calls that do not exist in this codebase, causing compilation errors.
 
 Specifically verify:
 - All method names exist on the actual entity class (e.g., `isCompleted()` not `getCompleted()` for primitive `boolean` fields in JPA entities)
@@ -80,7 +108,7 @@ Then on GitHub, reply to **each reviewer comment individually** with:
 - What was fixed (if valid)
 - Why it was not changed (if dismissed) — be specific
 
-Do **not** resolve other reviewers' conversations yourself. CodeRabbit auto-resolves when it detects the fix. For human reviewers, let them resolve.
+Do **not** resolve human reviewers' conversations yourself; let them resolve. Bot threads (CodeRabbit, Codex): CodeRabbit often auto-resolves on a fix, but resolve a bot thread yourself once you have replied with a fix or a §2a decline. The repository refuses to merge while any conversation is unresolved.
 
 See [§ Posting PR Comments via gh CLI](#posting-pr-comments-via-gh-cli) below for the correct API endpoints — using the wrong one bundles comments under a review wrapper or posts them as general PR comments that aren't tied to a line.
 
@@ -118,7 +146,9 @@ git branch -d <branch-name>
 >
 > 4. **Self-review items go in the commit message and/or PR description**, NOT as new top-level inline comments. If you spot something while reviewing your own PR, fix it (or document the decision to defer) in the commit message and update the PR description checklist. Don't sprinkle review items as new inline comments — that creates manual-resolve noise.
 >
-> 5. **ONE re-review request at the end**, not one per item. After all fixes are pushed and all existing reviewer threads have been replied to, click **"Re-request review"** (or post a single summary comment if no human reviewer is assigned). Do not nag reviewers per-item.
+> 5. **Nothing you post names a hospital's data.** This repo is public, so replies, self-review notes and PR descriptions must carry no production record identifiers, affected-record counts, schema names, or patient/doctor/staff names — see [What May Go Into a GitHub Issue, PR, or Comment](github-public-content-policy.md). Quoting a reviewer's own example back is not an exemption; paraphrase it.
+>
+> 6. **ONE re-review request at the end**, not one per item. After all fixes are pushed and all existing reviewer threads have been replied to, click **"Re-request review"** (or post a single summary comment if no human reviewer is assigned). Do not nag reviewers per-item.
 >
 > The sequence is always: **discuss → fix → push → reply to existing threads → one re-review request**. Never reply before pushing the fix. Never file new top-level inline comments as a substitute for a commit-message note.
 
@@ -191,3 +221,10 @@ gh api -X POST "repos/hmislk/hmis/pulls/<PR>/comments/<COMMENT_ID>/replies" \
   replies. Use it on a PR that needs correcting rather than just triaging
   existing comments — e.g. one a `/merge-gate` run left `BLOCKED-REVIEW`. Its
   full workflow and rationale are in `.claude/skills/review-and-fix/SKILL.md`.
+
+
+## From CLAUDE.md (moved detail)
+
+after applying a CodeRabbit/Codex fix, verify the getter names exist on the entity (e.g. `isCompleted()`, not `getCompleted()`).
+
+See also §2a above:  decline bot suggestions that change the design or flow, or bring a pattern most of the codebase does not use; reply, resolve the thread, do not implement; raise any you still think valid with the lead developer later.

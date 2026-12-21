@@ -12,8 +12,10 @@ import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Item;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.Staff;
+import com.divudi.core.entity.pharmacy.ItemBatch;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.facade.BillFacade;
@@ -77,6 +79,8 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     private BillService billService;
 
     @Inject
+    private com.divudi.bean.inward.InwardBeanController inwardBean;
+    @Inject
     private SessionController sessionController;
     @Inject
     private DepartmentController departmentController;
@@ -96,6 +100,12 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     private boolean printPreview;
     private boolean settling;
     private String comment;
+    /**
+     * True when the return was opened from the all-patients entry (main menu,
+     * Nursing Dashboard): the received-bill list then spans every admission
+     * of the logged department instead of one patient (#25507).
+     */
+    private boolean allPatients;
 
     /**
      * One editable line of the scoped return, wrapping the transient return
@@ -161,6 +171,7 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
             return null;
         }
         patientEncounter = encounter;
+        allPatients = false;
         printPreview = false;
         selectedReceiveBill = null;
         returnLines = new ArrayList<>();
@@ -179,7 +190,32 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
      * the print-preview panel's "New Return" button.
      */
     public String navigateToNewReturn() {
+        if (allPatients) {
+            return navigateToReturnAllPatients();
+        }
         return navigateToReturn(patientEncounter);
+    }
+
+    /**
+     * All-patients entry (#25507): lists the logged department's received
+     * medicine bills, across current admissions, that still have a returnable
+     * balance. The user picks one and continues with the same porter return as
+     * the single-patient entry.
+     */
+    public String navigateToReturnAllPatients() {
+        patientEncounter = null;
+        allPatients = true;
+        printPreview = false;
+        selectedReceiveBill = null;
+        returnLines = new ArrayList<>();
+        previewBill = null;
+        previewLines = new ArrayList<>();
+        porter = null;
+        toDepartment = null;
+        comment = null;
+        returnBill = new BilledBill();
+        loadReceiveBills();
+        return "/ward/ward_pharmacy_return_to_pharmacy?faces-redirect=true";
     }
 
     /**
@@ -191,6 +227,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
      */
     public void loadReceiveBills() {
         receiveBills = new ArrayList<>();
+        if (allPatients) {
+            loadReceiveBillsForAllPatients();
+            return;
+        }
         if (patientEncounter == null || patientEncounter.getId() == null) {
             return;
         }
@@ -203,6 +243,35 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         params.put("bta", BillTypeAtomic.ACCEPT_ISSUED_MEDICINE_INWARD);
         params.put("enc", patientEncounter);
         List<Bill> candidates = billFacade.findByJpql(jpql, params);
+        for (Bill b : candidates) {
+            if (hasReturnableBalance(b)) {
+                receiveBills.add(b);
+            }
+        }
+    }
+
+    /**
+     * Receive bills of the logged department for admissions that are neither
+     * discharged nor nursing-discharged (a return is refused after nursing
+     * discharge), newest first, keeping only those with a returnable balance.
+     * The candidate query is capped so the netting queries stay bounded.
+     */
+    private void loadReceiveBillsForAllPatients() {
+        if (sessionController.getDepartment() == null) {
+            return;
+        }
+        String jpql = "SELECT b FROM Bill b JOIN b.patientEncounter pe "
+                + "WHERE b.billTypeAtomic = :bta "
+                + "AND b.department = :dept "
+                + "AND b.cancelled = false "
+                + "AND (b.retired = false OR b.retired IS NULL) "
+                + "AND (pe.discharged = false OR pe.discharged IS NULL) "
+                + "AND (pe.nursingDischarged = false OR pe.nursingDischarged IS NULL) "
+                + "ORDER BY b.createdAt DESC";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.ACCEPT_ISSUED_MEDICINE_INWARD);
+        params.put("dept", sessionController.getDepartment());
+        List<Bill> candidates = billFacade.findByJpql(jpql, params, 300);
         for (Bill b : candidates) {
             if (hasReturnableBalance(b)) {
                 receiveBills.add(b);
@@ -243,10 +312,16 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     }
 
     /**
-     * Quantity already administered to the patient for the same
-     * item/batch/encounter as the receive bill line, counted as soon as the
-     * stage-1 {@code MedicationAdministrationRecord} exists (status GIVEN),
-     * regardless of whether the stage-2 stock settlement has run (#22224).
+     * This receive bill line's share of the doses already administered to the
+     * patient from the same item/batch, counted as soon as the stage-1
+     * {@code MedicationAdministrationRecord} exists (status GIVEN), regardless
+     * of whether the stage-2 stock settlement has run (#22224).
+     * <p>
+     * Administration records are not linked to a receive line, so the
+     * encounter's administered total for the item/batch is allocated across
+     * its receive lines oldest receipt first, each line taking at most its
+     * received-minus-returned quantity. The total is therefore subtracted
+     * once, not from every receive line of the same batch (#25583).
      */
     public double getAdministeredQty(BillItem receiveItem) {
         if (receiveItem == null || receiveItem.getId() == null) {
@@ -262,6 +337,27 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         if (enc == null) {
             return 0.0;
         }
+        double remainingAdministered = getTotalAdministeredQty(enc, receiveItem.getItem(), receivePbi.getItemBatch());
+        if (remainingAdministered <= 0.0) {
+            return 0.0;
+        }
+        for (BillItem line : fetchReceiveLinesOldestFirst(enc, receiveItem.getItem(), receivePbi.getItemBatch())) {
+            double lineNet = Math.max(0.0, Math.abs(line.getPharmaceuticalBillItem().getQty()) - getAlreadyReturnedQty(line));
+            double share = Math.min(lineNet, remainingAdministered);
+            if (line.getId().equals(receiveItem.getId())) {
+                return share;
+            }
+            remainingAdministered -= share;
+            if (remainingAdministered <= 0.0) {
+                return 0.0;
+            }
+        }
+        // The line was not among the encounter's live receive lines (e.g. its
+        // bill is cancelled): give it whatever the live lines did not absorb.
+        return remainingAdministered;
+    }
+
+    private double getTotalAdministeredQty(PatientEncounter enc, Item item, ItemBatch batch) {
         String jpql = "SELECT SUM(m.qty) FROM MedicationAdministrationRecord m "
                 + "WHERE m.patientEncounter = :enc "
                 + "AND m.item = :item "
@@ -270,10 +366,32 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
                 + "AND m.retired = false";
         Map<String, Object> params = new HashMap<>();
         params.put("enc", enc);
-        params.put("item", receiveItem.getItem());
-        params.put("batch", receivePbi.getItemBatch());
+        params.put("item", item);
+        params.put("batch", batch);
         params.put("given", MedicationAdministrationStatus.GIVEN);
         return medicationAdministrationRecordFacade.findDoubleByJpql(jpql, params);
+    }
+
+    /**
+     * The encounter's non-cancelled receive bill lines for one item/batch,
+     * oldest receipt first (same bill filter as {@link #loadReceiveBills()}).
+     */
+    private List<BillItem> fetchReceiveLinesOldestFirst(PatientEncounter enc, Item item, ItemBatch batch) {
+        String jpql = "SELECT bi FROM BillItem bi "
+                + "WHERE bi.bill.billTypeAtomic = :bta "
+                + "AND bi.bill.patientEncounter = :enc "
+                + "AND bi.bill.cancelled = false "
+                + "AND (bi.bill.retired = false OR bi.bill.retired IS NULL) "
+                + "AND bi.retired = false "
+                + "AND bi.item = :item "
+                + "AND bi.pharmaceuticalBillItem.itemBatch = :batch "
+                + "ORDER BY bi.bill.createdAt, bi.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.ACCEPT_ISSUED_MEDICINE_INWARD);
+        params.put("enc", enc);
+        params.put("item", item);
+        params.put("batch", batch);
+        return billItemFacade.findByJpql(jpql, params);
     }
 
     /**
@@ -359,6 +477,15 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
     public void selectReceiveBill(Bill receiveBill) {
         selectedReceiveBill = receiveBill;
+        // Read the admission again, so a final bill cancelled by another user is seen (memory only; nothing is saved).
+        if (receiveBill != null && receiveBill.getPatientEncounter() != null) {
+            PatientEncounter fresh = inwardBean.reloadAdmission(receiveBill.getPatientEncounter());
+            receiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
+        }
         returnLines = buildReturnLines(receiveBill, false);
         if (receiveBill != null && receiveBill.getFromDepartment() != null) {
             toDepartment = receiveBill.getFromDepartment();
@@ -383,7 +510,18 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         if (!(rowObject instanceof ReturnLine)) {
             return;
         }
-        ReturnLine line = (ReturnLine) rowObject;
+        onReturnQuantityChanged((ReturnLine) rowObject);
+    }
+
+    /**
+     * Change listener for the directly editable "Return Quantity" cell
+     * (#25812). Clamps the entered quantity to {@code [0, returnable]} and
+     * keeps the bill item quantity in step; same rules as the row editor.
+     */
+    public void onReturnQuantityChanged(ReturnLine line) {
+        if (line == null) {
+            return;
+        }
         BillItem bi = line.getReturnItem();
         PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
 
@@ -432,6 +570,22 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     }
 
     /**
+     * Builds the cancel bill for a return: values inverted, no items. The stock is
+     * reversed directly on the Stock table, so the cancel bill has no items of its own.
+     * Do not share the return bill's item list with it: Bill.billItems cascades ALL, so
+     * creating the cancel bill would insert a second copy of every return item.
+     */
+    static CancelledBill newCancelBillFor(Bill returnBill) {
+        CancelledBill cb = new CancelledBill();
+        cb.setBilledBill(returnBill);
+        cb.copy(returnBill);
+        cb.setReferenceBill(returnBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(returnBill);
+        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        return cb;
+    }
+
+    /**
      * Cancels this ward-to-pharmacy return, provided the pharmacy has not yet
      * started accepting it (#21516). Mirrors
      * {@code PharmacyBillSearch.cancelInwardPharmacyRequestBill} - flags the
@@ -440,6 +594,9 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
      * porter's staff stock and credits back to ward department stock).
      */
     public void cancelReturnBill() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(returnBill)) {
+            return;
+        }
         if (!webUserController.hasPrivilege(Privileges.InwardPharmacyReturnCancel.name())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel this return.");
             return;
@@ -466,13 +623,7 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
         reverseReturnStockMovements(returnBill);
 
-        CancelledBill cb = new CancelledBill();
-        cb.setBilledBill(returnBill);
-        cb.copy(returnBill);
-        cb.setReferenceBill(returnBill.getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(returnBill);
-        cb.setBillItems(returnBill.getBillItems());
-        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        CancelledBill cb = newCancelBillFor(returnBill);
         cb.setComments(comment);
         cb.setCreatedAt(new Date());
         cb.setCreater(sessionController.getLoggedUser());
@@ -537,6 +688,17 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         }
         if (toDepartment == null) {
             JsfUtil.addErrorMessage("Select the destination pharmacy department.");
+            return;
+        }
+        if (selectedReceiveBill.getPatientEncounter() != null
+                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
+            // Show the latest admission on the page (in memory only; nothing is saved).
+            PatientEncounter fresh = inwardBean.reloadAdmission(selectedReceiveBill.getPatientEncounter());
+            selectedReceiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
             return;
         }
         if (selectedReceiveBill.getPatientEncounter() != null
@@ -811,6 +973,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         this.patientEncounter = patientEncounter;
     }
 
+    public boolean isAllPatients() {
+        return allPatients;
+    }
+
     public List<Bill> getReceiveBills() {
         if (receiveBills == null) {
             receiveBills = new ArrayList<>();
@@ -901,6 +1067,10 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
     public void setComment(String comment) {
         this.comment = comment;
+    }
+
+    public boolean isReturnBillACancellationBill() {
+        return com.divudi.core.util.CancellationBillCheck.isCancellationBill(returnBill);
     }
 
 }

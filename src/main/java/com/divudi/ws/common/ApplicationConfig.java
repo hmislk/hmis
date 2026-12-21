@@ -43,8 +43,10 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.clinical.FavouriteMedicineApi.class);
         resources.add(com.divudi.ws.common.ApiMembership.class);
         resources.add(com.divudi.ws.common.CapabilityStatementResource.class);
+        resources.add(com.divudi.ws.common.CategoryApi.class);
         resources.add(com.divudi.ws.common.ConfigResource.class);
         resources.add(com.divudi.ws.common.LoginHistoryApi.class);
+        resources.add(com.divudi.ws.common.MaintenanceWindowApi.class);
         resources.add(com.divudi.ws.common.PaymentSchemeApi.class);
         resources.add(com.divudi.ws.common.StaffApi.class);
         resources.add(com.divudi.ws.common.SubscriptionApi.class);
@@ -55,6 +57,7 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.finance.BalanceHistoryApi.class);
         resources.add(com.divudi.ws.finance.BillDataCorrectionApi.class);
         resources.add(com.divudi.ws.finance.CostingData.class);
+        resources.add(com.divudi.ws.finance.DrawerApi.class);
         resources.add(com.divudi.ws.finance.Finance.class);
         resources.add(com.divudi.ws.finance.Qb.class);
         resources.add(com.divudi.ws.forms.FormApi.class);
@@ -68,11 +71,11 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.investigation.InvestigationFullApi.class);
         resources.add(com.divudi.ws.investigation.InvestigationValidatorApi.class);
         resources.add(com.divudi.ws.investigation.ReportFormatApi.class);
-        resources.add(com.divudi.ws.service.ItemMappingApi.class);
         resources.add(com.divudi.ws.inward.AdmissionChargeApi.class);
         resources.add(com.divudi.ws.inward.AdmissionNumberApi.class);
         resources.add(com.divudi.ws.inward.AdmissionSearchApi.class);
         resources.add(com.divudi.ws.inward.ApiInward.class);
+        resources.add(com.divudi.ws.inward.InpatientPackageApi.class);
         resources.add(com.divudi.ws.inward.InwardDiscountMatrixApi.class);
         resources.add(com.divudi.ws.inward.InwardDocumentTemplateApi.class);
         resources.add(com.divudi.ws.inward.InwardPriceAdjustmentApi.class);
@@ -82,6 +85,7 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.inward.ItemRequestApi.class);
         resources.add(com.divudi.ws.inward.PriceMatrixInwardApi.class);
         resources.add(com.divudi.ws.inward.TimedItemApi.class);
+        resources.add(com.divudi.ws.membership.LoyaltyRateApi.class);
         resources.add(com.divudi.ws.lims.AnalyzerTestApi.class);
         resources.add(com.divudi.ws.lims.Lims.class);
         resources.add(com.divudi.ws.lims.LimsMiddlewareController.class);
@@ -97,12 +101,17 @@ public class ApplicationConfig extends Application {
         resources.add(com.divudi.ws.pharmacy.PharmacyF15ReportApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmacyGrnBifdBackfillApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmacyItemApi.class);
+        resources.add(com.divudi.ws.pharmacy.PharmacyItemSupplierApi.class);
+        resources.add(com.divudi.ws.pharmacy.PharmacyPurchaseOrdersApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmacySearchApi.class);
+        resources.add(com.divudi.ws.pharmacy.PharmacyTransferBifdBackfillApi.class);
         resources.add(com.divudi.ws.pharmacy.PharmacyTransferDeptTypeBackfillApi.class);
         resources.add(com.divudi.ws.pharmacy.StockHistoryApi.class);
+        resources.add(com.divudi.ws.pharmacy.WarmupApi.class);
         resources.add(com.divudi.ws.pricing.CollectingCentreFeesApi.class);
         resources.add(com.divudi.ws.sap.SapBillingApi.class);
         resources.add(com.divudi.ws.sap.SapInventoryApi.class);
+        resources.add(com.divudi.ws.service.ItemMappingApi.class);
         resources.add(com.divudi.ws.service.ServiceApi.class);
     }
     

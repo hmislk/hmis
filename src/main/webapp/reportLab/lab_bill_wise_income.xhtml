@@ -94,11 +94,11 @@
                                                  ajax="false"
                                                  action="#{labBillWiseIncomeReportController.processReport()}"
                                                  styleClass="ui-button-success m-1"
-                                                 icon="pi pi-cog"/>
+                                                 icon="fas fa-cogs"/>
                                 <p:commandButton value="Print"
                                                  ajax="false"
                                                  styleClass="ui-button-warning m-1"
-                                                 icon="pi pi-print"
+                                                 icon="fas fa-print"
                                                  disabled="#{empty labBillWiseIncomeReportController.days}">
                                     <p:printer target="bwiReport"/>
                                 </p:commandButton>
@@ -361,17 +361,17 @@
                                                 <tr class="bwi-total">
                                                     <td class="bwi-num">TOTAL</td>
                                                     <td class="bwi-num">
-                                                        <h:outputText value="#{bg.gross}">
+                                                        <h:outputText value="#{bg.incomeGross}">
                                                             <f:convertNumber pattern="#,##0.00"/>
                                                         </h:outputText>
                                                     </td>
                                                     <td class="bwi-num">
-                                                        <h:outputText value="#{bg.discount}">
+                                                        <h:outputText value="#{bg.incomeDiscount}">
                                                             <f:convertNumber pattern="#,##0.00"/>
                                                         </h:outputText>
                                                     </td>
                                                     <td class="bwi-num">
-                                                        <h:outputText value="#{bg.net}">
+                                                        <h:outputText value="#{bg.incomeNet}">
                                                             <f:convertNumber pattern="#,##0.00"/>
                                                         </h:outputText>
                                                     </td>

@@ -19,11 +19,25 @@
     <!-- IMPLEMENTATION -->
     <cc:implementation>
 
+        <!-- This composite is always printed alone (one p:printer target = one
+             instance of this composite), never combined with other .a4bill
+             siblings. printing.css's shared ".a4bill{page-break-after:always}"
+             rule (meant to separate consecutive bills when several are printed
+             together) then leaves a trailing blank page after the only content
+             there is. Override it locally rather than touching the shared rule
+             other consumers may still depend on for separation (issue #23713). -->
+        <style>
+            @media print {
+                .finalProfessionalBillA4 {
+                    page-break-after: auto !important;
+                }
+            }
+        </style>
         <h:outputStylesheet library="css" name="printing.css"></h:outputStylesheet>
         <div  >
             <h:panelGroup id="gpBillPreview" style="margin: auto; padding: 0px; " >
 
-                <div class="a4bill"  >
+                <div class="a4bill finalProfessionalBillA4"  >
 
                     <h:panelGroup rendered="#{configOptionApplicationController.getLongTextValueByKey('Inward Final Bill Header Template') ne ''}">
                         <div class="row">
@@ -67,7 +81,7 @@
                             <td colspan="4">
                                 <h:outputLabel
                                     class="mark"
-                                    style="font-size: 18px;"
+                                    style="font-size: 18px!important;"
                                     value="**Professional Bill**"
                                     rendered="#{cc.attrs.duplicate ne true and cc.attrs.hosCopy ne true}"/>
                             </td>
@@ -76,7 +90,7 @@
                             <td colspan="4">
                                 <h:outputLabel
                                     class="mark"
-                                    style="font-size: 18px;"
+                                    style="font-size: 18px!important;"
                                     value="**Professional Bill**Duplicate Bill**"
                                     rendered="#{cc.attrs.duplicate eq true}"/>
                             </td>
@@ -85,7 +99,7 @@
                             <td colspan="4">
                                 <h:outputLabel
                                     class="mark"
-                                    style="font-size: 18px;"
+                                    style="font-size: 18px!important;"
                                     value="**Professional Bill**Original Bill**"
                                     rendered="#{cc.attrs.hosCopy eq true}"/>
                             </td>
@@ -269,13 +283,13 @@
                                 <br></br>
                                 <p:dataTable style="noBorder" value="#{bip.proFees}" var="fe">
 
-                                    <p:column headerText="Consultant Name" style="text-align: left!important; line-height: 2px;">
+                                    <p:column headerText="Consultant Name" style="text-align: left!important; line-height: 2px; width: 75%; padding: 10px;">
                                         <h:panelGroup rendered="#{fe.bill.cancelled eq false
                                                                   and fe.bill.billClass eq 'class com.divudi.core.entity.BilledBill'}">
                                             <h:outputLabel value="#{fe.staff.person.nameWithTitle}"/>
                                         </h:panelGroup>
                                     </p:column>
-                                    <p:column headerText="Amount" style="text-align: right;">
+                                    <p:column headerText="Amount" style="text-align: right; padding: 10px;">
                                         <h:panelGroup rendered="#{fe.bill.cancelled eq false and fe.feeAdjusted ne 0.0
                                                                   and fe.bill.billClass eq 'class com.divudi.core.entity.BilledBill'}">
                                             <h:outputLabel value="#{fe.feeAdjusted}">

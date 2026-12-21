@@ -13,6 +13,7 @@ import com.divudi.bean.cashTransaction.DenominationController;
 import com.divudi.bean.cashTransaction.FinancialTransactionController;
 import com.divudi.bean.cashTransaction.DrawerController;
 import com.divudi.bean.channel.BookingController;
+import com.divudi.bean.collectingCentre.CollectingCentreSelfCommonController;
 import com.divudi.bean.collectingCentre.CourierController;
 import com.divudi.bean.lab.LaboratoryDoctorDashboardController;
 import com.divudi.bean.pharmacy.PharmacySaleController;
@@ -26,6 +27,7 @@ import static com.divudi.core.data.LoginPage.CHANNELLING_QUEUE_PAGE;
 import static com.divudi.core.data.LoginPage.CHANNELLING_TV_DISPLAY;
 import static com.divudi.core.data.LoginPage.COURIER_LANDING_PAGE;
 import static com.divudi.core.data.LoginPage.HOME;
+import static com.divudi.core.data.LoginPage.LABORATORY_DOCTER_DASHBOARD;
 import static com.divudi.core.data.LoginPage.OPD_QUEUE_PAGE;
 import static com.divudi.core.data.LoginPage.OPD_TOKEN_DISPLAY;
 import static com.divudi.core.data.LoginPage.PHARMACY_TOKEN_DISPLAY;
@@ -66,6 +68,7 @@ import com.divudi.core.entity.cashTransaction.CashBook;
 import com.divudi.core.entity.cashTransaction.Denomination;
 import com.divudi.core.entity.cashTransaction.Drawer;
 import com.divudi.core.facade.StaffFacade;
+import com.divudi.service.ApiUserAuthenticationService;
 import com.divudi.service.ChannelService;
 import java.io.IOException;
 import java.io.Serializable;
@@ -177,7 +180,13 @@ public class SessionController implements Serializable, HttpSessionListener {
     @Inject
     private LaboratoryDoctorDashboardController laboratoryDoctorDashboardController;
     @Inject
+    private CollectingCentreSelfCommonController collectingCentreSelfCommonController;
+    @Inject
     private UserSettingsController userSettingsController;
+    @Inject
+    private TwoFactorAuthController twoFactorAuthController;
+    @EJB
+    private ApiUserAuthenticationService apiUserAuthenticationService;
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Class Variables">
     private static final long serialVersionUID = 1L;
@@ -214,7 +223,6 @@ public class SessionController implements Serializable, HttpSessionListener {
     private UserPreference currentPreference;
     private Bill bill;
 //    private DashboardModel dashboardModel;
-    private String loginRequestResponse;
     private Boolean firstLogin;
 
     private boolean websiteUserGoingToLog = false;
@@ -678,7 +686,26 @@ public class SessionController implements Serializable, HttpSessionListener {
         }
     }
 
+    /**
+     * Hardening, tracked under #26862. Fresh count of all web user rows, retired or not.
+     * A query failure propagates, so the caller refuses.
+     */
+    long countAllWebUsers() {
+        return getFacede().findLongByJpqlStrict("select count(w.id) from WebUser w", new HashMap<>());
+    }
+
     public String createFirstLogin() {
+        // The first-install page is only hidden by the cached flag; check the table itself.
+        long existingUsers;
+        try {
+            existingUsers = countAllWebUsers();
+        } catch (Exception e) {
+            existingUsers = -1;
+        }
+        if (existingUsers != 0) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return null;
+        }
         Institution ins = new Institution();
         ins.setName(institutionName);
         ins.setInstitutionCode(institutionName);
@@ -1048,12 +1075,11 @@ public class SessionController implements Serializable, HttpSessionListener {
         return uFacade;
     }
 
-    public String loginAction() {
-        if (login()) {
-            return "/index1.xhtml";
-        } else {
-            JsfUtil.addErrorMessage("Login Failure. Please try again");
-            return "";
+    // A specific refusal (service account, IP, etc.) has already told the user why; do not add a second message.
+    private void addGenericLoginFailureIfNoMessage() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.getMessageList().isEmpty()) {
+            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
         }
     }
 
@@ -1068,8 +1094,14 @@ public class SessionController implements Serializable, HttpSessionListener {
                 return selectDepartment();
             }
             return "/index1.xhtml?faces-redirect=true";
+        } else if (twoFactorAuthController.isPending()) {
+            // Password accepted; the template now shows the authenticator code screen
+            twoFactorAuthController.setChannelingTabView(false);
+            return "/index1.xhtml?faces-redirect=true";
+        } else if (twoFactorAuthController.isAccountLockedNotice()) {
+            return "";
         } else {
-            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
+            addGenericLoginFailureIfNoMessage();
             return "";
         }
     }
@@ -1085,59 +1117,15 @@ public class SessionController implements Serializable, HttpSessionListener {
         boolean l = checkUsersWithoutDepartment();
         if (l) {
             return "/index1.xhtml?faces-redirect=true";
+        } else if (twoFactorAuthController.isPending()) {
+            twoFactorAuthController.setChannelingTabView(true);
+            return "";
+        } else if (twoFactorAuthController.isAccountLockedNotice()) {
+            return "";
         } else {
-            JsfUtil.addErrorMessage("Invalid User! Login Failure. Please try again");
+            addGenericLoginFailureIfNoMessage();
             return "";
         }
-    }
-
-    private boolean login() {
-        getApplicationController().recordStart();
-        if (userName.trim().isEmpty()) {
-            JsfUtil.addErrorMessage("Please enter a username");
-            return false;
-        }
-        if (getFirstLogin()) {
-            prepareFirstVisit();
-            return true;
-        } else {
-            if (department == null) {
-                JsfUtil.addErrorMessage("Please select a department");
-                return false;
-            }
-            return checkUsers();
-        }
-    }
-
-    private void prepareFirstVisit() {
-        WebUser user = new WebUser();
-        Person person = new Person();
-        person.setName(userName);
-        pFacade.create(person);
-
-        WebUserRole myRole;
-        myRole = new WebUserRole();
-        myRole.setName("circular_editor");
-        rFacade.create(myRole);
-
-        myRole = new WebUserRole();
-        myRole.setName("circular_adder");
-        rFacade.create(myRole);
-
-        myRole = new WebUserRole();
-        myRole.setName("circular_viewer");
-        rFacade.create(myRole);
-
-        myRole = new WebUserRole();
-        myRole.setName("admin");
-        rFacade.create(myRole);
-
-        user.setName(userName);
-        user.setWebUserPassword(getSecurityController().hashAndCheck(password));
-        user.setWebUserPerson(person);
-        user.setActivated(true);
-        user.setRole(myRole);
-        uFacade.create(user);
     }
 
     public String registeUser() {
@@ -1305,113 +1293,32 @@ public class SessionController implements Serializable, HttpSessionListener {
         }
     }
 
-    private boolean isFirstVisit() {
-        String j = "Select w from WebUser w order by w.id";
-        WebUser ws = getFacede().findFirstByJpql(j);
-        if (ws == null) {
+    /**
+     * Counts ids only, so a WebUser column missing from the database (a new
+     * field not yet added via Add Missing Fields) cannot fail the login page.
+     *
+     * findLongByJpql is not used because it returns 0 on failure, which would
+     * be mistaken for "no users yet".
+     *
+     * @return null when the check itself fails, so the caller does not cache it
+     */
+    private Boolean isFirstVisit() {
+        List<Long> counts;
+        try {
+            counts = getFacede().findLongList("select count(w.id) from WebUser w", new HashMap<>());
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
+        }
+        if (counts == null || counts.isEmpty() || counts.get(0) == null) {
+            return null;
+        }
+        if (counts.get(0) == 0L) {
             JsfUtil.addSuccessMessage("First Visit");
             return true;
         } else {
             return false;
         }
-    }
-
-    private boolean checkUsers() {
-        String temSQL;
-        temSQL = "SELECT u FROM WebUser u WHERE u.retired = false";
-        List<WebUser> allUsers = getFacede().findByJpql(temSQL, true);
-        for (WebUser u : allUsers) {
-            if ((u.getName()).equalsIgnoreCase(userName)) {
-                if (SecurityController.matchPassword(password, u.getWebUserPassword())) {
-                    if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
-                        JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
-                        return false;
-                    }
-                    if (!canLogToDept(u, department)) {
-                        JsfUtil.addErrorMessage("No privilage to Login This Department");
-                        return false;
-                    }
-                    if (getApplicationController().isLogged(u) != null) {
-                        JsfUtil.addErrorMessage("This user already logged. Other instances will be logged out now.");
-                    }
-
-                    u.setDepartment(department);
-                    u.setInstitution(institution);
-
-                    getFacede().edit(u);
-
-                    setLoggedUser(u);
-                    loggableDepartments = fillLoggableDepts();
-//                    loggableSubDepartments = fillLoggableSubDepts(loggableDepartments);
-                    loggableInstitutions = fillLoggableInstitutions();
-
-                    // Load recently used departments
-                    //recentDepartments = fillRecentDepartmentsForUser(u);
-                    userIcons = userIconController.fillUserIcons(u, department);
-                    groupedUserIcons = buildGroupedUserIcons(userIcons);
-
-                    // Load user-specific UI settings (column visibility, preferences, etc.)
-                    // Performance-optimized: loads only current user's settings, cached in session
-                    userSettingsController.loadUserSettings();
-
-                    setLogged(Boolean.TRUE);
-                    setActivated(u.isActivated());
-                    setRole(u.getRole());
-
-                    String sql;
-
-                    UserPreference uf;
-                    sql = "select p from UserPreference p where p.webUser=:u order by p.id desc";
-                    Map m = new HashMap();
-                    m.put("u", u);
-                    uf = getUserPreferenceFacade().findFirstByJpql(sql, m);
-                    if (uf == null) {
-                        uf = new UserPreference();
-                        uf.setWebUser(u);
-                        getUserPreferenceFacade().create(uf);
-                    }
-                    setUserPreference(uf);
-
-                    UserPreference insPre;
-
-                    sql = "select p from UserPreference p where p.department =:dep order by p.id desc";
-                    m = new HashMap();
-                    m.put("dep", department);
-
-                    insPre = getUserPreferenceFacade().findFirstByJpql(sql, m);
-
-                    if (insPre == null) {
-
-                        sql = "select p from UserPreference p where p.institution =:ins order by p.id desc";
-                        m = new HashMap();
-                        m.put("ins", institution);
-                        insPre = getUserPreferenceFacade().findFirstByJpql(sql, m);
-
-                        if (insPre == null) {
-                            sql = "select p from UserPreference p where p.institution is null and p.department is null and p.webUser is null order by p.id desc";
-                            insPre = getUserPreferenceFacade().findFirstByJpql(sql);
-
-                        }
-
-                        if (insPre == null) {
-                            insPre = new UserPreference();
-                            insPre.setWebUser(null);
-                            insPre.setDepartment(null);
-                            insPre.setInstitution(null);
-                            getUserPreferenceFacade().create(insPre);
-                        }
-                    }
-                    fillAvailableDepartmentTypesForPharmacyTransactions();
-                    setLoggedPreference(insPre);
-
-                    recordLogin();
-
-                    JsfUtil.addSuccessMessage("Logged successfully");
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
 //
@@ -1434,104 +1341,36 @@ public class SessionController implements Serializable, HttpSessionListener {
 //            i++;
 //        }
 //    }
-    public boolean loginForRequests() {
-        return loginForRequests(userName, password);
-    }
-
-    public boolean loginForRequestsForDoctors() {
-        return loginForRequestsForDoctors(userName, password);
-    }
-
+    /**
+     * Username + password check for the lab analyser pages
+     * (requests/mwapi.xhtml, requests/samplebill.xhtml), which cannot ask for
+     * a second-step code. Sets only the logged user those requests act as; it
+     * never marks the session as logged in, so it gives no access to the web
+     * pages. Accounts protected by two-factor login are refused (see
+     * ApiUserAuthenticationService).
+     */
     public boolean loginForRequests(String temUserName, String temPassword) {
         logged = false;
         loggedUser = null;
-        if (temUserName == null) {
-            return false;
-        }
-        if (temPassword == null) {
-            return false;
-        }
-        String temSQL;
-        loginRequestResponse = "#{";
-        temSQL = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:n order by u.id desc";
-        Map m = new HashMap();
-
-        m.put("n", temUserName.trim().toLowerCase());
-        WebUser u = getFacede().findFirstByJpql(temSQL, m);
-
-        //// // System.out.println("temSQL = " + temSQL);
+        WebUser u = apiUserAuthenticationService.authenticateMachine(temUserName, temPassword);
         if (u == null) {
             return false;
         }
-
-        if (SecurityController.matchPassword(temPassword, u.getWebUserPassword())) {
-
-            setLoggedUser(u);
-            loggableDepartments = fillLoggableDepts();
-//            loggableSubDepartments = fillLoggableSubDepts(loggableDepartments);
-            loggableInstitutions = fillLoggableInstitutions();
-
-            // Load user-specific UI settings
-            userSettingsController.loadUserSettings();
-
-            setLogged(Boolean.TRUE);
-            setActivated(u.isActivated());
-            setRole(u.getRole());
-
-            String sql;
-
-            loginRequestResponse += "Login=1|";
-            loginRequestResponse += "User=" + u.getName() + "|";
-            loginRequestResponse += "UserId=" + u.getId() + "|";
-            loginRequestResponse += "}";
-            return true;
-        }
-        loginRequestResponse += "Login=0|}";
-        return false;
-    }
-
-    public boolean loginForRequestsForDoctors(String temUserName, String temPassword) {
-        logged = false;
-        loggedUser = null;
-        if (temUserName == null) {
-            return false;
-        }
-        if (temPassword == null) {
-            return false;
-        }
-        String temSQL;
-        loginRequestResponse = "#{";
-        temSQL = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:n order by u.id desc";
-        Map m = new HashMap();
-
-        m.put("n", temUserName.trim().toLowerCase());
-        WebUser u = getFacede().findFirstByJpql(temSQL, m);
-
-        if (u == null) {
-            return false;
-        }
-
-        if (SecurityController.matchPassword(temPassword, u.getWebUserPassword())) {
-            setLoggedUser(u);
-            loggableDepartments = fillLoggableDepts();
-//            loggableSubDepartments = fillLoggableSubDepts(loggableDepartments);
-            loggableInstitutions = fillLoggableInstitutions();
-            setLogged(Boolean.TRUE);
-            setActivated(u.isActivated());
-            setRole(u.getRole());
-            loginRequestResponse += "Login=1|";
-            loginRequestResponse += "User=" + u.getName() + "|";
-            loginRequestResponse += "UserId=" + u.getId() + "|";
-            loginRequestResponse += "}";
-            return true;
-        }
-        loginRequestResponse += "Login=0|}";
-        return false;
+        setLoggedUser(u);
+        return true;
     }
 
     private boolean checkUsersWithoutDepartment() {
         System.out.println("DEBUG: checkUsersWithoutDepartment() started at " + new Date());
         long startTime = System.currentTimeMillis();
+        if (twoFactorAuthController.isReloginRequired()) {
+            // After a required set-up this session may only be logged out; a rejected attempt must not clear that
+            JsfUtil.addErrorMessage("Please log out and sign in again.");
+            return false;
+        }
+        twoFactorAuthController.dismissLockedNotice();
+        // A new login attempt starts clean: no half-finished challenge or forced-setup mark from earlier in this session
+        twoFactorAuthController.resetForNewLogin();
         
         String jpql;
         jpql = "SELECT u FROM WebUser u WHERE u.retired = false and (u.name)=:un";
@@ -1551,10 +1390,75 @@ public class SessionController implements Serializable, HttpSessionListener {
                     passwordIsOk = SecurityController.matchPassword(password, u.getWebUserPassword());
                 }
                 if (passwordIsOk) {
+                    // The two-factor columns are decided from the database row, not from a cached copy
+                    WebUser freshRow = twoFactorAuthController.freshUser(u.getId());
+                    if (freshRow != null) {
+                        u = freshRow;
+                    }
+                    if (TwoFactorAuthController.isWebLoginRefusedForServiceAccount(u)) {
+                        // API-only account: refused before any session or logged user is set
+                        twoFactorAuthController.refuseWebLoginForServiceAccount(u);
+                        return false;
+                    }
                     if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
                         JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
                         return false;
                     }
+                    if (u.isTwoFactorLocked()) {
+                        // Locked by too many invalid authenticator codes; only an admin can unlock
+                        twoFactorAuthController.showLockedNotice(u.getName());
+                        return false;
+                    }
+                    if (twoFactorAuthController.isLoginRefusedForMissingKey(u)) {
+                        // The second step cannot work on this server (no key): refuse, never skip the step
+                        twoFactorAuthController.refuseLoginForMissingKey(u);
+                        return false;
+                    }
+                    // Password accepted: a session id known before login must not carry on (session fixation)
+                    if (!renewHttpSessionId()) {
+                        JsfUtil.addErrorMessage("Login Failure. Please try again");
+                        return false;
+                    }
+                    if (!webUserController.isGrantAllPrivilegesToAllUsersForTesting()
+                            && twoFactorAuthController.isCodeNeededAtLoginFor(u)) {
+                        // Login is completed by completeTwoFactorLogin() once the code is verified
+                        twoFactorAuthController.startChallenge(u);
+                        return false;
+                    }
+                    return completeLoginWithoutDepartment(u);
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Called by TwoFactorAuthController after the authenticator code of a user
+     * whose password was already verified is accepted.
+     */
+    public String completeTwoFactorLogin(WebUser u, boolean channelingTabView) {
+        department = null;
+        institution = null;
+        if (TwoFactorAuthController.isWebLoginRefusedForServiceAccount(u)) {
+            twoFactorAuthController.refuseWebLoginForServiceAccount(u);
+            return "";
+        }
+        // Second step accepted: issue a fresh session id again for the now fully logged-in session
+        if (!renewHttpSessionId()) {
+            JsfUtil.addErrorMessage("Login Failure. Please try again");
+            return "";
+        }
+        if (!completeLoginWithoutDepartment(u)) {
+            return "";
+        }
+        if (!channelingTabView && department != null) {
+            return selectDepartment();
+        }
+        return "/index1.xhtml?faces-redirect=true";
+    }
+
+    private boolean completeLoginWithoutDepartment(WebUser u) {
+        Map m;
                     System.out.println("DEBUG: Password verification successful, loading departments...");
                     long deptStartTime = System.currentTimeMillis();
                     departments = listLoggableDepts(u);
@@ -1615,6 +1519,7 @@ public class SessionController implements Serializable, HttpSessionListener {
                     loadDashboards();
                     System.out.println("DEBUG: loadDashboards() took " + (System.currentTimeMillis() - dashboardStartTime) + "ms");
                     setLogged(true);
+                    markSessionUserForRequestLimiter(u);
                     setActivated(u.isActivated());
                     setRole(u.getRole());
 
@@ -1640,10 +1545,6 @@ public class SessionController implements Serializable, HttpSessionListener {
                         department = departments.get(0);
                     }
                     return true;
-                }
-            }
-        }
-        return false;
     }
 
     public void loadDashboards() {
@@ -1936,6 +1837,8 @@ public class SessionController implements Serializable, HttpSessionListener {
                 return courierController.navigateToCourierIndex();
             case LABORATORY_DOCTER_DASHBOARD:
                 return laboratoryDoctorDashboardController.navigateToDoctorDashboard();
+            case COLLECTING_CENTRE_SELF_BILLING_HOME:
+                return collectingCentreSelfCommonController.navigateToCollectingCentreSelfBillingHome();
             case HOME:
             default:
                 return "/home?faces-redirect=true";
@@ -2208,7 +2111,59 @@ public class SessionController implements Serializable, HttpSessionListener {
         paymentManagementAfterShiftStart = null;
         availableDepartmentTypesForPharmacyTransactions = null;
         financialTransactionController.resetForLogout();
+        twoFactorAuthController.resetForNewLogin();
         invalidateHttpSession();
+    }
+
+    /**
+     * Stores the login name on the HttpSession so the request limiter can name
+     * the user in its log lines. Called after the session id was renewed.
+     */
+    private void markSessionUserForRequestLimiter(WebUser u) {
+        try {
+            FacesContext ctx = FacesContext.getCurrentInstance();
+            if (ctx == null || u == null) {
+                return;
+            }
+            Object request = ctx.getExternalContext().getRequest();
+            if (request instanceof HttpServletRequest) {
+                HttpSession httpSession = ((HttpServletRequest) request).getSession(false);
+                if (httpSession != null) {
+                    httpSession.setAttribute(com.divudi.web.filter.RequestConcurrencyLimitFilter.USER_ATTRIBUTE, u.getName());
+                }
+            }
+        } catch (RuntimeException e) {
+            // Only used for log lines; a failure here must not affect the login
+        }
+    }
+
+    /**
+     * Gives the current HttpSession a new id, keeping its attributes, so an
+     * id set or seen before login cannot be used after it (session
+     * fixation).
+     */
+    private boolean renewHttpSessionId() {
+        FacesContext ctx = FacesContext.getCurrentInstance();
+        if (ctx == null) {
+            return true;
+        }
+        Object request = ctx.getExternalContext().getRequest();
+        if (!(request instanceof HttpServletRequest)) {
+            return true;
+        }
+        HttpServletRequest httpRequest = (HttpServletRequest) request;
+        if (httpRequest.getSession(false) == null) {
+            return true;
+        }
+        try {
+            httpRequest.changeSessionId();
+            return true;
+        } catch (IllegalStateException e) {
+            // The login must not go on with a session id that was known before it
+            java.util.logging.Logger.getLogger(SessionController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Session id could not be renewed; login refused", e);
+            return false;
+        }
     }
 
     /**
@@ -2706,14 +2661,6 @@ public class SessionController implements Serializable, HttpSessionListener {
         this.dashboards = dashboards;
     }
 
-    public String getLoginRequestResponse() {
-        return loginRequestResponse;
-    }
-
-    public void setLoginRequestResponse(String loginRequestResponse) {
-        this.loginRequestResponse = loginRequestResponse;
-    }
-
     public UserPreference getApplicationPreference() {
         if (applicationPreference == null) {
             loadApplicationPreferances();
@@ -2759,7 +2706,11 @@ public class SessionController implements Serializable, HttpSessionListener {
     public Boolean getFirstLogin() {
         if (firstLogin == null) {
             if (applicationController.getFirstLogin() == null) {
-                firstLogin = isFirstVisit();
+                Boolean firstVisit = isFirstVisit();
+                if (firstVisit == null) {
+                    return false;
+                }
+                firstLogin = firstVisit;
                 applicationController.setFirstLogin(firstLogin);
             } else {
                 firstLogin = applicationController.getFirstLogin();

@@ -1,5 +1,6 @@
 package com.divudi.bean.inward;
 
+import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.inward.Admission;
@@ -9,7 +10,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import javax.persistence.TemporalType;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,11 +25,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class BhtEditAdmissionFinalBillStateTest {
 
-    private final List<String> messages = new ArrayList<>();
+    private final RecordingFacesContext faces = new RecordingFacesContext();
     private final Bill dbBill = new Bill();
 
-    {
+    @BeforeEach
+    void install() {
         dbBill.setId(77L);
+        faces.install();
+    }
+
+    @AfterEach
+    void uninstall() {
+        faces.uninstall();
     }
 
     // 0 finalized, 1 bill id, 2 discharged, 3 date, 4 time, 5 printing, 6 grant, 7 discount, 8 net,
@@ -39,17 +48,12 @@ public class BhtEditAdmissionFinalBillStateTest {
     }
 
     private BhtEditController controller(Object[] row, boolean fail) {
-        BhtEditController c = new BhtEditController() {
-            @Override
-            void refuse(String message) {
-                messages.add(message);
-            }
-        };
+        BhtEditController c = new BhtEditController();
         c.patientEncounterFacade = new PatientEncounterFacade() {
             @Override
-            public List<Object[]> findAggregates(String jpql, Map<String, Object> parameters, TemporalType tt) {
+            public List<?> findLightsByJpqlStrict(String jpql, Map<String, Object> parameters) {
                 if (fail) {
-                    return null; // the real facade returns null when the query fails
+                    throw new IllegalStateException("db down");
                 }
                 List<Object[]> l = new ArrayList<>();
                 l.add(row);
@@ -79,8 +83,8 @@ public class BhtEditAdmissionFinalBillStateTest {
         Admission a = oldCopy();
         a.setPaymentMethod(PaymentMethod.Credit);
         assertFalse(controller(row(true), false).applyLatestAdmissionState(a, null));
-        assertTrue(messages.get(0).startsWith("The final bill for this patient was saved by mia at "));
-        assertTrue(messages.get(0).endsWith("You cannot change the payment details."));
+        assertTrue(faces.messages.get(0).startsWith("The final bill for this patient was saved by mia at "));
+        assertTrue(faces.messages.get(0).endsWith("You cannot change the payment details."));
         assertFalse(a.isPaymentFinalized());
     }
 
@@ -101,7 +105,7 @@ public class BhtEditAdmissionFinalBillStateTest {
         assertEquals(new Date(1000), a.getDateOfDischarge());
         assertEquals(new Date(2000), a.getTimeOfDischarge());
         assertEquals(90.0, a.getNetTotal());
-        assertTrue(messages.isEmpty());
+        assertTrue(faces.messages.isEmpty());
     }
 
     @Test
@@ -120,7 +124,7 @@ public class BhtEditAdmissionFinalBillStateTest {
         c.setCurrent(a); // stored scheme empty, so the membership scheme is filled
         assertTrue(c.applyLatestAdmissionState(a, ms));
         assertNull(c.getPaymentScheme());
-        assertTrue(messages.isEmpty());
+        assertTrue(faces.messages.isEmpty());
     }
 
     @Test
@@ -143,13 +147,13 @@ public class BhtEditAdmissionFinalBillStateTest {
         assertTrue(controller(r, false).applyLatestAdmissionState(a, null));
         assertFalse(a.getDischarged());
         assertEquals(0.0, a.getNetTotal());
-        assertTrue(messages.isEmpty());
+        assertTrue(faces.messages.isEmpty());
     }
 
     @Test
     void readFailureRefuses() {
         assertFalse(controller(null, true).applyLatestAdmissionState(oldCopy(), null));
-        assertEquals(1, messages.size());
+        assertEquals(1, faces.messages.size());
     }
 
     @Test
@@ -160,15 +164,16 @@ public class BhtEditAdmissionFinalBillStateTest {
         assertEquals(PaymentMethod.Credit, a.getPaymentMethod());
         assertFalse(a.isPaymentFinalized());
         assertNull(a.getFinalBill());
-        assertTrue(messages.isEmpty());
+        assertTrue(faces.messages.isEmpty());
     }
 
     @Test
     void creditCompanyChangeAfterFinalBillIsRefused() {
+        Admission a = oldCopy();
         BhtEditController c = controller(row(true), false);
-        c.setCurrent(oldCopy());
+        c.setCurrent(a);
         assertFalse(c.creditCompanyChangeAllowed());
-        assertTrue(messages.get(messages.size() - 1).endsWith("You cannot change the credit companies."));
+        assertTrue(faces.messages.get(faces.messages.size() - 1).endsWith("You cannot change the credit companies."));
     }
 
     @Test
@@ -183,8 +188,9 @@ public class BhtEditAdmissionFinalBillStateTest {
 
     @Test
     void creditCompanyChangeRefusedWhenTheReadFails() {
+        Admission a = oldCopy();
         BhtEditController c = controller(null, true);
-        c.setCurrent(oldCopy());
+        c.setCurrent(a);
         assertFalse(c.creditCompanyChangeAllowed());
     }
 }

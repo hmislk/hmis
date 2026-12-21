@@ -40,6 +40,7 @@ import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.EmailManagerEjb;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyCalculation;
+import com.divudi.service.pharmacy.PurchaseOrderOpenItemService;
 import com.divudi.service.pharmacy.PurchaseOrderRequestNativeSqlService;
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -109,6 +110,8 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
     private EmailFacade emailFacade;
     @EJB
     private EmailManagerEjb emailManagerEjb;
+    @EJB
+    private PurchaseOrderOpenItemService purchaseOrderOpenItemService;
 
     private Bill currentBill;
     private BillItem currentBillItem;
@@ -220,6 +223,7 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
                 + " order by c.item.name";
         hm.put("ins", getCurrentBill().getToInstitution());
         lst = itemFacade.findByJpql(sql, hm, 200);
+        lst = itemController.removeAmppsIfNotListed(lst);
 
         // Filter by department type if set
         if (getCurrentBill().getDepartmentType() != null && lst != null) {
@@ -329,11 +333,39 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
             }
         }
 
+        Item addedItem = currentBillItem.getItem();
+
         currentBillItem.setSearialNo(billItems.size());
         applyLastRatesToBillItem(currentBillItem);
         billItems.add(currentBillItem);
         calculateBillTotals();
+        warnIfItemIsOnAnOpenPurchaseOrder(addedItem);
         currentBillItem = new BillItem();
+    }
+
+    /**
+     * Soft warning (item is still added either way) when the item just added
+     * is already on another open PO in the same institution. Related issue: #23811.
+     */
+    private void warnIfItemIsOnAnOpenPurchaseOrder(Item item) {
+        if (item == null) {
+            return;
+        }
+        if (!configOptionApplicationController.getBooleanValueByKey(
+                "Pharmacy PO - Warn When Item Is On An Open Purchase Order", true)) {
+            return;
+        }
+        Institution institution = sessionController.getInstitution();
+        if (institution == null) {
+            return;
+        }
+        List<String> poNumbers = purchaseOrderOpenItemService.findOpenPurchaseOrderNumbersForItem(
+                item, institution, currentRequestBillId(), currentApprovalBillId());
+        if (poNumbers == null || poNumbers.isEmpty()) {
+            return;
+        }
+        JsfUtil.addWarningMessage("Warning: " + item.getName() + " is already on open purchase order(s) "
+                + String.join(", ", poNumbers) + " that have not been fully received yet. It has still been added.");
     }
 
     public void removeItem(BillItem bi) {
@@ -687,7 +719,53 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage(skippedCount + " duplicate item(s) were skipped. Items already in the purchase order were not added again.");
         }
 
+        warnIfItemsAreOnOpenPurchaseOrders(itemsToAdd);
+
         calculateBillTotals();
+    }
+
+    /**
+     * Same warning as {@link #warnIfItemIsOnAnOpenPurchaseOrder(Item)}, for the
+     * bulk "Add All" / "Add Items Below ROL" actions. One query and one summary
+     * message for the whole batch, so adding a supplier's full item list cannot
+     * produce a wall of warnings. Related issue: #23811.
+     */
+    private void warnIfItemsAreOnOpenPurchaseOrders(List<Item> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        if (!configOptionApplicationController.getBooleanValueByKey(
+                "Pharmacy PO - Warn When Item Is On An Open Purchase Order", true)) {
+            return;
+        }
+        Institution institution = sessionController.getInstitution();
+        if (institution == null) {
+            return;
+        }
+        List<String> itemNames = purchaseOrderOpenItemService.findItemNamesOnOpenPurchaseOrders(
+                items, institution, currentRequestBillId(), currentApprovalBillId());
+        if (itemNames == null || itemNames.isEmpty()) {
+            return;
+        }
+        JsfUtil.addWarningMessage("Warning: some items added are already on open purchase orders that have not been fully received yet: "
+                + String.join(", ", itemNames) + ". They have still been added.");
+    }
+
+    /** The request being edited, so the warning never reports an order against itself. */
+    private Long currentRequestBillId() {
+        return getCurrentBill() != null ? getCurrentBill().getId() : null;
+    }
+
+    /**
+     * The approval raised from the request being edited, excluded for the same
+     * reason: an order must not be reported as competing with its own approved
+     * copy (issue #23811).
+     */
+    private Long currentApprovalBillId() {
+        if (getCurrentBill() == null || getCurrentBill().getReferenceBill() == null) {
+            return null;
+        }
+        return getCurrentBill().getReferenceBill().getId();
     }
 
     public void addAllSupplierItems() {
@@ -696,6 +774,7 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
             return;
         }
         List<Item> allItems = pharmacyBillBean.getItemsForDealor(getCurrentBill().getToInstitution());
+        allItems = itemController.removeAmppsIfNotListed(allItems);
         generateBillComponentsForAllSupplierItems(allItems);
     }
 
@@ -716,6 +795,7 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
         parameters.put("supplier", getCurrentBill().getToInstitution());
         parameters.put("department", sessionController.getDepartment());
         List<Item> itemsBelowReorderLevel = itemFacade.findByJpql(jpql, parameters);
+        itemsBelowReorderLevel = itemController.removeAmppsIfNotListed(itemsBelowReorderLevel);
 
         if (itemsBelowReorderLevel == null || itemsBelowReorderLevel.isEmpty()) {
             JsfUtil.addErrorMessage("No items found below reorder level for the selected supplier and department.");
@@ -891,11 +971,16 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
         Map<Long, Double> ratesByItemId = fetchLastRatesForItems(items,
                 "billItemFinanceDetails.lineGrossRate",
                 "pharmaceuticalBillItem.itemBatch.purcahseRate",
-                "purchase");
+                "purchase",
+                false);
 
         Department dept = getDepartmentLookupScope().department;
         if (dept != null) {
             for (Item item : getItemsMissingRates(getUniqueItemsWithIds(items), ratesByItemId)) {
+                if (item instanceof Ampp) {
+                    // This lookup returns the per-unit rate of the AMP; a pack never bought stays blank.
+                    continue;
+                }
                 double rate = pharmacyBean.getLastPurchaseRate(item, dept, true);
                 if (rate > 0.0) {
                     ratesByItemId.put(item.getId(), rate);
@@ -926,6 +1011,15 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
     }
 
     private Map<Long, Double> fetchLastRatesForItems(List<Item> items, String financeRatePath, String itemBatchRatePath, String rateLabel) {
+        return fetchLastRatesForItems(items, financeRatePath, itemBatchRatePath, rateLabel, true);
+    }
+
+    /**
+     * @param useUnitBatchRateForPacks when false, a pack (AMPP) gets no rate from
+     *                                 the item batch, because the batch rate is per
+     *                                 unit of the AMP, not per pack.
+     */
+    private Map<Long, Double> fetchLastRatesForItems(List<Item> items, String financeRatePath, String itemBatchRatePath, String rateLabel, boolean useUnitBatchRateForPacks) {
         List<Item> lookupItems = getUniqueItemsWithIds(items);
         Map<Long, Double> ratesByItemId = new HashMap<>();
         if (lookupItems.isEmpty()) {
@@ -938,9 +1032,15 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
         mergeMissingRates(ratesByItemId, fetchScopedFinanceRatesForItems(getItemsMissingRates(lookupItems, ratesByItemId), financeRatePath, rateLabel, "institution", scope.institution));
         mergeMissingRates(ratesByItemId, fetchScopedFinanceRatesForItems(getItemsMissingRates(lookupItems, ratesByItemId), financeRatePath, rateLabel, "global", null));
 
-        mergeMissingItemBatchRates(ratesByItemId, lookupItems, itemBatchRatePath, rateLabel, "department", scope.department);
-        mergeMissingItemBatchRates(ratesByItemId, lookupItems, itemBatchRatePath, rateLabel, "institution", scope.institution);
-        mergeMissingItemBatchRates(ratesByItemId, lookupItems, itemBatchRatePath, rateLabel, "global", null);
+        List<Item> batchLookupItems = new ArrayList<>();
+        for (Item item : lookupItems) {
+            if (useUnitBatchRateForPacks || !(item instanceof Ampp)) {
+                batchLookupItems.add(item);
+            }
+        }
+        mergeMissingItemBatchRates(ratesByItemId, batchLookupItems, itemBatchRatePath, rateLabel, "department", scope.department);
+        mergeMissingItemBatchRates(ratesByItemId, batchLookupItems, itemBatchRatePath, rateLabel, "institution", scope.institution);
+        mergeMissingItemBatchRates(ratesByItemId, batchLookupItems, itemBatchRatePath, rateLabel, "global", null);
 
         return ratesByItemId;
     }
@@ -1204,7 +1304,7 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
 
         String insId;
         if (stratInsIdInsYear) {
-            insId = billNumberBean.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(sessionController.getDepartment(), BillTypeAtomic.PHARMACY_ORDER_PRE);
+            insId = (stratInsYear) ? deptId : billNumberBean.institutionBillNumberGeneratorYearlyWithPrefixInsYearCountInstitutionWide(sessionController.getDepartment(), BillTypeAtomic.PHARMACY_ORDER_PRE);
         } else {
             insId = (deptId != null && !deptId.trim().isEmpty()) ? deptId : null;
         }
@@ -1548,6 +1648,11 @@ public class PurchaseOrderRequestNativeSqlController implements Serializable {
         metadata.addConfigOption(new ConfigOptionInfo(
                 "Prevent Duplicate Items in Purchase Orders",
                 "When enabled, prevents adding duplicate items to a purchase order",
+                OptionScope.APPLICATION
+        ));
+        metadata.addConfigOption(new ConfigOptionInfo(
+                "Pharmacy PO - Warn When Item Is On An Open Purchase Order",
+                "Warns (without blocking) when an item added is already on a purchase order awaiting goods",
                 OptionScope.APPLICATION
         ));
         metadata.addConfigOption(new ConfigOptionInfo(

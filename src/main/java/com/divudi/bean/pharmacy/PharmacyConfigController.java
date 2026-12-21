@@ -60,7 +60,8 @@ public class PharmacyConfigController implements Serializable {
     private boolean settlePaymentPosHeaderPaper;
 
     // GRN Settings
-    private boolean grnReceiptA4;
+    private boolean grnReceiptA4One;
+    private boolean grnReceiptA4Two;
     private boolean grnReceiptCustom1;
     private boolean grnReceiptCustom2;
     private boolean grnReceiptCustom3;
@@ -81,6 +82,13 @@ public class PharmacyConfigController implements Serializable {
     private boolean transferReceiveA4Custom1;
     private boolean transferReceiveA4Custom2;
     private boolean transferReceiveCustom1;
+    private boolean transferReceiveShowRateAndValue;
+    private boolean transferReceiveDisplayPurchaseRate;
+    private boolean transferReceiveDisplayPurchaseValue;
+    private boolean transferReceiveDisplayRetailRate;
+    private boolean transferReceiveDisplayRetailValue;
+    private boolean transferReceiveDisplayTransferRate;
+    private boolean transferReceiveDisplayTransferValue;
 
     // Transfer Request Settings
     private boolean transferRequestA4;
@@ -198,9 +206,23 @@ public class PharmacyConfigController implements Serializable {
     // OPD Doctor Payment Settings
     private boolean opdDoctorPaymentA4Paper;
     private boolean opdDoctorPaymentFiveFivePaper;
+    private boolean opdDoctorPaymentFiveFivePrintedPaper;
     private boolean opdDoctorPaymentPosPaper;
     private boolean opdDoctorPaymentHideDetails;
     private boolean opdDoctorPaymentHideFiveFiveHeader;
+
+    // Inward Doctor Payment format tabs paper settings (issue #25999), used only when
+    // 'Inward Doctor Payment - Show Bill Format Tabs and Paper Settings' is on
+    private boolean inwardDoctorPaymentTabsA4Paper;
+    private boolean inwardDoctorPaymentTabsFiveFivePaper;
+    private boolean inwardDoctorPaymentTabsPosPaper;
+    private boolean inwardDoctorPaymentHideDetails;
+    private boolean inwardDoctorPaymentHideFiveFiveHeader;
+    // Inward Doctor Payment 5x5 pre-printed and blank paper (issue #26545)
+    private boolean inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    private boolean inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    private String inwardFiveFiveTopOffsetSetting;
+    private String inwardFiveFiveSignatureSpaceSetting;
 
     // Inward BHT Direct Issue Bill Settings
     private boolean bhtIssuePosPaper;
@@ -272,7 +294,11 @@ public class PharmacyConfigController implements Serializable {
         settlePaymentPosHeaderPaper = configOptionController.getBooleanValueByKey("Pharmacy accept payment for sale for cashier Bill is PosHeaderPaper", true);
 
         // GRN Settings
-        grnReceiptA4 = configOptionController.getBooleanValueByKey("GRN Receipt Paper is A4", true);
+        // A4 One replaces the old "GRN Receipt Paper is A4" key -- inherit its
+        // stored value so hospitals that disabled A4 keep it disabled.
+        grnReceiptA4One = configOptionController.getBooleanValueByKey("GRN Receipt Paper is A4 One",
+                configOptionController.getBooleanValueByKey("GRN Receipt Paper is A4", true));
+        grnReceiptA4Two = configOptionController.getBooleanValueByKey("GRN Receipt Paper is A4 Two", false);
         grnReceiptCustom1 = configOptionController.getBooleanValueByKey("GRN Receipt Paper is Custom 1", true);
         grnReceiptCustom2 = configOptionController.getBooleanValueByKey("GRN Receipt Paper is Custom 2", true);
         grnReceiptCustom3 = configOptionController.getBooleanValueByKey("GRN Receipt Paper is Custom 3", true);
@@ -293,6 +319,13 @@ public class PharmacyConfigController implements Serializable {
         transferReceiveA4Custom1 = configOptionController.getBooleanValueByKey("Pharmacy Transfer Receive Receipt is A4 Custom 1", true);
         transferReceiveA4Custom2 = configOptionController.getBooleanValueByKey("Pharmacy Transfer Receive Receipt is A4 Custom 2", true);
         transferReceiveCustom1 = configOptionController.getBooleanValueByKey("Pharmacy Transfer Receive Receipt is Letter Paper Custom 1", true);
+        transferReceiveShowRateAndValue = configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Receive - Show Rate and Value", false);
+        transferReceiveDisplayPurchaseRate = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Purchase Rate", false);
+        transferReceiveDisplayPurchaseValue = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Purchase Value", false);
+        transferReceiveDisplayRetailRate = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Retail Sale Rate", false);
+        transferReceiveDisplayRetailValue = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Retail Sale Value", false);
+        transferReceiveDisplayTransferRate = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Transfer Rate", false);
+        transferReceiveDisplayTransferValue = configOptionApplicationController.getBooleanValueByKey("Pharmacy Disbursement Reports - Display Transfer Value", false);
 
         // Transfer Request Settings
         transferRequestA4 = configOptionController.getBooleanValueByKey("Pharmacy Transfer Request Receipt is A4", true);
@@ -410,9 +443,21 @@ public class PharmacyConfigController implements Serializable {
         // OPD Doctor Payment Settings
         opdDoctorPaymentA4Paper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is A4 paper", true);
         opdDoctorPaymentFiveFivePaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is five five paper.", false);
+        opdDoctorPaymentFiveFivePrintedPaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is five five printed paper", false);
         opdDoctorPaymentPosPaper = configOptionApplicationController.getBooleanValueByKey("OPD Doctor payment bill is POS paper", false);
         opdDoctorPaymentHideDetails = configOptionApplicationController.getBooleanValueByKey("Hide the details on the OPD Doctor Payment Bill", false);
         opdDoctorPaymentHideFiveFiveHeader = configOptionApplicationController.getBooleanValueByKey("Hide the Header Details on the OPD Doctor Payment 5x5 Bill", false);
+
+        // Inward Doctor Payment format tabs paper settings (issue #25999)
+        inwardDoctorPaymentTabsA4Paper = configOptionApplicationController.getBooleanValueByKey("Inward Doctor Payment Tabs - Paper is A4", true);
+        inwardDoctorPaymentTabsFiveFivePaper = configOptionApplicationController.getBooleanValueByKey("Inward Doctor Payment Tabs - Paper is Five Five", false);
+        inwardDoctorPaymentTabsPosPaper = configOptionApplicationController.getBooleanValueByKey("Inward Doctor Payment Tabs - Paper is POS", false);
+        inwardDoctorPaymentHideDetails = configOptionApplicationController.getBooleanValueByKey("Hide the details on the Inward Doctor Payment Bill", false);
+        inwardDoctorPaymentHideFiveFiveHeader = configOptionApplicationController.getBooleanValueByKey("Hide the Header Details on the Inward Doctor Payment 5x5 Bill", false);
+        inwardDoctorPaymentTabsFiveFivePrePrintedPaper = configOptionApplicationController.getBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED, false);
+        inwardDoctorPaymentTabsFiveFiveBlankPaper = configOptionApplicationController.getBooleanValueByKey(KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK, false);
+        inwardFiveFiveTopOffsetSetting = getInwardFiveFiveTopOffset();
+        inwardFiveFiveSignatureSpaceSetting = getInwardFiveFiveSignatureSpace();
 
         // Inward BHT Direct Issue Bill Settings
         bhtIssuePosPaper = configOptionController.getBooleanValueByKey("Pharmacy Inward Direct Issue Bill is POS Paper", false);
@@ -483,7 +528,8 @@ public class PharmacyConfigController implements Serializable {
             configOptionController.setBooleanValueByKey("Pharmacy accept payment for sale for cashier Bill is PosHeaderPaper", settlePaymentPosHeaderPaper);
 
             // GRN Settings
-            configOptionController.setBooleanValueByKey("GRN Receipt Paper is A4", grnReceiptA4);
+            configOptionController.setBooleanValueByKey("GRN Receipt Paper is A4 One", grnReceiptA4One);
+            configOptionController.setBooleanValueByKey("GRN Receipt Paper is A4 Two", grnReceiptA4Two);
             configOptionController.setBooleanValueByKey("GRN Receipt Paper is Custom 1", grnReceiptCustom1);
             configOptionController.setBooleanValueByKey("GRN Receipt Paper is Custom 2", grnReceiptCustom2);
             configOptionController.setBooleanValueByKey("GRN Receipt Paper is Custom 3", grnReceiptCustom3);
@@ -504,6 +550,15 @@ public class PharmacyConfigController implements Serializable {
             configOptionController.setBooleanValueByKey("Pharmacy Transfer Receive Receipt is A4 Custom 1", transferReceiveA4Custom1);
             configOptionController.setBooleanValueByKey("Pharmacy Transfer Receive Receipt is A4 Custom 2", transferReceiveA4Custom2);
             configOptionController.setBooleanValueByKey("Pharmacy Transfer Receive Receipt is Letter Paper Custom 1", transferReceiveCustom1);
+            // The Disbursement Reports keys are shared with the transfer issue reports, which treat an unset key as true.
+            // Write them only when changed here, so opening and saving this dialog does not hide columns elsewhere.
+            saveBooleanIfChanged("Pharmacy Transfer Receive - Show Rate and Value", transferReceiveShowRateAndValue);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Purchase Rate", transferReceiveDisplayPurchaseRate);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Purchase Value", transferReceiveDisplayPurchaseValue);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Retail Sale Rate", transferReceiveDisplayRetailRate);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Retail Sale Value", transferReceiveDisplayRetailValue);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Transfer Rate", transferReceiveDisplayTransferRate);
+            saveBooleanIfChanged("Pharmacy Disbursement Reports - Display Transfer Value", transferReceiveDisplayTransferValue);
 
             // Transfer Request Settings
             configOptionController.setBooleanValueByKey("Pharmacy Transfer Request Receipt is A4", transferRequestA4);
@@ -954,6 +1009,7 @@ public class PharmacyConfigController implements Serializable {
         try {
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is A4 paper", opdDoctorPaymentA4Paper);
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is five five paper.", opdDoctorPaymentFiveFivePaper);
+            configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is five five printed paper", opdDoctorPaymentFiveFivePrintedPaper);
             configOptionApplicationController.setBooleanValueByKey("OPD Doctor payment bill is POS paper", opdDoctorPaymentPosPaper);
             configOptionApplicationController.setBooleanValueByKey("Hide the details on the OPD Doctor Payment Bill", opdDoctorPaymentHideDetails);
             configOptionApplicationController.setBooleanValueByKey("Hide the Header Details on the OPD Doctor Payment 5x5 Bill", opdDoctorPaymentHideFiveFiveHeader);
@@ -964,6 +1020,76 @@ public class PharmacyConfigController implements Serializable {
 
         } catch (Exception e) {
             JsfUtil.addErrorMessage("Error saving OPD Doctor Payment configuration: " + e.getMessage());
+        }
+    }
+
+    /** True after the paper settings save was rejected: the dialog stays open to show the message (#26545). */
+    private boolean inwardPaperConfigRejected;
+
+    public boolean isInwardPaperConfigRejected() {
+        return inwardPaperConfigRejected;
+    }
+
+    /** Dialog open: reload the saved values, but keep the user's entries after a rejected save. */
+    public void onInwardPaperConfigDialogOpen() {
+        if (!inwardPaperConfigRejected) {
+            loadCurrentConfig();
+        }
+    }
+
+    public void clearInwardPaperConfigRejected() {
+        inwardPaperConfigRejected = false;
+    }
+
+    /**
+     * Save the paper types of the Inward Doctor Payment format tabs (issue #25999).
+     */
+    public void saveInwardDoctorPaymentTabsConfig() {
+        inwardPaperConfigRejected = false;
+        if (!inwardDoctorPaymentTabsA4Paper && !inwardDoctorPaymentTabsFiveFivePaper && !inwardDoctorPaymentTabsPosPaper
+                && !inwardDoctorPaymentTabsFiveFivePrePrintedPaper && !inwardDoctorPaymentTabsFiveFiveBlankPaper) {
+            // Refuse: with no paper type every format tab prints nothing. Nothing is saved.
+            JsfUtil.addErrorMessage("Select at least one paper type.");
+            inwardPaperConfigRejected = true;
+            return;
+        }
+        String topOffset = inwardFiveFiveTopOffsetSetting == null ? "" : inwardFiveFiveTopOffsetSetting.trim().toLowerCase();
+        String signatureSpace = inwardFiveFiveSignatureSpaceSetting == null ? "" : inwardFiveFiveSignatureSpaceSetting.trim().toLowerCase();
+        if (!isSafeCssLength(topOffset)) {
+            JsfUtil.addErrorMessage("The top offset must be a length in in, mm or cm, for example 2.5cm, 63mm or 1in.");
+            inwardPaperConfigRejected = true;
+            return;
+        }
+        if (!isSafeCssLength(signatureSpace)) {
+            JsfUtil.addErrorMessage("The signature space must be a length in in, mm or cm, for example 2.5cm.");
+            inwardPaperConfigRejected = true;
+            return;
+        }
+        try {
+            // Write the enabled paper flags first, then the disabled ones, so a failure part-way
+            // never leaves every paper type false.
+            String[] paperKeys = {"Inward Doctor Payment Tabs - Paper is A4", "Inward Doctor Payment Tabs - Paper is Five Five",
+                "Inward Doctor Payment Tabs - Paper is POS", KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED,
+                KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK};
+            boolean[] paperValues = {inwardDoctorPaymentTabsA4Paper, inwardDoctorPaymentTabsFiveFivePaper, inwardDoctorPaymentTabsPosPaper,
+                inwardDoctorPaymentTabsFiveFivePrePrintedPaper, inwardDoctorPaymentTabsFiveFiveBlankPaper};
+            for (int pass = 0; pass < 2; pass++) {
+                boolean enabledPass = pass == 0;
+                for (int i = 0; i < paperKeys.length; i++) {
+                    if (paperValues[i] == enabledPass) {
+                        configOptionApplicationController.setBooleanValueByKey(paperKeys[i], paperValues[i]);
+                    }
+                }
+            }
+            configOptionApplicationController.setBooleanValueByKey("Hide the details on the Inward Doctor Payment Bill", inwardDoctorPaymentHideDetails);
+            configOptionApplicationController.setBooleanValueByKey("Hide the Header Details on the Inward Doctor Payment 5x5 Bill", inwardDoctorPaymentHideFiveFiveHeader);
+            configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_TOP_OFFSET, topOffset);
+            configOptionApplicationController.setShortTextValueByKey(KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE, signatureSpace);
+            JsfUtil.addSuccessMessage("Inward Doctor Payment paper settings saved");
+            loadCurrentConfig();
+        } catch (Exception e) {
+            JsfUtil.addErrorMessage("Error saving Inward Doctor Payment paper settings: " + e.getMessage());
+            inwardPaperConfigRejected = true;
         }
     }
 
@@ -1221,12 +1347,12 @@ public class PharmacyConfigController implements Serializable {
         this.settlePaymentPosHeaderPaper = settlePaymentPosHeaderPaper;
     }
 
-    public boolean isGrnReceiptA4() {
-        return grnReceiptA4;
+    public boolean isGrnReceiptA4One() {
+        return grnReceiptA4One;
     }
 
-    public void setGrnReceiptA4(boolean grnReceiptA4) {
-        this.grnReceiptA4 = grnReceiptA4;
+    public void setGrnReceiptA4One(boolean grnReceiptA4One) {
+        this.grnReceiptA4One = grnReceiptA4One;
     }
 
     public boolean isGrnReceiptCustom1() {
@@ -1438,6 +1564,69 @@ public class PharmacyConfigController implements Serializable {
 
     public void setTransferReceiveCustom1(boolean transferReceiveCustom1) {
         this.transferReceiveCustom1 = transferReceiveCustom1;
+    }
+
+    public boolean isTransferReceiveShowRateAndValue() {
+        return transferReceiveShowRateAndValue;
+    }
+
+    public void setTransferReceiveShowRateAndValue(boolean transferReceiveShowRateAndValue) {
+        this.transferReceiveShowRateAndValue = transferReceiveShowRateAndValue;
+    }
+
+    public boolean isTransferReceiveDisplayPurchaseRate() {
+        return transferReceiveDisplayPurchaseRate;
+    }
+
+    public void setTransferReceiveDisplayPurchaseRate(boolean transferReceiveDisplayPurchaseRate) {
+        this.transferReceiveDisplayPurchaseRate = transferReceiveDisplayPurchaseRate;
+    }
+
+    public boolean isTransferReceiveDisplayPurchaseValue() {
+        return transferReceiveDisplayPurchaseValue;
+    }
+
+    public void setTransferReceiveDisplayPurchaseValue(boolean transferReceiveDisplayPurchaseValue) {
+        this.transferReceiveDisplayPurchaseValue = transferReceiveDisplayPurchaseValue;
+    }
+
+    public boolean isTransferReceiveDisplayRetailRate() {
+        return transferReceiveDisplayRetailRate;
+    }
+
+    public void setTransferReceiveDisplayRetailRate(boolean transferReceiveDisplayRetailRate) {
+        this.transferReceiveDisplayRetailRate = transferReceiveDisplayRetailRate;
+    }
+
+    public boolean isTransferReceiveDisplayRetailValue() {
+        return transferReceiveDisplayRetailValue;
+    }
+
+    public void setTransferReceiveDisplayRetailValue(boolean transferReceiveDisplayRetailValue) {
+        this.transferReceiveDisplayRetailValue = transferReceiveDisplayRetailValue;
+    }
+
+    public boolean isTransferReceiveDisplayTransferRate() {
+        return transferReceiveDisplayTransferRate;
+    }
+
+    public void setTransferReceiveDisplayTransferRate(boolean transferReceiveDisplayTransferRate) {
+        this.transferReceiveDisplayTransferRate = transferReceiveDisplayTransferRate;
+    }
+
+    public boolean isTransferReceiveDisplayTransferValue() {
+        return transferReceiveDisplayTransferValue;
+    }
+
+    public void setTransferReceiveDisplayTransferValue(boolean transferReceiveDisplayTransferValue) {
+        this.transferReceiveDisplayTransferValue = transferReceiveDisplayTransferValue;
+    }
+
+    // These keys are read application-wide by the print templates, so they bypass the department-prefixed ConfigOptionController.
+    private void saveBooleanIfChanged(String key, boolean value) {
+        if (configOptionApplicationController.getBooleanValueByKey(key, false) != value) {
+            configOptionApplicationController.setBooleanValueByKey(key, value);
+        }
     }
 
     // Disposal Issue Getters and Setters
@@ -1973,6 +2162,14 @@ public class PharmacyConfigController implements Serializable {
         this.opdDoctorPaymentFiveFivePaper = opdDoctorPaymentFiveFivePaper;
     }
 
+    public boolean isOpdDoctorPaymentFiveFivePrintedPaper() {
+        return opdDoctorPaymentFiveFivePrintedPaper;
+    }
+
+    public void setOpdDoctorPaymentFiveFivePrintedPaper(boolean opdDoctorPaymentFiveFivePrintedPaper) {
+        this.opdDoctorPaymentFiveFivePrintedPaper = opdDoctorPaymentFiveFivePrintedPaper;
+    }
+
     public boolean isOpdDoctorPaymentPosPaper() {
         return opdDoctorPaymentPosPaper;
     }
@@ -1987,6 +2184,124 @@ public class PharmacyConfigController implements Serializable {
 
     public void setOpdDoctorPaymentHideDetails(boolean opdDoctorPaymentHideDetails) {
         this.opdDoctorPaymentHideDetails = opdDoctorPaymentHideDetails;
+    }
+
+    public boolean isInwardDoctorPaymentTabsA4Paper() {
+        return inwardDoctorPaymentTabsA4Paper;
+    }
+
+    public void setInwardDoctorPaymentTabsA4Paper(boolean inwardDoctorPaymentTabsA4Paper) {
+        this.inwardDoctorPaymentTabsA4Paper = inwardDoctorPaymentTabsA4Paper;
+    }
+
+    public boolean isInwardDoctorPaymentTabsFiveFivePaper() {
+        return inwardDoctorPaymentTabsFiveFivePaper;
+    }
+
+    public void setInwardDoctorPaymentTabsFiveFivePaper(boolean inwardDoctorPaymentTabsFiveFivePaper) {
+        this.inwardDoctorPaymentTabsFiveFivePaper = inwardDoctorPaymentTabsFiveFivePaper;
+    }
+
+    public boolean isInwardDoctorPaymentTabsPosPaper() {
+        return inwardDoctorPaymentTabsPosPaper;
+    }
+
+    public void setInwardDoctorPaymentTabsPosPaper(boolean inwardDoctorPaymentTabsPosPaper) {
+        this.inwardDoctorPaymentTabsPosPaper = inwardDoctorPaymentTabsPosPaper;
+    }
+
+    public boolean isInwardDoctorPaymentHideDetails() {
+        return inwardDoctorPaymentHideDetails;
+    }
+
+    public void setInwardDoctorPaymentHideDetails(boolean inwardDoctorPaymentHideDetails) {
+        this.inwardDoctorPaymentHideDetails = inwardDoctorPaymentHideDetails;
+    }
+
+    // <editor-fold defaultstate="collapsed" desc="Inward Doctor Payment 5x5 pre-printed and blank paper (issue #26545)">
+    /**
+     * Opt-in paper types of the inward doctor payment voucher, default off.
+     * The first two keys are read when the bill format tabs are on, the next
+     * two when they are off (the older key style of this print).
+     */
+    public static final String KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_PRE_PRINTED
+            = "Inward Doctor Payment Tabs - Paper is Five Five Pre-Printed";
+    public static final String KEY_INWARD_DOCTOR_PAYMENT_TABS_FIVE_FIVE_BLANK
+            = "Inward Doctor Payment Tabs - Paper is Five Five Blank";
+    public static final String KEY_INWARD_FIVE_FIVE_TOP_OFFSET
+            = "Inward Doctor Payment - Five Five Pre-Printed Top Offset";
+    public static final String KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE
+            = "Inward Doctor Payment - Five Five Signature Space";
+    public static final String DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET = "1.5in";
+    public static final String DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE = "2cm";
+
+    private static final java.util.regex.Pattern SAFE_CSS_LENGTH
+            = java.util.regex.Pattern.compile("^\\d{1,2}(\\.\\d{1,2})?(in|mm|cm)$");
+
+    /** True only for a short CSS length in in, mm or cm, for example 2.5cm, 63mm or 1in. */
+    public static boolean isSafeCssLength(String value) {
+        return value != null && SAFE_CSS_LENGTH.matcher(value).matches();
+    }
+
+    /** The value when it is a safe CSS length (trimmed, lower case); otherwise the default. */
+    public static String safeCssLengthOrDefault(String value, String defaultValue) {
+        String v = value == null ? "" : value.trim().toLowerCase();
+        return isSafeCssLength(v) ? v : defaultValue;
+    }
+
+    /** Safe top offset of the pre-printed paper; read from the key on every print. */
+    public String getInwardFiveFiveTopOffset() {
+        return safeCssLengthOrDefault(
+                configOptionApplicationController.getShortTextValueByKey(KEY_INWARD_FIVE_FIVE_TOP_OFFSET, DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET),
+                DEFAULT_INWARD_FIVE_FIVE_TOP_OFFSET);
+    }
+
+    /** Safe signature space of the new 5x5 papers; read from the key on every print. */
+    public String getInwardFiveFiveSignatureSpace() {
+        return safeCssLengthOrDefault(
+                configOptionApplicationController.getShortTextValueByKey(KEY_INWARD_FIVE_FIVE_SIGNATURE_SPACE, DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE),
+                DEFAULT_INWARD_FIVE_FIVE_SIGNATURE_SPACE);
+    }
+
+    public boolean isInwardDoctorPaymentTabsFiveFivePrePrintedPaper() {
+        return inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    }
+
+    public void setInwardDoctorPaymentTabsFiveFivePrePrintedPaper(boolean inwardDoctorPaymentTabsFiveFivePrePrintedPaper) {
+        this.inwardDoctorPaymentTabsFiveFivePrePrintedPaper = inwardDoctorPaymentTabsFiveFivePrePrintedPaper;
+    }
+
+    public boolean isInwardDoctorPaymentTabsFiveFiveBlankPaper() {
+        return inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    }
+
+    public void setInwardDoctorPaymentTabsFiveFiveBlankPaper(boolean inwardDoctorPaymentTabsFiveFiveBlankPaper) {
+        this.inwardDoctorPaymentTabsFiveFiveBlankPaper = inwardDoctorPaymentTabsFiveFiveBlankPaper;
+    }
+
+    public String getInwardFiveFiveTopOffsetSetting() {
+        return inwardFiveFiveTopOffsetSetting;
+    }
+
+    public void setInwardFiveFiveTopOffsetSetting(String inwardFiveFiveTopOffsetSetting) {
+        this.inwardFiveFiveTopOffsetSetting = inwardFiveFiveTopOffsetSetting;
+    }
+
+    public String getInwardFiveFiveSignatureSpaceSetting() {
+        return inwardFiveFiveSignatureSpaceSetting;
+    }
+
+    public void setInwardFiveFiveSignatureSpaceSetting(String inwardFiveFiveSignatureSpaceSetting) {
+        this.inwardFiveFiveSignatureSpaceSetting = inwardFiveFiveSignatureSpaceSetting;
+    }
+    // </editor-fold>
+
+    public boolean isInwardDoctorPaymentHideFiveFiveHeader() {
+        return inwardDoctorPaymentHideFiveFiveHeader;
+    }
+
+    public void setInwardDoctorPaymentHideFiveFiveHeader(boolean inwardDoctorPaymentHideFiveFiveHeader) {
+        this.inwardDoctorPaymentHideFiveFiveHeader = inwardDoctorPaymentHideFiveFiveHeader;
     }
 
     public boolean isOpdDoctorPaymentHideFiveFiveHeader() {
@@ -2143,6 +2458,14 @@ public class PharmacyConfigController implements Serializable {
 
     public void setFastSaleCashierCustom3Paper(boolean fastSaleCashierCustom3Paper) {
         this.fastSaleCashierCustom3Paper = fastSaleCashierCustom3Paper;
+    }
+
+    public boolean isGrnReceiptA4Two() {
+        return grnReceiptA4Two;
+    }
+
+    public void setGrnReceiptA4Two(boolean grnReceiptA4Two) {
+        this.grnReceiptA4Two = grnReceiptA4Two;
     }
 
 }

@@ -4,6 +4,7 @@
  */
 package com.divudi.bean.pharmacy;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
@@ -76,6 +77,8 @@ public class GoodsReturnController implements Serializable {
      * Controllers
      */
     @Inject
+    ConfigOptionApplicationController configOptionApplicationController;
+    @Inject
     PharmacyCalculation pharmacyCalculation;
     @Inject
     private PharmaceuticalItemController pharmaceuticalItemController;
@@ -133,7 +136,16 @@ public class GoodsReturnController implements Serializable {
 
     public void onEdit(BillItem tmp) {
         //    PharmaceuticalBillItem tmp = (PharmaceuticalBillItem) event.getObject();
-        if (tmp.getPharmaceuticalBillItem().getQtyInUnit() > getPharmacyRecieveBean().calculateRemainigQtyFromOrder(tmp.getReferanceBillItem().getReferanceBillItem().getPharmaceuticalBillItem())) {
+        // A negative return qty would flip the sign of the stock and value postings (#23385).
+        if (tmp.getTmpQty() < 0) {
+            tmp.setTmpQty(0.0);
+            JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+        }
+        if (tmp.getTmpFreeQty() < 0) {
+            tmp.setTmpFreeQty(0.0);
+            JsfUtil.addErrorMessage("Returning Free Qty cannot be negative");
+        }
+        if (tmp.getPharmaceuticalBillItem().getQtyInUnit() >getPharmacyRecieveBean().calculateRemainigQtyFromOrder(tmp.getReferanceBillItem().getReferanceBillItem().getPharmaceuticalBillItem())) {
             tmp.setTmpQty(0.0);
             JsfUtil.addErrorMessage("You cant return over than ballanced Qty ");
         }
@@ -359,6 +371,15 @@ public class GoodsReturnController implements Serializable {
             JsfUtil.addErrorMessage("No items selected for return");
             return;
         }
+        // onEdit() fires per row on blur; a fast submit can still reach here with a
+        // negative qty, so check again before anything is saved (#23385).
+        for (BillItem bi : billItems) {
+            if (bi.getPharmaceuticalBillItem() != null
+                    && (bi.getPharmaceuticalBillItem().getQty() < 0 || bi.getPharmaceuticalBillItem().getFreeQty() < 0)) {
+                JsfUtil.addErrorMessage("Returning Qty cannot be negative");
+                return;
+            }
+        }
 
         if (!hasPositiveItemQuantity(billItems)) {
             JsfUtil.addErrorMessage("Items for This GRN Already Returned So You can't Return ");
@@ -367,7 +388,10 @@ public class GoodsReturnController implements Serializable {
 
         saveReturnBill();
 
-        Payment p = createPayment(getReturnBill(), getReturnBill().getPaymentMethod());
+        Payment p = null;
+        if (configOptionApplicationController.getBooleanValueByKey("Generate Payments for GRN, GRN Returns, Direct Purchase, and Direct Purchase Returns", false)) {
+            p = createPayment(getReturnBill(), getReturnBill().getPaymentMethod());
+        }
         saveComponent(p);
 
         calTotal();
@@ -639,7 +663,10 @@ public class GoodsReturnController implements Serializable {
     private void updateOriginalBill() {
         returnBill.setBilledBill(bill);
         billFacade.edit(returnBill);
-        bill.getRefundBills().add(returnBill);
+        // The lazy inverse list may already hold the just-persisted return; adding it again duplicated the row (issue #24483, #24109).
+        if (!bill.getRefundBills().contains(returnBill)) {
+            bill.getRefundBills().add(returnBill);
+        }
         bill.setRefundAmount(Math.abs(bill.getRefundAmount()) + Math.abs(returnBill.getNetTotal()));
         bill.setBalance(Math.abs(bill.getNetTotal()) - Math.abs(bill.getRefundAmount()));
         bill.setBackwardReferenceBill(getReturnBill());

@@ -2,6 +2,7 @@ package com.divudi.bean.report;
 
 import com.divudi.bean.common.*;
 import com.divudi.bean.pharmacy.PharmacyController;
+import com.divudi.bean.pharmacy.PrescriptionListController;
 import com.divudi.core.data.reports.FinancialReport;
 import com.divudi.core.data.reports.InventoryReports;
 import com.divudi.core.data.reports.PharmacyReports;
@@ -69,6 +70,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.StockSnapshotRule;
 import com.divudi.core.light.common.BillLight;
 import com.divudi.core.light.common.PrescriptionSummaryReportRow;
 
@@ -154,6 +156,8 @@ import org.apache.poi.ss.util.CellRangeAddress;
 @SessionScoped
 public class PharmacyReportController implements Serializable {
 
+    @EJB
+    private com.divudi.service.pharmacy.PharmacyBfdBackfillService pharmacyBfdBackfillService;
     @EJB
     BillItemFacade billItemFacade;
     @EJB
@@ -1250,8 +1254,11 @@ public class PharmacyReportController implements Serializable {
     }
 
     public String navigateToPrescriptionList() {
-        return "/pharmacy/prescription_list?faces-redirect=true";
+        return prescriptionListController.navigateToPrescriptionList();
     }
+
+    @Inject
+    private PrescriptionListController prescriptionListController;
 
     public String navigateToExpiryItemReport() {
         initExpiryReportDefaults();
@@ -2064,7 +2071,9 @@ public class PharmacyReportController implements Serializable {
             StringBuilder jpql = new StringBuilder(
                     "SELECT new com.divudi.core.data.StockCorrectionRow("
                     + "    bi.item.name, "
-                    + "    bi.billItemFinanceDetails.quantity, "
+                    + "    bifd.quantity, "
+                    + "    bi.qty, "
+                    + "    bi.netValue, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.purcahseRate, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.costRate, "
                     + "    bi.pharmaceuticalBillItem.itemBatch.retailsaleRate, "
@@ -2072,6 +2081,7 @@ public class PharmacyReportController implements Serializable {
                     + "    bi.pharmaceuticalBillItem.afterAdjustmentValue"
                     + ") "
                     + "FROM BillItem bi "
+                    + "LEFT JOIN bi.billItemFinanceDetails bifd "
                     + "WHERE bi.retired = false "
                     + "AND bi.createdAt BETWEEN :fd AND :td "
                     + "AND bi.bill.billTypeAtomic IN :doctype "
@@ -2096,11 +2106,12 @@ public class PharmacyReportController implements Serializable {
             negativeVarianceMap = new HashMap<>();
 
             for (StockCorrectionRow row : stockCorrectionRows) {
-                // Use precise calculation for old/new value
-                BigDecimal preciseOldValue = calculatePreciseValue(row.getBeforeAdjustment(), row.getQuantity().doubleValue());
-                row.setPreciseOldValue(preciseOldValue);
-                BigDecimal preciseNewValue = calculatePreciseValue(row.getAfterAdjustment(), row.getQuantity().doubleValue());
-                row.setPreciseNewValue(preciseNewValue);
+                row.applySemantics(pharmacyBfdBackfillService.resolveRateSemantics(
+                        row.getBeforeAdjustment(), row.getAfterAdjustment(),
+                        row.getLineQty(), row.getRecordedChange()));
+                if (!row.isValuesDetermined()) {
+                    continue;
+                }
 
                 // Calculate variance
                 Double beforeValue = row.getBeforeAdjustment();
@@ -5754,6 +5765,7 @@ public class PharmacyReportController implements Serializable {
             List<BillType> billTypes = new ArrayList<>();
             billTypes.add(BillType.PharmacyAdjustmentDepartmentSingleStock);
             billTypes.add(BillType.PharmacyAdjustmentDepartmentStock);
+            billTypes.add(BillType.PharmacyAdjustmentBatchChange);
             billTypes.add(BillType.PharmacyStockAdjustmentBill);
             billItemsDtos = new ArrayList<>();
             netTotal = 0.0;
@@ -11584,7 +11596,9 @@ public class PharmacyReportController implements Serializable {
         // Department filter: GROUP BY (department, item) - one row per department per item
         // Institution filter: GROUP BY (institution, item) - one row per institution per item
         // No filter (Total): GROUP BY (item) - one row per item across all institutions
-        if (department != null) {
+        // Site filter without a department: one row per department per item, summed
+        // per item below (#25464).
+        if (department != null || site != null) {
             jpql.append("  GROUP BY sh2.department, sh2.item) ");
         } else if (institution != null) {
             jpql.append("  GROUP BY sh2.institution, sh2.item) ");
@@ -11623,6 +11637,7 @@ public class PharmacyReportController implements Serializable {
         // Execute DTO projection query - returns PharmacyRow objects directly with all values pre-populated
         @SuppressWarnings("unchecked")
         List<PharmacyRow> dtoRows = (List<PharmacyRow>) facade.findLightsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP);
+        dtoRows = sumSiteRowsPerItem(dtoRows);
 
         rows = new ArrayList<>();
 
@@ -11650,8 +11665,8 @@ public class PharmacyReportController implements Serializable {
 
             // Set quantity and values based on department/institution/total scope
             // The DTO constructor stored item-level values in specific fields
-            if (department != null) {
-                // Department-level: Use itemStock and department item values
+            if (department != null || site != null) {
+                // Department-level (or a site's department sums): itemStock and item values
                 row.setQuantity(row.getStockQty());  // itemStock
                 row.setPurchaseValue(row.getPurchaseValue());  // itemStockValueAtPurchaseRate
                 row.setSaleValue(row.getSaleValue());  // itemStockValueAtSaleRate
@@ -11679,6 +11694,7 @@ public class PharmacyReportController implements Serializable {
             String archiveJpql = jpql.toString().replace("FROM StockHistory ", "FROM StockHistoryArchive ");
             @SuppressWarnings("unchecked")
             List<PharmacyRow> archiveDtoRows = (List<PharmacyRow>) facade.findLightsByJpql(archiveJpql, params, TemporalType.TIMESTAMP);
+            archiveDtoRows = sumSiteRowsPerItem(archiveDtoRows);
             java.util.Set<Long> liveItemIds = new java.util.HashSet<>();
             for (PharmacyRow r : dtoRows) {
                 if (r.getItem() != null) {
@@ -11702,7 +11718,7 @@ public class PharmacyReportController implements Serializable {
                         continue;
                     }
                 }
-                if (department != null) {
+                if (department != null || site != null) {
                     row.setQuantity(row.getStockQty());
                 } else if (institution != null) {
                     row.setQuantity(row.getGrossTotal());
@@ -11859,7 +11875,9 @@ public class PharmacyReportController implements Serializable {
         // Department filter: GROUP BY (department, itemBatch) - one row per department per batch
         // Institution filter: GROUP BY (institution, itemBatch) - one row per institution per batch
         // No filter (Total): GROUP BY (itemBatch) - one row per batch across all institutions
-        if (department != null) {
+        // Site filter without a department: one row per department per batch, summed
+        // per batch below, because stock history has no site-level aggregate (#25464).
+        if (department != null || site != null) {
             jpql.append("  GROUP BY sh2.department, sh2.itemBatch) ");
         } else if (institution != null) {
             jpql.append("  GROUP BY sh2.institution, sh2.itemBatch) ");
@@ -11898,6 +11916,7 @@ public class PharmacyReportController implements Serializable {
         // Execute DTO projection query - returns PharmacyRow objects directly with all values pre-populated
         @SuppressWarnings("unchecked")
         List<PharmacyRow> dtoRows = (List<PharmacyRow>) facade.findLightsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP);
+        dtoRows = sumSiteRowsPerBatch(dtoRows);
 
         rows = new ArrayList<>();
 
@@ -11911,7 +11930,8 @@ public class PharmacyReportController implements Serializable {
             // NOTE: hide zero-stock batches (normal, expected), but never hide negative
             // quantities - a negative batch qty means oversold/backorder data that must
             // stay visible instead of being silently dropped from the report (issue #23026).
-            double batchQty = row.getStockQty() != null ? row.getStockQty() : 0.0;
+            applyBatchScopeValues(row);
+            double batchQty = row.getQuantity() != null ? row.getQuantity() : 0.0;
             if (isConsignmentItem()) {
                 if (batchQty > 0) {
                     continue;
@@ -11922,27 +11942,6 @@ public class PharmacyReportController implements Serializable {
                 }
             }
 
-            // Set quantity and values based on department/institution scope
-            // The DTO constructor already stored all values, we just assign them to the correct properties
-            if (department != null) {
-                // Department-level: use qty, purchaseValue, saleValue, purchaseRate (already set in constructor)
-                // No additional assignment needed - constructor already set these
-            } else {
-                if (institution != null) {
-                    // Institution-level: use values from grossTotal, discount, netTotal, hospitalTotal
-                    row.setQuantity(row.getGrossTotal());  // instituionBatchQty
-                    row.setPurchaseValue(row.getDiscount());  // institutionBatchStockValueAtPurchaseRate
-                    row.setSaleValue(row.getNetTotal());  // institutionBatchStockValueAtSaleRate
-                    row.setCostValue(row.getHospitalTotal());  // institutionBatchStockValueAtCostRate
-                } else {
-                    // Total-level: use values from paidTotal, tax, actualTotal, staffTotal
-                    row.setQuantity(row.getPaidTotal());  // totalBatchQty
-                    row.setPurchaseValue(row.getTax());  // totalBatchStockValueAtPurchaseRate
-                    row.setSaleValue(row.getActualTotal());  // totalBatchStockValueAtSaleRate
-                    row.setCostValue(row.getStaffTotal());  // totalBatchStockValueAtCostRate
-                }
-            }
-
             rows.add(row);
         }
 
@@ -11950,6 +11949,7 @@ public class PharmacyReportController implements Serializable {
             String archiveJpql = jpql.toString().replace("FROM StockHistory ", "FROM StockHistoryArchive ");
             @SuppressWarnings("unchecked")
             List<PharmacyRow> archiveDtoRows = (List<PharmacyRow>) facade.findLightsByJpql(archiveJpql, params, TemporalType.TIMESTAMP);
+            archiveDtoRows = sumSiteRowsPerBatch(archiveDtoRows);
             java.util.Set<Long> liveBatchIds = new java.util.HashSet<>();
             for (PharmacyRow r : dtoRows) {
                 if (r.getItemBatch() != null) {
@@ -11963,7 +11963,8 @@ public class PharmacyReportController implements Serializable {
                 if (liveBatchIds.contains(row.getItemBatch().getId())) {
                     continue;
                 }
-                double batchQty = row.getStockQty() != null ? row.getStockQty() : 0.0;
+                applyBatchScopeValues(row);
+                double batchQty = row.getQuantity() != null ? row.getQuantity() : 0.0;
                 if (isConsignmentItem()) {
                     if (batchQty > 0) {
                         continue;
@@ -11973,21 +11974,75 @@ public class PharmacyReportController implements Serializable {
                         continue;
                     }
                 }
-                if (institution != null && department == null) {
-                    row.setQuantity(row.getGrossTotal());
-                    row.setPurchaseValue(row.getDiscount());
-                    row.setSaleValue(row.getNetTotal());
-                    row.setCostValue(row.getHospitalTotal());
-                } else if (department == null) {
-                    row.setQuantity(row.getPaidTotal());
-                    row.setPurchaseValue(row.getTax());
-                    row.setSaleValue(row.getActualTotal());
-                    row.setCostValue(row.getStaffTotal());
-                }
                 rows.add(row);
             }
             rows.sort(java.util.Comparator.comparing(r -> r.getItem() != null ? r.getItem().getName() : ""));
         }
+    }
+
+    /**
+     * Sets the quantity and values a batch-wise closing stock row displays and
+     * totals, based on the report scope (department, institution or total).
+     * The department scope must also set quantity, otherwise the footer total
+     * (which sums quantity) shows 0 (issue #18981).
+     */
+    private void applyBatchScopeValues(PharmacyRow row) {
+        if (department != null || site != null) {
+            // Site rows carry the site's department sums (sumSiteRowsPerBatch)
+            row.setQuantity(row.getStockQty());
+        } else if (institution != null) {
+            row.setQuantity(row.getGrossTotal());
+            row.setPurchaseValue(row.getDiscount());
+            row.setSaleValue(row.getNetTotal());
+            row.setCostValue(row.getHospitalTotal());
+        } else {
+            row.setQuantity(row.getPaidTotal());
+            row.setPurchaseValue(row.getTax());
+            row.setSaleValue(row.getActualTotal());
+            row.setCostValue(row.getStaffTotal());
+        }
+    }
+
+    /**
+     * With a site selected and no department, the query returns each site
+     * department's latest row per batch (or per item). Add them up so one row per
+     * batch (or item) shows the site's quantity and values at the report date
+     * (#25464); stock history has no site-level aggregate. Other scopes are
+     * returned unchanged.
+     */
+    private List<PharmacyRow> sumSiteRowsPerBatch(List<PharmacyRow> departmentRows) {
+        return sumSiteRows(departmentRows, r -> r.getItemBatch() == null ? null : r.getItemBatch().getId());
+    }
+
+    private List<PharmacyRow> sumSiteRowsPerItem(List<PharmacyRow> departmentRows) {
+        return sumSiteRows(departmentRows, r -> r.getItem() == null ? null : r.getItem().getId());
+    }
+
+    private List<PharmacyRow> sumSiteRows(List<PharmacyRow> departmentRows, java.util.function.Function<PharmacyRow, Long> key) {
+        if (site == null || department != null || departmentRows == null) {
+            return departmentRows;
+        }
+        Map<Long, PharmacyRow> perKey = new java.util.LinkedHashMap<>();
+        for (PharmacyRow r : departmentRows) {
+            Long k = r == null ? null : key.apply(r);
+            if (k == null) {
+                continue;
+            }
+            PharmacyRow sum = perKey.get(k);
+            if (sum == null) {
+                perKey.put(k, r);
+                continue;
+            }
+            sum.setStockQty(nz(sum.getStockQty()) + nz(r.getStockQty()));
+            sum.setPurchaseValue(nz(sum.getPurchaseValue()) + nz(r.getPurchaseValue()));
+            sum.setSaleValue(nz(sum.getSaleValue()) + nz(r.getSaleValue()));
+            sum.setCostValue(nz(sum.getCostValue()) + nz(r.getCostValue()));
+        }
+        return new ArrayList<>(perKey.values());
+    }
+
+    private static double nz(Double d) {
+        return d == null ? 0.0 : d;
     }
 
     public static <T> T safeGet(Supplier<T> supplier, T defaultValue) {
@@ -12332,14 +12387,18 @@ public class PharmacyReportController implements Serializable {
             Map<String, Object> params = new HashMap<>();
             StringBuilder jpql = new StringBuilder();
 
-            // Direct aggregation query using historical rates from StockHistory
-            // Note: stockQty, purchaseRate, costRate, retailRate are primitive double types in StockHistory entity,
-            // so they cannot be NULL. COALESCE is used defensively for rates in case of database inconsistencies.
+            // Stock snapshot rule shared with the F15 daily stock values report
+            // (see StockSnapshotRule): latest stock-history row per department and
+            // batch as-of the date, quantity counted as it is (negative too), value =
+            // quantity x the row's own rate, or the item batch's rate when the row
+            // rate is 0 or NULL. The rows are NOT filtered by their institution
+            // column (it can be NULL on the latest row); the institution filter uses
+            // the institution of the row's department.
             jpql.append("SELECT ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.purchaseRate, 0.0)), ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.costRate, 0.0)), ")
-                    .append("SUM(sh.stockQty * COALESCE(sh.retailRate, 0.0)) ")
-                    .append("FROM StockHistory sh ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.PURCHASE, "sh", "ib")).append("), ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.COST, "sh", "ib")).append("), ")
+                    .append("SUM(sh.stockQty * ").append(StockSnapshotRule.jpqlRate(StockSnapshotRule.RateKind.RETAIL, "sh", "ib")).append(") ")
+                    .append("FROM StockHistory sh JOIN sh.itemBatch ib ")
                     .append("WHERE sh.retired = :ret ")
                     .append("AND sh.id IN (")
                     .append("SELECT MAX(sh2.id) FROM StockHistory sh2 ")
@@ -12350,7 +12409,7 @@ public class PharmacyReportController implements Serializable {
             params.put("et", date);
 
             // Add filters to subquery
-            addFilter(jpql, params, "sh2.institution", "ins", institution);
+            addFilter(jpql, params, "sh2.department.institution", "ins", institution);
             addFilter(jpql, params, "sh2.department.site", "sit", site);
             addFilter(jpql, params, "sh2.department", "dep", department);
             addFilter(jpql, params, "sh2.item", "itm", item);
@@ -12359,31 +12418,7 @@ public class PharmacyReportController implements Serializable {
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
 
-            jpql.append("GROUP BY sh2.department, sh2.itemBatch ")
-                    .append("HAVING MAX(sh2.id) IN (")
-                    .append("SELECT sh3.id FROM StockHistory sh3 ")
-                    .append("WHERE sh3.retired = :ret ");
-
-            // Add filters to innermost query
-            addFilter(jpql, params, "sh3.institution", "ins2", institution);
-            addFilter(jpql, params, "sh3.department.site", "sit2", site);
-            addFilter(jpql, params, "sh3.department", "dep2", department);
-            addFilter(jpql, params, "sh3.item", "itm2", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh3.item.departmentType IN :departmentTypes ");
-            }
-
-            jpql.append("AND sh3.createdAt <= :et2)) ");
-            params.put("et2", date);
-
-            // Add filters to main query
-            addFilter(jpql, params, "sh.institution", "ins3", institution);
-            addFilter(jpql, params, "sh.department.site", "sit3", site);
-            addFilter(jpql, params, "sh.department", "dep3", department);
-            addFilter(jpql, params, "sh.item", "itm3", item);
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND sh.item.departmentType IN :departmentTypes ");
-            }
+            jpql.append("GROUP BY sh2.department, sh2.itemBatch) ");
 
             // NOTE: do NOT filter batches/items by SUM(stockQty) > 0 here. This snapshot
             // must include every batch's latest quantity as-of `date`, positive, zero, or
@@ -12650,6 +12685,8 @@ public class PharmacyReportController implements Serializable {
     }
 
     @Deprecated // Use retrieveValuesAtRates
+    // Movement lines are valued at the retail rate saved on the line (rate at the time of the movement),
+    // falling back to the batch rate when the line has none. See #26434.
     public Map<String, Double> retrievePurchaseAndCostValues(String billTypeField, Object billTypeValue) {
         try {
 
@@ -12659,7 +12696,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND " + billTypeField + " IN :billTypes ")
@@ -12717,7 +12754,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND " + billTypeField + " IN :billTypes ")
@@ -12782,7 +12819,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -12846,7 +12883,7 @@ public class PharmacyReportController implements Serializable {
             preAddQuery.append("SELECT ")
                     .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate)), ") // Absolute value for purchase
                     .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate)), ") // Absolute value for cost
-                    .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ") // Absolute value for retail
+                    .append("ABS(SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate))) ") // Absolute value for retail
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic = :preAddToStockType ")
@@ -12909,7 +12946,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("LEFT JOIN bi.bill.referenceBill rb ")
                     .append("WHERE bi.retired = :ret ")
@@ -12981,7 +13018,7 @@ public class PharmacyReportController implements Serializable {
             negativeQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("JOIN bi.bill.referenceBill rb ") // INNER JOIN since we need referenceBill
                     .append("WHERE bi.retired = :ret ")
@@ -13038,7 +13075,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -13506,7 +13543,7 @@ public class PharmacyReportController implements Serializable {
             baseQuery.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billTypeAtomic IN :billTypes ")
@@ -14158,7 +14195,8 @@ public class PharmacyReportController implements Serializable {
             for (BillItem item : billItems) {
                 double itemPurchaseValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getPurcahseRate();
                 double itemCostValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getCostRate();
-                double itemRetailValue = item.getPharmaceuticalBillItem().getQty() * item.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate();
+                double lineRetailRate = item.getPharmaceuticalBillItem().getRetailRate();
+                double itemRetailValue = item.getPharmaceuticalBillItem().getQty() * (lineRetailRate != 0 ? lineRetailRate : item.getPharmaceuticalBillItem().getItemBatch().getRetailsaleRate());
 
                 if (item.getBill().getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE) {
                     // Disposal Issue - stock reduces - negative values
@@ -14213,6 +14251,7 @@ public class PharmacyReportController implements Serializable {
             List<BillType> billTypes = new ArrayList<>();
             billTypes.add(BillType.PharmacyAdjustmentDepartmentSingleStock);
             billTypes.add(BillType.PharmacyAdjustmentDepartmentStock);
+            billTypes.add(BillType.PharmacyAdjustmentBatchChange);
             billTypes.add(BillType.PharmacyStockAdjustmentBill);
 
             // Query for Stock Adjustment Issues (negative quantities)
@@ -14220,8 +14259,8 @@ public class PharmacyReportController implements Serializable {
             StringBuilder jpqlIssue = new StringBuilder();
             jpqlIssue.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * (CASE WHEN bi.bill.billType = :batchChangeType THEN COALESCE(bi.pharmaceuticalBillItem.itemBatch.costRate, bi.pharmaceuticalBillItem.itemBatch.purcahseRate) ELSE bi.pharmaceuticalBillItem.itemBatch.costRate END)), ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billType IN :btas ")
@@ -14231,6 +14270,7 @@ public class PharmacyReportController implements Serializable {
 
             paramsIssue.put("ret", false);
             paramsIssue.put("btas", billTypes);
+            paramsIssue.put("batchChangeType", BillType.PharmacyAdjustmentBatchChange);
             paramsIssue.put("fd", fromDate);
             paramsIssue.put("td", toDate);
             addFilter(jpqlIssue, paramsIssue, "bi.bill.institution", "ins", institution);
@@ -14247,8 +14287,8 @@ public class PharmacyReportController implements Serializable {
             StringBuilder jpqlReceive = new StringBuilder();
             jpqlReceive.append("SELECT ")
                     .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.purcahseRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.costRate), ")
-                    .append("SUM(bi.pharmaceuticalBillItem.qty * bi.pharmaceuticalBillItem.itemBatch.retailsaleRate) ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * (CASE WHEN bi.bill.billType = :batchChangeType THEN COALESCE(bi.pharmaceuticalBillItem.itemBatch.costRate, bi.pharmaceuticalBillItem.itemBatch.purcahseRate) ELSE bi.pharmaceuticalBillItem.itemBatch.costRate END)), ")
+                    .append("SUM(bi.pharmaceuticalBillItem.qty * COALESCE(NULLIF(bi.pharmaceuticalBillItem.retailRate, 0), bi.pharmaceuticalBillItem.itemBatch.retailsaleRate)) ")
                     .append("FROM BillItem bi ")
                     .append("WHERE bi.retired = :ret ")
                     .append("AND bi.bill.billType IN :btas ")
@@ -14258,6 +14298,7 @@ public class PharmacyReportController implements Serializable {
 
             paramsReceive.put("ret", false);
             paramsReceive.put("btas", billTypes);
+            paramsReceive.put("batchChangeType", BillType.PharmacyAdjustmentBatchChange);
             paramsReceive.put("fd", fromDate);
             paramsReceive.put("td", toDate);
             addFilter(jpqlReceive, paramsReceive, "bi.bill.institution", "ins", institution);
@@ -14601,7 +14642,8 @@ public class PharmacyReportController implements Serializable {
         response.setContentType("application/pdf");
         response.setHeader("Content-Disposition", "attachment; filename=Pharmacy_Sales_Report_" + dates + ".pdf");
 
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MMMM yyyy");
+        // Bill date and the generated-on line carry the time, as the app's other report exports do
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
 
         try (OutputStream out = response.getOutputStream()) {
             Document document = new Document(PageSize.A4.rotate());
@@ -14610,7 +14652,7 @@ public class PharmacyReportController implements Serializable {
             String institutionName = sessionController.getInstitution() != null ? sessionController.getInstitution().getName() : "No Logged Institution";
             document.add(new Paragraph(institutionName, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
             document.add(new Paragraph("Pharmacy Sales Report", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18)));
-            document.add(new Paragraph("Date: " + sdf.format(new Date()), FontFactory.getFont(FontFactory.HELVETICA, 12)));
+            document.add(new Paragraph("Generated On: " + sdf.format(new Date()), FontFactory.getFont(FontFactory.HELVETICA, 12)));
             document.add(new Paragraph(" "));
 
             if (cogsBillDtos == null || cogsBillDtos.isEmpty()) {
@@ -14631,7 +14673,7 @@ public class PharmacyReportController implements Serializable {
             table.setSpacingBefore(10);
             // COST VALUE and PURCHASE VALUE carry the grand totals, which wrap onto
             // two lines at 1.5f, so those two columns are given a little more room.
-            float[] columnWidths = {1.2f, 1.8f, 3.5f, 1.5f, 2.2f, 1f, 1.5f, 1.9f, 1.5f, 1.9f, 2f, 3.5f, 1.5f, 2f, 1.5f};
+            float[] columnWidths = {1.8f, 1.8f, 3.5f, 1.5f, 2.2f, 1f, 1.5f, 1.9f, 1.5f, 1.9f, 2f, 3.5f, 1.5f, 2f, 1.5f};
             table.setWidths(columnWidths);
 
             addHeaderRow(table);
@@ -15060,7 +15102,7 @@ public class PharmacyReportController implements Serializable {
                 addCellToPdfTable(table, f.getItem().getMeasurementUnit() != null ? f.getItem().getMeasurementUnit().getName() : "-", dataFont);
                 addCellToPdfTable(table, f.getItemBatch() != null && f.getItemBatch().getDateOfExpire() != null ? sdf.format(f.getItemBatch().getDateOfExpire()) : "-", dataFont);
                 addCellToPdfTable(table, f.getItemBatch() != null ? f.getItemBatch().getBatchNo() : "-", dataFont);
-                addCellToPdfTable(table, f.getStockQty() != null ? String.format("%,.2f", f.getStockQty()) : "0.00", dataFont, null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, f.getQuantity() != null ? String.format("%,.2f", f.getQuantity()) : "0.00", dataFont, null, Element.ALIGN_RIGHT);
                 addCellToPdfTable(table, f.getPurchaseRate() != null ? String.format("%,.2f", f.getPurchaseRate()) : "0.00", dataFont, null, Element.ALIGN_RIGHT);
                 addCellToPdfTable(table, f.getPurchaseValue() != null ? String.format("%,.2f", f.getPurchaseValue()) : "0.00", dataFont, null, Element.ALIGN_RIGHT);
                 addCellToPdfTable(table, f.getCostRate() != null ? String.format("%,.2f", f.getCostRate()) : "0.00", dataFont, null, Element.ALIGN_RIGHT);
@@ -15437,7 +15479,8 @@ public class PharmacyReportController implements Serializable {
 
         jpql = "select s"
                 + " from Stock s "
-                + " where s.itemBatch.dateOfExpire between :fd and :td ";
+                + " where s.itemBatch.dateOfExpire between :fd and :td "
+                + " and s.stock > 0 ";
 
         if (institution != null) {
             jpql += " and s.department.institution=:ins ";
@@ -15463,6 +15506,16 @@ public class PharmacyReportController implements Serializable {
         if (category != null) {
             jpql += " and s.itemBatch.item.category=:cat ";
             m.put("cat", category);
+        }
+
+        if (dosageForm != null) {
+            jpql += " and s.itemBatch.item.dosageForm=:df ";
+            m.put("df", dosageForm);
+        }
+
+        if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
+            jpql += " and s.itemBatch.item.departmentType IN :departmentTypes ";
+            m.put("departmentTypes", selectedDepartmentTypes);
         }
 
         // Process different report types
@@ -15547,7 +15600,8 @@ public class PharmacyReportController implements Serializable {
                 + "ib.costRate, " // costRate - using actual cost rate instead of purchase rate
                 + "ib.retailsaleRate, " // retailRate
                 + "s.stock, " // stockQuantity
-                + "coalesce(df.name, '')) " // dosageFormName - null-safe
+                + "coalesce(df.name, ''), " // dosageFormName - null-safe
+                + "ib.batchNo) " // batchNo - the batch number users see (ib.id is only an internal reference)
                 + "from Stock s "
                 + "join s.itemBatch ib "
                 + "join ib.item i "
@@ -15555,7 +15609,8 @@ public class PharmacyReportController implements Serializable {
                 + "left join i.category c "
                 + "left join i.measurementUnit mu "
                 + "left join i.dosageForm df "
-                + "where ib.dateOfExpire between :fd and :td ";
+                + "where ib.dateOfExpire between :fd and :td "
+                + "and s.stock > 0 ";
 
         Map parameters = new HashMap();
         parameters.put("fd", fromDate);
@@ -15645,7 +15700,8 @@ public class PharmacyReportController implements Serializable {
                 + "left join i.category c "
                 + "left join i.measurementUnit mu "
                 + "left join i.dosageForm df "
-                + "where ib.dateOfExpire between :fd and :td ";
+                + "where ib.dateOfExpire between :fd and :td "
+                + "and s.stock > 0 ";
 
         Map parameters = new HashMap();
         parameters.put("fd", fromDate);
@@ -15770,7 +15826,7 @@ public class PharmacyReportController implements Serializable {
                         row.createCell(4).setCellValue(item.getName() != null ? item.getName() : "-");
                         row.createCell(5).setCellValue(item.getMeasurementUnit() != null ? item.getMeasurementUnit().getName() : "-");
                         row.createCell(6).setCellValue(item.getCategory() != null ? item.getCategory().getName() : "-");
-                        row.createCell(7).setCellValue(stock.getItemBatch().getId());
+                        row.createCell(7).setCellValue(stock.getItemBatch().getBatchNo() != null ? stock.getItemBatch().getBatchNo() : "-");
                         row.createCell(8).setCellValue(stock.getItemBatch() != null
                                 && stock.getItemBatch().getLastPurchaseBillItem() != null
                                 && stock.getItemBatch().getLastPurchaseBillItem().getBill() != null
@@ -15895,7 +15951,7 @@ public class PharmacyReportController implements Serializable {
                         addCellToPdfTable(table, item.getName() != null ? item.getName() : "-", dataFont);
                         addCellToPdfTable(table, item.getMeasurementUnit() != null ? item.getMeasurementUnit().getName() : "-", dataFont);
                         addCellToPdfTable(table, item.getCategory() != null ? item.getCategory().getName() : "-", dataFont);
-                        addCellToPdfTable(table, stock.getItemBatch() != null ? String.valueOf(stock.getItemBatch().getId()) : "-", dataFont);
+                        addCellToPdfTable(table, stock.getItemBatch() != null && stock.getItemBatch().getBatchNo() != null ? stock.getItemBatch().getBatchNo() : "-", dataFont);
                         addCellToPdfTable(table, stock.getItemBatch() != null && stock.getItemBatch().getLastPurchaseBillItem() != null
                                 && stock.getItemBatch().getLastPurchaseBillItem().getBill() != null
                                 && stock.getItemBatch().getLastPurchaseBillItem().getBill().getCreatedAt() != null
@@ -16663,6 +16719,7 @@ public class PharmacyReportController implements Serializable {
      */
     private int populateDataRows(Sheet sheet, List<CostOfGoodSoldBillDTO> bills, int startRow) {
         AtomicInteger rowNum = new AtomicInteger(startRow);
+        SimpleDateFormat sdf = new SimpleDateFormat(sessionController.getApplicationPreference().getLongDateTimeFormat());
         for (CostOfGoodSoldBillDTO bill : bills) {
             List<BillItemDTO> billItems = bill.getBillItems();
             if (billItems == null || billItems.isEmpty()) {
@@ -16674,7 +16731,7 @@ public class PharmacyReportController implements Serializable {
                 Row row = sheet.createRow(rowNum.getAndIncrement());
 
                 if (i == 0) {
-                    row.createCell(0).setCellValue(bill.getBillCreatedAt() != null ? bill.getBillCreatedAt().toString() : "");
+                    row.createCell(0).setCellValue(bill.getBillCreatedAt() != null ? sdf.format(bill.getBillCreatedAt()) : "");
                     row.createCell(1).setCellValue(bill.getBillDeptId() != null ? bill.getBillDeptId() : "");
                 }
 
@@ -19091,7 +19148,7 @@ public class PharmacyReportController implements Serializable {
                 dataRow.createCell(colIndex++).setCellValue((dto.getItemName() != null) ? dto.getItemName() : "");
                 dataRow.createCell(colIndex++).setCellValue(dto.getUom() != null ? dto.getUom() : "");
                 dataRow.createCell(colIndex++).setCellValue(dto.getItemType() != null ? dto.getItemType() : "");
-                dataRow.createCell(colIndex++).setCellValue(dto.getBatchNumber() != null ? String.valueOf(dto.getBatchNumber()) : "");
+                dataRow.createCell(colIndex++).setCellValue(dto.getBatchNo() != null ? dto.getBatchNo() : "");
                 dataRow.createCell(colIndex++).setCellValue(dto.getExpiryDate() != null ? sdf.format(dto.getExpiryDate()) : "");
                 dataRow.createCell(colIndex++).setCellValue(dto.getCostRate() != null ? dto.getCostRate() : 0.0);
                 dataRow.createCell(colIndex++).setCellValue(dto.getRetailRate() != null ? dto.getRetailRate() : 0.0);
@@ -19182,7 +19239,7 @@ public class PharmacyReportController implements Serializable {
                 addCellToPdfTable(table, dto.getItemName() != null ? dto.getItemName() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
                 addCellToPdfTable(table, dto.getUom() != null ? dto.getUom() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
                 addCellToPdfTable(table, dto.getItemType() != null ? dto.getItemType() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, dto.getBatchNumber() != null ? String.valueOf(dto.getBatchNumber()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, dto.getBatchNo() != null ? dto.getBatchNo() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
                 addCellToPdfTable(table, dto.getExpiryDate() != null ? sdf.format(dto.getExpiryDate()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
                 addCellToPdfTable(table, dto.getCostRate() != null ? String.format("%,.2f", dto.getCostRate()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
                 addCellToPdfTable(table, dto.getRetailRate() != null ? String.format("%,.2f", dto.getRetailRate()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);

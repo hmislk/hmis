@@ -23,6 +23,7 @@ import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.ClientPortalIpAllowlist;
 import com.divudi.core.util.ClientPortalMatcher;
 import com.divudi.core.util.ClientPortalOtpGenerator;
+import com.divudi.core.util.ClientPortalRegistrationRules;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.EmailManagerEjb;
@@ -34,6 +35,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.annotation.PostConstruct;
 import javax.ejb.EJB;
 import javax.faces.context.FacesContext;
@@ -53,6 +56,7 @@ import javax.servlet.http.HttpServletRequest;
 @Named
 @ViewScoped
 public class ClientPortalKioskRegistrationController implements Serializable {
+    private static final Logger LOGGER = Logger.getLogger(ClientPortalKioskRegistrationController.class.getName());
 
     public enum ContactType {
         PHONE, EMAIL
@@ -105,6 +109,7 @@ public class ClientPortalKioskRegistrationController implements Serializable {
     private String password;
     private String passwordConfirm;
     private boolean registrationComplete;
+    private boolean registrationApprovalPending;
     private boolean duplicateAccountBlocked;
 
     @PostConstruct
@@ -152,6 +157,7 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         duplicateAccountBlocked = false;
         creatingNewPatient = false;
         newPatient = null;
+        registrationApprovalPending = false;
 
         if (!ipAllowed) {
             JsfUtil.addErrorMessage("This terminal is not authorized for kiosk registration.");
@@ -454,8 +460,19 @@ public class ClientPortalKioskRegistrationController implements Serializable {
             JsfUtil.addErrorMessage("Date of birth is required.");
             return;
         }
-        if (!Person.checkAgeSex(person.getDob(), person.getSex(), person.getTitle())) {
+        if (!ClientPortalRegistrationRules.checkAgeSexAllowingNewborn(person.getDob(), person.getSex(), person.getTitle())) {
             JsfUtil.addErrorMessage("Title and Gender do not match. Please check Title, Age and Sex.");
+            return;
+        }
+
+        // Duplicate rule (#25849): same contact + name + date of birth. Link to that patient, do not create another.
+        Patient duplicate = ClientPortalRegistrationRules.findDuplicate(
+                findPatientsOnSameContact(), person.getName(), person.getDob());
+        if (duplicate != null) {
+            creatingNewPatient = false;
+            newPatient = null;
+            JsfUtil.addSuccessMessage("We found your existing patient record. We linked it to your account.");
+            selectPatientProfile(duplicate);
             return;
         }
 
@@ -470,18 +487,68 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         // an unauthenticated, IP-gated public terminal, same as the phone/email
         // self-service channels.
         person.setCreatedAt(new Date());
-        personFacade.create(person);
+        // No separate person persist: Patient.person is cascade = ALL, so the patient's
+        // create below saves it. Persisting it here as well wrote a second PERSON row (#23900).
 
         newPatient.setRegistrationSource(PatientRegistrationSource.KIOSK);
         newPatient.setCreatedAt(new Date());
-        String phn = applicationController.createNewPersonalHealthNumber(institutionFacade.findDefaultInstitution());
-        if (phn != null) {
-            newPatient.setPhn(phn);
+        // Quietly: a PHN configuration message means nothing to the person at the kiosk (#24347).
+        String phn = applicationController.createNewPersonalHealthNumberQuietly(institutionFacade.findDefaultInstitution());
+        if (phn == null) {
+            // PHN numbering is None or External: do not save a patient without a PHN. The form stays open for a retry.
+            LOGGER.log(Level.WARNING, "Client portal registration stopped: no PHN could be generated (PHN numbering is not set up).");
+            JsfUtil.addErrorMessage("Registration cannot finish because this hospital has no PHN numbering set up. Please contact the hospital.");
+            return;
         }
+        newPatient.setPhn(phn);
         patientFacade.createAndFlush(newPatient);
 
         creatingNewPatient = false;
         selectPatientProfile(newPatient);
+    }
+
+    private List<Patient> findPatientsOnSameContact() {
+        Map<String, Object> params = new HashMap<>();
+        String jpql;
+        if (contactType == ContactType.PHONE) {
+            jpql = "select p from Patient p where p.retired=false and p.patientPhoneNumber=:pp";
+            params.put("pp", CommonFunctions.convertStringToLongOrZero(phoneNumber));
+        } else {
+            jpql = "select p from Patient p where p.retired=false and p.person.email=:email";
+            params.put("email", emailAddress);
+        }
+        return patientFacade.findByJpql(jpql, params);
+    }
+
+    /** Lets a patient who is not in the list (for example a family member) register under the same contact. */
+    public void registerDifferentPerson() {
+        clearMessages();
+        if (!otpVerified) {
+            return;
+        }
+        selectedPatient = null;
+        duplicateAccountBlocked = false;
+        startNewPatient();
+    }
+
+    public boolean isShowNic() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "nic");
+    }
+
+    public boolean isShowAddress() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "address");
+    }
+
+    public boolean isShowEmail() {
+        return ClientPortalRegistrationRules.hasField(getExtraFields(), "email") && contactType == ContactType.PHONE;
+    }
+
+    private String getExtraFields() {
+        return configOptionApplicationController.getLongTextValueByKey("Client Portal - Registration Form Extra Fields", "");
+    }
+
+    public boolean isRegistrationApprovalPending() {
+        return registrationApprovalPending;
     }
 
     public void selectPatientProfile(Patient patient) {
@@ -527,6 +594,10 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         account.setCreatedVia(ClientAccountCreationChannel.KIOSK);
         account.setCreatedAt(new Date());
         account.setRetired(false);
+        // The kiosk follows the same approval setting as the online channel (#25849).
+        ClientPortalRegistrationRules.applyInitialApproval(account,
+                configOptionApplicationController.getBooleanValueByKey("Client Portal - Require Staff Approval of New Registrations", false),
+                new Date());
 
         ClientAccount created = clientAccountFacade.createIfNoActiveAccount(person.getId(), account);
         if (created == null) {
@@ -535,6 +606,7 @@ public class ClientPortalKioskRegistrationController implements Serializable {
             return;
         }
 
+        registrationApprovalPending = !created.isApproved();
         registrationComplete = true;
     }
 

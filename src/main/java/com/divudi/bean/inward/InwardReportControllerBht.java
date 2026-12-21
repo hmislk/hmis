@@ -11,6 +11,8 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.inward.InwardMedicineBillTypes;
+import com.divudi.core.data.inward.InwardPharmacyItemListNetting;
 import com.divudi.core.data.FeeType;
 import static com.divudi.core.data.FeeType.Service;
 import com.divudi.core.data.PaymentMethod;
@@ -40,6 +42,7 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.PatientItemFacade;
 import com.divudi.core.facade.PatientRoomFacade;
 import com.divudi.service.BillService;
+import com.divudi.service.InpatientPharmacySummaryService;
 import com.divudi.core.data.dto.InpatientPharmacyIssueDTO;
 import com.divudi.core.data.dto.InpatientPharmacyNetSummaryDTO;
 import com.divudi.core.data.dto.InpatientServiceIssueDTO;
@@ -59,10 +62,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -106,6 +111,8 @@ public class InwardReportControllerBht implements Serializable {
     BillFacade billFacade;
     @EJB
     BillService billService;
+    @EJB
+    InpatientPharmacySummaryService inpatientPharmacySummaryService;
     ////
     @Inject
     private SessionController sessionController;
@@ -184,6 +191,16 @@ public class InwardReportControllerBht implements Serializable {
     // other reports on this same bean via getReportKeyWord()) to avoid collisions.
     private AdmissionType professionalPaymentAdmissionType;
 
+    // Issue #24441 - Institution / Site / Department scope, each null = All.
+    // Replaces the hard-coded logged-in department, which hid admissions made
+    // while logged into another department (e.g. a lab) under every date basis.
+    // Separate from the bean's shared `department` field, which nurse,
+    // admission-profile and pharmacy pages also set.
+    private Institution professionalPaymentInstitution;
+    private Institution professionalPaymentSite;
+    private Department professionalPaymentDepartment;
+    private boolean professionalPaymentScopeInitialized;
+
     private List<BillItem> labBillItemsToPatientEncounter;
     private double labBillItemsToPatientEncounterNetTotal;
 
@@ -212,6 +229,10 @@ public class InwardReportControllerBht implements Serializable {
     private Department department;
     private Patient patient;
     private List<Bill> issueBills;
+    private List<RequestIssueRow> requestIssueRows;
+    private List<Bill> requestIssueSummaryBills;
+
+    private boolean showRefundCancelTests;
 
     public String navigateToInpatientPharmacyItemList() {
         if (patientEncounter == null) {
@@ -219,76 +240,14 @@ public class InwardReportControllerBht implements Serializable {
             return null;
         }
         if (configOptionApplicationController.getBooleanValueByKey("Use Legacy Calculation Method for Pharmacy Summary in Inward Patient Profile", true)) {
-            List<BillTypeAtomic> btas = new ArrayList<>();
-            btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-            btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE_CANCELLED);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-            btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-            btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
-            btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
-            pharmacyIssueBillItemsToPatientEncounterNetTotal = 0.0;
-            pharmacyIssueBillItemsToPatientEncounter = billService.fetchBillItems(null, null, null, null, department, null, btas, patientEncounter);
-            if (pharmacyIssueBillItemsToPatientEncounter != null) {
-                for (BillItem bi : pharmacyIssueBillItemsToPatientEncounter) {
-                    switch (bi.getBill().getBillTypeAtomic()) {
-                        case PHARMACY_DIRECT_ISSUE_CANCELLED:
-                        case DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION:
-                        case DIRECT_ISSUE_INWARD_MEDICINE_RETURN:
-                        case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION:
-                        case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN:
-                        case ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION:
-                        case ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN:
-                            pharmacyIssueBillItemsToPatientEncounterNetTotal -= Math.abs(bi.getNetValue());
-                            break;
-                        case PHARMACY_DIRECT_ISSUE:
-                        case DIRECT_ISSUE_INWARD_MEDICINE:
-                        case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE:
-                        case ISSUE_MEDICINE_ON_REQUEST_INWARD:
-                            pharmacyIssueBillItemsToPatientEncounterNetTotal += Math.abs(bi.getNetValue());
-                            break;
-                    }
-
-                }
-            }
+            loadLegacyPharmacyIssueBillItems();
         } else {
-            List<BillTypeAtomic> btas = new ArrayList<>();
-            btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-            List<BillItem> pharmacyIssuedDrugs = billService.fetchBillItems(null, null, null, null, department, null, btas, patientEncounter);
-
-            btas = new ArrayList<>();
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-            btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-            List<BillItem> pharmacyIssuedReturnedDrugs = billService.fetchBillItems(null, null, null, null, department, null, btas, patientEncounter);
-
-            List<BillItem> pharmacyIssuesWithoutCanceled = new ArrayList<>();
-
-            for (BillItem bi : pharmacyIssuedDrugs) {
-                if (!bi.getBill().isCancelled()) {
-                    pharmacyIssuesWithoutCanceled.add(bi);
-                }
-            }
-
-            pharmacyIssueBillItemsToPatientEncounter = new ArrayList<>();
-            pharmacyIssueBillItemsToPatientEncounterNetTotal = 0.0;
-
-            for (BillItem bic : pharmacyIssuesWithoutCanceled) {
-                for (BillItem bir : pharmacyIssuedReturnedDrugs) {
-                    if (bir.getReferanceBillItem() != null && bir.getReferanceBillItem().equals(bic)) {
-                        bic.setQty(bic.getQty() - Math.abs(bir.getQty()));
-                        bic.setNetValue(bic.getNetValue() - Math.abs(bir.getNetValue()));
-                    }
-                }
-                pharmacyIssueBillItemsToPatientEncounter.add(bic);
-                pharmacyIssueBillItemsToPatientEncounterNetTotal += bic.getNetValue();
-            }
-
+            // Same bill types as the interim bill's Medicine total, less the issue
+            // cancellations; cancelled issues drop out, returns stay (#26105).
+            List<BillItem> items = billService.fetchBillItemsOfEncounters(
+                    department, InwardMedicineBillTypes.ALL_EXCLUDING_ISSUE_CANCELLATIONS, encounterIdsWithChildren());
+            pharmacyIssueBillItemsToPatientEncounter = InwardPharmacyItemListNetting.rows(items);
+            pharmacyIssueBillItemsToPatientEncounterNetTotal = InwardPharmacyItemListNetting.total(pharmacyIssueBillItemsToPatientEncounter);
         }
         //department = null;
         return "/inward/reports/inpatient_pharmacy_item_list?faces-redirect=true";
@@ -306,15 +265,10 @@ public class InwardReportControllerBht implements Serializable {
         pharmacyIssueDtosToPatientEncounterServiceChargeTotal = 0.0;
         try {
 
-            // New mode: Include regular issues and returns, but omit cancellations
-            List<BillTypeAtomic> pharmacyTypes = new ArrayList<>();
-            pharmacyTypes.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-            pharmacyTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-            pharmacyTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
+            // Same bill types as the interim bill's Medicine total, less the issue
+            // cancellations: fetchPharmacyIssueDtos() skips cancelled issues, so an issue
+            // and its cancellation both drop out and net to 0 (#26093).
+            List<BillTypeAtomic> pharmacyTypes = InwardMedicineBillTypes.ALL_EXCLUDING_ISSUE_CANCELLATIONS;
 
             List<InpatientPharmacyIssueDTO> allDtos = fetchPharmacyIssueDtos(pharmacyTypes);
 
@@ -330,9 +284,7 @@ public class InwardReportControllerBht implements Serializable {
                 double marginValue = dto.getMarginValue() != null ? dto.getMarginValue() : 0.0;
                 double discount = dto.getDiscount() != null ? dto.getDiscount() : 0.0;
 
-                boolean isReturn = billType == BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN
-                        || billType == BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN
-                        || billType == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN;
+                boolean isReturn = InwardMedicineBillTypes.isItemListReturn(billType);
 
                 if (isReturn) {
                     pharmacyIssueDtosToPatientEncounterNetTotal -= Math.abs(netValue);
@@ -379,24 +331,9 @@ public class InwardReportControllerBht implements Serializable {
         pharmacyNetSummaryDtosToPatientEncounter = new ArrayList<>();
         pharmacyNetSummaryDtosToPatientEncounterNetTotal = 0.0;
         try {
-            List<BillTypeAtomic> issueTypes = new ArrayList<>();
-            issueTypes.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-            issueTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-            issueTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-            issueTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-
-            List<BillTypeAtomic> returnTypes = new ArrayList<>();
-            returnTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-            returnTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-            returnTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
-
-            List<BillTypeAtomic> cancellationTypes = new ArrayList<>();
-            cancellationTypes.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE_CANCELLED);
-            cancellationTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION);
-            cancellationTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION);
-            cancellationTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
-
-            pharmacyNetSummaryDtosToPatientEncounter = fetchPharmacyNetSummaryDtos(issueTypes, returnTypes, cancellationTypes);
+            // Same basis as the Medicine lines of the final bill; the previous query
+            // deducted every cancelled issue twice (issue #24097).
+            pharmacyNetSummaryDtosToPatientEncounter = inpatientPharmacySummaryService.fetchNetSummary(patientEncounter);
 
             for (InpatientPharmacyNetSummaryDTO dto : pharmacyNetSummaryDtosToPatientEncounter) {
                 pharmacyNetSummaryDtosToPatientEncounterNetTotal += dto.getNetValue() != null ? dto.getNetValue() : 0.0;
@@ -425,6 +362,8 @@ public class InwardReportControllerBht implements Serializable {
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BATCH_BILL_CANCELLATION);
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+            serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_REFUND);
+            serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BATCH_BILL_REFUND); // deprecated, for old refund bills
             serviceTypes.add(BillTypeAtomic.INWARD_OUTSIDE_CHARGES_BILL);
             serviceTypes.add(BillTypeAtomic.INWARD_OUTSIDE_CHARGES_BILL_CANCELLATION);
 
@@ -432,7 +371,7 @@ public class InwardReportControllerBht implements Serializable {
 
             for (InpatientServiceIssueDTO dto : serviceIssueDtosToPatientEncounter) {
                 double netValue = dto.getNetValue() != null ? dto.getNetValue() : 0.0;
-                if (Boolean.TRUE.equals(dto.getCancellation())) {
+                if (Boolean.TRUE.equals(dto.getCancellation()) || Boolean.TRUE.equals(dto.getRefund())) {
                     serviceIssueDtosToPatientEncounterNetTotal -= Math.abs(netValue);
                 } else {
                     serviceIssueDtosToPatientEncounterNetTotal += Math.abs(netValue);
@@ -455,26 +394,14 @@ public class InwardReportControllerBht implements Serializable {
         pharmacyIssueDtosToPatientEncounter = new ArrayList<>();
         pharmacyIssueDtosToPatientEncounterNetTotal = 0.0;
         try {
-            List<BillTypeAtomic> pharmacyTypes = new ArrayList<>();
-            pharmacyTypes.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-            pharmacyTypes.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-            pharmacyTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-            pharmacyTypes.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
+            // Same bill types as the interim bill's Medicine total, less the issue
+            // cancellations (cancelled issues are skipped, so the pair nets to 0) (#26093).
+            List<BillTypeAtomic> pharmacyTypes = InwardMedicineBillTypes.ALL_EXCLUDING_ISSUE_CANCELLATIONS;
             List<InpatientPharmacyIssueDTO> allDtos = fetchPharmacyIssueDtos(pharmacyTypes);
             pharmacyIssueDtosToPatientEncounter.addAll(allDtos);
             for (InpatientPharmacyIssueDTO dto : allDtos) {
-                BillTypeAtomic billType = dto.getBillTypeAtomic();
-                double netValue = dto.getNetValue() != null ? dto.getNetValue() : 0.0;
-                if (billType == BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN
-                        || billType == BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN
-                        || billType == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN) {
-                    pharmacyIssueDtosToPatientEncounterNetTotal -= Math.abs(netValue);
-                } else {
-                    pharmacyIssueDtosToPatientEncounterNetTotal += Math.abs(netValue);
-                }
+                pharmacyIssueDtosToPatientEncounterNetTotal
+                        += InwardMedicineBillTypes.itemListSignedValue(dto.getBillTypeAtomic(), dto.getNetValue());
             }
         } catch (Exception e) {
             Logger.getLogger(InwardReportControllerBht.class.getName()).log(Level.SEVERE, "Error loading pharmacy issue DTOs for combined report", e);
@@ -491,12 +418,14 @@ public class InwardReportControllerBht implements Serializable {
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BATCH_BILL_CANCELLATION);
             serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION);
+            serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BILL_REFUND);
+            serviceTypes.add(BillTypeAtomic.INWARD_SERVICE_BATCH_BILL_REFUND); // deprecated, for old refund bills
             serviceTypes.add(BillTypeAtomic.INWARD_OUTSIDE_CHARGES_BILL);
             serviceTypes.add(BillTypeAtomic.INWARD_OUTSIDE_CHARGES_BILL_CANCELLATION);
             serviceIssueDtosToPatientEncounter = fetchServiceIssueDtos(serviceTypes);
             for (InpatientServiceIssueDTO dto : serviceIssueDtosToPatientEncounter) {
                 double netValue = dto.getNetValue() != null ? dto.getNetValue() : 0.0;
-                if (Boolean.TRUE.equals(dto.getCancellation())) {
+                if (Boolean.TRUE.equals(dto.getCancellation()) || Boolean.TRUE.equals(dto.getRefund())) {
                     serviceIssueDtosToPatientEncounterNetTotal -= Math.abs(netValue);
                 } else {
                     serviceIssueDtosToPatientEncounterNetTotal += Math.abs(netValue);
@@ -522,14 +451,16 @@ public class InwardReportControllerBht implements Serializable {
                 + "COALESCE(bi.bill.department.name, 'N/A'), "
                 + "bi.bill.cancelled) "
                 + "FROM BillItem bi "
-                + "WHERE bi.bill.patientEncounter = :patientEncounter "
+                + "WHERE bi.bill.patientEncounter.id IN :peIds "
                 + "AND bi.bill.billTypeAtomic IN :billTypeAtomics "
                 + "AND bi.retired = FALSE "
                 + "AND bi.bill.retired = FALSE ";
 
         Map<String, Object> params = new HashMap<>();
         params.put("billTypeAtomics", billTypes);
-        params.put("patientEncounter", patientEncounter);
+        // The admission and its child admissions, as the interim bill sums service charges
+        // (InwardBeanController.calServiceBillItemsTotalByInwardChargeTypeBulk).
+        params.put("peIds", encounterIdsWithChildren());
 
         if (department != null) {
             jpql += "AND bi.bill.department = :department ";
@@ -762,7 +693,7 @@ public class InwardReportControllerBht implements Serializable {
             fromDate = CommonFunctions.getStartOfDay(new Date());
         }
         if (toDate == null) {
-            toDate = new Date();
+            toDate = CommonFunctions.getEndOfDay(new Date());
         }
         paymentBillDtosForDepartment = new ArrayList<>();
         paymentBillDtosForDepartmentNetTotal = 0.0;
@@ -858,18 +789,16 @@ public class InwardReportControllerBht implements Serializable {
     // Issue #22800 - department-wide, date-filtered Inpatient Professional
     // Payment Report, grouped by admission with one row per doctor+speciality.
     public String navigateToInwardProfessionalPaymentReport() {
-        if (department == null) {
-            department = sessionController.getDepartment();
-        }
-        if (department == null) {
-            JsfUtil.addErrorMessage("No department");
-            return null;
+        // First entry only, so a later "All Institutions" choice is kept on Search.
+        if (!professionalPaymentScopeInitialized) {
+            professionalPaymentInstitution = sessionController.getInstitution();
+            professionalPaymentScopeInitialized = true;
         }
         if (fromDate == null) {
             fromDate = CommonFunctions.getStartOfDay(new Date());
         }
         if (toDate == null) {
-            toDate = new Date();
+            toDate = CommonFunctions.getEndOfDay(new Date());
         }
         // Issue #22805 review - without this guard, a BHT Range search left
         // with either endpoint unselected silently falls back to the date
@@ -1689,6 +1618,12 @@ public class InwardReportControllerBht implements Serializable {
             int nonRowspanColumnCount = columnKeys.size()
                     - (bhtVisible ? 1 : 0) - (admittedVisible ? 1 : 0)
                     - (dischargedVisible ? 1 : 0) - (finalBillVisible ? 1 : 0);
+            // Columns that get one cell per fee row and per Total row. If all
+            // are hidden, a consultant takes a single row (or none, when
+            // Consultant and Speciality are hidden too).
+            boolean feeColumnsVisible = addedFeeDateVisible || addedFeeValueVisible || paidDateVisible
+                    || paidBillNumberVisible || commentsVisible || paidFeeValueVisible;
+            int consultantBlockRows = (consultantVisible || specialityVisible) ? 1 : 0;
 
             Map<String, Float> columnWidths = new HashMap<>();
             columnWidths.put("bhtNo", 3f);
@@ -1719,8 +1654,17 @@ public class InwardReportControllerBht implements Serializable {
             }
 
             for (InwardProfessionalPaymentAdmissionGroupDTO group : professionalPaymentReportGroups) {
-                int admissionSpan = detailedAdmissionRowSpan(group);
                 List<InwardProfessionalPaymentDetailRowDTO> detailedRows = group.getDetailedRows();
+                // The PDF keeps a Total row per consultant, which the on-screen
+                // table does not have, so the DTO row spans (screen layout) are
+                // one row short per consultant. Count the PDF's own rows here.
+                int admissionSpan = 0;
+                if (detailedRows != null) {
+                    for (InwardProfessionalPaymentDetailRowDTO detail : detailedRows) {
+                        admissionSpan += feeColumnsVisible ? detailedConsultantBlockRowSpan(detail) + 1 : consultantBlockRows;
+                    }
+                }
+                admissionSpan = Math.max(admissionSpan, 1);
 
                 if (bhtVisible) {
                     PdfPCell bhtCell = new PdfPCell(new Phrase(group.getBhtNo() != null ? group.getBhtNo() : "", normalFont));
@@ -1751,8 +1695,9 @@ public class InwardReportControllerBht implements Serializable {
                 }
 
                 for (InwardProfessionalPaymentDetailRowDTO detail : detailedRows) {
-                    int blockSpan = detailedConsultantBlockRowSpan(detail);
-                    int dataRows = Math.max(detail.rowCount(), 1);
+                    // Fee rows plus the Total row below.
+                    int blockSpan = feeColumnsVisible ? detailedConsultantBlockRowSpan(detail) + 1 : 1;
+                    int dataRows = feeColumnsVisible ? Math.max(detail.rowCount(), 1) : 0;
 
                     if (consultantVisible) {
                         PdfPCell consultantCell = new PdfPCell(new Phrase(detail.getConsultantName() != null ? detail.getConsultantName() : "", normalFont));
@@ -1907,10 +1852,19 @@ public class InwardReportControllerBht implements Serializable {
         // Issue #22803 - "admissions without professional fees" filter.
         // detailRows/detailedRows are always empty/non-empty together, since
         // both are derived from the same feeRowsByEncounter map.
+        // A fee the doctor collected at billing is not a payable row but is still a professional
+        // fee, so an admission that has only such a fee is not "without professional fees" (#17490).
         if (onlyAdmissionsWithoutProfessionalFees) {
-            groups = groups.stream()
-                    .filter(g -> g.getDetailRows() == null || g.getDetailRows().isEmpty())
-                    .collect(Collectors.toList());
+            Set<Long> encountersWithDoctorCollectedFees = fetchEncounterIdsWithDoctorCollectedFees(encounterIds);
+            List<InwardProfessionalPaymentAdmissionGroupDTO> kept = new ArrayList<>();
+            for (int i = 0; i < groups.size(); i++) {
+                InwardProfessionalPaymentAdmissionGroupDTO g = groups.get(i);
+                boolean noPayableRows = g.getDetailRows() == null || g.getDetailRows().isEmpty();
+                if (noPayableRows && !encountersWithDoctorCollectedFees.contains(admissions.get(i).getPatientEncounterId())) {
+                    kept.add(g);
+                }
+            }
+            groups = kept;
         }
 
         return groups;
@@ -1964,11 +1918,11 @@ public class InwardReportControllerBht implements Serializable {
                 + "COALESCE(fb.deptId, '')) "
                 + "FROM PatientEncounter pe "
                 + (filterByFinalBillCreated ? "JOIN pe.finalBill fb " : "LEFT JOIN pe.finalBill fb ")
-                + "WHERE pe.department = :department ";
+                + "WHERE 1=1 ";
 
         Map<String, Object> params = new HashMap<>();
-        params.put("department", department);
 
+        jpql = appendProfessionalPaymentScopePredicate(jpql, params);
         jpql = appendProfessionalPaymentAdmissionTypePredicate(jpql, params);
         jpql = appendProfessionalPaymentRangePredicate(jpql, params);
 
@@ -1976,6 +1930,32 @@ public class InwardReportControllerBht implements Serializable {
 
         List<InwardProfessionalPaymentAdmissionDTO> result = (List<InwardProfessionalPaymentAdmissionDTO>) billFacade.findLightsByJpqlWithoutCache(jpql, params, TemporalType.TIMESTAMP);
         return result != null ? result : new ArrayList<>();
+    }
+
+    // Issue #24441 - shared by every query on this report (admissions, fee
+    // rows, BHT autocomplete), so the Institution / Site / Department scope
+    // can't drift between them.
+    private String appendProfessionalPaymentScopePredicate(String jpql, Map<String, Object> params) {
+        if (professionalPaymentInstitution != null) {
+            params.put("ppInstitution", professionalPaymentInstitution);
+            jpql += "AND pe.institution = :ppInstitution ";
+        }
+        if (professionalPaymentSite != null) {
+            params.put("ppSite", professionalPaymentSite);
+            jpql += "AND pe.department.site = :ppSite ";
+        }
+        if (professionalPaymentDepartment != null) {
+            params.put("ppDepartment", professionalPaymentDepartment);
+            jpql += "AND pe.department = :ppDepartment ";
+        }
+        return jpql;
+    }
+
+    // AJAX listener on the Institution / Site menus: the Department list is
+    // re-derived from them, so a previously chosen department no longer
+    // applies (and would otherwise still scope the BHT autocomplete).
+    public void clearProfessionalPaymentDepartment() {
+        professionalPaymentDepartment = null;
     }
 
     // Issue #23307 - shared by both admission and fee-row query builders.
@@ -2002,16 +1982,45 @@ public class InwardReportControllerBht implements Serializable {
                 + "COALESCE(fb.deptId, '')) "
                 + "FROM PatientEncounter pe "
                 + "LEFT JOIN pe.finalBill fb "
-                + "WHERE pe.department = :department "
-                + "AND pe.id IN :encounterIds "
+                + "WHERE pe.id IN :encounterIds "
                 + "ORDER BY pe.dateOfAdmission, pe.id";
 
+        // encounterIds come from the fee-rows query, which already applied
+        // the Institution / Site / Department scope.
         Map<String, Object> params = new HashMap<>();
-        params.put("department", department);
         params.put("encounterIds", encounterIds);
 
         List<InwardProfessionalPaymentAdmissionDTO> result = (List<InwardProfessionalPaymentAdmissionDTO>) billFacade.findLightsByJpqlWithoutCache(jpql, params, TemporalType.TIMESTAMP);
         return result != null ? result : new ArrayList<>();
+    }
+
+    private Set<Long> fetchEncounterIdsWithDoctorCollectedFees(List<Long> encounterIds) {
+        Set<Long> result = new HashSet<>();
+        if (encounterIds == null || encounterIds.isEmpty()) {
+            return result;
+        }
+        String jpql = "SELECT DISTINCT b.patientEncounter.id "
+                + "FROM BillFee bf JOIN bf.bill b "
+                + "WHERE bf.retired = false "
+                + "AND b.retired = false "
+                + "AND b.cancelled = false "
+                + "AND b.billType = :billType "
+                + "AND b.billTypeAtomic = :bta "
+                + "AND bf.collectedByDoctorAtBilling = true "
+                + "AND b.patientEncounter.id IN :encounterIds";
+        Map<String, Object> params = new HashMap<>();
+        params.put("billType", BillType.InwardProfessional);
+        params.put("bta", BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL);
+        params.put("encounterIds", encounterIds);
+        List<?> rows = billFacade.findLightsByJpqlWithoutCache(jpql, params, TemporalType.TIMESTAMP);
+        if (rows != null) {
+            for (Object r : rows) {
+                if (r != null) {
+                    result.add(((Number) r).longValue());
+                }
+            }
+        }
+        return result;
     }
 
     private List<InwardProfessionalPaymentFeeRowDTO> fetchProfessionalFeeRowsForDepartment() {
@@ -2042,13 +2051,26 @@ public class InwardReportControllerBht implements Serializable {
                 + "WHERE bf.retired = false "
                 + "AND b.retired = false "
                 + "AND b.cancelled = false "
-                + "AND b.billType = :billType "
-                + "AND pe.department = :department ";
+                // Issue #23846 - staff fees on inward service bills are professional
+                // payables too, even though no separate professional fee bill exists.
+                + "AND (b.billType = :billType "
+                + "OR (b.billTypeAtomic = :serviceBillAtomic AND bf.staff IS NOT NULL AND bf.feeValue > 0)) "
+                // Cancelling a fee bill also writes a negative cancellation bill (not flagged
+                // cancelled); leave it out so a cancelled fee disappears from the report (#26052).
+                // Older cancellation bills have no billTypeAtomic, hence the TYPE check too.
+                + "AND (b.billTypeAtomic IS NULL OR b.billTypeAtomic NOT IN :excludedAtomics) "
+                + "AND TYPE(b) <> CancelledBill "
+                // Collected by the doctor at billing: not a hospital payable (#17490).
+                + " and (bf.collectedByDoctorAtBilling = false or bf.collectedByDoctorAtBilling is null) ";
 
         Map<String, Object> params = new HashMap<>();
         params.put("billType", BillType.InwardProfessional);
-        params.put("department", department);
+        params.put("serviceBillAtomic", BillTypeAtomic.INWARD_SERVICE_BILL);
+        params.put("excludedAtomics", Arrays.asList(
+                BillTypeAtomic.INWARD_PROFESSIONAL_FEE_BILL_CANCELLATION,
+                BillTypeAtomic.INWARD_THEATRE_PROFESSIONAL_FEE_BILL_CANCELLATION));
 
+        jpql = appendProfessionalPaymentScopePredicate(jpql, params);
         jpql = appendProfessionalPaymentAdmissionTypePredicate(jpql, params);
 
         if (filterByFeeAdded) {
@@ -2177,25 +2199,24 @@ public class InwardReportControllerBht implements Serializable {
         return new ArrayList<>(rowsByStaffAndSpeciality.values());
     }
 
-    // Issue #22803 - Department-scoped BHT-range autocomplete for the
-    // "Admission From" / "Admission To" fields (BHT-range search mode).
+    // Issue #22803 - BHT-range autocomplete for the "Admission From" /
+    // "Admission To" fields (BHT-range search mode). Scoped by the report's
+    // Institution / Site / Department filters (#24441).
     // Deliberately not reusing AdmissionController.completeBht /
     // completePatientEncounter - both are unfiltered by department and use a
     // broken "c.patient" alias.
     public List<PatientEncounter> completeAdmissionForProfessionalPaymentReport(String query) {
-        Department dept = department != null ? department : sessionController.getDepartment();
-        if (dept == null || query == null || query.trim().isEmpty()) {
+        if (query == null || query.trim().isEmpty()) {
             return new ArrayList<>();
         }
         String jpql = "SELECT pe FROM PatientEncounter pe "
-                + "WHERE pe.department = :department "
-                + "AND pe.retired = false "
-                + "AND pe.bhtNo LIKE :bhtNo "
-                + "ORDER BY pe.bhtNo";
+                + "WHERE pe.retired = false "
+                + "AND pe.bhtNo LIKE :bhtNo ";
 
         Map<String, Object> params = new HashMap<>();
-        params.put("department", dept);
         params.put("bhtNo", "%" + query.trim() + "%");
+        jpql = appendProfessionalPaymentScopePredicate(jpql, params);
+        jpql += "ORDER BY pe.bhtNo";
 
         List<PatientEncounter> result = (List<PatientEncounter>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP, 20);
         return result != null ? result : new ArrayList<>();
@@ -2222,10 +2243,7 @@ public class InwardReportControllerBht implements Serializable {
             JsfUtil.addErrorMessage("No encounter selected");
             return null;
         }
-        if (patientEncounter instanceof Admission) {
-            admissionController.setCurrent((Admission) patientEncounter);
-        }
-        return "/inward/admission_profile?faces-redirect=true";
+        return admissionController.navigateToInpatientDashboard(patientEncounter);
     }
 
     private List<InpatientPharmacyIssueDTO> fetchPharmacyIssueDtos(List<BillTypeAtomic> billTypes) {
@@ -2242,15 +2260,22 @@ public class InwardReportControllerBht implements Serializable {
                 + "bi.discount, "
                 + "bi.marginValue) "
                 + "FROM BillItem bi LEFT JOIN bi.referanceBillItem refBi "
-                + "WHERE bi.bill.patientEncounter = :patientEncounter "
+                + "WHERE bi.bill.patientEncounter.id IN :peIds "
                 + "AND bi.bill.billTypeAtomic IN :billTypeAtomics "
                 + "AND bi.retired = FALSE "
                 + "AND bi.bill.retired = FALSE "
-                + "AND bi.bill.cancelled = FALSE ";
+                // A cancelled issue drops out with its cancellation; a cancelled return stays,
+                // as the interim bill still deducts it (#26105).
+                + "AND (bi.bill.cancelled = FALSE OR bi.bill.billTypeAtomic IN :returnTypes) "
+                // A data-admin reversal (same issue type, negative values) drops out with
+                // the original it cancelled, so the pair nets to 0 as in the interim bill (#26107).
+                + "AND " + InwardMedicineBillTypes.JPQL_NOT_REVERSAL_BILL;
 
         Map<String, Object> params = new HashMap<>();
         params.put("billTypeAtomics", billTypes);
-        params.put("patientEncounter", patientEncounter);
+        params.put("returnTypes", InwardMedicineBillTypes.ITEM_LIST_RETURNS);
+        List<Long> peIds = encounterIdsWithChildren();
+        params.put("peIds", peIds);
 
         if (department != null) {
             jpql += "AND bi.bill.department = :department ";
@@ -2264,39 +2289,6 @@ public class InwardReportControllerBht implements Serializable {
         return result != null ? result : new ArrayList<>();
     }
 
-    private List<InpatientPharmacyNetSummaryDTO> fetchPharmacyNetSummaryDtos(List<BillTypeAtomic> issueTypes,
-            List<BillTypeAtomic> returnTypes, List<BillTypeAtomic> cancellationTypes) {
-        String jpql = "SELECT new com.divudi.core.data.dto.InpatientPharmacyNetSummaryDTO("
-                + "bi.item.id, "
-                + "bi.item.name, "
-                + "SUM(0 - bi.pharmaceuticalBillItem.qty), "
-                + "SUM(bi.grossValue), "
-                + "SUM(bi.discount), "
-                + "SUM(bi.marginValue), "
-                + "SUM(bi.netValue)) "
-                + "FROM BillItem bi "
-                + "WHERE bi.bill.patientEncounter = :patientEncounter "
-                + "AND bi.retired = FALSE "
-                + "AND bi.bill.retired = FALSE "
-                + "AND ("
-                + "  (bi.bill.billTypeAtomic IN :issueTypes AND bi.bill.cancelled = FALSE) "
-                + "  OR bi.bill.billTypeAtomic IN :returnTypes "
-                + "  OR bi.bill.billTypeAtomic IN :cancellationTypes"
-                + ") "
-                + "GROUP BY bi.item.id, bi.item.name "
-                + "ORDER BY bi.item.name";
-
-        Map<String, Object> params = new HashMap<>();
-        params.put("patientEncounter", patientEncounter);
-        params.put("issueTypes", issueTypes);
-        params.put("returnTypes", returnTypes);
-        params.put("cancellationTypes", cancellationTypes);
-
-        List<InpatientPharmacyNetSummaryDTO> result = (List<InpatientPharmacyNetSummaryDTO>) billItemFacade.findLightsByJpql(jpql, params);
-
-        return result != null ? result : new ArrayList<>();
-    }
-
     public String madeNull() {
         patientEncounter = null;
         return "/pharmacy/reports/inpatient_pharmacy_item_list.xhtml?faces-redirect=true";
@@ -2305,6 +2297,7 @@ public class InwardReportControllerBht implements Serializable {
     public String madeNullIssue() {
         patientEncounter = null;
         bill = null;
+        requestIssueRows = null;
         //department = null;
         return "/pharmacy/reports/inpatient_pharmacy_requested_item_overview_by_bill?faces-redirect=true";
     }
@@ -2318,8 +2311,13 @@ public class InwardReportControllerBht implements Serializable {
 
         List<BillTypeAtomic> btas = new ArrayList<>();
         btas.add(BillTypeAtomic.INWARD_SERVICE_BILL);
+        if (showRefundCancelTests) {
+            btas.add(BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION);
+            btas.add(BillTypeAtomic.INWARD_SERVICE_BILL_REFUND);
+        }
+
         List<BillItem> labBillItems = new ArrayList<>();
-        labBillItems = fetchLabBillItems(patientEncounter, btas);
+        labBillItems = fetchLabBillItems(patientEncounter, btas, showRefundCancelTests);
 
         labBillItems = labBillItems.stream()
                 .filter(bi -> bi.getItem().getClass().equals(Investigation.class))
@@ -2329,7 +2327,7 @@ public class InwardReportControllerBht implements Serializable {
         labBillItemsToPatientEncounter = new ArrayList<>();
 
         for (BillItem bi : labBillItems) {
-            if (!bi.getBill().isCancelled()) {
+            if (showRefundCancelTests || !bi.getBill().isCancelled()) {
                 labBillItemsToPatientEncounter.add(bi);
                 labBillItemsToPatientEncounterNetTotal += bi.getNetValue();
             }
@@ -2339,13 +2337,19 @@ public class InwardReportControllerBht implements Serializable {
     }
 
     public List<BillItem> fetchLabBillItems(PatientEncounter pt, List<BillTypeAtomic> billTypesAtomics) {
+        return fetchLabBillItems(pt, billTypesAtomics, false);
+    }
+
+    public List<BillItem> fetchLabBillItems(PatientEncounter pt, List<BillTypeAtomic> billTypesAtomics, boolean includeCancelledAndRefunded) {
         String jpql = "select bi "
                 + "from BillItem bi "
                 + "where bi.bill.retired = false "
-                + "and bi.bill.cancelled = false "
-                + "and bi.retired = false "
-                + "and bi.refunded = false "
-                + "and bi.bill.billTypeAtomic in :billTypesAtomics "
+                + "and bi.retired = false ";
+        if (!includeCancelledAndRefunded) {
+            jpql += "and bi.bill.cancelled = false "
+                    + "and bi.refunded = false ";
+        }
+        jpql += "and bi.bill.billTypeAtomic in :billTypesAtomics "
                 + "and bi.bill.patientEncounter = :pe ";
 
         HashMap<String, Object> params = new HashMap<>();
@@ -2366,6 +2370,7 @@ public class InwardReportControllerBht implements Serializable {
         department = sessionController.getLoggedUser().getDepartment();
         patientEncounter = null;
         bill = null;
+        requestIssueRows = null;
         //department = null;
         return "/pharmacy/reports/inpatient_pharmacy_requested_item_overview_by_bill?faces-redirect=true";
     }
@@ -2376,42 +2381,65 @@ public class InwardReportControllerBht implements Serializable {
             return;
         }
         patient = patientEncounter.getPatient();
-        List<BillTypeAtomic> btas = new ArrayList<>();
-        btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE);
-        btas.add(BillTypeAtomic.PHARMACY_DIRECT_ISSUE_CANCELLED);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_RETURN);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION);
-        btas.add(BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN);
-        btas.add(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
+        loadLegacyPharmacyIssueBillItems();
+    }
+
+    /**
+     * Legacy pharmacy item list: the same bill types as the interim bill's Medicine
+     * total, for the admission and its child admissions. The issue cancellations stay
+     * in the query and are deducted, so a cancelled issue nets to 0 and a return is
+     * deducted once (#26100).
+     */
+    private void loadLegacyPharmacyIssueBillItems() {
         pharmacyIssueBillItemsToPatientEncounterNetTotal = 0.0;
-        pharmacyIssueBillItemsToPatientEncounter = billService.fetchBillItems(null, null, null, null, department, null, btas, patientEncounter);
+        pharmacyIssueBillItemsToPatientEncounter = billService.fetchBillItemsOfEncounters(
+                department, InwardMedicineBillTypes.ALL, encounterIdsWithChildren());
         if (pharmacyIssueBillItemsToPatientEncounter != null) {
             for (BillItem bi : pharmacyIssueBillItemsToPatientEncounter) {
-                switch (bi.getBill().getBillTypeAtomic()) {
-                    case PHARMACY_DIRECT_ISSUE_CANCELLED:
-                    case DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION:
-                    case DIRECT_ISSUE_INWARD_MEDICINE_RETURN:
-                    case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION:
-                    case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_RETURN:
-                    case ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION:
-                    case ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN:
-                        pharmacyIssueBillItemsToPatientEncounterNetTotal -= Math.abs(bi.getNetValue());
-                        break;
-                    case PHARMACY_DIRECT_ISSUE:
-                    case DIRECT_ISSUE_INWARD_MEDICINE:
-                    case DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE:
-                    case ISSUE_MEDICINE_ON_REQUEST_INWARD:
-                        pharmacyIssueBillItemsToPatientEncounterNetTotal += Math.abs(bi.getNetValue());
-                        break;
-                }
-
+                // The footer adds what the rows show, so an original and its data-admin
+                // reversal (stored negative) net to 0 as in the interim bill (#26107).
+                pharmacyIssueBillItemsToPatientEncounterNetTotal
+                        += InwardMedicineBillTypes.signedRowValue(bi.getBill().getBillTypeAtomic(), bi.getNetValue());
             }
         }
+    }
+
+    /**
+     * The value a row of the item list adds to its footer total: negative for a
+     * return or a cancellation, so the rows add up to the footer (#26105).
+     */
+    public double pharmacyItemListRowValue(BillItem bi) {
+        if (bi == null || bi.getBill() == null) {
+            return 0.0;
+        }
+        return InwardMedicineBillTypes.signedRowValue(bi.getBill().getBillTypeAtomic(), bi.getNetValue());
+    }
+
+    /**
+     * Signed amount of a DTO list row (net, gross or service charge): negative for a
+     * return, so the rows add up to the footer total (#26105).
+     */
+    public double pharmacyItemListDtoRowValue(InpatientPharmacyIssueDTO dto, Double value) {
+        if (dto == null) {
+            return 0.0;
+        }
+        return InwardMedicineBillTypes.itemListSignedValue(dto.getBillTypeAtomic(), value);
+    }
+
+    /**
+     * Ids of the admission and its child admissions (such as a baby BHT), as the
+     * interim bill sums them.
+     */
+    private List<Long> encounterIdsWithChildren() {
+        List<Long> peIds = new ArrayList<>();
+        peIds.add(patientEncounter.getId());
+        List<PatientEncounter> children = inwardBeanController.fetchChildPatientEncounter(patientEncounter);
+        if (children != null) {
+            for (PatientEncounter child : children) {
+                peIds.add(child.getId());
+            }
+        }
+        return peIds;
     }
 
     public Double[] fetchRoomValues() {
@@ -2521,7 +2549,7 @@ public class InwardReportControllerBht implements Serializable {
         String sql = "Select b.staff.speciality,"
                 + " sum(b.feeValue) "
                 + " FROM BillFee b "
-                + " where b.retired=false "
+                + " where (b.collectedByDoctorAtBilling = false or b.collectedByDoctorAtBilling is null) and b.retired=false "
                 + " and b.bill.patientEncounter.discharged=true "
                 + " and(b.bill.billType=:refType1 "
                 + " or b.bill.billType=:refType2 )"
@@ -3262,6 +3290,8 @@ public class InwardReportControllerBht implements Serializable {
 
     public void fetchIssueBill() {
         issueBills = new ArrayList<>();
+        bill = null;
+        requestIssueRows = null;
         if (getPatientEncounter() == null) {
             JsfUtil.addErrorMessage("No Patient Encounter");
             return;
@@ -3311,7 +3341,225 @@ public class InwardReportControllerBht implements Serializable {
         return getBillFacade().findByJpql(sql, hm);
     }
 
+    /**
+     * Lines up a BHT medicine request against what was issued for it, so each
+     * requested item and the item(s) issued for it sit on the same row, in the
+     * request's own order. Issued bill items point at the requested line through
+     * referanceBillItem; return/cancellation bill items point at the issued line
+     * one hop further (the reference chains PharmacySaleBhtController
+     * #getRemainingQuantityForItem also follows). A return that was itself
+     * cancelled is ignored, since its cancellation points at the return, not at
+     * the issue. The bill summary shown above the table is built in the same
+     * pass so the two always agree. Issue #24261.
+     */
+    public void processRequestIssueRows() {
+        requestIssueRows = new ArrayList<>();
+        requestIssueSummaryBills = new ArrayList<>();
+        if (bill == null) {
+            return;
+        }
+        List<BillItem> requestedItems = billService.fetchBillItems(bill);
+
+        String issuedJpql = "select bi from BillItem bi "
+                + " where bi.bill.referenceBill=:ref "
+                + " and bi.bill.billType=:btp "
+                + " and bi.bill.retired=false "
+                + " and (bi.retired is null or bi.retired=false) "
+                + " order by bi.bill.id, bi.id";
+        HashMap<String, Object> issuedParams = new HashMap<>();
+        issuedParams.put("ref", bill);
+        issuedParams.put("btp", BillType.PharmacyBhtPre);
+        List<BillItem> issuedItems = billItemFacade.findByJpql(issuedJpql, issuedParams);
+
+        String reverseJpql = "select bi from BillItem bi "
+                + " where bi.bill.billTypeAtomic in :btas "
+                + " and bi.bill.retired=false "
+                + " and bi.bill.cancelled=false "
+                + " and (bi.retired is null or bi.retired=false) "
+                + " and bi.referanceBillItem.bill.referenceBill=:ref";
+        HashMap<String, Object> reverseParams = new HashMap<>();
+        reverseParams.put("ref", bill);
+        // DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION: request-issue cancellations made from the
+        // inward cancel page before #24679; the referenceBill join limits it to this request.
+        reverseParams.put("btas", Arrays.asList(
+                BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN,
+                BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION,
+                BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION));
+        List<BillItem> reverseItems = billItemFacade.findByJpql(reverseJpql, reverseParams);
+
+        Map<Long, Double> returnedByIssuedId = new HashMap<>();
+        Map<Long, Double> cancelledByIssuedId = new HashMap<>();
+        for (BillItem ri : reverseItems) {
+            Long issuedId = ri.getReferanceBillItem().getId();
+            if (ri.getBill().getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_RETURN) {
+                returnedByIssuedId.merge(issuedId, absQty(ri), Double::sum);
+            } else {
+                cancelledByIssuedId.merge(issuedId, absQty(ri), Double::sum);
+            }
+        }
+
+        Map<Long, List<BillItem>> issuedByRequestedId = new LinkedHashMap<>();
+        for (BillItem req : requestedItems) {
+            issuedByRequestedId.put(req.getId(), new ArrayList<>());
+        }
+        List<BillItem> unlinkedIssuedItems = new ArrayList<>();
+        for (BillItem iss : issuedItems) {
+            BillItem ref = iss.getReferanceBillItem();
+            List<BillItem> group = ref == null ? null : issuedByRequestedId.get(ref.getId());
+            if (group == null) {
+                unlinkedIssuedItems.add(iss);
+            } else {
+                group.add(iss);
+            }
+        }
+
+        int serial = 0;
+        for (BillItem req : requestedItems) {
+            serial++;
+            List<BillItem> group = issuedByRequestedId.get(req.getId());
+            if (group.isEmpty()) {
+                requestIssueRows.add(new RequestIssueRow(serial, req, absQty(req), true, null, 0.0, 0.0, 0.0));
+                continue;
+            }
+            boolean first = true;
+            for (BillItem iss : group) {
+                requestIssueRows.add(new RequestIssueRow(serial, req, absQty(req), first, iss, absQty(iss),
+                        returnedByIssuedId.getOrDefault(iss.getId(), 0.0),
+                        cancelledByIssuedId.getOrDefault(iss.getId(), 0.0)));
+                first = false;
+            }
+        }
+        for (BillItem iss : unlinkedIssuedItems) {
+            requestIssueRows.add(new RequestIssueRow(null, null, null, false, iss, absQty(iss),
+                    returnedByIssuedId.getOrDefault(iss.getId(), 0.0),
+                    cancelledByIssuedId.getOrDefault(iss.getId(), 0.0)));
+        }
+
+        // Issue bills in order, each followed by its own returns/cancellations.
+        Map<Bill, List<Bill>> reverseBillsByIssueBill = new LinkedHashMap<>();
+        for (BillItem iss : issuedItems) {
+            reverseBillsByIssueBill.putIfAbsent(iss.getBill(), new ArrayList<>());
+        }
+        for (BillItem ri : reverseItems) {
+            List<Bill> reverseBills = reverseBillsByIssueBill.get(ri.getReferanceBillItem().getBill());
+            if (reverseBills != null && !reverseBills.contains(ri.getBill())) {
+                reverseBills.add(ri.getBill());
+            }
+        }
+        for (Map.Entry<Bill, List<Bill>> e : reverseBillsByIssueBill.entrySet()) {
+            requestIssueSummaryBills.add(e.getKey());
+            requestIssueSummaryBills.addAll(e.getValue());
+        }
+    }
+
+    private double absQty(BillItem bi) {
+        if (bi.getPharmaceuticalBillItem() != null) {
+            return Math.abs(bi.getPharmaceuticalBillItem().getQty());
+        }
+        return Math.abs(bi.getQty() == null ? 0.0 : bi.getQty());
+    }
+
+    public boolean isShowRefundCancelTests() {
+        return showRefundCancelTests;
+    }
+
+    public void setShowRefundCancelTests(boolean showRefundCancelTests) {
+        this.showRefundCancelTests = showRefundCancelTests;
+    }
+
+    /**
+     * One line of the requested-vs-issued overview. Requested columns are only
+     * shown on the first row of a requested item; further rows for the same
+     * requested item carry additional issued lines (partial issues, several
+     * batches). A row with no requested item is an issued line that is not
+     * linked to any line of this request. Issue #24261.
+     */
+    public static class RequestIssueRow implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+
+        private final Integer serialNo;
+        private final BillItem requestedBillItem;
+        private final Double requestedQty;
+        private final boolean firstRowOfRequestedItem;
+        private final BillItem issuedBillItem;
+        private final double issuedQty;
+        private final double returnedQty;
+        private final double cancelledQty;
+
+        public RequestIssueRow(Integer serialNo, BillItem requestedBillItem, Double requestedQty,
+                boolean firstRowOfRequestedItem, BillItem issuedBillItem, double issuedQty,
+                double returnedQty, double cancelledQty) {
+            this.serialNo = serialNo;
+            this.requestedBillItem = requestedBillItem;
+            this.requestedQty = requestedQty;
+            this.firstRowOfRequestedItem = firstRowOfRequestedItem;
+            this.issuedBillItem = issuedBillItem;
+            this.issuedQty = issuedQty;
+            this.returnedQty = returnedQty;
+            this.cancelledQty = cancelledQty;
+        }
+
+        public Integer getSerialNo() {
+            return serialNo;
+        }
+
+        public BillItem getRequestedBillItem() {
+            return requestedBillItem;
+        }
+
+        public Double getRequestedQty() {
+            return requestedQty;
+        }
+
+        public boolean isFirstRowOfRequestedItem() {
+            return firstRowOfRequestedItem;
+        }
+
+        public BillItem getIssuedBillItem() {
+            return issuedBillItem;
+        }
+
+        public double getIssuedQty() {
+            return issuedQty;
+        }
+
+        public double getReturnedQty() {
+            return returnedQty;
+        }
+
+        public double getCancelledQty() {
+            return cancelledQty;
+        }
+
+        public double getNetIssuedQty() {
+            return issuedQty - returnedQty - cancelledQty;
+        }
+
+        public boolean isNotIssued() {
+            return requestedBillItem != null && issuedBillItem == null;
+        }
+
+        public boolean isNotInRequest() {
+            return requestedBillItem == null;
+        }
+
+        public boolean isSubstituted() {
+            return requestedBillItem != null && issuedBillItem != null
+                    && requestedBillItem.getItem() != null && issuedBillItem.getItem() != null
+                    && !requestedBillItem.getItem().equals(issuedBillItem.getItem());
+        }
+    }
+
     ////////////GETTERS AND SETTERS
+    public List<RequestIssueRow> getRequestIssueRows() {
+        return requestIssueRows;
+    }
+
+    public List<Bill> getRequestIssueSummaryBills() {
+        return requestIssueSummaryBills;
+    }
+
     public List<String1Value2> getTimedServices() {
         return timedServices;
     }
@@ -3980,6 +4228,30 @@ public class InwardReportControllerBht implements Serializable {
 
     public void setProfessionalPaymentDateBasis(String professionalPaymentDateBasis) {
         this.professionalPaymentDateBasis = professionalPaymentDateBasis;
+    }
+
+    public Institution getProfessionalPaymentInstitution() {
+        return professionalPaymentInstitution;
+    }
+
+    public void setProfessionalPaymentInstitution(Institution professionalPaymentInstitution) {
+        this.professionalPaymentInstitution = professionalPaymentInstitution;
+    }
+
+    public Institution getProfessionalPaymentSite() {
+        return professionalPaymentSite;
+    }
+
+    public void setProfessionalPaymentSite(Institution professionalPaymentSite) {
+        this.professionalPaymentSite = professionalPaymentSite;
+    }
+
+    public Department getProfessionalPaymentDepartment() {
+        return professionalPaymentDepartment;
+    }
+
+    public void setProfessionalPaymentDepartment(Department professionalPaymentDepartment) {
+        this.professionalPaymentDepartment = professionalPaymentDepartment;
     }
 
     public AdmissionType getProfessionalPaymentAdmissionType() {
