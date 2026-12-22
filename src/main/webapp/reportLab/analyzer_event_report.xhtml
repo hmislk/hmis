@@ -11,6 +11,22 @@
     <h:body>
         <ui:composition template="/reportLab/lab_summeries_index.xhtml">
             <ui:define name="subcontent">
+                <style type="text/css">
+                    /* Filters: one block for each filter; blocks wrap into as many columns as fit */
+                    .ae-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.75rem 2rem; margin: 0.25rem 0 0.75rem; }
+                    .ae-filter { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+                    .ae-filter-label { flex: 0 0 8.5rem; display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+                    .ae-filter-label .fa { width: 1rem; text-align: center; color: #495057; }
+                    .ae-filter-label label { margin: 0; font-weight: 600; }
+                    .ae-filter-input { flex: 1 1 auto; min-width: 0; }
+                    .ae-filter-input .ui-calendar, .ae-filter-input .ui-selectonemenu { width: 100% !important; min-width: 0 !important; max-width: 100%; box-sizing: border-box; }
+                    .ae-filter-input .ui-calendar input, .ae-filter-input .ui-selectonemenu .ui-selectonemenu-label { box-sizing: border-box; max-width: 100%; }
+                    .ae-filter-input .ui-selectonemenu .ui-selectonemenu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                    @media (max-width: 576px) {
+                        .ae-filters { grid-template-columns: 1fr; }
+                        .ae-filter-label { flex-basis: 7rem; }
+                    }
+                </style>
                 <h:form id="frmAnalyzerEventReport">
                     <p:growl id="growl" />
 
@@ -24,62 +40,81 @@
                             </div>
                         </f:facet>
 
-                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf073;" styleClass="fa mr-2" />
-                                <h:outputLabel value="From" for="fromDate" class="mx-3" />
-                            </h:panelGroup>
-                            <p:calendar id="fromDate" styleClass="w-100" inputStyleClass="w-100 form-control"
-                                        value="#{analyzerEventController.fromDate}"
-                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf073;" styleClass="fa mr-2" />
-                                <h:outputLabel value="To" for="toDate" class="mx-3" />
-                            </h:panelGroup>
-                            <p:calendar id="toDate" styleClass="w-100" inputStyleClass="w-100 form-control"
-                                        value="#{analyzerEventController.toDate}"
-                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf0e8;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Department" for="cmbDept" class="mx-3" />
-                            </h:panelGroup>
-                            <p:selectOneMenu id="cmbDept" styleClass="w-100 form-control"
-                                             value="#{analyzerEventController.reportDepartment}"
-                                             filter="true" filterMatchMode="contains">
-                                <f:selectItem itemLabel="All Departments" />
-                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
-                            </p:selectOneMenu>
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf610;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Analyzer" for="cmbAnalyzer" class="mx-3" />
-                            </h:panelGroup>
-                            <p:selectOneMenu id="cmbAnalyzer" styleClass="w-100 form-control"
-                                             value="#{analyzerEventController.reportAnalyzer}"
-                                             filter="true" filterMatchMode="contains">
-                                <f:selectItem itemLabel="All Analyzers" />
-                                <f:selectItems value="#{machineController.items}" var="m" itemLabel="#{m.name}" itemValue="#{m}" />
-                            </p:selectOneMenu>
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf0b0;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Event (Detail)" for="cmbType" class="mx-3" />
-                            </h:panelGroup>
-                            <p:selectOneMenu id="cmbType" styleClass="w-100 form-control"
-                                             value="#{analyzerEventController.reportType}">
-                                <f:selectItem itemLabel="All Events" />
-                                <f:selectItems value="#{analyzerEventController.eventTypes}" var="t" itemLabel="#{t.label}" itemValue="#{t}" />
-                            </p:selectOneMenu>
-
-                            <h:panelGroup layout="block" styleClass="form-group">
-                                <h:outputText value="&#xf1f8;" styleClass="fa mr-2" />
-                                <h:outputLabel value="Show Deleted" for="chkDeleted" class="mx-3" />
-                            </h:panelGroup>
-                            <p:selectBooleanCheckbox id="chkDeleted" value="#{analyzerEventController.showDeleted}"
-                                                     title="Also list deleted events in the detail list" />
-                        </h:panelGrid>
+                        <div class="ae-filters">
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf073;" styleClass="fa" />
+                                    <h:outputLabel value="From" for="fromDate" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:calendar id="fromDate" styleClass="w-100" inputStyleClass="w-100 form-control"
+                                                value="#{analyzerEventController.fromDate}"
+                                                pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </div>
+                            </div>
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf073;" styleClass="fa" />
+                                    <h:outputLabel value="To" for="toDate" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:calendar id="toDate" styleClass="w-100" inputStyleClass="w-100 form-control"
+                                                value="#{analyzerEventController.toDate}"
+                                                pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </div>
+                            </div>
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf0e8;" styleClass="fa" />
+                                    <h:outputLabel value="Department" for="cmbDept" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:selectOneMenu id="cmbDept" styleClass="w-100"
+                                                     value="#{analyzerEventController.reportDepartment}"
+                                                     filter="true" filterMatchMode="contains">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+                                </div>
+                            </div>
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf610;" styleClass="fa" />
+                                    <h:outputLabel value="Analyzer" for="cmbAnalyzer" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:selectOneMenu id="cmbAnalyzer" styleClass="w-100"
+                                                     value="#{analyzerEventController.reportAnalyzer}"
+                                                     filter="true" filterMatchMode="contains">
+                                        <f:selectItem itemLabel="All Analyzers" />
+                                        <f:selectItems value="#{machineController.items}" var="m" itemLabel="#{m.name}" itemValue="#{m}" />
+                                    </p:selectOneMenu>
+                                </div>
+                            </div>
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf0b0;" styleClass="fa" />
+                                    <h:outputLabel value="Event (Detail)" for="cmbType" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:selectOneMenu id="cmbType" styleClass="w-100"
+                                                     value="#{analyzerEventController.reportType}">
+                                        <f:selectItem itemLabel="All Events" />
+                                        <f:selectItems value="#{analyzerEventController.eventTypes}" var="t" itemLabel="#{t.label}" itemValue="#{t}" />
+                                    </p:selectOneMenu>
+                                </div>
+                            </div>
+                            <div class="ae-filter">
+                                <div class="ae-filter-label">
+                                    <h:outputText value="&#xf1f8;" styleClass="fa" />
+                                    <h:outputLabel value="Show Deleted" for="chkDeleted" />
+                                </div>
+                                <div class="ae-filter-input">
+                                    <p:selectBooleanCheckbox id="chkDeleted" value="#{analyzerEventController.showDeleted}"
+                                                             title="Also list deleted events in the detail list" />
+                                </div>
+                            </div>
+                        </div>
 
                         <div class="d-flex gap-2 my-2">
                             <p:commandButton
@@ -205,6 +240,7 @@
                                 </p:dataTable>
                             </p:tab>
                         </p:tabView>
+
                     </p:panel>
                 </h:form>
             </ui:define>
