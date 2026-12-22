@@ -460,6 +460,7 @@
 
                             <p:commandButton
                                 id="setBtn"
+                                title="Choose the payment method and settle this credit booking"
                                 class="ui-button-success mt-2"
                                 icon="fa-solid fa-check"
                                 value="Settle Credit Booking"
@@ -492,12 +493,19 @@
                                 width="900"
                                 height="200"
                                 modal="true">
-                                <div class="row">
-                                    <p:spacer height="40px" />
+                                <style>
+                                    .settle-method-button .fa-money-bill,
+                                    .settle-method-button .fa-credit-card,
+                                    .settle-method-button .fa-file-invoice-dollar {
+                                        font-size: 25px !important;
+                                    }
+                                </style>
+                                <div class="row mt-4">
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn1"  
-                                            class="ui-button-success mt-2 btn-lg" 
+                                            id="setBtn1"
+                                            title="Settle this credit booking with cash"
+                                            class="ui-button-success mt-2 settle-method-button" 
                                             icon="fa-solid fa-money-bill"
                                             value="Settle with Cash"
                                             style="height: 90px; width: 250px;"
@@ -508,17 +516,13 @@
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
                                             oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
-                                            <style>
-                                                .fa-money-bill {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn2"  
-                                            class="ui-button-warning mt-2 btn-lg" 
+                                            id="setBtn2"
+                                            title="Settle this credit booking with card"
+                                            class="ui-button-warning mt-2 settle-method-button" 
                                             icon="fa-solid fa-credit-card"
                                             value="Settle With Card"
                                             style="height: 90px; width: 250px"
@@ -529,17 +533,13 @@
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
                                             oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
-                                         <style>
-                                                .fa-credit-card {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn3"  
-                                            class="ui-button-danger mt-2 btn-lg"
+                                            id="setBtn3"
+                                            title="Settle this credit booking on credit"
+                                            class="ui-button-secondary mt-2 settle-method-button"
                                             icon="fa-solid fa-file-invoice-dollar"
                                             value="Settle With Credit"
                                             style="height: 90px; width: 250px"
@@ -550,11 +550,6 @@
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
                                             oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
-                                         <style>
-                                                .fa-file-invoice-dollar {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
                                         </p:commandButton>
                                     </div>
                                 </div>
@@ -574,8 +569,9 @@
 
                                     <div class="d-flex justify-content-between">
                                         <p:commandButton
-                                            class="ui-button-secondary mx-2"
+                                            class="ui-button-info ui-button-outlined mx-2"
                                             icon="fa-solid fa-arrow-left"
+                                            title="Go back to channel booking"
                                             action="#{pastBookingController.navigateBackToBookings()}"
                                             value="Back to Channel Booking"
                                             process="@this"
