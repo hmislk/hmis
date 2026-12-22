@@ -227,6 +227,7 @@ public class SmsController implements Serializable {
     }
 
     public void fillAllFailedSmsDtos() {
+        cancelResend();
         smsDtoList = new ArrayList<>();
 
         String jpql

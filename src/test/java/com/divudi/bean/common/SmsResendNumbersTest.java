@@ -45,7 +45,7 @@ class SmsResendNumbersTest {
 
     @Test
     void unchangedPatientNumberDoesNotDiffer() {
-        Sms s = patientSms("0710000001", " 0710000001 ");
+        Sms s = patientSms("710000001", " 0710000001 ");
         String present = SmsResendNumbers.presentNumber(s);
         assertFalse(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), present));
     }
@@ -86,13 +86,66 @@ class SmsResendNumbersTest {
     }
 
     @Test
-    void labSmsToPatientWithCentreOnBillStillCompares() {
+    void labSmsWithCentreOnBillHasNoPresentNumberWhateverTheSavedNumber() {
         Sms s = patientSms("0710000001", "0710000002");
         s.setSmsType(MessageType.LabReport);
         Institution cc = new Institution();
         cc.setPhone("0770000009");
         s.getBill().setCollectingCentre(cc);
+        assertNull(SmsResendNumbers.presentNumber(s));
+    }
+
+    @Test
+    void opdSmsWithCentreOnBillStillCompares() {
+        Sms s = patientSms("0710000001", "0710000002");
+        Institution cc = new Institution();
+        cc.setPhone("0770000009");
+        s.getBill().setCollectingCentre(cc);
         assertEquals("0710000002", SmsResendNumbers.presentNumber(s));
+    }
+
+    @Test
+    void onlineBookingHasNoPresentNumber() {
+        Sms s = patientSms("0710000001", "0710000002");
+        s.setSmsType(MessageType.ChannelBooking);
+        s.getBill().setOnlineBooking(new com.divudi.core.entity.OnlineBooking());
+        assertNull(SmsResendNumbers.presentNumber(s));
+    }
+
+    @Test
+    void numbersAreComparedByDigitsOnLastNineDigits() {
+        assertFalse(SmsResendNumbers.numbersDiffer("771234567", "0771234567"));
+        assertFalse(SmsResendNumbers.numbersDiffer("0771234567", "+94 77 123 4567"));
+        assertFalse(SmsResendNumbers.numbersDiffer("+94 77 123 4567", "0771234567"));
+        assertFalse(SmsResendNumbers.numbersDiffer("077-123-4567", "077 123 4567"));
+        assertTrue(SmsResendNumbers.numbersDiffer("771234567", "0771234568"));
+        assertTrue(SmsResendNumbers.numbersDiffer("0771234567", "+94 71 123 4567"));
+        assertTrue(SmsResendNumbers.numbersDiffer(null, "0771234567"));
+        assertTrue(SmsResendNumbers.numbersDiffer("", "0771234567"));
+        assertTrue(SmsResendNumbers.numbersDiffer("abc", "0771234567"));
+        assertFalse(SmsResendNumbers.numbersDiffer("0771234567", null));
+        assertFalse(SmsResendNumbers.numbersDiffer("0771234567", "abc"));
+    }
+
+    @Test
+    void shortNumbersCompareAllDigits() {
+        assertFalse(SmsResendNumbers.numbersDiffer("1234", "12 34"));
+        assertTrue(SmsResendNumbers.numbersDiffer("1234", "0771234"));
+    }
+
+    @Test
+    void channelSmsUsesPhoneFirstAndNeverAsksForTheSamePerson() {
+        Person p = new Person();
+        p.setMobile("0771111111");
+        p.setPhone("0112222222");
+        // creator saved the phone: same person, no dialog
+        assertEquals("0112222222", SmsResendNumbers.pick(MessageType.ChannelBooking, "0112222222", p.getMobile(), p.getPhone()));
+        // creator saved the mobile (smsNumber): same person, no dialog
+        assertEquals("0771111111", SmsResendNumbers.pick(MessageType.ChannelBooking, "771111111", p.getMobile(), p.getPhone()));
+        // neither matches: channel order is phone first, other types mobile first
+        assertEquals("0112222222", SmsResendNumbers.pick(MessageType.ChannelBooking, "0719999999", p.getMobile(), p.getPhone()));
+        assertEquals("0771111111", SmsResendNumbers.pick(MessageType.OpdBillSettle, "0719999999", p.getMobile(), p.getPhone()));
+        assertNull(SmsResendNumbers.pick(MessageType.OpdBillSettle, "0719999999", null, " "));
     }
 
     @Test
