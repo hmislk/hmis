@@ -8995,8 +8995,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         // Fresh DB read; runs inside settleCredit()'s per-bill lock, so a concurrent
         // settle of the same booking has either fully saved its paid bill or not started.
         Bill currentBookingBill = getBillFacade().findWithoutCache(getBillSession().getBill().getId());
-        if (currentBookingBill != null && (currentBookingBill.getPaidAmount() != 0 || currentBookingBill.getPaidBill() != null)) {
-            JsfUtil.addErrorMessage("Payment Already Settled.");
+        String freshError = freshBookingSettleError(currentBookingBill, getBillSession().getBill());
+        if (freshError != null) {
+            JsfUtil.addErrorMessage(freshError);
             return true;
         }
 
@@ -9214,6 +9215,31 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
     static boolean hasUnsavedPatient(Bill bill) {
         return bill != null && bill.getPatient() != null && bill.getPatient().getId() == null;
+    }
+
+    /**
+     * Settle checks on the booking as read again from the database, inside the settle lock.
+     * Returns the error message, or null when Settle may go on.
+     */
+    static String freshBookingSettleError(Bill freshBookingBill, Bill pageBookingBill) {
+        if (freshBookingBill == null) {
+            return null;
+        }
+        if (freshBookingBill.getPaidAmount() != 0 || freshBookingBill.getPaidBill() != null) {
+            return "Payment Already Settled.";
+        }
+        if (freshBookingBill.isCancelled()) {
+            return "Booking was cancelled. Reload.";
+        }
+        if (freshBookingBill.isRefunded()) {
+            return "Booking was refunded. Reload.";
+        }
+        Long pagePatientId = pageBookingBill == null || pageBookingBill.getPatient() == null ? null : pageBookingBill.getPatient().getId();
+        Long freshPatientId = freshBookingBill.getPatient() == null ? null : freshBookingBill.getPatient().getId();
+        if (pagePatientId != null && !pagePatientId.equals(freshPatientId)) {
+            return "Patient was changed. Reload.";
+        }
+        return null;
     }
 
     private Bill savePaidBill() {
