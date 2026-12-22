@@ -150,6 +150,14 @@ public class AnalyzerEventCountRow implements Serializable {
         }
     }
 
+    /**
+     * True when the equipment status is Maintenance or Out of Service: Startup is blocked.
+     */
+    public boolean isStartBlocked() {
+        String css = getEquipmentStatusCss();
+        return "maint".equals(css) || "oos".equals(css);
+    }
+
     public AnalyzerStatus getStatus() {
         return status;
     }
