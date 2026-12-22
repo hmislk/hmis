@@ -97,7 +97,9 @@ public final class SmsResendNumbers {
         String m = clean(mobile);
         String p = clean(phone);
         // Patient channel SMS are phone first; the doctor reminder is mobile first like its creator
-        boolean phoneFirst = type != null && type.name().startsWith("Channel") && type != MessageType.ChannelDoctorReminder;
+        // The doctor payment SMS (sendSmsAfterDocPayment) saves the phone, so it is phone first too
+        boolean phoneFirst = type == MessageType.DoctorPayment
+                || (type != null && type.name().startsWith("Channel") && type != MessageType.ChannelDoctorReminder);
         String first = phoneFirst ? p : m;
         String second = first == p ? m : p;
         if (first != null && sameNumber(saved, first)) {

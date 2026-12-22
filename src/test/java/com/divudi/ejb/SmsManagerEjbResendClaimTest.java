@@ -32,6 +32,7 @@ class SmsManagerEjbResendClaimTest {
     private Boolean rowSentSuccessfully = false;
     private boolean rowPending = true;
     private int saves;
+    private final java.util.List<String> updates = new java.util.ArrayList<>();
     private SmsManagerEjb manager;
 
     @BeforeEach
@@ -49,24 +50,30 @@ class SmsManagerEjbResendClaimTest {
         server.start();
         manager = new SmsManagerEjb();
         manager.smsFacade = new SmsFacade() {
-            // the conditional update of the claim, run on the one row
+            // The row state is changed only by JPQL updates. edit() never changes it: a merge
+            // of a stale loaded object can leave the claim value in the row (the real defect).
             @Override
             public synchronized int updateByJpql(String jpql, Map<String, Object> parameters) {
-                if (!jpql.contains("sentSuccessfully=false or e.sentSuccessfully is null")) {
-                    throw new IllegalStateException("unexpected update: " + jpql);
+                updates.add(jpql);
+                if (jpql.contains("sentSuccessfully=false or e.sentSuccessfully is null")) {
+                    if (rowSentSuccessfully == null || !rowSentSuccessfully) {
+                        rowSentSuccessfully = true;
+                        rowPending = false;
+                        return 1;
+                    }
+                    return 0;
                 }
-                if (rowSentSuccessfully == null || !rowSentSuccessfully) {
-                    rowSentSuccessfully = true;
+                if (jpql.contains("e.sentSuccessfully=:sent")) {
+                    rowSentSuccessfully = (Boolean) parameters.get("sent");
                     rowPending = false;
                     return 1;
                 }
-                return 0;
+                throw new IllegalStateException("unexpected update: " + jpql);
             }
 
             @Override
             public void edit(Sms entity) {
                 saves++;
-                rowSentSuccessfully = entity.getSentSuccessfully();
             }
         };
         manager.configOptionApplicationController = new ConfigOptionApplicationController() {
@@ -120,10 +127,25 @@ class SmsManagerEjbResendClaimTest {
         Boolean sent = manager.resendFailedSms(failedSms(), "0720000002", "Previous number: 0710000001. ");
         assertEquals(Boolean.TRUE, sent);
         assertEquals(1, posts.get());
-        assertTrue(saves >= 1);
         assertEquals(Boolean.TRUE, rowSentSuccessfully);
         // the same row cannot be resent again after a success
         assertNull(manager.resendFailedSms(failedSms(), null, null));
+        assertEquals(1, posts.get());
+    }
+
+    @Test
+    void pendingLabReportIsRefusedAndSendsNothing() {
+        Sms s = failedSms();
+        s.setSmsType(com.divudi.core.data.MessageType.LabReport);
+        s.setPending(true);
+        assertNull(manager.resendFailedSms(s, null, null));
+        assertEquals(0, posts.get());
+        assertTrue(updates.isEmpty());
+        // a pending channel row is claimed (pending cleared), so the channel timer cannot send it
+        Sms c = failedSms();
+        c.setSmsType(com.divudi.core.data.MessageType.ChannelBooking);
+        c.setPending(true);
+        assertEquals(Boolean.TRUE, manager.resendFailedSms(c, null, null));
         assertEquals(1, posts.get());
     }
 
@@ -132,6 +154,8 @@ class SmsManagerEjbResendClaimTest {
         answer = "FAIL";
         Sms s = failedSms();
         assertEquals(Boolean.FALSE, manager.resendFailedSms(s, "0720000002", "Previous number: 0710000001. "));
+        // the row is set back to failed by an explicit update, not by a merge of the loaded object
+        assertTrue(updates.get(updates.size() - 1).contains("e.sentSuccessfully=:sent"));
         assertEquals(Boolean.FALSE, rowSentSuccessfully);
         assertTrue(s.getReceivedMessage().startsWith("Previous number: 0710000001. "));
         // a later retry of the same row can claim again and keeps the note

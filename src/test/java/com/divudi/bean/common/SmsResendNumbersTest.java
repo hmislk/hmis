@@ -143,6 +143,11 @@ class SmsResendNumbersTest {
         assertFalse(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
         s.setReceipientNumber("0719999999");
         assertTrue(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
+        // neither saved: the producer's field (phone) is offered first
+        assertEquals("0112222222", SmsResendNumbers.presentNumber(s));
+        // saved mobile (session payment SMS) with the same mobile: same person, no dialog
+        s.setReceipientNumber("771111111");
+        assertFalse(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
     }
 
     @Test

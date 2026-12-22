@@ -1114,10 +1114,16 @@ public class SmsManagerEjb {
      * as sent while the send runs; it changes a row only when it is not sent yet, so of
      * two overlapping resends only one gets 1 row. It also clears pending, so the
      * channel timer cannot send the same row. A timer never selects a row with pending
-     * false, and nothing else reads the row as failed until the result is saved.
+     * false. The claim and the result are in the one transaction of resendFailedSms: a
+     * crash or an error rolls the claim back and the row stays failed. The cost is that
+     * the row is locked while the gateway call runs.
+     * A lab report that is still pending is refused: the lab timer sends it without a claim.
      */
-    public boolean claimForResend(Sms sms) {
+    boolean claimForResend(Sms sms) {
         if (sms == null || sms.getId() == null) {
+            return false;
+        }
+        if (sms.isPending() && sms.getSmsType() == MessageType.LabReport) {
             return false;
         }
         Map<String, Object> claim = new HashMap<>();
@@ -1128,9 +1134,12 @@ public class SmsManagerEjb {
 
     /**
      * Resends a failed SMS from the Failed SMS page. Returns null when another resend
-     * holds the row (nothing is sent); else the result of the send, saved with the row.
-     * A new number is set only after the claim. The note keeps the earlier number in
-     * the reply text, which the send replaces.
+     * holds the row or the row may not be resent (nothing is sent); else the result of
+     * the send. A new number is set only after the claim. The note keeps the earlier
+     * number in the reply text, which the send replaces.
+     * The final result is written with explicit JPQL updates, not with a merge of the
+     * loaded object: the claim changed the row behind that object, so a merge could
+     * leave the claim value (sent) on a failed send.
      */
     public Boolean resendFailedSms(Sms sms, String newNumber, String note) {
         if (!claimForResend(sms)) {
@@ -1147,15 +1156,38 @@ public class SmsManagerEjb {
             sms.setReceivedMessage("Exception: " + e.getMessage());
         }
         sms.setSentSuccessfully(sent);
+        Date sentAt = sent ? new Date() : null;
         if (sent) {
-            sms.setSentAt(new Date());
+            sms.setSentAt(sentAt);
         }
         sms.setPending(false);
         if (note != null) {
             sms.setReceivedMessage(SmsResendNumbers.withNote(note, sms.getReceivedMessage()));
         }
-        smsFacade.edit(sms);
+        try {
+            writeResendResult(sms, sent, sentAt);
+        } catch (RuntimeException e) {
+            // The claim rolls back with this error; the row stays failed. A sent SMS may be sent again.
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE,
+                    "Resend result not saved for SMS ID " + sms.getId() + " (sent=" + sent + "); the claim is rolled back", e);
+            throw e;
+        }
         return sent;
+    }
+
+    private void writeResendResult(Sms sms, boolean sent, Date sentAt) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", sms.getId());
+        p.put("sent", sent);
+        p.put("num", sms.getReceipientNumber());
+        p.put("msg", sms.getReceivedMessage() == null ? "" : sms.getReceivedMessage());
+        String jpql = "update Sms e set e.sentSuccessfully=:sent, e.pending=false, "
+                + " e.receipientNumber=:num, e.receivedMessage=:msg";
+        if (sentAt != null) {
+            jpql += ", e.sentAt=:sentAt";
+            p.put("sentAt", sentAt);
+        }
+        smsFacade.updateByJpql(jpql + " where e.id=:id", p);
     }
 
     public void saveSms(Sms savingSms) {
