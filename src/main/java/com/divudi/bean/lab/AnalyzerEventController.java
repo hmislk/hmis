@@ -454,6 +454,13 @@ public class AnalyzerEventController implements Serializable {
     public long getReportGrandTotal() {
         return getReportTotal(null);
     }
+
+    /**
+     * The time shown on the printed report.
+     */
+    public Date getPrintedAt() {
+        return new Date();
+    }
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Getters and Setters">
