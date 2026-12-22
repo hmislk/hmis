@@ -247,6 +247,56 @@ public class AnalyzerEventController implements Serializable {
     }
 
     /**
+     * The "Now" button of the mark dialog.
+     */
+    public void setEventTimeToNow() {
+        pendingEventAt = new Date();
+    }
+
+    public AnalyzerConsumptionUsageType[] getPowerTypes() {
+        return new AnalyzerConsumptionUsageType[]{AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN};
+    }
+
+    public AnalyzerConsumptionUsageType[] getTaskTypes() {
+        return new AnalyzerConsumptionUsageType[]{AnalyzerConsumptionUsageType.MAINTENANCE,
+            AnalyzerConsumptionUsageType.BLANK, AnalyzerConsumptionUsageType.WASH};
+    }
+
+    public String getEventIcon(AnalyzerConsumptionUsageType type) {
+        if (type == null) {
+            return "fa fa-circle";
+        }
+        switch (type) {
+            case STARTUP:
+                return "fa fa-play";
+            case SHUTDOWN:
+                return "fa fa-stop";
+            case MAINTENANCE:
+                return "fa fa-wrench";
+            case BLANK:
+                return "fa fa-vial";
+            case WASH:
+                return "fa fa-tint";
+            default:
+                return "fa fa-circle";
+        }
+    }
+
+    /**
+     * True for the power button the analyzer is expected to need next: Shutdown
+     * when it is running, else Startup.
+     */
+    public boolean isExpectedPowerEvent(AnalyzerEventCountRow row, AnalyzerConsumptionUsageType type) {
+        if (row == null || type == null) {
+            return false;
+        }
+        if (row.getStatus() == AnalyzerStatus.RUNNING) {
+            return type == AnalyzerConsumptionUsageType.SHUTDOWN;
+        }
+        return type == AnalyzerConsumptionUsageType.STARTUP;
+    }
+
+    /**
      * Maintenance, Blank, Wash and Shutdown are enabled only when the analyzer
      * is running. Startup is always enabled.
      */
@@ -255,6 +305,28 @@ public class AnalyzerEventController implements Serializable {
             return true;
         }
         return type != AnalyzerConsumptionUsageType.STARTUP && row.getStatus() != AnalyzerStatus.RUNNING;
+    }
+
+    public long getRunningCount() {
+        return countCards(AnalyzerStatus.RUNNING);
+    }
+
+    public long getOffCount() {
+        return countCards(AnalyzerStatus.OFF);
+    }
+
+    private long countCards(AnalyzerStatus status) {
+        long n = 0;
+        for (AnalyzerEventCountRow r : analyzerCards) {
+            if (r.getStatus() == status) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    public int getTodayEventCount() {
+        return todayEvents == null ? 0 : todayEvents.size();
     }
     // </editor-fold>
 
