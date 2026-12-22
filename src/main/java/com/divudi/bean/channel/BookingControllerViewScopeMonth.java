@@ -71,6 +71,7 @@ import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.SmsSendSummary;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillFinanceType;
@@ -992,18 +993,21 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
+            String smsTo = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)));
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellSessionCancellationBookingSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -1011,11 +1015,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             e.setSmsType(MessageType.ChannelCancellation);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void sendSmsChannelSessionTImeChangeNotification() {
@@ -1024,6 +1029,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -1032,14 +1038,16 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             if (bs.getBill().isCancelled() || bs.getBill().isRefunded()) {
                 continue;
             }
-            if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
+            String smsTo = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)));
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -1047,11 +1055,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             e.setSmsType(MessageType.ChannelTimeDateChange);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void reopenSession() {
@@ -3416,18 +3425,21 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
+            String smsTo = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)));
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingDoctorArrivalSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -3435,32 +3447,36 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             e.setSmsType(MessageType.ChannelDoctorArrival);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void sendSmsOnChannelMissingChannelBookings() {
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)) == null) {
+            if (bs.isCompleted()) {
                 continue;
             }
-            if (bs.isCompleted()) {
+            String smsTo = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs)));
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingNoShowSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -3468,11 +3484,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             e.setSmsType(MessageType.ChannelNoShow);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all No Show Patients.");
+        smsSummary.report("SMS to all No Show Patients");
     }
 
     public void sendSmsOnChannelCancellationBookings() {
@@ -3486,6 +3503,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         // An eChannelling booking has no patient; its phone is on the online booking.
         String mobile = ChannelRescheduleRules.smsNumber(ChannelRescheduleRules.contactBill(bs));
         if (mobile == null || mobile.isEmpty()) {
+            JsfUtil.addWarningMessage("No SMS was sent: the booking has no phone number.");
             return;
         }
         if (bs.isCompleted()) {
