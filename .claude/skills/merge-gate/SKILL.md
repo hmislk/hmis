@@ -215,7 +215,8 @@ PR — don't attempt Phase 3 against a stale or undeployed build.
 
 Dispatch the `hmis-qa-verifier` subagent with the Phase 2 workflows and the two
 baseline checks below as its acceptance checks, plus the app root URL and
-environment. It runs the `playwright-e2e` workflow (login, department selection,
+environment. For a money, stock or bill PR, add the test named in break-it
+answer 4 to the acceptance checks. It must PASS before the gate records `PASSED`. It runs the `playwright-e2e` workflow (login, department selection,
 AJAX-aware waits, DB verification per its workflow doc). Its `FAIL` verdict is
 blocking (`BLOCKED-E2E`); `BLOCKED` means set up the environment and re-run. A `NOT REACHED` check is never a pass: do not post `PASSED` while one remains; record `BLOCKED-E2E`, naming the check, the page and the missing setup. **Reach every page through the
 menus, never by URL** — a URL-loaded page renders against uninitialised
