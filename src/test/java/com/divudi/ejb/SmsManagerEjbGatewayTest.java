@@ -592,4 +592,30 @@ class SmsManagerEjbGatewayTest {
             }
         });
     }
+
+    @Test
+    void startOfTheMessageLeftByTheReadLimitIsNotSaved() {
+        StringBuilder sb = new StringBuilder("Test Person booking ");
+        for (int i = 0; sb.length() < 20_000; i++) {
+            sb.append(i).append(' ');
+        }
+        String message = sb.toString().trim();
+        status = 500;
+        answer = message.repeat(4);
+        for (Sms s : sendOnAllFourPaths(message)) {
+            assertKeptAsFailed(s, "500", "***");
+            assertFalse(s.getReceivedMessage().contains("Test Person"), s.getReceivedMessage());
+        }
+    }
+
+    @Test
+    void echoedMessageWithAPasswordSplitByALineBreakIsNotSaved() {
+        String message = "Patient Alice pw-\nsecret-123";
+        status = 403;
+        answer = "refused: " + message;
+        for (Sms s : sendOnAllFourPaths(message)) {
+            assertKeptAsFailed(s, "403", "refused: ***");
+            assertFalse(s.getReceivedMessage().contains("Alice"), s.getReceivedMessage());
+        }
+    }
 }

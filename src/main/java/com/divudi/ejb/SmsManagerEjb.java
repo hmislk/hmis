@@ -640,7 +640,7 @@ public class SmsManagerEjb {
      * all credential passes, so that it can never break a credential match.
      */
     static String cleanGatewayText(String text, boolean endWasCut, Sms sms, String... secrets) {
-        return toSavedLength(removeMessage(removeCredentials(text, endWasCut, secrets), sms, secrets));
+        return toSavedLength(removeMessage(removeCredentials(text, endWasCut, secrets), endWasCut, sms, secrets));
     }
 
     private static String removeCredentials(String text, boolean endWasCut, String... secrets) {
@@ -671,22 +671,34 @@ public class SmsManagerEjb {
 
     /**
      * Removes the submitted message text from text that has no credentials any more. An echo of a
-     * message that itself holds a credential has that part masked already, so that form is removed too.
+     * message that itself holds a credential has that part masked already, so the message is also
+     * matched after the same credential cleaning. In a cut answer, a start of the message that the
+     * cut left at the end is removed too, in one pass.
      */
-    private static String removeMessage(String text, Sms sms, String... secrets) {
+    private static String removeMessage(String text, boolean endWasCut, Sms sms, String... secrets) {
         String message = sms == null ? null : sms.getSendingMessage();
         if (text == null || message == null || message.trim().length() < MIN_ECHO_LENGTH) {
             return text;
         }
-        List<String> forms = new java.util.ArrayList<>();
-        for (String form : new String[]{message, scrub(message, secrets)}) {
-            forms.add(form);
-            String joined = normalize(form);
-            if (joined.length() >= MIN_ECHO_LENGTH) {
-                forms.add(joined);
+        List<String> variants = new java.util.ArrayList<>();
+        for (String variant : new String[]{message, normalize(message), scrub(message, secrets),
+            removeCredentials(message, false, secrets)}) {
+            if (variant.length() >= MIN_ECHO_LENGTH) {
+                variants.add(variant);
             }
         }
-        return scrub(text, forms.toArray(new String[0]));
+        String[] forms = variants.toArray(new String[0]);
+        String clean = scrub(text, forms);
+        if (endWasCut) {
+            int split = 0;
+            for (String form : secretForms(forms)) {
+                split = Math.max(split, splitLengthAtEnd(clean, form));
+            }
+            if (split >= MIN_ECHO_LENGTH) {
+                clean = clean.substring(0, clean.length() - split);
+            }
+        }
+        return clean;
     }
 
     /** The text of a gateway answer for the SMS record: the body when sent, else the failure text. */
