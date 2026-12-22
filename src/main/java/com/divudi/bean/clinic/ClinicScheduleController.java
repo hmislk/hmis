@@ -325,6 +325,9 @@ public class ClinicScheduleController implements Serializable {
 
     public void sendSmsOnChannelAppointmentTimeChange() {
         String smsTemplateForchannelBookingAppointmentTImeChange = configOptionController.getLongTextValueByKey("Template for SMS sent on Channel Booking Appointment Time Changed", OptionScope.APPLICATION, null, null, null);
+        if (smsTemplateForchannelBookingAppointmentTImeChange == null || smsTemplateForchannelBookingAppointmentTImeChange.trim().isEmpty()) {
+            smsTemplateForchannelBookingAppointmentTImeChange = "Your appointment No. {serial_no} with Dr.{doctor} on {oldDayMonth}, at {oldTime} time changed to {newTime}.";
+        }
         fillBillSessions();
         if (billSessions == null || billSessions.isEmpty()) {
             return;
@@ -333,7 +336,7 @@ public class ClinicScheduleController implements Serializable {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            if (bs.getBill().getPatient() == null || bs.getBill().getPatient().getPerson() == null || bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
                 continue;
             }
             Sms e = new Sms();
@@ -345,9 +348,11 @@ public class ClinicScheduleController implements Serializable {
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
             e.setPending(false);
-            e.setSmsType(MessageType.ChannelDoctorArrival);
+            e.setSmsType(MessageType.ChannelTimeDateChange);
             smsFacade.create(e);
             Boolean sent = smsManager.sendSms(e);
+            e.setSentSuccessfully(sent);
+            smsFacade.edit(e);
 
         }
         JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
