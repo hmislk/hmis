@@ -116,6 +116,8 @@
                     /* Page background, a little darker so the white cards stand out */
                     .ae-page .ui-panel, .ae-page .ui-panel .ui-panel-content { background: #d6dce5; }
                     .ae-page .ui-panel { border-color: #c3cbd6; }
+                    /* Same grey on the whole page, so there is no white strip below the panel */
+                    body:has(#frmAnalyzerEvents) { background-color: #d6dce5 !important; }
                     .ae-kpi { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.10); }
 
                     /* Card footer */
