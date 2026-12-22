@@ -51,4 +51,32 @@ public class ClientAddressTest {
     public void missingRemoteGivesUnknown() {
         Assertions.assertEquals("unknown", ClientAddress.resolve(request(null, null), TRUSTED));
     }
+
+    @Test
+    public void expandedIpv6LoopbackIsTrusted() {
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("0:0:0:0:0:0:0:1", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void mappedIpv4LoopbackIsTrusted() {
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("::ffff:127.0.0.1", "10.0.0.5"), TRUSTED));
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("127.0.0.2", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void hostNameInListIsIgnored() {
+        List<String> withName = Arrays.asList("localhost", "proxy.example.org");
+        Assertions.assertEquals("127.0.0.1", ClientAddress.resolve(request("127.0.0.1", "10.0.0.5"), withName));
+    }
+
+    @Test
+    public void untrustedIpv6RemoteWithForgedHeaderGivesRemote() {
+        Assertions.assertEquals("2001:db8::7", ClientAddress.resolve(request("2001:db8::7", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void nonLoopbackEntryMatchesNormalisedForm() {
+        List<String> list = Arrays.asList("2001:db8::1");
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("2001:0db8:0:0:0:0:0:1", "10.0.0.5"), list));
+    }
 }
