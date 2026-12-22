@@ -7968,6 +7968,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     public PaymentMethod getSettlePaymentMethod() {
+        if (settlePaymentMethod == null || settlePaymentMethod == PaymentMethod.OnCall) {
+            settlePaymentMethod = PaymentMethod.Cash;
+        }
         return settlePaymentMethod;
     }
 
