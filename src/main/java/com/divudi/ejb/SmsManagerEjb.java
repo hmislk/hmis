@@ -890,7 +890,10 @@ public class SmsManagerEjb {
      * Writes the result of a batch send (the state set in the object) with one JPQL update, not a merge of the object in
      * memory (the claim changed the row behind that object). A failed write is tried once more.
      * If the SMS was sent and the write still fails, the row is logged at SEVERE.
+     * Runs outside any transaction, so each facade update starts its own transaction: a failed
+     * first attempt cannot leave the second one in a rollback-only transaction.
      */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void writeBatchResult(Sms sms) {
         boolean sent = Boolean.TRUE.equals(sms.getSentSuccessfully());
         Date sentAt = sms.getSentAt();
@@ -903,6 +906,11 @@ public class SmsManagerEjb {
             p.put("sentAt", sentAt == null ? new Date() : sentAt);
         } else {
             jpql += ", e.sendingFailed=true";
+        }
+        if (sms.getReceivedMessage() != null) {
+            // The cleaned gateway text, so the Failed SMS report shows the reason, not "Unknown failure"
+            jpql += ", e.receivedMessage=:msg";
+            p.put("msg", sms.getReceivedMessage());
         }
         jpql += " where e.id=:id";
         RuntimeException last = null;
@@ -1285,6 +1293,10 @@ public class SmsManagerEjb {
         if (sentAt != null) {
             jpql += ", e.sentAt=:sentAt";
             p.put("sentAt", sentAt);
+        }
+        if (!sent) {
+            // A failed resend of a row that a batch claimed must not look in-flight to the 10-minute gate (#27066)
+            jpql += ", e.sendingFailed=true";
         }
         smsFacade.updateByJpql(jpql + " where e.id=:id", p);
     }

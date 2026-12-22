@@ -237,6 +237,8 @@ class SmsManagerEjbResendClaimTest {
         assertTrue(updates.get(updates.size() - 1).contains("e.sentSuccessfully=:sent"));
         assertEquals(Boolean.FALSE, rowSentSuccessfully);
         assertTrue(s.getReceivedMessage().startsWith("Previous number: 0710000001. "));
+        // a failed resend marks the row complete, so a batch-claimed row is not held by the 10-minute gate
+        assertTrue(updates.get(updates.size() - 1).contains("e.sendingFailed=true"));
         // a later retry of the same row can claim again and keeps the note
         Sms again = failedSms();
         again.setReceipientNumber("0720000002");
@@ -245,5 +247,32 @@ class SmsManagerEjbResendClaimTest {
         assertEquals(2, posts.get());
         assertTrue(again.getReceivedMessage().startsWith("Previous number: 0710000001. "));
         assertFalse(again.getReceivedMessage().contains("Previous number: 0710000001. Previous number"));
+    }
+
+    @Test
+    void batchResultIsRetriedAndKeepsTheReasonText() {
+        final int[] calls = {0};
+        final java.util.List<String> sql = new java.util.ArrayList<>();
+        final java.util.List<Object> msgs = new java.util.ArrayList<>();
+        manager.smsFacade = new SmsFacade() {
+            @Override
+            public int updateByJpql(String jpql, Map<String, Object> parameters, javax.persistence.TemporalType tt) {
+                calls[0]++;
+                if (calls[0] == 1) {
+                    throw new IllegalStateException("first write fails");
+                }
+                sql.add(jpql);
+                msgs.add(parameters.get("msg"));
+                return 1;
+            }
+        };
+        Sms s = failedSms();
+        s.setSentSuccessfully(false);
+        s.setReceivedMessage("Gateway said no");
+        manager.writeBatchResult(s);
+        assertEquals(2, calls[0]);
+        assertTrue(sql.get(0).contains("e.sendingFailed=true"));
+        assertTrue(sql.get(0).contains("e.receivedMessage=:msg"));
+        assertEquals("Gateway said no", msgs.get(0));
     }
 }
