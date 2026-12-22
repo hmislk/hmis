@@ -35,6 +35,7 @@ public class ChannelScheduleTimeChangeSmsTest {
     private final RecordingFacesContext faces = new RecordingFacesContext();
     private final List<Sms> created = new ArrayList<>();
     private final List<Sms> edited = new ArrayList<>();
+    private final List<Sms> sent = new ArrayList<>();
 
     @BeforeEach
     public void installFaces() {
@@ -62,7 +63,23 @@ public class ChannelScheduleTimeChangeSmsTest {
         assertEquals("No 7 now at 10:30", send("No {serial_no} now at {newTime}").getSendingMessage());
     }
 
+    @Test
+    public void patientWithoutNumber_getsNoSms() throws Exception {
+        run("No {serial_no}", "");
+
+        assertTrue(created.isEmpty());
+        assertTrue(edited.isEmpty());
+        assertTrue(sent.isEmpty());
+    }
+
     private Sms send(String template) throws Exception {
+        run(template, "0700000000");
+
+        assertEquals(1, created.size());
+        return created.get(0);
+    }
+
+    private void run(String template, String mobile) throws Exception {
         Person doctor = new Person();
         doctor.setName("Silva");
         Staff staff = new Staff();
@@ -78,7 +95,7 @@ public class ChannelScheduleTimeChangeSmsTest {
 
         Person person = new Person();
         person.setName("Test Patient");
-        person.setMobile("0700000000");
+        person.setMobile(mobile);
         Patient patient = new Patient();
         patient.setPerson(person);
         Bill bill = new BilledBill();
@@ -126,6 +143,7 @@ public class ChannelScheduleTimeChangeSmsTest {
         inject(c, "smsManager", new SmsManagerEjb() {
             @Override
             public boolean sendSms(Sms sms) {
+                sent.add(sms);
                 return true;
             }
         });
@@ -135,9 +153,6 @@ public class ChannelScheduleTimeChangeSmsTest {
         c.setUpdatedSessionDateFormatted("2026-01-05");
 
         c.sendSmsOnChannelAppointmentTimeChange();
-
-        assertEquals(1, created.size());
-        return created.get(0);
     }
 
     private static void inject(ChannelScheduleController c, String name, Object value) throws Exception {
