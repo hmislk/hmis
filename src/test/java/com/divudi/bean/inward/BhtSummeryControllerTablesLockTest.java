@@ -1,6 +1,9 @@
 package com.divudi.bean.inward;
 
+import com.divudi.core.data.dataStructure.ChargeItemTotal;
 import com.divudi.core.entity.PatientEncounter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -133,6 +136,57 @@ class BhtSummeryControllerTablesLockTest {
         assertTrue(held.await(5, TimeUnit.SECONDS));
 
         assertEquals(0.0, c.getGrantTotal(), 0.0001);
+
+        release.countDown();
+        rebuild.get(5, TimeUnit.SECONDS);
+    }
+    @Test
+    @Timeout(10)
+    void pageReadWithNoPublicationShowsZeroNotTheChangingField() throws Exception {
+        BhtSummeryController c = new BhtSummeryController();
+        c.setPatientEncounter(encounter(9L));
+        // Nothing published for this admission; the other tab is part way through a rebuild.
+        c.setGrantTotal(777.0);
+        c.renderLockWaitMillis = 50;
+
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> rebuild = holdLock(c, held, release);
+        assertTrue(held.await(5, TimeUnit.SECONDS));
+
+        assertEquals(0.0, c.getGrantTotal(), 0.0001, "no half-built value is shown");
+
+        release.countDown();
+        rebuild.get(5, TimeUnit.SECONDS);
+        assertEquals(777.0, c.getGrantTotal(), 0.0001);
+    }
+
+    @Test
+    @Timeout(10)
+    void publishedRowsAreDetachedFromTheLiveRows() throws Exception {
+        BhtSummeryController c = new BhtSummeryController();
+        c.setPatientEncounter(encounter(7L));
+        ChargeItemTotal live = new ChargeItemTotal();
+        live.setTotal(1000.0);
+        live.setDiscount(100.0);
+        List<ChargeItemTotal> rows = new ArrayList<>();
+        rows.add(live);
+        c.setChargeItemTotals(rows);
+        c.publishTotals();
+        // The next rebuild in the other tab changes the live row.
+        live.setTotal(0.0);
+        live.setDiscount(0.0);
+        c.renderLockWaitMillis = 50;
+
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> rebuild = holdLock(c, held, release);
+        assertTrue(held.await(5, TimeUnit.SECONDS));
+
+        List<ChargeItemTotal> shown = c.getChargeItemTotals();
+        assertEquals(1, shown.size());
+        assertEquals(1000.0, shown.get(0).getTotal(), 0.0001, "the published row keeps its values");
+        assertEquals(900.0, shown.get(0).getNetTotal(), 0.0001);
 
         release.countDown();
         rebuild.get(5, TimeUnit.SECONDS);

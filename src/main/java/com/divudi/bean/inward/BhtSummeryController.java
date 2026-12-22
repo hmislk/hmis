@@ -3798,7 +3798,19 @@ public class BhtSummeryController implements Serializable {
             return "";
         }
 
+        Long previousEncounterId = patientEncounter == null ? null : patientEncounter.getId();
         setPatientEncounter(b.getPatientEncounter());
+        Long settleEncounterId = patientEncounter == null ? null : patientEncounter.getId();
+        if (!Objects.equals(previousEncounterId, settleEncounterId)) {
+            // The bean held another admission: its rows and totals belong to that one.
+            // Rebuild them for this admission before the save, so the credit-bill step
+            // and the final bill page do not use the other admission's values (#27115).
+            // The saved bill amounts come from the provisional bill itself.
+            if (!recalculateTables() || !isStillOnEncounter(settleEncounterId, "settleProvisionalBill")) {
+                JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+                return "";
+            }
+        }
 
         boolean settled = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> convertProvisionalToFinalBill(b));
         if (!settled) {
@@ -7222,12 +7234,22 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void recalculateAfterBillLevelDiscountChangeUnderLock() {
+        recountAfterBillLevelDiscountChange();
+        publishTotals();
+    }
+
+    /**
+     * The recount of recalculateAfterBillLevelDiscountChange() without the
+     * publish. For steps inside a rebuild: the rebuild publishes once, at its
+     * end, so a page never shows totals counted before the payments reload (#27115).
+     * Call with tablesLock held.
+     */
+    private void recountAfterBillLevelDiscountChange() {
         calFinalValue();
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {
             grantTotal = adjustedTotal;
         }
         due = (grantTotal - discount) - paid;
-        publishTotals();
     }
 
     public double getGrantTotal() {
@@ -7486,8 +7508,10 @@ public class BhtSummeryController implements Serializable {
                 tablesLock().unlock();
             }
         }
+        // No published totals of this admission yet: show 0 with the busy message, never a
+        // field the other tab is still changing (the rows getter shows an empty list).
         PublishedTotals last = publishedForCurrentEncounter();
-        return last != null ? published.applyAsDouble(last) : live.getAsDouble();
+        return last != null ? published.applyAsDouble(last) : 0.0;
     }
 
     private PublishedTotals publishedForCurrentEncounter() {
@@ -7526,7 +7550,16 @@ public class BhtSummeryController implements Serializable {
                 double vatTotal, double itemDiscountTotal, double chargeTypeDiscountTotal, double billLevelDiscount,
                 double discount, double grantTotal, double paid, double due) {
             this.encounterId = encounterId;
-            this.rows = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
+            // Detached copies: the live rows change in the next rebuild.
+            List<ChargeItemTotal> copies = new ArrayList<>();
+            if (rows != null) {
+                for (ChargeItemTotal row : rows) {
+                    if (row != null) {
+                        copies.add(row.copyForDisplay());
+                    }
+                }
+            }
+            this.rows = copies;
             this.grossTotal = grossTotal;
             this.marginTotal = marginTotal;
             this.vatTotal = vatTotal;
@@ -8236,14 +8269,15 @@ public class BhtSummeryController implements Serializable {
         }
         // Totals now, from the rows as they stand (item discounts may have just changed), with the
         // same total the settle uses (the adjusted one when "Allow Final Bill Total Without Restrictions" is on).
-        recalculateAfterBillLevelDiscountChange();
+        // Not published here: the caller's updateTotal() publishes the finished totals.
+        recountAfterBillLevelDiscountChange();
         if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
                 billLevelDiscount, chargesTotalBeforeVat())
                 || billLevelDiscountExceedsDiscountable()) {
             billLevelDiscount = 0;
             JsfUtil.addErrorMessage("The discount saved at the Interim Bill is more than the charges now, so it is not applied."
                     + " Enter the discount again.");
-            recalculateAfterBillLevelDiscountChange();
+            recountAfterBillLevelDiscountChange();
         }
     }
 

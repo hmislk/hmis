@@ -44,6 +44,29 @@ public class ChargeItemTotal {
      */
     private List<AdditionalChargeItem> additionalChargeItems;
 
+    /**
+     * A detached copy for display (#27115): changes to this row later do not
+     * change the copy. The lists are new lists; their elements are shared.
+     */
+    public ChargeItemTotal copyForDisplay() {
+        ChargeItemTotal copy = new ChargeItemTotal();
+        copy.inwardChargeType = inwardChargeType;
+        copy.total = total;
+        copy.discount = discount;
+        copy.chargeTypeDiscount = chargeTypeDiscount;
+        copy.netTotal = netTotal;
+        copy.adjustedTotal = adjustedTotal;
+        copy.gross = gross;
+        copy.margin = margin;
+        copy.vat = vat;
+        copy.ownVatItemsAmount = ownVatItemsAmount;
+        copy.comments = comments;
+        copy.patientRooms = patientRooms == null ? null : new ArrayList<>(patientRooms);
+        copy.billFees = billFees == null ? null : new ArrayList<>(billFees);
+        copy.additionalChargeItems = additionalChargeItems == null ? null : new ArrayList<>(additionalChargeItems);
+        return copy;
+    }
+
     public List<AdditionalChargeItem> getAdditionalChargeItems() {
         if (additionalChargeItems == null) {
             additionalChargeItems = new ArrayList<>();
