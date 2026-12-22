@@ -227,6 +227,7 @@ public class SmsController implements Serializable {
     }
 
     public void fillAllFailedSmsDtos() {
+        cancelResend();
         smsDtoList = new ArrayList<>();
 
         String jpql
@@ -397,6 +398,136 @@ public class SmsController implements Serializable {
         this.bool = bool;
     }
 
+    private Long resendSmsId;
+    private String resendSavedNumber;
+    private String resendPresentNumber;
+    private boolean resendChoiceOpen;
+
+    /**
+     * Resend button of a table row. The row posts the id of the SMS it shows. The id is
+     * read from the request, not from the row object, because a stale tab can post a row
+     * index that now holds another SMS in the session list.
+     */
+    public void startResendFromRequest() {
+        Long id = SmsResendNumbers.parseId(JsfUtil.getRequestParameter("resendRowSmsId"));
+        if (id == null) {
+            cancelResend();
+            JsfUtil.addErrorMessage("Invalid SMS. Nothing was sent.");
+            return;
+        }
+        startResend(id);
+    }
+
+    /**
+     * Resend: when the saved number differs from the present number of the
+     * SMS owner, open the choice dialog; else send as before (#27099).
+     */
+    public void startResend(Long smsId) {
+        resendChoiceOpen = false;
+        resendSmsId = null;
+        resendSavedNumber = null;
+        resendPresentNumber = null;
+        if (doNotSendAnySms) {
+            JsfUtil.addErrorMessage("SMS sending is disabled");
+            return;
+        }
+        if (smsId == null) {
+            JsfUtil.addErrorMessage("Invalid SMS");
+            return;
+        }
+        Sms s = smsFacade.findWithoutCache(smsId);
+        if (s == null) {
+            JsfUtil.addErrorMessage("SMS not found");
+            return;
+        }
+        String present = SmsResendNumbers.presentNumber(s);
+        if (SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), present)) {
+            resendSmsId = smsId;
+            resendSavedNumber = s.getReceipientNumber();
+            resendPresentNumber = present;
+            resendChoiceOpen = true;
+            return;
+        }
+        sendFailedSmsById(smsId);
+    }
+
+    public void resendToPresentNumber() {
+        resendChosen(true);
+    }
+
+    public void resendToSavedNumber() {
+        resendChosen(false);
+    }
+
+    /**
+     * Dialog choice. The page posts the id of the SMS it showed; the pending state
+     * is cleared before the send, so a second click, a refresh or a dialog opened
+     * in another tab cannot send anything else or send twice.
+     */
+    private void resendChosen(boolean presentNumber) {
+        Long postedId = SmsResendNumbers.parseId(JsfUtil.getRequestParameter("resendSmsId"));
+        Long pendingId = resendSmsId;
+        String number = presentNumber ? resendPresentNumber : resendSavedNumber;
+        String postedNumber = JsfUtil.getRequestParameter("resendShownNumber");
+        String saved = resendSavedNumber;
+        resendChoiceOpen = false;
+        resendSmsId = null;
+        resendSavedNumber = null;
+        resendPresentNumber = null;
+        // A dialog of another tab may show other numbers for the same SMS: send only what this dialog showed
+        if (!SmsResendNumbers.samePending(pendingId, postedId) || !SmsResendNumbers.sameShownNumber(number, postedNumber)) {
+            JsfUtil.addErrorMessage("Open the dialog again. Nothing was sent.");
+            return;
+        }
+        sendFailedSmsToNumber(pendingId, number, saved);
+    }
+
+    public void cancelResend() {
+        resendChoiceOpen = false;
+        resendSmsId = null;
+        resendSavedNumber = null;
+        resendPresentNumber = null;
+    }
+
+    public Long getResendSmsId() {
+        return resendSmsId;
+    }
+
+    public String getResendSavedNumber() {
+        return resendSavedNumber;
+    }
+
+    public String getResendPresentNumber() {
+        return resendPresentNumber;
+    }
+
+    public boolean isResendChoiceOpen() {
+        return resendChoiceOpen;
+    }
+
+    /** Sends the SMS to the chosen number. The record is saved by the send, with the number tried. */
+    public void sendFailedSmsToNumber(Long smsId, String number) {
+        sendFailedSmsToNumber(smsId, number, null);
+    }
+
+    private void sendFailedSmsToNumber(Long smsId, String number, String previousNumber) {
+        if (smsId == null || number == null || number.trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Invalid SMS");
+            return;
+        }
+        Sms s = smsFacade.findWithoutCache(smsId);
+        if (s == null) {
+            JsfUtil.addErrorMessage("SMS not found");
+            return;
+        }
+        if (previousNumber != null) {
+            // The number the dialog showed as saved is the expected recipient of the claim: if
+            // another user changed the row while the dialog was open, the claim gets 0 rows
+            s.setReceipientNumber(previousNumber);
+        }
+        sendLoadedSms(s, number.trim(), previousNumber);
+    }
+
     public void sendFailedSmsById(Long smsId) {
         if (doNotSendAnySms) {
             JsfUtil.addErrorMessage("SMS sending is disabled");
@@ -414,8 +545,41 @@ public class SmsController implements Serializable {
             JsfUtil.addErrorMessage("SMS not found");
             return;
         }
+        sendLoadedSms(s, null, null);
+    }
 
-        boolean sent = smsManager.sendSms(s);
+    /**
+     * Sends a freshly loaded SMS. Skips it when it is already sent. A new number is set
+     * in memory only; the send saves it, and the old number is kept in the reply text.
+     */
+    private void sendLoadedSms(Sms s, String newNumber, String previousNumber) {
+        if (doNotSendAnySms) {
+            JsfUtil.addErrorMessage("SMS sending is disabled");
+            return;
+        }
+        if (Boolean.TRUE.equals(s.getSentSuccessfully())) {
+            JsfUtil.addErrorMessage("This SMS was already sent. Nothing was sent again.");
+            return;
+        }
+        String oldNumber = s.getReceipientNumber();
+        boolean numberChanged = newNumber != null && !newNumber.equals(oldNumber);
+        // The note stays on every later retry; the send replaces the reply text
+        String note = numberChanged
+                ? SmsResendNumbers.newNote(previousNumber != null ? previousNumber : oldNumber)
+                : SmsResendNumbers.previousNumberNote(s.getReceivedMessage());
+
+        // One conditional update claims the row; of two overlapping resends only one sends
+        if (com.divudi.ejb.SmsManagerEjb.isQueuedLabSms(s, new Date())) {
+            JsfUtil.addErrorMessage("This lab SMS is still queued. The system sends it automatically.");
+            return;
+        }
+        Boolean result = smsManager.resendFailedSms(s, numberChanged ? newNumber : null, note);
+        if (result == null) {
+            JsfUtil.addErrorMessage("This SMS is already sent, is being sent, or was changed by another user. Open the list again. Nothing was sent.");
+            return;
+        }
+        boolean sent = result;
+        refreshDto(s);
 
         if (sent) {
             if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
@@ -423,11 +587,26 @@ public class SmsController implements Serializable {
             }
             JsfUtil.addSuccessMessage("SMS sent successfully");
         } else {
-            
             if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
                 labTestHistoryController.addSentSMSFailureHistory(s.getPatientInvestigation(), s.getPatientReport(), s, s.getReceivedMessage());
             }
-            JsfUtil.addErrorMessage("SMS sending failed");
+            JsfUtil.addErrorMessage("SMS sending failed to number " + s.getReceipientNumber());
+        }
+    }
+
+    /** Shows the saved recipient, result and reply text of a resent SMS in the table. */
+    private void refreshDto(Sms s) {
+        if (smsDtoList == null || s == null) {
+            return;
+        }
+        for (SmsDTO d : smsDtoList) {
+            if (d.getSmsId() != null && d.getSmsId().equals(s.getId())) {
+                d.setRecipient(s.getReceipientNumber());
+                d.setSuccess(s.getSentSuccessfully());
+                d.setPending(s.isPending());
+                d.setFailureMessage(s.getReceivedMessage() == null ? "Unknown failure" : s.getReceivedMessage());
+                return;
+            }
         }
     }
 
