@@ -9,7 +9,8 @@
   "affectedModules": ["LIMS"],
   "preRequisites": [
     "Run v2.50.0 first (it creates ANALYZEREVENT).",
-    "Idempotent. Run before deploying the build that records events by department analyzer."
+    "Idempotent. Run before deploying the build that records events by department analyzer.",
+    "Run it again after that build is deployed. The second run links the events that the previous build recorded during the rollout. It updates only events that have no department analyzer."
   ],
   "migrationSteps": [
     {"description": "Add DEPARTMENTANALYZER_ID and an index on (department analyzer, event time) when missing"},
