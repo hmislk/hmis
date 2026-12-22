@@ -26,6 +26,34 @@
                         .ae-filters { grid-template-columns: 1fr; }
                         .ae-filter-label { flex-basis: 7rem; }
                     }
+                    /* A4 print */
+                    .ae-print { display: none; }
+                    @page { size: A4 portrait; margin: 12mm 10mm; }
+                    @media print {
+                        body * { visibility: hidden !important; }
+                        .ae-print, .ae-print * { visibility: visible !important; }
+                        .ae-print { display: block !important; position: absolute; left: 0; top: 0; width: 100%; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 9.5pt; }
+                        .ae-print-head { text-align: center; margin-bottom: 3mm; }
+                        .ae-print-ins { font-size: 13pt; font-weight: 700; }
+                        .ae-print-title { font-size: 11.5pt; font-weight: 700; margin-top: 1mm; text-transform: uppercase; letter-spacing: 0.03em; }
+                        .ae-print-meta { width: 100%; border-collapse: collapse; margin-bottom: 3mm; font-size: 9pt; }
+                        .ae-print-meta td { padding: 0.6mm 0; width: 50%; vertical-align: top; }
+                        .ae-print-section { font-weight: 700; font-size: 10pt; margin: 3mm 0 1.5mm; border-bottom: 0.4mm solid #000; padding-bottom: 0.5mm; }
+                        .ae-print-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+                        .ae-print-table th, .ae-print-table td { border: 0.2mm solid #777; padding: 1mm 1.5mm; text-align: left; vertical-align: top; word-wrap: break-word; overflow-wrap: anywhere; }
+                        .ae-print-table th { background: #eee !important; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                        .ae-print-table .num { text-align: right; }
+                        .ae-print-table thead { display: table-header-group; }
+                        .ae-print-table tfoot { display: table-row-group; }
+                        .ae-print-table tfoot td { font-weight: 700; border-top: 0.4mm solid #000; }
+                        .ae-print-table tr { page-break-inside: avoid; break-inside: avoid; }
+                        .ae-print-detail { font-size: 8.5pt; }
+                        .ae-print-detail tr.del td { color: #555; }
+                        .ae-print-detail tr.del td:not(:nth-child(5)) { text-decoration: line-through; }
+                        .ae-print-detail tr.del .del-note { display: block; text-decoration: none; font-style: italic; }
+                        .ae-print-empty { padding: 3mm 0; font-style: italic; }
+                        .ae-print-foot { margin-top: 4mm; font-size: 8pt; color: #333; text-align: right; }
+                    }
                 </style>
                 <h:form id="frmAnalyzerEventReport">
                     <p:growl id="growl" />
@@ -125,7 +153,7 @@
                                 styleClass="ui-button-warning"
                                 action="#{analyzerEventController.processReport()}"
                                 process="@form"
-                                update="tabResults growl" />
+                                update="tabResults pnlPrint growl" />
                             <p:commandButton
                                 value="Summary Excel"
                                 icon="fa fa-file-excel"
@@ -145,11 +173,10 @@
                             <p:commandButton
                                 value="Print"
                                 icon="fa fa-print"
-                                title="Print the summary"
+                                title="Print the summary and the detail list on A4 paper"
                                 styleClass="ui-button-info"
-                                type="button">
-                                <p:printer target="tabResults:tblSummary" />
-                            </p:commandButton>
+                                type="button"
+                                onclick="window.print(); return false;" />
                             <p:defaultCommand target="btnProcess" />
                         </div>
 
@@ -241,6 +268,98 @@
                             </p:tab>
                         </p:tabView>
 
+                        <!-- A4 print layout: hidden on screen, the only thing printed -->
+                        <h:panelGroup id="pnlPrint" layout="block" styleClass="ae-print">
+                            <div class="ae-print-head">
+                                <div class="ae-print-ins"><h:outputText value="#{sessionController.institution.name}" /></div>
+                                <div class="ae-print-title">Analyzer Event Report</div>
+                            </div>
+                            <table class="ae-print-meta">
+                                <tr>
+                                    <td><b>Period:</b>
+                                        <h:outputText value="#{analyzerEventController.fromDate}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText>
+                                        <h:outputText value=" to " />
+                                        <h:outputText value="#{analyzerEventController.toDate}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText>
+                                    </td>
+                                    <td><b>Department:</b> <h:outputText value="#{analyzerEventController.reportDepartment eq null ? 'All Departments' : analyzerEventController.reportDepartment.name}" /></td>
+                                </tr>
+                                <tr>
+                                    <td><b>Analyzer:</b> <h:outputText value="#{analyzerEventController.reportAnalyzer eq null ? 'All Analyzers' : analyzerEventController.reportAnalyzer.name}" /></td>
+                                    <td><b>Event (Detail):</b> <h:outputText value="#{analyzerEventController.reportType eq null ? 'All Events' : analyzerEventController.reportType.label}" />
+                                        <h:outputText value=" (deleted events shown)" rendered="#{analyzerEventController.showDeleted}" />
+                                    </td>
+                                </tr>
+                            </table>
+
+                            <div class="ae-print-section">Summary</div>
+                            <table class="ae-print-table">
+                                <thead>
+                                    <tr>
+                                        <th>Analyzer</th><th class="num">Startup</th><th class="num">Maintenance</th><th class="num">Blank</th>
+                                        <th class="num">Wash</th><th class="num">Shutdown</th><th class="num">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ui:repeat value="#{analyzerEventController.reportRows}" var="r">
+                                        <tr>
+                                            <td><h:outputText value="#{r.analyzerName}" /></td>
+                                            <td class="num"><h:outputText value="#{r.startupCount}" /></td>
+                                            <td class="num"><h:outputText value="#{r.maintenanceCount}" /></td>
+                                            <td class="num"><h:outputText value="#{r.blankCount}" /></td>
+                                            <td class="num"><h:outputText value="#{r.washCount}" /></td>
+                                            <td class="num"><h:outputText value="#{r.shutdownCount}" /></td>
+                                            <td class="num"><b><h:outputText value="#{r.total}" /></b></td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportTotalStartup}" /></td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportTotalMaintenance}" /></td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportTotalBlank}" /></td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportTotalWash}" /></td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportTotalShutdown}" /></td>
+                                        <td class="num"><h:outputText value="#{analyzerEventController.reportGrandTotal}" /></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                            <h:panelGroup layout="block" styleClass="ae-print-empty" rendered="#{empty analyzerEventController.reportRows}">
+                                <h:outputText value="No events in this period." />
+                            </h:panelGroup>
+
+                            <h:panelGroup layout="block" rendered="#{not empty analyzerEventController.reportEvents}">
+                                <div class="ae-print-section">Detail</div>
+                                <table class="ae-print-table ae-print-detail">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:17%;">Event Time</th><th style="width:16%;">Analyzer</th><th style="width:11%;">Event</th>
+                                            <th style="width:14%;">Department</th><th>Note</th><th style="width:14%;">Marked By</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <ui:repeat value="#{analyzerEventController.reportEvents}" var="e">
+                                            <tr class="#{e.retired ? 'del' : ''}">
+                                                <td><h:outputText value="#{e.eventAt}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText></td>
+                                                <td><h:outputText value="#{e.analyzer.name}" /></td>
+                                                <td><h:outputText value="#{e.eventType.label}" /></td>
+                                                <td><h:outputText value="#{e.department.name}" /></td>
+                                                <td>
+                                                    <h:outputText value="#{e.comments}" />
+                                                    <h:outputText value="Deleted: #{e.retireComments}" rendered="#{e.retired}" styleClass="del-note" />
+                                                </td>
+                                                <td><h:outputText value="#{e.creater.webUserPerson.name}" /></td>
+                                            </tr>
+                                        </ui:repeat>
+                                    </tbody>
+                                </table>
+                            </h:panelGroup>
+
+                            <div class="ae-print-foot">
+                                <h:outputText value="Printed by #{sessionController.loggedUser.webUserPerson.name} at " />
+                                <h:outputText value="#{analyzerEventController.printedAt}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText>
+                            </div>
+                        </h:panelGroup>
                     </p:panel>
                 </h:form>
             </ui:define>
