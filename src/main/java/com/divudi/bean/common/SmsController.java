@@ -404,10 +404,6 @@ public class SmsController implements Serializable {
     private boolean resendChoiceOpen;
 
     /**
-     * Resend button: when the saved number differs from the present number of the
-     * SMS owner, open the choice dialog; else send as before (#27099).
-     */
-    /**
      * Resend button of a table row. The row posts the id of the SMS it shows. The id is
      * read from the request, not from the row object, because a stale tab can post a row
      * index that now holds another SMS in the session list.
@@ -422,6 +418,10 @@ public class SmsController implements Serializable {
         startResend(id);
     }
 
+    /**
+     * Resend: when the saved number differs from the present number of the
+     * SMS owner, open the choice dialog; else send as before (#27099).
+     */
     public void startResend(Long smsId) {
         resendChoiceOpen = false;
         resendSmsId = null;
@@ -519,6 +519,11 @@ public class SmsController implements Serializable {
         if (s == null) {
             JsfUtil.addErrorMessage("SMS not found");
             return;
+        }
+        if (previousNumber != null) {
+            // The number the dialog showed as saved is the expected recipient of the claim: if
+            // another user changed the row while the dialog was open, the claim gets 0 rows
+            s.setReceipientNumber(previousNumber);
         }
         sendLoadedSms(s, number.trim(), previousNumber);
     }

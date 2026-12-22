@@ -61,6 +61,12 @@ class SmsManagerEjbResendClaimTest {
                     if (expected != null && !expected.equals(rowNumber)) {
                         return 0;
                     }
+                    if (expected == null && jpql.contains("receipientNumber is null") != (rowNumber == null)) {
+                        return 0;
+                    }
+                    if (expected == null && !jpql.contains("receipientNumber is null")) {
+                        throw new IllegalStateException("no recipient test in the claim");
+                    }
                     if (rowSentSuccessfully == null || !rowSentSuccessfully) {
                         rowSentSuccessfully = true;
                         rowPending = false;
@@ -195,6 +201,30 @@ class SmsManagerEjbResendClaimTest {
         Sms fresh = failedSms();
         fresh.setReceipientNumber("0720000002");
         assertEquals(Boolean.TRUE, manager.resendFailedSms(fresh, null, null));
+        assertEquals(1, posts.get());
+    }
+
+    @Test
+    void dialogSavedNumberIsTheExpectedRecipientOfTheClaim() {
+        // dialog opened with saved number 0710000001; another user's failed resend left 0720000002
+        rowNumber = "0720000002";
+        Sms loadedFresh = failedSms();
+        loadedFresh.setReceipientNumber("0720000002");
+        // the controller sets the dialog's saved number on the loaded row before the claim
+        loadedFresh.setReceipientNumber("0710000001");
+        assertNull(manager.resendFailedSms(loadedFresh, null, null));
+        assertEquals(0, posts.get());
+    }
+
+    @Test
+    void nullRecipientClaimMatchesOnlyANullRecipientRow() {
+        Sms noNumber = failedSms();
+        noNumber.setReceipientNumber(null);
+        rowNumber = "0720000002";
+        assertNull(manager.resendFailedSms(noNumber, "0730000003", null));
+        assertEquals(0, posts.get());
+        rowNumber = null;
+        assertEquals(Boolean.TRUE, manager.resendFailedSms(noNumber, "0730000003", null));
         assertEquals(1, posts.get());
     }
 
