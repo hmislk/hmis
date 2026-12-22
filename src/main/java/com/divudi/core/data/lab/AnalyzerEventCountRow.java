@@ -1,6 +1,7 @@
 package com.divudi.core.data.lab;
 
 import com.divudi.core.entity.lab.AnalyzerEvent;
+import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Machine;
 import java.io.Serializable;
 import java.util.EnumMap;
@@ -17,6 +18,7 @@ public class AnalyzerEventCountRow implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Machine analyzer;
+    private DepartmentMachine departmentAnalyzer;
     private AnalyzerStatus status = AnalyzerStatus.UNKNOWN;
     private AnalyzerEvent lastEvent;
     private final Map<AnalyzerConsumptionUsageType, Long> counts = new EnumMap<>(AnalyzerConsumptionUsageType.class);
@@ -26,6 +28,14 @@ public class AnalyzerEventCountRow implements Serializable {
 
     public AnalyzerEventCountRow(Machine analyzer) {
         this.analyzer = analyzer;
+    }
+
+    /**
+     * A row of one department analyzer (mark page). The analyzer is its machine.
+     */
+    public AnalyzerEventCountRow(DepartmentMachine departmentAnalyzer) {
+        this(departmentAnalyzer == null ? null : departmentAnalyzer.getMachine());
+        this.departmentAnalyzer = departmentAnalyzer;
     }
 
     public void setCount(AnalyzerConsumptionUsageType type, long count) {
@@ -78,8 +88,34 @@ public class AnalyzerEventCountRow implements Serializable {
         this.analyzer = analyzer;
     }
 
+    public DepartmentMachine getDepartmentAnalyzer() {
+        return departmentAnalyzer;
+    }
+
+    public void setDepartmentAnalyzer(DepartmentMachine departmentAnalyzer) {
+        this.departmentAnalyzer = departmentAnalyzer;
+    }
+
+    /**
+     * The department analyzer name, else the analyzer name.
+     */
     public String getAnalyzerName() {
+        if (departmentAnalyzer != null && departmentAnalyzer.getName() != null
+                && !departmentAnalyzer.getName().trim().isEmpty()) {
+            return departmentAnalyzer.getName();
+        }
         return analyzer == null ? "-" : analyzer.getName();
+    }
+
+    /**
+     * The department analyzer code, else the analyzer code.
+     */
+    public String getAnalyzerCode() {
+        if (departmentAnalyzer != null && departmentAnalyzer.getCode() != null
+                && !departmentAnalyzer.getCode().trim().isEmpty()) {
+            return departmentAnalyzer.getCode();
+        }
+        return analyzer == null ? "" : analyzer.getCode();
     }
 
     public AnalyzerStatus getStatus() {
