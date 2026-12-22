@@ -1,0 +1,697 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets">
+    <h:head>
+        <title>Analyzer Events</title>
+    </h:head>
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+                <style type="text/css">
+                    .ae-page {
+                        --ae-startup: #198754;   --ae-startup-bg: #e8f5ee;
+                        --ae-shutdown: #dc3545;  --ae-shutdown-bg: #fdecee;
+                        --ae-maint: #b7791f;     --ae-maint-bg: #fdf3e1;
+                        --ae-blank: #0d6efd;     --ae-blank-bg: #e7f0ff;
+                        --ae-wash: #0aa2c0;      --ae-wash-bg: #e3f6fa;
+                        --ae-muted: #6c757d;     --ae-border: #e3e6ea;
+                    }
+
+                    /* Summary strip */
+                    .ae-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+                    .ae-kpi { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.85rem; border: 1px solid var(--ae-border); border-radius: 10px; background: #fff; }
+                    .ae-kpi-icon { width: 2.4rem; height: 2.4rem; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.05rem; }
+                    .ae-kpi-num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+                    .ae-kpi-lbl { font-size: 0.75rem; color: var(--ae-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+                    @media (max-width: 768px) { .ae-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+                    /* Analyzer cards */
+                    .ae-card { position: relative; height: 100%; border: 1px solid var(--ae-border); border-left: 4px solid #adb5bd; border-radius: 10px; background: #f1f4f8; padding: 0.85rem 0.9rem; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); transition: box-shadow 0.15s ease, transform 0.15s ease; }
+                    .ae-card:hover { box-shadow: 0 6px 16px rgba(16, 24, 40, 0.08); transform: translateY(-1px); }
+                    .ae-card.ae-status-RUNNING { border-left-color: var(--ae-startup); }
+                    .ae-card.ae-status-OFF { border-left-color: #adb5bd; }
+                    .ae-card.ae-status-UNKNOWN { border-left-color: #ced4da; border-left-style: dashed; }
+
+                    .ae-head { display: flex; align-items: flex-start; gap: 0.65rem; }
+                    .ae-avatar { flex: 0 0 auto; width: 2.4rem; height: 2.4rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e0e6ee; color: #495057; }
+                    .ae-status-RUNNING .ae-avatar { background: var(--ae-startup-bg); color: var(--ae-startup); }
+                    .ae-name { font-weight: 700; font-size: 1rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                    .ae-last { font-size: 0.78rem; color: var(--ae-muted); margin-top: 0.15rem; }
+
+                    .ae-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: #e0e6ee; color: #495057; }
+                    .ae-pill-RUNNING { background: var(--ae-startup-bg); color: var(--ae-startup); }
+                    .ae-pill-UNKNOWN { background: #e6eaf0; color: #6c757d; }
+                    .ae-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+                    .ae-pill-RUNNING .ae-dot { animation: ae-pulse 1.6s ease-out infinite; }
+                    @keyframes ae-pulse {
+                        0% { box-shadow: 0 0 0 0 rgba(25, 135, 84, 0.55); }
+                        70% { box-shadow: 0 0 0 0.4rem rgba(25, 135, 84, 0); }
+                        100% { box-shadow: 0 0 0 0 rgba(25, 135, 84, 0); }
+                    }
+
+                    .ae-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.35rem; margin: 0.75rem 0; }
+                    .ae-stat { border-radius: 8px; padding: 0.3rem 0.2rem; text-align: center; }
+                    .ae-stat-num { font-size: 1.05rem; font-weight: 700; line-height: 1.1; }
+                    .ae-stat-lbl { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.85; }
+
+                    .ae-type-STARTUP { background: var(--ae-startup-bg); color: var(--ae-startup); }
+                    .ae-type-SHUTDOWN { background: var(--ae-shutdown-bg); color: var(--ae-shutdown); }
+                    .ae-type-MAINTENANCE { background: var(--ae-maint-bg); color: var(--ae-maint); }
+                    .ae-type-BLANK { background: var(--ae-blank-bg); color: var(--ae-blank); }
+                    .ae-type-WASH { background: var(--ae-wash-bg); color: var(--ae-wash); }
+
+                    .ae-actions-row { display: grid; gap: 0.4rem; margin-top: 0.4rem; }
+                    /* Player style Startup (Play) and Shutdown (Stop) */
+                    .ae-player { flex: 0 0 auto; display: flex; align-items: flex-start; margin: -0.15rem -0.1rem 0 0; }
+                    .ae-player-ctl { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+                    .ae-player-lbl { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ae-muted); }
+                    .ae-player .ui-button.ae-player-btn { display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; padding: 0; border-radius: 50%; border-width: 2px; background: #fff; transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease; }
+                    .ae-player .ui-button.ae-player-btn .ui-icon { font-size: 1.15rem; width: auto; height: auto; position: static; margin: 0; top: auto; left: auto; }
+                    .ae-player .ui-button.ae-player-btn .ui-button-text { display: none; }
+                    .ae-player .ui-button.ae-player-btn:not(.ui-state-disabled):hover { transform: scale(1.06); }
+                    .ae-player .ui-button.ae-player-btn:not(.ui-state-disabled):active { transform: scale(0.95); }
+                    .ae-player .ui-button.ae-play { border-color: var(--ae-startup); color: var(--ae-startup); }
+                    .ae-player .ui-button.ae-play .ui-icon { margin-left: 0.2rem; } /* the triangle looks centred */
+                    .ae-player .ui-button.ae-stop { border-color: var(--ae-shutdown); color: var(--ae-shutdown); }
+                    .ae-player .ui-button.ae-stop .ui-icon { font-size: 1rem; }
+                    .ae-player .ui-button.ae-play.ae-expected { background: var(--ae-startup); color: #fff; animation: ae-ring-play 1.8s ease-out infinite; }
+                    .ae-player .ui-button.ae-stop.ae-expected { background: var(--ae-shutdown); color: #fff; animation: ae-ring-stop 1.8s ease-out infinite; }
+                    .ae-player .ui-button.ae-player-btn.ui-state-disabled { opacity: 0.35; animation: none; }
+                    @keyframes ae-ring-play {
+                        0% { box-shadow: 0 0 0 0 rgba(25, 135, 84, 0.5); }
+                        70% { box-shadow: 0 0 0 0.7rem rgba(25, 135, 84, 0); }
+                        100% { box-shadow: 0 0 0 0 rgba(25, 135, 84, 0); }
+                    }
+                    @keyframes ae-ring-stop {
+                        0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.45); }
+                        70% { box-shadow: 0 0 0 0.6rem rgba(220, 53, 69, 0); }
+                        100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+                    }
+                    @media (prefers-reduced-motion: reduce) {
+                        .ae-player .ui-button.ae-expected, .ae-pill-RUNNING .ae-dot { animation: none; }
+                    }
+                    .ae-actions-row.ae-tasks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+                    .ae-actions-row .ui-button { width: 100%; }
+                    .ae-actions-row .ui-button.ui-state-disabled { opacity: 0.4; }
+                    /* Maintenance, Blank and Wash: each in its own colour */
+                    .ae-tasks .ui-button.ae-task-btn { border: 1.5px solid; font-weight: 700; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease; }
+                    .ae-tasks .ui-button.ae-task-btn .ui-button-text { font-weight: 700 !important; font-size: 0.82rem; color: inherit !important; opacity: 1; }
+                    .ae-tasks .ui-button.ae-task-btn .ui-icon { color: inherit !important; font-weight: 900; }
+                    .ae-tasks .ui-button.ae-task-MAINTENANCE { background: var(--ae-maint-bg) !important; border-color: var(--ae-maint) !important; color: var(--ae-maint) !important; }
+                    .ae-tasks .ui-button.ae-task-BLANK { background: var(--ae-blank-bg) !important; border-color: var(--ae-blank) !important; color: var(--ae-blank) !important; }
+                    .ae-tasks .ui-button.ae-task-WASH { background: var(--ae-wash-bg) !important; border-color: var(--ae-wash) !important; color: var(--ae-wash) !important; }
+                    .ae-tasks .ui-button.ae-task-MAINTENANCE:not(.ui-state-disabled):hover { background: var(--ae-maint) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-BLANK:not(.ui-state-disabled):hover { background: var(--ae-blank) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-WASH:not(.ui-state-disabled):hover { background: var(--ae-wash) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-btn:not(.ui-state-disabled):active { transform: scale(0.97); }
+                    .ae-tasks .ui-button.ae-task-btn.ui-state-disabled { opacity: 0.35; box-shadow: none; filter: grayscale(0.6); }
+                    .ae-locked { margin-top: 0.5rem; font-size: 0.75rem; color: var(--ae-muted); text-align: center; }
+
+                    .ae-count-badge { font-size: 0.72rem; font-weight: 700; padding: 0.05rem 0.5rem; border-radius: 999px; background: #e9ecef; color: #495057; }
+
+                    /* Page background, a little darker so the white cards stand out */
+                    .ae-page .ui-panel, .ae-page .ui-panel .ui-panel-content { background: #d6dce5; }
+                    .ae-page .ui-panel { border-color: #c3cbd6; }
+                    .ae-kpi { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.10); }
+
+                    /* Card footer */
+                    .ae-card-foot { display: flex; justify-content: flex-end; margin-top: 0.5rem; padding-top: 0.35rem; border-top: 1px solid #dde2e9; }
+                    .ae-card-foot .ui-button .ui-button-text { font-size: 0.78rem; }
+
+                    /* Audit log timeline */
+                    .ae-log-head { display: flex; align-items: center; gap: 0.65rem; margin-bottom: 0.75rem; }
+                    .ae-log-filter { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: nowrap; padding: 0.6rem; border-radius: 8px; background: #f4f6f9; margin-bottom: 0.75rem; }
+                    .ae-log-field { flex: 1 1 0; min-width: 0; }
+                    .ae-log-filter > .ui-button { flex: 0 0 auto; height: 2.5rem; min-width: 7rem; }
+                    .ae-time-row > .ui-button { flex: 0 0 auto; height: 2.5rem; }
+                    /* Date picker: input and calendar icon on one line */
+                    .ae-dp { display: flex !important; align-items: stretch; width: 100%; }
+                    .ae-dp > input.ui-inputfield { flex: 1 1 auto; min-width: 0; width: auto !important; height: 2.5rem; cursor: pointer; background: #fff; padding-right: 2.2rem; }
+                    .ae-dp { position: relative; }
+                    .ae-dp::after { content: "\f133"; font-family: "Font Awesome 6 Free"; font-weight: 400; position: absolute; right: 0.75rem; top: 50%; transform: translateY(-50%); color: #6c757d; pointer-events: none; }
+                    .ae-dp > .ui-datepicker-trigger { flex: 0 0 auto; width: 2.6rem; height: 2.5rem; margin: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+                    .ae-dp > .ui-datepicker-trigger .ui-icon { position: static; margin: 0; }
+                    @media (max-width: 576px) {
+                        .ae-log-filter { flex-wrap: wrap; }
+                        .ae-log-field { flex: 1 1 100%; }
+                        .ae-log-filter > .ui-button { width: 100%; }
+                    }
+                    .ae-timeline { position: relative; min-height: 18rem; max-height: 65vh; overflow-y: auto; padding: 0.25rem 0.25rem 0.25rem 0; }
+                    .ae-tl-item { position: relative; display: flex; gap: 0.75rem; padding-bottom: 0.9rem; }
+                    .ae-tl-item::before { content: ""; position: absolute; left: 1rem; top: 2.1rem; bottom: 0; width: 2px; background: var(--ae-border); }
+                    .ae-tl-item:last-child::before { display: none; }
+                    .ae-tl-dot { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; z-index: 1; }
+                    .ae-tl-body { flex: 1 1 auto; min-width: 0; border: 1px solid var(--ae-border); border-radius: 8px; padding: 0.5rem 0.65rem; background: #fff; }
+                    .ae-tl-title { font-weight: 700; }
+                    .ae-tl-time { font-size: 0.8rem; font-weight: 600; color: #343a40; font-variant-numeric: tabular-nums; }
+                    .ae-tl-note { font-size: 0.82rem; margin-top: 0.3rem; padding: 0.3rem 0.5rem; border-radius: 6px; background: #f8f9fa; }
+                    .ae-tl-meta { font-size: 0.74rem; color: var(--ae-muted); margin-top: 0.3rem; }
+                    .ae-tl-del { font-size: 0.74rem; color: var(--ae-shutdown); margin-top: 0.3rem; }
+                    .ae-tl-deleted .ae-tl-body { background: #fff7f7; border-style: dashed; }
+                    .ae-tl-deleted .ae-tl-title, .ae-tl-deleted .ae-tl-time { text-decoration: line-through; opacity: 0.7; }
+                    .ae-tl-deleted .ae-tl-dot { filter: grayscale(1); opacity: 0.6; }
+                    .ae-badge { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; vertical-align: middle; }
+                    .ae-badge-del { background: var(--ae-shutdown-bg); color: var(--ae-shutdown); }
+                    .ae-badge-late { background: var(--ae-maint-bg); color: var(--ae-maint); }
+
+                    /* Empty state */
+                    .ae-empty { text-align: center; padding: 2rem 1rem; color: #495057; border: 1px dashed #b8c1cc; border-radius: 10px; background: rgba(255, 255, 255, 0.65); }
+                    .ae-empty .fa { font-size: 2rem; opacity: 0.5; display: block; margin-bottom: 0.5rem; }
+
+                    /* Mark dialog */
+                    .ae-dlg-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; border-radius: 10px; margin-bottom: 0.75rem; }
+                    .ae-dlg-icon { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: rgba(255, 255, 255, 0.75); display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
+                    .ae-dlg-event { font-size: 1.1rem; font-weight: 700; line-height: 1.2; }
+                    .ae-dlg-analyzer { font-size: 0.85rem; color: #343a40; }
+                    .ae-field-lbl { font-size: 0.8rem; font-weight: 600; color: #495057; margin-bottom: 0.25rem; display: block; }
+
+                    /* Live search */
+                    .ae-search { position: relative; display: inline-flex; align-items: center; }
+                    .ae-search .ae-search-icon { position: absolute; left: 0.7rem; color: #6c757d; pointer-events: none; }
+                    .ae-search input { width: 20rem; height: 2.4rem; padding-left: 2.1rem; padding-right: 2rem; border-radius: 999px; }
+                    .ae-search input::-webkit-search-cancel-button { display: none; }
+                    .ae-search .ae-search-clear { position: absolute; right: 0.35rem; border: 0; background: transparent; color: #6c757d; width: 1.6rem; height: 1.6rem; border-radius: 50%; cursor: pointer; }
+                    .ae-search .ae-search-clear:hover { background: #e9ecef; color: #212529; }
+
+                    /* Mobile */
+                    @media (max-width: 768px) {
+                        .ae-header > div { width: 100%; justify-content: flex-start; }
+                        .ae-header .ae-search { flex: 1 1 auto; }
+                        .ae-header .ae-search input { width: 100%; }
+                        .ae-header .ui-button { flex: 0 0 auto; }
+                        .ae-kpi { padding: 0.5rem 0.6rem; gap: 0.5rem; }
+                        .ae-kpi-icon { width: 2rem; height: 2rem; font-size: 0.9rem; }
+                        .ae-kpi-num { font-size: 1.15rem; }
+                        .ae-card:hover { transform: none; }
+                        .ae-name { white-space: normal; }
+                        .ae-actions-row .ui-button { min-height: 2.75rem; }
+                        .ae-dlg-head { padding: 0.6rem; }
+                    }
+                    @media (max-width: 400px) {
+                        .ae-stats { gap: 0.25rem; }
+                        .ae-stat-num { font-size: 0.95rem; }
+                        .ae-stat-lbl { font-size: 0.56rem; letter-spacing: 0; }
+                        .ae-tasks .ui-button.ae-task-btn .ui-button-text { font-size: 0.72rem; }
+                        .ae-tasks .ui-button .ui-button-icon-left { display: none; }
+                        .ae-tasks .ui-button.ui-button-text-icon-left .ui-button-text { padding-left: 0.5rem; }
+                    }
+                </style>
+
+                <h:form id="frmAnalyzerEvents" styleClass="ae-page">
+                    <p:growl id="growl" />
+
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="ae-header d-flex justify-content-between align-items-center w-100 gap-2 flex-wrap">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-microscope" />
+                                    <h:outputText value="Analyzer Events" />
+                                    <span class="ae-count-badge">
+                                        <h:outputText value="#{sessionController.department.name}" />
+                                    </span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        id="btnReport"
+                                        value="Event Report"
+                                        icon="fa fa-chart-bar"
+                                        title="Open the Analyzer Event Report"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        ajax="false"
+                                        action="#{analyzerEventController.navigateToAnalyzerEventReport()}" />
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="ae-search">
+                                        <i class="fa fa-search ae-search-icon" />
+                                        <input id="aeSearch" type="search"
+                                               class="ui-inputfield ui-inputtext ui-widget ui-state-default ui-corner-all"
+                                               placeholder="Search name, code, status, event, user  ( / )"
+                                               title="Type to filter the analyzers. Several words must all match. Press / to search, Esc to clear."
+                                               autocomplete="off"
+                                               oninput="aeFilter()"
+                                               onkeydown="return aeSearchKey(event)" />
+                                        <button type="button" id="aeSearchClear" class="ae-search-clear" title="Clear the search" onclick="aeClearSearch()" style="display:none;">
+                                            <i class="fa fa-xmark" />
+                                        </button>
+                                    </span>
+                                    <span id="aeSearchCount" class="ae-count-badge" style="display:none;"></span>
+                                    <p:commandButton
+                                        id="btnRefresh"
+                                        value="Refresh"
+                                        icon="fa fa-sync"
+                                        title="Load the analyzers and today's log again"
+                                        styleClass="ui-button-secondary"
+                                        action="#{analyzerEventController.refreshMarkPage()}"
+                                        process="@this"
+                                        update="pnlKpis gridAnalyzers growl" />
+                                </div>
+                            </div>
+                        </f:facet>
+
+                        <!-- Summary strip -->
+                        <h:panelGroup id="pnlKpis" layout="block" styleClass="ae-kpis">
+                            <div class="ae-kpi">
+                                <div class="ae-kpi-icon" style="background:#f1f3f5;color:#495057;"><i class="fa fa-microscope" /></div>
+                                <div>
+                                    <div class="ae-kpi-num"><h:outputText value="#{analyzerEventController.analyzerCards.size()}" /></div>
+                                    <div class="ae-kpi-lbl">Analyzers</div>
+                                </div>
+                            </div>
+                            <div class="ae-kpi">
+                                <div class="ae-kpi-icon ae-type-STARTUP"><i class="fa fa-power-off" /></div>
+                                <div>
+                                    <div class="ae-kpi-num"><h:outputText value="#{analyzerEventController.runningCount}" /></div>
+                                    <div class="ae-kpi-lbl">Running</div>
+                                </div>
+                            </div>
+                            <div class="ae-kpi">
+                                <div class="ae-kpi-icon" style="background:#f1f3f5;color:#868e96;"><i class="fa fa-stop-circle" /></div>
+                                <div>
+                                    <div class="ae-kpi-num"><h:outputText value="#{analyzerEventController.offCount}" /></div>
+                                    <div class="ae-kpi-lbl">Off</div>
+                                </div>
+                            </div>
+                            <div class="ae-kpi">
+                                <div class="ae-kpi-icon ae-type-BLANK"><i class="fa fa-list-check" /></div>
+                                <div>
+                                    <div class="ae-kpi-num"><h:outputText value="#{analyzerEventController.todayEventCount}" /></div>
+                                    <div class="ae-kpi-lbl">Events Today</div>
+                                </div>
+                            </div>
+                        </h:panelGroup>
+
+                        <!-- Analyzer cards -->
+                        <h:panelGroup id="gridAnalyzers" layout="block">
+                            <h:panelGroup layout="block" styleClass="ae-empty" rendered="#{empty analyzerEventController.analyzerCards}">
+                                <i class="fa fa-microscope" />
+                                <h:outputText value="No analyzers found. Add analyzers in Lab Administration." />
+                            </h:panelGroup>
+                            <div id="aeNoMatch" class="ae-empty" style="display:none;">
+                                <i class="fa fa-magnifying-glass" />
+                                <span>No analyzer matches the search. </span>
+                                <a href="#" onclick="aeClearSearch(); return false;">Clear the search</a>
+                            </div>
+                            <div class="row g-3">
+                                <ui:repeat value="#{analyzerEventController.analyzerCards}" var="c">
+                                    <div class="col-12 col-md-6 col-xl-4 ae-col"
+                                         data-search="#{c.analyzerName} #{c.analyzer.code} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
+                                        <div class="ae-card ae-status-#{c.status}">
+                                            <div class="ae-head">
+                                                <div class="ae-avatar"><i class="fa fa-microscope" /></div>
+                                                <div class="flex-grow-1" style="min-width:0;">
+                                                    <div class="ae-name" title="#{c.analyzerName}">
+                                                        <h:outputText value="#{c.analyzerName}" />
+                                                    </div>
+                                                    <span class="ae-pill ae-pill-#{c.status} mt-1">
+                                                        <span class="ae-dot" />
+                                                        <h:outputText value="#{c.status.label}" />
+                                                    </span>
+                                                    <div class="ae-last">
+                                                        <h:panelGroup rendered="#{c.lastEvent ne null}">
+                                                            <i class="#{analyzerEventController.getEventIcon(c.lastEvent.eventType)} me-1" />
+                                                            <h:outputText value="#{c.lastEvent.eventType.label} · " />
+                                                            <h:outputText value="#{c.lastEvent.eventAt}">
+                                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                            </h:outputText>
+                                                            <h:outputText value=" · #{c.lastEvent.creater.webUserPerson.name}" rendered="#{c.lastEvent.creater ne null}" />
+                                                        </h:panelGroup>
+                                                        <h:outputText value="No events yet" rendered="#{c.lastEvent eq null}" />
+                                                    </div>
+                                                </div>
+                                                <div class="ae-player">
+                                                    <ui:repeat value="#{analyzerEventController.powerTypes}" var="t">
+                                                        <h:panelGroup layout="block" styleClass="ae-player-ctl" rendered="#{analyzerEventController.isExpectedPowerEvent(c, t)}">
+                                                            <p:commandButton
+                                                                icon="#{analyzerEventController.getEventIcon(t)}"
+                                                                title="Mark #{t.label} for #{c.analyzerName}"
+                                                                styleClass="ae-player-btn #{t eq 'STARTUP' ? 'ae-play' : 'ae-stop'} ae-expected"
+                                                                disabled="#{analyzerEventController.isEventDisabled(c, t)}"
+                                                                action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
+                                                                process="@this"
+                                                                update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
+                                                                <p:resetInput target=":frmEventDialogs:pnlMark" />
+                                                            </p:commandButton>
+                                                            <h:outputText value="#{t eq 'STARTUP' ? 'Start' : 'Stop'}" styleClass="ae-player-lbl" />
+                                                        </h:panelGroup>
+                                                    </ui:repeat>
+                                                </div>
+                                            </div>
+
+                                            <div class="ae-stats" title="Events today">
+                                                <div class="ae-stat ae-type-STARTUP">
+                                                    <div class="ae-stat-num"><h:outputText value="#{c.startupCount}" /></div>
+                                                    <div class="ae-stat-lbl">Startup</div>
+                                                </div>
+                                                <div class="ae-stat ae-type-MAINTENANCE">
+                                                    <div class="ae-stat-num"><h:outputText value="#{c.maintenanceCount}" /></div>
+                                                    <div class="ae-stat-lbl">Maint.</div>
+                                                </div>
+                                                <div class="ae-stat ae-type-BLANK">
+                                                    <div class="ae-stat-num"><h:outputText value="#{c.blankCount}" /></div>
+                                                    <div class="ae-stat-lbl">Blank</div>
+                                                </div>
+                                                <div class="ae-stat ae-type-WASH">
+                                                    <div class="ae-stat-num"><h:outputText value="#{c.washCount}" /></div>
+                                                    <div class="ae-stat-lbl">Wash</div>
+                                                </div>
+                                                <div class="ae-stat ae-type-SHUTDOWN">
+                                                    <div class="ae-stat-num"><h:outputText value="#{c.shutdownCount}" /></div>
+                                                    <div class="ae-stat-lbl">Shutdown</div>
+                                                </div>
+                                            </div>
+
+                                            <div class="ae-actions-row ae-tasks">
+                                                <ui:repeat value="#{analyzerEventController.taskTypes}" var="t">
+                                                    <p:commandButton
+                                                        value="#{t.label}"
+                                                        icon="#{analyzerEventController.getEventIcon(t)}"
+                                                        title="Mark #{t.label} for #{c.analyzerName}"
+                                                        styleClass="ae-task-btn ae-task-#{t}"
+                                                        disabled="#{analyzerEventController.isEventDisabled(c, t)}"
+                                                        action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
+                                                        process="@this"
+                                                        update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
+                                                        <p:resetInput target=":frmEventDialogs:pnlMark" />
+                                                    </p:commandButton>
+                                                </ui:repeat>
+                                            </div>
+                                            <h:panelGroup layout="block" styleClass="ae-locked" rendered="#{c.status ne 'RUNNING'}">
+                                                <i class="fa fa-lock me-1" />
+                                                <h:outputText value="Mark Startup to enable the other events." />
+                                            </h:panelGroup>
+                                            <div class="ae-card-foot">
+                                                <p:commandButton
+                                                    value="Audit Log"
+                                                    icon="fa fa-clock-rotate-left"
+                                                    title="See every event of #{c.analyzerName}, deleted events too"
+                                                    styleClass="ui-button-info ui-button-flat"
+                                                    action="#{analyzerEventController.openLog(c.analyzer)}"
+                                                    process="@this"
+                                                    update=":frmEventDialogs:pnlLog :frmAnalyzerEvents:growl" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                            <script>if (window.aeFilter) { aeFilter(); }</script>
+                        </h:panelGroup>
+
+                    </p:panel>
+                </h:form>
+
+                <h:form id="frmEventDialogs" styleClass="ae-page">
+                    <p:dialog
+                        id="dlgMarkEvent"
+                        widgetVar="dlgMarkEvent"
+                        focus="txtNote"
+                        header="Mark Analyzer Event"
+                        modal="true"
+                        resizable="false"
+                        responsive="true"
+                        width="540"
+                        style="max-width:95vw;">
+                        <p:ajax event="close" listener="#{analyzerEventController.cancelEvent()}" />
+                        <h:panelGroup id="pnlMark" layout="block">
+                            <h:inputHidden id="hidAnalyzerId" value="#{analyzerEventController.pendingAnalyzerId}" />
+                            <h:inputHidden id="hidType" value="#{analyzerEventController.pendingType}" />
+
+                            <div class="ae-dlg-head ae-type-#{analyzerEventController.pendingType}">
+                                <div class="ae-dlg-icon"><i class="#{analyzerEventController.getEventIcon(analyzerEventController.pendingType)}" /></div>
+                                <div>
+                                    <div class="ae-dlg-event"><h:outputText value="#{analyzerEventController.pendingType.label}" /></div>
+                                    <div class="ae-dlg-analyzer"><h:outputText value="#{analyzerEventController.pendingAnalyzerName}" /></div>
+                                </div>
+                            </div>
+
+                            <h:panelGroup layout="block" styleClass="alert alert-warning py-2 d-flex align-items-start gap-2" rendered="#{analyzerEventController.pendingWarning ne null}">
+                                <i class="fa fa-exclamation-triangle mt-1" />
+                                <h:outputText value="#{analyzerEventController.pendingWarning}" />
+                            </h:panelGroup>
+
+                            <p:outputLabel for="calEventAt" value="Event Time" styleClass="ae-field-lbl" />
+                            <div class="ae-time-row d-flex align-items-end gap-2 mb-3">
+                                <p:datePicker readonlyInput="true"
+                                    id="calEventAt"
+                                    value="#{analyzerEventController.pendingEventAt}"
+                                    showTime="true"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
+                                    minDate="#{analyzerEventController.minEventAt}"
+                                    maxDate="#{analyzerEventController.maxEventAt}"
+                                    required="true"
+                                    requiredMessage="Enter the event time"
+                                    styleClass="ae-dp"
+                                    style="flex:1 1 0;min-width:0;" />
+                                <p:commandButton
+                                    id="btnNow"
+                                    value="Now"
+                                    icon="fa fa-clock"
+                                    title="Set the event time to now"
+                                    styleClass="ui-button-secondary ui-button-outlined"
+                                    action="#{analyzerEventController.setEventTimeToNow()}"
+                                    process="@this"
+                                    update="calEventAt" />
+                            </div>
+
+                            <p:outputLabel for="txtNote" value="#{analyzerEventController.maintenanceNoteRequired ? 'Note (required)' : 'Note'}" styleClass="ae-field-lbl" />
+                            <p:inputTextarea
+                                id="txtNote"
+                                value="#{analyzerEventController.pendingComments}"
+                                rows="3"
+                                maxlength="255"
+                                counter="noteCounter"
+                                counterTemplate="{0} characters left"
+                                autoResize="false"
+                                placeholder="#{analyzerEventController.maintenanceNoteRequired ? 'The maintenance work done' : 'Optional'}"
+                                styleClass="w-100" />
+                            <h:outputText id="noteCounter" styleClass="d-block text-end" style="font-size:0.72rem;color:#6c757d;" />
+
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                <p:commandButton
+                                    value="Cancel"
+                                    icon="fa fa-times"
+                                    title="Close without saving"
+                                    styleClass="ui-button-secondary ui-button-outlined"
+                                    type="button"
+                                    onclick="PF('dlgMarkEvent').hide()" />
+                                <p:commandButton
+                                    id="btnSaveEvent"
+                                    value="Save"
+                                    icon="fa fa-save"
+                                    title="Save this event"
+                                    styleClass="ui-button-success"
+                                    style="min-width:120px"
+                                    action="#{analyzerEventController.saveEvent()}"
+                                    process="pnlMark"
+                                    update="pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl" />
+                                <p:defaultCommand target="btnSaveEvent" scope="pnlMark" />
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+
+                    <p:dialog
+                        id="dlgAnalyzerLog"
+                        widgetVar="dlgAnalyzerLog"
+                        focus="btnLogShow"
+                        header="Analyzer Audit Log"
+                        modal="true"
+                        resizable="false"
+                        responsive="true"
+                        width="860"
+                        style="max-width:95vw;">
+                        <h:panelGroup id="pnlLog" layout="block">
+                            <h:inputHidden id="hidLogAnalyzerId" value="#{analyzerEventController.logAnalyzerId}" />
+                            <div class="ae-log-head">
+                                <div class="ae-avatar"><i class="fa fa-microscope" /></div>
+                                <div class="flex-grow-1" style="min-width:0;">
+                                    <div class="ae-name"><h:outputText value="#{analyzerEventController.logAnalyzerName}" /></div>
+                                    <div class="ae-last">
+                                        <h:outputText value="#{analyzerEventController.logActiveCount} events" />
+                                        <h:outputText value=" · #{analyzerEventController.logDeletedCount} deleted" rendered="#{analyzerEventController.logDeletedCount gt 0}" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="ae-log-filter">
+                                <div class="ae-log-field">
+                                    <p:outputLabel for="logFrom" value="From" styleClass="ae-field-lbl" />
+                                    <p:datePicker readonlyInput="true" id="logFrom" value="#{analyzerEventController.logFromDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  styleClass="ae-dp" />
+                                </div>
+                                <div class="ae-log-field">
+                                    <p:outputLabel for="logTo" value="To" styleClass="ae-field-lbl" />
+                                    <p:datePicker readonlyInput="true" id="logTo" value="#{analyzerEventController.logToDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  styleClass="ae-dp" />
+                                </div>
+                                <p:commandButton
+                                    id="btnLogShow"
+                                    value="Show"
+                                    icon="fa fa-filter"
+                                    title="Show the events between these dates"
+                                    styleClass="ui-button-warning"
+                                    action="#{analyzerEventController.fillLog()}"
+                                    process="pnlLog"
+                                    update="pnlLog :frmAnalyzerEvents:growl" />
+                            </div>
+
+                            <div class="ae-timeline">
+                                <h:panelGroup layout="block" styleClass="ae-empty" rendered="#{empty analyzerEventController.logEvents}">
+                                    <i class="fa fa-clock-rotate-left" />
+                                    <h:outputText value="No events between these dates." />
+                                </h:panelGroup>
+                                <ui:repeat value="#{analyzerEventController.logEvents}" var="e">
+                                    <div class="ae-tl-item#{e.retired ? ' ae-tl-deleted' : ''}">
+                                        <div class="ae-tl-dot ae-type-#{e.eventType}">
+                                            <i class="#{analyzerEventController.getEventIcon(e.eventType)}" />
+                                        </div>
+                                        <div class="ae-tl-body">
+                                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                                <div style="min-width:0;">
+                                                    <span class="ae-tl-title"><h:outputText value="#{e.eventType.label}" /></span>
+                                                    <h:outputText value="Deleted" styleClass="ae-badge ae-badge-del" rendered="#{e.retired}" />
+                                                    <h:outputText value="Late entry" styleClass="ae-badge ae-badge-late" rendered="#{analyzerEventController.isLateEntry(e)}" />
+                                                    <div class="ae-tl-time">
+                                                        <h:outputText value="#{e.eventAt}">
+                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                        </h:outputText>
+                                                    </div>
+                                                </div>
+                                                <p:commandButton
+                                                    icon="fa fa-trash"
+                                                    title="Delete this event"
+                                                    styleClass="ui-button-danger ui-button-flat rounded-button"
+                                                    rendered="#{not e.retired}"
+                                                    action="#{analyzerEventController.prepareRetire(e)}"
+                                                    process="@this"
+                                                    update=":frmEventDialogs:pnlRetire :frmAnalyzerEvents:growl" />
+                                            </div>
+                                            <div class="ae-tl-note" style="#{empty e.comments ? 'display:none;' : ''}">
+                                                <i class="fa fa-note-sticky me-1" /><h:outputText value="#{e.comments}" />
+                                            </div>
+                                            <div class="ae-tl-meta">
+                                                <i class="fa fa-user me-1" />
+                                                <h:outputText value="Marked by #{e.creater.webUserPerson.name}" />
+                                                <h:outputText value=" · #{e.department.name}" rendered="#{e.department ne null}" />
+                                                <h:outputText value=" · at " />
+                                                <h:outputText value="#{e.createdAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                </h:outputText>
+                                            </div>
+                                            <h:panelGroup layout="block" styleClass="ae-tl-del" rendered="#{e.retired}">
+                                                <i class="fa fa-trash me-1" />
+                                                <h:outputText value="Deleted by #{e.retirer.webUserPerson.name} at " />
+                                                <h:outputText value="#{e.retiredAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                </h:outputText>
+                                                <h:outputText value=" · Reason: #{e.retireComments}" />
+                                            </h:panelGroup>
+                                        </div>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+
+                    <p:dialog
+                        id="dlgRetireEvent"
+                        widgetVar="dlgRetireEvent"
+                        focus="txtReason"
+                        header="Delete Analyzer Event"
+                        modal="true"
+                        resizable="false"
+                        responsive="true"
+                        width="420"
+                        style="max-width:95vw;">
+                        <h:panelGroup id="pnlRetire" layout="block">
+                            <h:inputHidden id="hidRetireId" value="#{analyzerEventController.retireEventId}" />
+                            <div class="alert alert-danger py-2 d-flex align-items-start gap-2">
+                                <i class="fa fa-trash mt-1" />
+                                <h:outputText value="The event will not be counted in reports. It stays in the audit log as deleted. Enter the reason." />
+                            </div>
+                            <p:outputLabel for="txtReason" value="Reason (required)" styleClass="ae-field-lbl" />
+                            <p:inputTextarea
+                                id="txtReason"
+                                value="#{analyzerEventController.retireReason}"
+                                rows="2"
+                                maxlength="255"
+                                autoResize="false"
+                                placeholder="Why is this event deleted?"
+                                styleClass="w-100" />
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                <p:commandButton
+                                    value="Cancel"
+                                    icon="fa fa-times"
+                                    title="Close without deleting"
+                                    styleClass="ui-button-secondary ui-button-outlined"
+                                    type="button"
+                                    onclick="PF('dlgRetireEvent').hide()" />
+                                <p:commandButton
+                                    id="btnRetireEvent"
+                                    value="Delete"
+                                    icon="fa fa-trash"
+                                    title="Delete this event"
+                                    styleClass="ui-button-danger"
+                                    style="min-width:120px"
+                                    action="#{analyzerEventController.retireEvent()}"
+                                    process="pnlRetire"
+                                    update="pnlRetire pnlLog :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl" />
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+                </h:form>
+
+                <script type="text/javascript">
+                    //<![CDATA[
+                    function aeFilter() {
+                        var inp = document.getElementById('aeSearch');
+                        if (!inp) { return; }
+                        var words = (inp.value || '').toLowerCase().trim().split(/\s+/).filter(function (w) { return w.length > 0; });
+                        var cols = document.querySelectorAll('.ae-col');
+                        var shown = 0;
+                        Array.prototype.forEach.call(cols, function (c) {
+                            var text = (c.getAttribute('data-search') || '').toLowerCase();
+                            var ok = words.every(function (w) { return text.indexOf(w) >= 0; });
+                            c.style.display = ok ? '' : 'none';
+                            if (ok) { shown++; }
+                        });
+                        var searching = words.length > 0;
+                        var count = document.getElementById('aeSearchCount');
+                        if (count) {
+                            count.style.display = searching ? '' : 'none';
+                            count.textContent = shown + ' of ' + cols.length;
+                        }
+                        var clear = document.getElementById('aeSearchClear');
+                        if (clear) { clear.style.display = searching ? '' : 'none'; }
+                        var none = document.getElementById('aeNoMatch');
+                        if (none) { none.style.display = (searching && cols.length > 0 && shown === 0) ? '' : 'none'; }
+                    }
+                    function aeClearSearch() {
+                        var inp = document.getElementById('aeSearch');
+                        if (inp) { inp.value = ''; inp.focus(); }
+                        aeFilter();
+                    }
+                    function aeSearchKey(e) {
+                        if (e.key === 'Enter') { e.preventDefault(); return false; }
+                        if (e.key === 'Escape') { aeClearSearch(); return false; }
+                        return true;
+                    }
+                    document.addEventListener('keydown', function (e) {
+                        if (e.key !== '/') { return; }
+                        var t = e.target;
+                        var tag = t ? t.tagName : '';
+                        if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) { return; }
+                        if (document.querySelector('.ui-dialog[aria-hidden="false"]')) { return; }
+                        var inp = document.getElementById('aeSearch');
+                        if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
+                    });
+                    //]]>
+                </script>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>
