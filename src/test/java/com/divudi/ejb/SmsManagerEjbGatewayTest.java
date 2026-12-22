@@ -533,4 +533,63 @@ class SmsManagerEjbGatewayTest {
         assertFalse(manager.sendSmsWithSimpleJson(c));
         assertFalse(c.getReceivedMessage().contains("appointment number"), c.getReceivedMessage());
     }
+
+    /** Sends one SMS through each of the four gateway paths that keep a gateway answer. */
+    private List<Sms> sendOnAllFourPaths(String message) {
+        List<Sms> results = new ArrayList<>();
+        for (int path = 0; path < 4; path++) {
+            Sms s = sms();
+            s.setSendingMessage(message);
+            if (path == 0) {
+                configureOauth2();
+                manager.sendSmsByOauth2(s);
+            } else if (path == 1) {
+                configureJson();
+                manager.sendSmsWithJson(s);
+            } else if (path == 2) {
+                configureBasic();
+                manager.sendSmsByBasicAuthentication(s);
+            } else {
+                configureSimpleJson();
+                manager.sendSmsWithSimpleJson(s);
+            }
+            results.add(s);
+        }
+        assertEquals(4, requestPaths.size());
+        return results;
+    }
+
+    @Test
+    void messageThatOverlapsTheStartOfThePasswordDoesNotLeaveTheRestOfIt() {
+        status = 403;
+        answer = "Invalid password: " + PASSWORD;
+        for (Sms s : sendOnAllFourPaths("Invalid password: p")) {
+            assertKeptAsFailed(s, "403", "Invalid password: ***");
+            assertFalse(s.getReceivedMessage().contains("w-secret"), s.getReceivedMessage());
+        }
+    }
+
+    @Test
+    void echoedMessageThatHoldsThePasswordIsNotSaved() {
+        String message = "Test login text " + PASSWORD + " for Test Person";
+        status = 403;
+        answer = "refused: " + message;
+        for (Sms s : sendOnAllFourPaths(message)) {
+            assertKeptAsFailed(s, "403", "refused: ***");
+            assertFalse(s.getReceivedMessage().contains("Test Person"), s.getReceivedMessage());
+        }
+    }
+
+    @Test
+    void longMessageWithACutAnswerIsCleanedQuickly() {
+        String message = "a" + "b".repeat(19_999);
+        status = 500;
+        answer = "a".repeat(SmsManagerEjb.GatewayReply.MAX_BODY_LENGTH + 100);
+        assertTimeout(Duration.ofSeconds(5), () -> {
+            for (Sms s : sendOnAllFourPaths(message)) {
+                assertKeptAsFailed(s, "500");
+                assertEquals(2000, s.getReceivedMessage().length());
+            }
+        });
+    }
 }
