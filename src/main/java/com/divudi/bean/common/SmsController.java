@@ -547,6 +547,10 @@ public class SmsController implements Serializable {
                 : SmsResendNumbers.previousNumberNote(s.getReceivedMessage());
 
         // One conditional update claims the row; of two overlapping resends only one sends
+        if (com.divudi.ejb.SmsManagerEjb.isQueuedLabSms(s, new Date())) {
+            JsfUtil.addErrorMessage("This lab SMS is still queued. The system sends it automatically.");
+            return;
+        }
         Boolean result = smsManager.resendFailedSms(s, numberChanged ? newNumber : null, note);
         if (result == null) {
             JsfUtil.addErrorMessage("This SMS is already sent or is being sent by another user. Nothing was sent again.");

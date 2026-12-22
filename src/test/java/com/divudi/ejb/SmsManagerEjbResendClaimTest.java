@@ -133,20 +133,48 @@ class SmsManagerEjbResendClaimTest {
         assertEquals(1, posts.get());
     }
 
-    @Test
-    void pendingLabReportIsRefusedAndSendsNothing() {
+    private Sms labSms(boolean sendingFailed, Boolean flag, long ageHours) {
         Sms s = failedSms();
         s.setSmsType(com.divudi.core.data.MessageType.LabReport);
         s.setPending(true);
-        assertNull(manager.resendFailedSms(s, null, null));
+        s.setSendingFailed(flag);
+        s.setCreatedAt(new java.util.Date(System.currentTimeMillis() - ageHours * 3600_000L));
+        return s;
+    }
+
+    @Test
+    void queuedLabSmsIsRefusedButFailedOrOldLabSmsIsSentOnce() {
+        // queued for the lab timer (pending, not failed, inside the 24 h window): refused, nothing sent
+        Sms queued = labSms(false, null, 1);
+        assertTrue(com.divudi.ejb.SmsManagerEjb.isQueuedLabSms(queued, new java.util.Date()));
+        assertNull(manager.resendFailedSms(queued, null, null));
         assertEquals(0, posts.get());
         assertTrue(updates.isEmpty());
-        // a pending channel row is claimed (pending cleared), so the channel timer cannot send it
+        // a failed lab SMS stays pending with sendingFailed true: claimed and sent once
+        Sms failed = labSms(true, Boolean.TRUE, 1);
+        assertFalse(com.divudi.ejb.SmsManagerEjb.isQueuedLabSms(failed, new java.util.Date()));
+        assertEquals(Boolean.TRUE, manager.resendFailedSms(failed, null, null));
+        assertEquals(1, posts.get());
+        assertFalse(rowPending);
+    }
+
+    @Test
+    void labSmsOlderThanTheTimerWindowIsClaimed() {
+        rowSentSuccessfully = false;
+        Sms old = labSms(false, null, 30);
+        assertFalse(com.divudi.ejb.SmsManagerEjb.isQueuedLabSms(old, new java.util.Date()));
+        assertEquals(Boolean.TRUE, manager.resendFailedSms(old, null, null));
+        assertEquals(1, posts.get());
+    }
+
+    @Test
+    void pendingChannelRowIsClaimedSoTheChannelTimerCannotSendIt() {
         Sms c = failedSms();
         c.setSmsType(com.divudi.core.data.MessageType.ChannelBooking);
         c.setPending(true);
         assertEquals(Boolean.TRUE, manager.resendFailedSms(c, null, null));
         assertEquals(1, posts.get());
+        assertFalse(rowPending);
     }
 
     @Test

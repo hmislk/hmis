@@ -1110,6 +1110,20 @@ public class SmsManagerEjb {
     }
 
     /**
+     * True for a lab SMS the lab timer still sends: pending, not marked sending-failed, and
+     * created in the last 24 hours (the timer window in processPendingLabReportApprovalSmsQueue).
+     * A resend of it could send twice. A failed lab SMS stays pending with sendingFailed true
+     * and is not queued; a row older than the window is not picked by the timer.
+     */
+    public static boolean isQueuedLabSms(Sms sms, Date now) {
+        if (sms == null || sms.getSmsType() != MessageType.LabReport || !sms.isPending()
+                || Boolean.TRUE.equals(sms.getSendingFailed()) || sms.getCreatedAt() == null) {
+            return false;
+        }
+        return sms.getCreatedAt().getTime() >= now.getTime() - 24L * 60 * 60 * 1000;
+    }
+
+    /**
      * Claims a failed SMS for one resend (#27099). One conditional update marks the row
      * as sent while the send runs; it changes a row only when it is not sent yet, so of
      * two overlapping resends only one gets 1 row. It also clears pending, so the
@@ -1117,13 +1131,14 @@ public class SmsManagerEjb {
      * false. The claim and the result are in the one transaction of resendFailedSms: a
      * crash or an error rolls the claim back and the row stays failed. The cost is that
      * the row is locked while the gateway call runs.
-     * A lab report that is still pending is refused: the lab timer sends it without a claim.
+     * A lab report that is still queued for the lab timer is refused (see isQueuedLabSms):
+     * the timer sends it without a claim. A failed lab SMS (sendingFailed) is claimed as any other.
      */
     boolean claimForResend(Sms sms) {
         if (sms == null || sms.getId() == null) {
             return false;
         }
-        if (sms.isPending() && sms.getSmsType() == MessageType.LabReport) {
+        if (isQueuedLabSms(sms, new Date())) {
             return false;
         }
         Map<String, Object> claim = new HashMap<>();
