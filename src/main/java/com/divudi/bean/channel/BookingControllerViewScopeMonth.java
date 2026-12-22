@@ -6732,6 +6732,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        if (BookingControllerViewScope.hasUnsavedPatient(getBillSession().getBill())) {
+            JsfUtil.addErrorMessage("The patient of this booking is not saved. Please open the booking again and retry.");
+            return;
+        }
+
          Bill b = savePaidBill();
          BillItem billItemForPaidSession = savePaidBillItem(b);
         
@@ -7695,6 +7700,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return null;
         }
 
+        // Only a new patient is saved here; a saved patient is attached as it is.
+        if (BookingControllerViewScope.needsPatientSave(patient)) {
+            saveSelected(patient);
+        }
         selectedBillSession.getBill().setPatient(patient);
         billFacade.edit(selectedBillSession.getBill());
         JsfUtil.addSuccessMessage("Patient Changed");

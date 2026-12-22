@@ -9168,6 +9168,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return false;
     }
 
+    /** Only a new patient is saved here; a saved patient is attached as it is, never rewritten from page data. */
+    static boolean needsPatientSave(Patient p) {
+        return p != null && p.getId() == null;
+    }
+
     static boolean hasUnsavedPatient(Bill bill) {
         return bill != null && bill.getPatient() != null && bill.getPatient().getId() == null;
     }
@@ -10162,7 +10167,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         // The patient may be new and unsaved. Save it before it is attached to a saved bill,
         // otherwise a later copy of this bill (for example Settle) carries an unsaved patient.
-        saveSelected(patient);
+        if (needsPatientSave(patient)) {
+            saveSelected(patient);
+        }
         selectedBillSession.getBill().setPatient(patient);
         billFacade.edit(selectedBillSession.getBill());
         JsfUtil.addSuccessMessage("Patient Changed");
