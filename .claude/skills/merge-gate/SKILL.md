@@ -72,6 +72,8 @@ they return findings to you and never post):
 - `hmis-rules-reviewer`: always. *Trial (2026-11-07, dev-hub Q1): run it alongside
   `code-review` for 2 weeks, until 2026-11-21, then the team decides whether one
   replaces the other.*
+  When the diff changes money, stock or bill logic, dispatch it with `model: opus`
+  and `effort: medium`.
 - `hmis-security-reviewer`: when the diff touches auth, tokens, HMAC/signed links,
   `ws/`, privileges, `WebUser*`, filters or no-login (public) pages.
 - `hmis-ux-reviewer`: when the diff has `.xhtml`. Non-blocking: only its BLOCKING
