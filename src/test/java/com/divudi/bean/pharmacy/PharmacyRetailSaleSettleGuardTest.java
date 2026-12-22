@@ -32,6 +32,19 @@ class PharmacyRetailSaleSettleGuardTest {
     }
 
     @Test
+    void failureMessageUsesSaleBillNumberThenPreBillNumber() {
+        Bill sale = new Bill();
+        sale.setDeptId("S-1");
+        Bill pre = new Bill();
+        pre.setInsId("P-9");
+        org.junit.jupiter.api.Assertions.assertTrue(PharmacyRetailSaleSettleGuard.failureMessage(sale, pre).contains("S-1"));
+        org.junit.jupiter.api.Assertions.assertTrue(PharmacyRetailSaleSettleGuard.failureMessage(new Bill(), pre).contains("P-9"));
+        String none = PharmacyRetailSaleSettleGuard.failureMessage(null, null);
+        org.junit.jupiter.api.Assertions.assertFalse(none.contains("null"));
+        org.junit.jupiter.api.Assertions.assertFalse(none.toLowerCase().contains("new bill"));
+    }
+
+    @Test
     void completeBillPasses() {
         assertNull(PharmacyRetailSaleSettleGuard.incompleteReason(saleBill(1L, 2), 2, onePayment()));
     }

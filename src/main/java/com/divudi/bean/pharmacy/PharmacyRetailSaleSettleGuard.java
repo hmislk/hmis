@@ -16,8 +16,36 @@ import java.util.List;
 public final class PharmacyRetailSaleSettleGuard {
 
     public static final String SETTLE_FAILED_MESSAGE
-            = "The sale could not be completed. The bill is not final. Do not give the medicines. "
-            + "Tell the support team, then open a new bill.";
+            = "The sale did not complete. Stock may already be taken off for this sale. "
+            + "Do not bill these items again before the support team checks it.";
+
+    /**
+     * Message for a failed settle. Tells the staff the bill number to give to the support
+     * team: the sale bill number if there is one, else the pre bill number.
+     */
+    public static String failureMessage(Bill saleBill, Bill preBill) {
+        String number = billNumber(saleBill);
+        if (number == null) {
+            number = billNumber(preBill);
+        }
+        if (number == null) {
+            return SETTLE_FAILED_MESSAGE + " Tell them the time of the sale.";
+        }
+        return SETTLE_FAILED_MESSAGE + " Tell them sale bill number " + number + ".";
+    }
+
+    private static String billNumber(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        if (bill.getDeptId() != null && !bill.getDeptId().trim().isEmpty()) {
+            return bill.getDeptId();
+        }
+        if (bill.getInsId() != null && !bill.getInsId().trim().isEmpty()) {
+            return bill.getInsId();
+        }
+        return null;
+    }
 
     private PharmacyRetailSaleSettleGuard() {
     }
