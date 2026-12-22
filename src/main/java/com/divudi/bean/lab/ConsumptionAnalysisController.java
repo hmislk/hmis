@@ -333,8 +333,8 @@ public class ConsumptionAnalysisController implements Serializable {
 
     /**
      * Fills the five task counts of each analyzer row from the Analyzer Events
-     * log (not-deleted events in the date range, all departments). The user can
-     * still change a count before printing.
+     * log (not-deleted events in the date range, all departments). The counts are
+     * read-only on the report; a wrong count is corrected in Analyzer Events.
      */
     private void fillAnalyzerEventCounts() {
         Map<Long, AnalyzerEventCountRow> counts = analyzerEventService.countEvents(fromDate, toDate, null, null);
