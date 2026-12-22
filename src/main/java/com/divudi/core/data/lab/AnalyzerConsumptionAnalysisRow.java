@@ -1,5 +1,6 @@
 package com.divudi.core.data.lab;
 
+import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Machine;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -8,9 +9,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One analyzer line of the Consumption Analysis report. The five task counts come
- * from the Analyzer Events log and the user can change them; the consumption is the reagent quantity of each usage type
- * times its count.
+ * One department analyzer line of the Consumption Analysis report. The five task
+ * counts come from the Analyzer Events log of that department analyzer and are
+ * read-only; the consumption is the reagent quantity of each usage type (set for
+ * its analyzer) times its count.
  *
  * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com
  */
@@ -19,6 +21,7 @@ public class AnalyzerConsumptionAnalysisRow implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Machine analyzer;
+    private DepartmentMachine departmentAnalyzer;
     private Long startupCount;
     private Long maintenanceCount;
     private Long blankCount;
@@ -33,6 +36,11 @@ public class AnalyzerConsumptionAnalysisRow implements Serializable {
 
     public AnalyzerConsumptionAnalysisRow(Machine analyzer) {
         this.analyzer = analyzer;
+    }
+
+    public AnalyzerConsumptionAnalysisRow(DepartmentMachine departmentAnalyzer) {
+        this(departmentAnalyzer == null ? null : departmentAnalyzer.getMachine());
+        this.departmentAnalyzer = departmentAnalyzer;
     }
 
     public void addQuantity(AnalyzerConsumptionUsageType type, ReagentQuantity quantity) {
@@ -147,8 +155,41 @@ public class AnalyzerConsumptionAnalysisRow implements Serializable {
         this.analyzer = analyzer;
     }
 
+    public DepartmentMachine getDepartmentAnalyzer() {
+        return departmentAnalyzer;
+    }
+
+    public void setDepartmentAnalyzer(DepartmentMachine departmentAnalyzer) {
+        this.departmentAnalyzer = departmentAnalyzer;
+    }
+
+    /**
+     * The department analyzer name, or the analyzer name when the department
+     * analyzer has no name.
+     */
     public String getAnalyzerName() {
+        if (departmentAnalyzer != null && departmentAnalyzer.getName() != null
+                && !departmentAnalyzer.getName().trim().isEmpty()) {
+            return departmentAnalyzer.getName();
+        }
         return analyzer == null ? "-" : analyzer.getName();
+    }
+
+    public String getDepartmentName() {
+        if (departmentAnalyzer == null || departmentAnalyzer.getDepartment() == null) {
+            return "";
+        }
+        return departmentAnalyzer.getDepartment().getName();
+    }
+
+    /**
+     * A key that is unique in the table: the department analyzer ID, else the analyzer ID.
+     */
+    public String getRowKey() {
+        if (departmentAnalyzer != null && departmentAnalyzer.getId() != null) {
+            return "da" + departmentAnalyzer.getId();
+        }
+        return analyzer == null || analyzer.getId() == null ? "" : "m" + analyzer.getId();
     }
 
     public Long getStartupCount() {
