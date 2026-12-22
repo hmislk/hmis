@@ -5888,6 +5888,10 @@ public class BhtSummeryController implements Serializable {
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
         createChargeItemTotals();
+        if (chargeItemTotals == null) {
+            // Another request on this session reset the bean meanwhile; it rebuilds the tables itself.
+            return;
+        }
         // Before updateTotal(): the saved snapshot and the credit allocations must not use a rejected discount.
         dropInterimDiscountIfAboveCharges();
         updateTotal();
@@ -5940,6 +5944,10 @@ public class BhtSummeryController implements Serializable {
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
         createChargeItemTotals();
+        if (chargeItemTotals == null) {
+            // Another request on this session reset the bean meanwhile; it rebuilds the tables itself.
+            return;
+        }
 
         updateTotal();
 
@@ -6987,43 +6995,48 @@ public class BhtSummeryController implements Serializable {
                 }
             }
         }
-        chargeItemTotals = new ArrayList<>();
+        // Work on a local list: a second request on this session bean can run makeNull()
+        // while the bulk queries below run, which sets the field to null.
+        List<ChargeItemTotal> rows = new ArrayList<>();
         packageAllocationsOfRows = null;
 
         for (InwardChargeType i : enumController.getInwardChargeTypesForSetting()) {
             ChargeItemTotal cit = new ChargeItemTotal();
             cit.setInwardChargeType(i);
 
-            chargeItemTotals.add(cit);
+            rows.add(cit);
         }
 
         if (getPatientEncounter() != null) {
-            setKnownChargeTot();
+            setKnownChargeTot(rows);
 
-            setServiceTotCategoryWise();
+            setServiceTotCategoryWise(rows);
 
-            setTimedServiceTotCategoryWise();
+            setTimedServiceTotCategoryWise(rows);
 
-            Map<InwardChargeType, Double> additionalChargeTotals = setChargeValueFromAdditional();
+            Map<InwardChargeType, Double> additionalChargeTotals = setChargeValueFromAdditional(rows);
 
-            setGrossMarginVatBreakdown(additionalChargeTotals);
+            setGrossMarginVatBreakdown(rows, additionalChargeTotals);
 
-            addRunningTimedServiceLiveTopUp();
+            addRunningTimedServiceLiveTopUp(rows);
 
-            applyPackagePricingIfApplicable();
+            applyPackagePricingIfApplicable(rows);
 
         }
 
-        setNetAdjustValue();
+        setNetAdjustValue(rows);
 
-        restoreChargeItemComments();
+        restoreChargeItemComments(rows);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double previous = previousTypeDiscounts.get(cit.getInwardChargeType());
             if (previous != null) {
                 cit.setChargeTypeDiscount(previous);
             }
         }
+
+        // Publish the finished list once; the field is never half built.
+        chargeItemTotals = rows;
 
     }
 
@@ -7034,7 +7047,7 @@ public class BhtSummeryController implements Serializable {
      * usage across those categories (whole-package netting, not per-category)
      * exceeds the package's total price. No-op for a non-package admission.
      */
-    private void applyPackagePricingIfApplicable() {
+    private void applyPackagePricingIfApplicable(List<ChargeItemTotal> rows) {
         InpatientPackage inpatientPackage = getPatientEncounter().getInpatientPackage();
         if (inpatientPackage == null) {
             return;
@@ -7044,14 +7057,14 @@ public class BhtSummeryController implements Serializable {
         packageAllocationsOfRows = perCategoryAllocations;
 
         Map<InwardChargeType, Double> actualTotalsByType = new HashMap<>();
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             actualTotalsByType.put(cit.getInwardChargeType(), cit.getTotal());
         }
 
         double packageTotal = inpatientPackage.getTotalPrice() != null ? inpatientPackage.getTotalPrice() : 0.0;
         double excess = InpatientPackagePricing.calculatePackageExcess(perCategoryAllocations, actualTotalsByType, packageTotal);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double allocation = perCategoryAllocations.get(cit.getInwardChargeType());
             if (allocation != null) {
                 setChargeItemTotalToFlatAmount(cit, allocation);
@@ -7062,7 +7075,7 @@ public class BhtSummeryController implements Serializable {
             ChargeItemTotal excessRow = new ChargeItemTotal();
             excessRow.setInwardChargeType(InwardChargeType.PackageExcessCharges);
             setChargeItemTotalToFlatAmount(excessRow, excess);
-            chargeItemTotals.add(excessRow);
+            rows.add(excessRow);
         }
     }
 
@@ -7085,7 +7098,7 @@ public class BhtSummeryController implements Serializable {
      * Tops up the charge-type totals with the amount every still-running timed
      * service ({@code toTime IS NULL}) would bill if it stopped right now.
      * <p>
-     * The persisted-value queries behind {@link #setTimedServiceTotCategoryWise()}
+     * The persisted-value queries behind {@link #setTimedServiceTotCategoryWise(List)}
      * and {@link #setGrossMarginVatBreakdown()} only ever contributed each
      * running service's add-time snapshot ({@code PatientItem.serviceValue} /
      * the mirrored {@code BillItem.grossValue}) — {@code save()} prices a timed
@@ -7106,7 +7119,7 @@ public class BhtSummeryController implements Serializable {
      * genuinely running and can be stopped/edited/removed normally, and merely
      * viewing or recalculating the interim bill writes nothing to the database.
      */
-    private void addRunningTimedServiceLiveTopUp() {
+    private void addRunningTimedServiceLiveTopUp(List<ChargeItemTotal> rows) {
         List<PatientItem> running = getInwardBean()
                 .fetchRunningTimedPatientItems(getPatientEncounter(), childPatientEncouters);
         if (running == null || running.isEmpty()) {
@@ -7154,7 +7167,7 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double delta = topUpByChargeType.get(cit.getInwardChargeType());
             if (delta != null && delta > 0.0) {
                 cit.setTotal(cit.getTotal() + delta);
@@ -7163,7 +7176,7 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void restoreChargeItemComments() {
+    private void restoreChargeItemComments(List<ChargeItemTotal> rows) {
         if (getPatientEncounter() == null
                 || !getPatientEncounter().isPaymentFinalized()
                 || getPatientEncounter().getFinalBill() == null) {
@@ -7177,7 +7190,7 @@ public class BhtSummeryController implements Serializable {
         discountComment = getPatientEncounter().getFinalBill().getDiscountCommentText();
 
         for (BillItem existing : getPatientEncounter().getFinalBill().getBillItems()) {
-            for (ChargeItemTotal cit : chargeItemTotals) {
+            for (ChargeItemTotal cit : rows) {
                 if (existing.getInwardChargeType() == cit.getInwardChargeType()) {
                     cit.setComments(existing.getDescreption());
                     cit.setChargeTypeDiscount(existing.getChargeTypeDiscount());
@@ -7187,8 +7200,8 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setNetAdjustValue() {
-        for (ChargeItemTotal cit : chargeItemTotals) {
+    private void setNetAdjustValue(List<ChargeItemTotal> rows) {
+        for (ChargeItemTotal cit : rows) {
             cit.setAdjustedTotal(cit.getTotal());
         }
     }
@@ -7198,7 +7211,7 @@ public class BhtSummeryController implements Serializable {
      *
      * @return those Outside Charge totals by charge type, for the gross breakdown
      */
-    private Map<InwardChargeType, Double> setChargeValueFromAdditional() {
+    private Map<InwardChargeType, Double> setChargeValueFromAdditional(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().caltValueFromAdditionalChargeBulk(getPatientEncounter(), childPatientEncouters);
         // The individual Outside Charge items (name + amount) behind those
@@ -7206,7 +7219,7 @@ public class BhtSummeryController implements Serializable {
         // category total instead of just the charge-type label (issue #22989).
         Map<InwardChargeType, List<ChargeItemTotal.AdditionalChargeItem>> bulkItems = getInwardBean().caltAdditionalChargeItemDetailsBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             double adj = bulkTotals.getOrDefault(cit.getInwardChargeType(), 0.0);
             double tot = cit.getTotal();
             cit.setTotal(tot + adj);
@@ -7220,7 +7233,7 @@ public class BhtSummeryController implements Serializable {
 
     /**
      * Medicine charge types whose gross/margin are already computed correctly in
-     * {@link #setKnownChargeTot()} (from {@code Bill.total}/{@code Bill.margin}, not
+     * {@link #setKnownChargeTot(List)} (from {@code Bill.total}/{@code Bill.margin}, not
      * {@code BillItem}) — {@link #setGrossMarginVatBreakdown} must not overwrite them with
      * its generic {@code cit.getTotal()} fallback, since the service-only breakdown map it
      * builds from is scoped to {@code BillType.InwardBill} and never contains a Medicine
@@ -7249,7 +7262,7 @@ public class BhtSummeryController implements Serializable {
      * @param additionalChargeTotals Outside Charge totals by charge type, as
      *                               already added to each row total
      */
-    private void setGrossMarginVatBreakdown(Map<InwardChargeType, Double> additionalChargeTotals) {
+    private void setGrossMarginVatBreakdown(List<ChargeItemTotal> rows, Map<InwardChargeType, Double> additionalChargeTotals) {
         Map<InwardChargeType, double[]> serviceBreakdown = getInwardBean().calServiceBillItemsGrossMarginVatByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         // Timed services that predate the bill-at-add change still carry their
         // charge on the PatientItem alone. They are part of the gross for their
@@ -7262,11 +7275,11 @@ public class BhtSummeryController implements Serializable {
         // the computed inward VAT leaves them out (#17491).
         Map<InwardChargeType, Double> ownVatNets = getInwardBean().calServiceBillItemsOwnVatNetByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         ownVatServiceNets = ownVatNets;
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             cit.setOwnVatItemsAmount(ownVatNets.getOrDefault(cit.getInwardChargeType(), 0.0));
         }
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             double[] values = serviceBreakdown.get(cit.getInwardChargeType());
             Double timedTotal = timedItemTotals.get(cit.getInwardChargeType());
             if (values != null) {
@@ -7289,7 +7302,7 @@ public class BhtSummeryController implements Serializable {
         // (e.g. additional/timed charges routed onto the same InwardChargeType)
         // and overwriting would silently drop the service-side margin.
         Map<InwardChargeType, Double> roomMargins = sumRoomMatrixMargins();
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double roomMargin = roomMargins.get(cit.getInwardChargeType());
             if (roomMargin != null && roomMargin != 0.0) {
                 cit.setMargin(cit.getMargin() + roomMargin);
@@ -7349,7 +7362,7 @@ public class BhtSummeryController implements Serializable {
         // holds every consultant and assistant fee and getDoctorAndNurseFee() is
         // empty, and the assisting ChargeItemTotal does not exist at all (issue
         // #23543). Technician fees are always in getTechnicianFee() (#23982).
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             if (cit.getInwardChargeType() == InwardChargeType.ProfessionalCharge) {
                 // ProfessionalCharge combines two sources (issue #23723): the
                 // InwardProfessional-bill pro fees (proGross/proMargin/proVat,
@@ -7948,7 +7961,7 @@ public class BhtSummeryController implements Serializable {
 
     private List<Bill> additionalChargeBill;
 
-    private void setKnownChargeTot() {
+    private void setKnownChargeTot(List<ChargeItemTotal> rows) {
         // The sums below read the saved PatientRoom columns, so make sure the
         // rooms have been recalculated and saved first. A lazy render that
         // reaches here with patientRooms still null would otherwise show the
@@ -7976,7 +7989,7 @@ public class BhtSummeryController implements Serializable {
         // A cancelled return adds back what the return deducted (#26105).
         medicineCancellationBtas.add(BillTypeAtomic.PHARMACY_RETURN_ITEMS_AND_PAYMENTS_CANCELLATION);
 
-        for (ChargeItemTotal i : chargeItemTotals) {
+        for (ChargeItemTotal i : rows) {
             switch (i.getInwardChargeType()) {
                 case AdmissionFee:
                     if (getPatientEncounter().getAdmissionType() != null) {
@@ -8028,7 +8041,7 @@ public class BhtSummeryController implements Serializable {
         // additively, so a timed item configured with one of the switch's own charge
         // categories (e.g. Medicine, ProfessionalCharge) is added on top of that
         // category's own total instead of being overwritten by it.
-        for (ChargeItemTotal i : chargeItemTotals) {
+        for (ChargeItemTotal i : rows) {
             Double roomSum = roomSums.get(i.getInwardChargeType());
             if (roomSum != null) {
                 i.setTotal(i.getTotal() + roomSum);
@@ -8054,7 +8067,7 @@ public class BhtSummeryController implements Serializable {
                         etuDrugTotal.setTotal(net);
                         etuDrugTotal.setGross(gross);
                         etuDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(etuDrugTotal);
+                        rows.add(etuDrugTotal);
                         break;
                     }
                     case Pharmacy: {
@@ -8065,7 +8078,7 @@ public class BhtSummeryController implements Serializable {
                         pharmacyDrugTotal.setTotal(net);
                         pharmacyDrugTotal.setGross(gross);
                         pharmacyDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(pharmacyDrugTotal);
+                        rows.add(pharmacyDrugTotal);
                         break;
                     }
                     case Inward: {
@@ -8076,7 +8089,7 @@ public class BhtSummeryController implements Serializable {
                         inwardDrugTotal.setTotal(net);
                         inwardDrugTotal.setGross(gross);
                         inwardDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(inwardDrugTotal);
+                        rows.add(inwardDrugTotal);
                         break;
                     }
                     case Theatre: {
@@ -8087,7 +8100,7 @@ public class BhtSummeryController implements Serializable {
                         theatreDrugTotal.setTotal(net);
                         theatreDrugTotal.setGross(gross);
                         theatreDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(theatreDrugTotal);
+                        rows.add(theatreDrugTotal);
                         break;
                     }
                     case Store: {
@@ -8098,7 +8111,7 @@ public class BhtSummeryController implements Serializable {
                         storeDrugTotal.setTotal(net);
                         storeDrugTotal.setGross(gross);
                         storeDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(storeDrugTotal);
+                        rows.add(storeDrugTotal);
                         break;
                     }
                     case Inventry: {
@@ -8109,7 +8122,7 @@ public class BhtSummeryController implements Serializable {
                         inventryDrugTotal.setTotal(net);
                         inventryDrugTotal.setGross(gross);
                         inventryDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(inventryDrugTotal);
+                        rows.add(inventryDrugTotal);
                         break;
                     }
                     default:
@@ -8119,7 +8132,7 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setServiceTotCategoryWise() {
+    private void setServiceTotCategoryWise(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query instead of N separate queries
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().calServiceBillItemsTotalByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         // Service totals are gross + margin; show the discount already stored
@@ -8128,7 +8141,7 @@ public class BhtSummeryController implements Serializable {
         // recalculates it in calculateDiscount().
         Map<InwardChargeType, Double> bulkDiscounts = getInwardBean().calServiceBillItemsDiscountByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal ch : chargeItemTotals) {
+        for (ChargeItemTotal ch : rows) {
             Double total = bulkTotals.getOrDefault(ch.getInwardChargeType(), 0.0);
             ch.setTotal(ch.getTotal() + total);
             ch.setDiscount(ch.getDiscount() + bulkDiscounts.getOrDefault(ch.getInwardChargeType(), 0.0));
@@ -8171,11 +8184,11 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setTimedServiceTotCategoryWise() {
+    private void setTimedServiceTotCategoryWise(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().getTimedItemFeeTotalByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal ch : chargeItemTotals) {
+        for (ChargeItemTotal ch : rows) {
             Double total = bulkTotals.getOrDefault(ch.getInwardChargeType(), 0.0);
             ch.setTotal(ch.getTotal() + total);
         }
