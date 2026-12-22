@@ -62,6 +62,7 @@ import com.divudi.core.facade.SpecialityFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
+import com.divudi.service.ApiUserAuthenticationService;
 import com.divudi.service.ChannelBookingNotAvailableException;
 import com.divudi.service.ChannelSessionFullException;
 import com.divudi.service.ChannelService;
@@ -2390,7 +2391,8 @@ public class ChannelApi {
         String userName = (String) requestBody.get("userName");
         String password = (String) requestBody.get("password");
 
-        WebUser user = channelService.checkUserCredentialForApi(userName, password);
+        WebUser user = channelService.checkUserCredentialForApi(userName, password,
+                ApiUserAuthenticationService.clientIpOf(requestContext));
 
         if (user == null) {
             JSONObject response = commonFunctionToErrorResponse("Authentication failed");

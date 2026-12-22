@@ -57,6 +57,8 @@ import javax.inject.Inject;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.POST;
 import javax.ws.rs.core.MediaType;
+import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.core.Context;
 import javax.ws.rs.core.Response;
 import org.hl7.fhir.r5.formats.IParser;
 import org.hl7.fhir.r5.formats.JsonParser;
@@ -89,6 +91,8 @@ public class Lims {
     WebUserFacade webUserFacade;
     @EJB
     private ApiUserAuthenticationService apiUserAuthenticationService;
+    @Context
+    private HttpServletRequest servletRequest;
     @EJB
     ItemFacade itemFacade;
     @Inject
@@ -1242,7 +1246,8 @@ public class Lims {
     }
 
     public WebUser findRequestSendingUser(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword);
+        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword,
+                ApiUserAuthenticationService.clientIpOf(servletRequest));
     }
 
     public Long stringToLong(String input) {

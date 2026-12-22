@@ -14,6 +14,8 @@ import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
+import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.core.Context;
 import javax.ws.rs.core.Response;
 import com.google.gson.Gson;
 import org.carecode.lims.libraries.PatientDataBundle;
@@ -38,6 +40,8 @@ public class MiddlewareController {
     WebUserFacade webUserFacade;
     @EJB
     private ApiUserAuthenticationService apiUserAuthenticationService;
+    @Context
+    private HttpServletRequest servletRequest;
     @EJB
     PatientSampleFacade patientSampleFacade;
 
@@ -230,7 +234,8 @@ public class MiddlewareController {
     }
 
     public WebUser findRequestSendingUser(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword);
+        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword,
+                ApiUserAuthenticationService.clientIpOf(servletRequest));
     }
 
     public Response processBioRadD10(DataBundle dataBundle) {

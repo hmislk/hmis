@@ -1352,7 +1352,11 @@ public class SessionController implements Serializable, HttpSessionListener {
     public boolean loginForRequests(String temUserName, String temPassword) {
         logged = false;
         loggedUser = null;
-        WebUser u = apiUserAuthenticationService.authenticateMachine(temUserName, temPassword);
+        String clientIp = null;
+        if (FacesContext.getCurrentInstance() != null) {
+            clientIp = populateRequestInfo().getIpAddress();
+        }
+        WebUser u = apiUserAuthenticationService.authenticateMachine(temUserName, temPassword, clientIp);
         if (u == null) {
             return false;
         }
