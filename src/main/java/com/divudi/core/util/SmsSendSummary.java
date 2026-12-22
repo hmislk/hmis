@@ -70,7 +70,23 @@ public class SmsSendSummary {
     }
 
     public void report(String label) {
+        show(getMessage(label));
+    }
+
+    /** Same as report, and tells staff where to send the failed SMS again. */
+    public void reportWithResendHint(String label) {
+        show(getMessageWithResendHint(label));
+    }
+
+    public String getMessageWithResendHint(String label) {
         String message = getMessage(label);
+        if (failed > 0) {
+            message += " Send the failed SMS again from the Failed SMS report.";
+        }
+        return message;
+    }
+
+    private void show(String message) {
         if (isError()) {
             JsfUtil.addErrorMessage(message);
         } else if (isWarning()) {

@@ -27,6 +27,7 @@ import com.divudi.core.facade.SessionNumberGeneratorFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.SmsSendSummary;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.data.OptionScope;
@@ -338,6 +339,7 @@ public class ClinicScheduleController implements Serializable {
             return;
         }
         SmsSendSummary smsSummary = new SmsSendSummary();
+        List<Sms> prepared = new ArrayList<>();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -358,14 +360,12 @@ public class ClinicScheduleController implements Serializable {
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
             e.setPending(false);
             e.setSmsType(MessageType.ChannelTimeDateChange);
+            SmsBatchSender.markUnsent(e);
             smsFacade.create(e);
-            Boolean sent = smsManager.sendSms(e);
-            smsSummary.add(sent);
-            e.setSentSuccessfully(sent);
-            smsFacade.edit(e);
-
+            prepared.add(e);
         }
-        smsSummary.report("SMS to all Patients");
+        SmsBatchSender.sendAll(prepared, smsManager::sendSms, smsFacade::edit, smsSummary);
+        smsSummary.reportWithResendHint("SMS to all Patients");
     }
 
     public String createSmsForChannelBooking(Bill b, String template) {

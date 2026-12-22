@@ -75,6 +75,7 @@ import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.SmsSendSummary;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillFinanceType;
@@ -1037,6 +1038,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         SmsSendSummary smsSummary = new SmsSendSummary();
+        List<Sms> prepared = new ArrayList<>();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -1060,14 +1062,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
             e.setPending(false);
             e.setSmsType(MessageType.ChannelTimeDateChange);
+            SmsBatchSender.markUnsent(e);
             getSmsFacade().create(e);
-            Boolean sent = smsManager.sendSms(e);
-            smsSummary.add(sent);
-            e.setSentSuccessfully(sent);
-            getSmsFacade().edit(e);
-
+            prepared.add(e);
         }
-        smsSummary.report("SMS to all Patients");
+        SmsBatchSender.sendAll(prepared, smsManager::sendSms, getSmsFacade()::edit, smsSummary);
+        smsSummary.reportWithResendHint("SMS to all Patients");
     }
 
     public void reopenSession() {
