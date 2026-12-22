@@ -26,6 +26,8 @@ import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
 import javax.persistence.TemporalType;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -860,13 +862,60 @@ public class SmsManagerEjb {
         if (sms == null || sms.getId() == null) {
             return false;
         }
+        Date startedAt = new Date();
         Map<String, Object> claim = new HashMap<>();
         claim.put("id", sms.getId());
-        if (smsFacade.updateByJpql("update Sms e set e.pending=false where e.id=:id and e.pending=true", claim) != 1) {
+        claim.put("startedAt", startedAt);
+        if (smsFacade.updateByJpql("update Sms e set e.pending=false, e.sendingStartedAt=:startedAt "
+                + "where e.id=:id and e.pending=true", claim, TemporalType.TIMESTAMP) != 1) {
             return false;
         }
         sms.setPending(false);
+        sms.setSendingStartedAt(startedAt);
         return true;
+    }
+
+    /**
+     * Sends a claimed SMS outside any transaction, so a failed result save cannot undo the
+     * outcome the gateway gave (#27066). Returns what the gateway said. If the gateway
+     * accepted the SMS, this never returns false.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public boolean sendClaimedSms(Sms sms) {
+        return sendSms(sms);
+    }
+
+    /**
+     * Writes the result of a batch send (the state set in the object) with one JPQL update, not a merge of the object in
+     * memory (the claim changed the row behind that object). A failed write is tried once more.
+     * If the SMS was sent and the write still fails, the row is logged at SEVERE.
+     */
+    public void writeBatchResult(Sms sms) {
+        boolean sent = Boolean.TRUE.equals(sms.getSentSuccessfully());
+        Date sentAt = sms.getSentAt();
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", sms.getId());
+        p.put("sent", sent);
+        String jpql = "update Sms e set e.sentSuccessfully=:sent, e.pending=false";
+        if (sent) {
+            jpql += ", e.sendingFailed=false, e.sentAt=:sentAt";
+            p.put("sentAt", sentAt == null ? new Date() : sentAt);
+        } else {
+            jpql += ", e.sendingFailed=true";
+        }
+        jpql += " where e.id=:id";
+        RuntimeException last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                smsFacade.updateByJpql(jpql, p, TemporalType.DATE);
+                return;
+            } catch (RuntimeException ex) {
+                last = ex;
+            }
+        }
+        Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE,
+                "SMS result not saved for SMS " + sms.getId() + " (sent=" + sent + ")", last);
+        throw last;
     }
 
     /**
@@ -964,7 +1013,13 @@ public class SmsManagerEjb {
     private boolean recordResult(Sms sms, boolean sent, String text) {
         sms.setSentSuccessfully(sent);
         sms.setReceivedMessage(text);
-        saveSms(sms);
+        try {
+            saveSms(sms);
+        } catch (RuntimeException ex) {
+            // The gateway already gave its answer; a failed save must not hide it (#27066).
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(sent ? Level.SEVERE : Level.WARNING,
+                    "SMS gateway result not saved for SMS " + sms.getId() + " (sent=" + sent + ")", ex);
+        }
         return sent;
     }
 

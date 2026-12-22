@@ -1069,10 +1069,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             } catch (RuntimeException ex) {
                 // One booking must not stop the SMS to the others
                 java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE, "Time-change SMS row not saved", ex);
-                smsSummary.add(false);
+                smsSummary.addNotPrepared(SmsSendSummary.bookingLabel(bs.getBill().getDeptId(), bs.getSerialNo()));
             }
         }
-        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendSms, getSmsFacade()::edit, smsSummary);
+        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendClaimedSms, smsManager::writeBatchResult, smsSummary);
         smsSummary.reportWithResendHint("SMS to all Patients");
     }
 

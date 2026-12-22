@@ -15,12 +15,13 @@ import java.util.logging.Logger;
  * Each SMS is saved as queued (pending = true) and not sent (sentSuccessfully = false)
  * before this runs. If the run stops part-way, the rows not reached stay queued, so the
  * Failed SMS report lists them and staff can send them again once the run is clearly dead.
- * A sender must claim a row (pending true to false) before it sends, so only one sender
- * sends a row.
+ * A sender must claim a row (pending true to false, with the claim time) before it sends,
+ * so only one sender sends a row. The result is written after the send; if that write
+ * fails, the gateway answer still counts and the failure is logged.
  */
 public final class SmsBatchSender {
 
-    /** A queued or in-flight row older than this is treated as left by a dead run. */
+    /** A queued row, or an in-flight row whose send started this long ago, is treated as left by a dead run. */
     public static final long STALE_MINUTES = 10;
 
     private SmsBatchSender() {
@@ -35,6 +36,8 @@ public final class SmsBatchSender {
     /**
      * Sends each claimed SMS and saves its result. A row that cannot be claimed is skipped:
      * another sender has it. An error on one SMS counts as failed and the loop goes on.
+     * A failed result save never changes the gateway answer: an accepted SMS stays counted
+     * and marked as sent.
      */
     public static SmsSendSummary sendAll(List<Sms> prepared, Predicate<Sms> claimer,
             Function<Sms, Boolean> sender, Consumer<Sms> saver, SmsSendSummary summary) {
@@ -80,15 +83,18 @@ public final class SmsBatchSender {
 
     /**
      * Why the Failed SMS report must not resend this row now, or null when it may be resent.
-     * A row that is already sent is refused. A time-change row that is still queued or being
-     * sent by a run that started less than STALE_MINUTES ago is refused.
+     * A row that is already sent is refused. A time-change row that is still queued, or is
+     * being sent, is refused for STALE_MINUTES. The time counts from the claim of the row
+     * (sendingStartedAt), or from creation when the row was never claimed. A failed row is
+     * complete and may be resent at once.
      */
     public static String resendBlockReason(Sms sms, Date now) {
         if (Boolean.TRUE.equals(sms.getSentSuccessfully())) {
             return "This SMS was already sent. Nothing was sent again.";
         }
-        if (sms.getSmsType() == MessageType.ChannelTimeDateChange && sms.getCreatedAt() != null
-                && now.getTime() - sms.getCreatedAt().getTime() < STALE_MINUTES * 60_000L) {
+        Date since = sms.getSendingStartedAt() != null ? sms.getSendingStartedAt() : sms.getCreatedAt();
+        if (sms.getSmsType() == MessageType.ChannelTimeDateChange && since != null
+                && now.getTime() - since.getTime() < STALE_MINUTES * 60_000L) {
             boolean queued = sms.isPending();
             boolean inFlight = !sms.isPending() && !Boolean.TRUE.equals(sms.getSendingFailed());
             if (queued || inFlight) {

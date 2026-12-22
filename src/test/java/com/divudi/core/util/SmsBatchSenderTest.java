@@ -94,6 +94,35 @@ class SmsBatchSenderTest {
     }
 
     @Test
+    void acceptedSmsStaysSentWhenOnlyTheResultSaveFails() {
+        List<Sms> l = three();
+        SmsSendSummary r = SmsBatchSender.sendAll(l, s -> true, s -> true, s -> {
+            throw new IllegalStateException("database down");
+        }, new SmsSendSummary());
+        assertEquals(3, r.getSent());
+        assertEquals(0, r.getFailed());
+        assertTrue(l.stream().allMatch(s -> Boolean.TRUE.equals(s.getSentSuccessfully())
+                && !Boolean.TRUE.equals(s.getSendingFailed())));
+    }
+
+    @Test
+    void longRunningSendIsCountedFromTheClaimNotFromCreation() {
+        java.util.Date now = new java.util.Date();
+        Sms inFlight = new Sms();
+        inFlight.setSmsType(com.divudi.core.data.MessageType.ChannelTimeDateChange);
+        inFlight.setSentSuccessfully(false);
+        inFlight.setCreatedAt(new java.util.Date(now.getTime() - 30 * 60_000L));
+        inFlight.setSendingStartedAt(new java.util.Date(now.getTime() - 2 * 60_000L));
+        assertTrue(SmsBatchSender.resendBlockReason(inFlight, now).contains("still being sent"));
+        inFlight.setSendingStartedAt(new java.util.Date(now.getTime() - 11 * 60_000L));
+        assertEquals(null, SmsBatchSender.resendBlockReason(inFlight, now));
+        // A completed failed row is resendable at once, even with a fresh claim time
+        inFlight.setSendingStartedAt(now);
+        inFlight.setSendingFailed(true);
+        assertEquals(null, SmsBatchSender.resendBlockReason(inFlight, now));
+    }
+
+    @Test
     void allSucceed() {
         List<Sms> l = three();
         List<Sms> saved = new ArrayList<>();

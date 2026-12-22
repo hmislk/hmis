@@ -148,6 +148,11 @@ public class ChannelScheduleTimeChangeSmsTest {
             }
 
             @Override
+            public void writeBatchResult(Sms sms) {
+                edited.add(sms);
+            }
+
+            @Override
             public boolean sendSms(Sms sms) {
                 sent.add(sms);
                 return true;
