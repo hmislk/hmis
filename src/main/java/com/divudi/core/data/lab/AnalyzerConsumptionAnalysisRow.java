@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One analyzer line of the Consumption Analysis report. The five task counts are
- * entered by the user; the consumption is the reagent quantity of each usage type
+ * One analyzer line of the Consumption Analysis report. The five task counts come
+ * from the Analyzer Events log and the user can change them; the consumption is the reagent quantity of each usage type
  * times its count.
  *
  * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com

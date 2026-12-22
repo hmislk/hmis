@@ -3,6 +3,7 @@ package com.divudi.bean.lab;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.lab.AnalyzerConsumptionAnalysisRow;
 import com.divudi.core.data.lab.AnalyzerConsumptionUsageType;
+import com.divudi.core.data.lab.AnalyzerEventCountRow;
 import com.divudi.core.data.lab.ConsumptionCountDateType;
 import com.divudi.core.data.lab.InvestigationConsumptionAnalysisRow;
 import com.divudi.core.data.lab.InvestigationConsumptionUsageType;
@@ -21,6 +22,7 @@ import com.divudi.core.facade.InvestigationConsumptionFacade;
 import com.divudi.core.facade.PatientReportFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.service.lab.AnalyzerEventService;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Serializable;
@@ -45,7 +47,8 @@ import javax.servlet.http.HttpServletResponse;
 /**
  * Controller of the Consumption Analysis lab report. Combines the reagent quantities
  * set in the analyzer and investigation consumption admin pages with task counts
- * (entered by the user) and the system Patient Test count.
+ * (analyzer tasks from the Analyzer Events log, investigation tasks entered by the user)
+ * and the system Patient Test count.
  *
  * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com
  */
@@ -63,6 +66,8 @@ public class ConsumptionAnalysisController implements Serializable {
     private PatientInvestigationFacade patientInvestigationFacade;
     @EJB
     private PatientReportFacade patientReportFacade;
+    @EJB
+    private AnalyzerEventService analyzerEventService;
 
     private Date fromDate;
     private Date toDate;
@@ -155,6 +160,7 @@ public class ConsumptionAnalysisController implements Serializable {
 
         selectedInvestigationRow = null;
         buildAnalyzerRows();
+        fillAnalyzerEventCounts();
         buildInvestigationRows();
         fillPatientTestCounts();
 
@@ -312,6 +318,23 @@ public class ConsumptionAnalysisController implements Serializable {
                     ac.getUnit() == null ? null : ac.getUnit().getName(), ac.getQuantity()));
         }
         analyzerRows.addAll(byId.values());
+    }
+
+    /**
+     * Fills the five task counts of each analyzer row from the Analyzer Events
+     * log (not-deleted events in the date range, all departments). The user can
+     * still change a count before printing.
+     */
+    private void fillAnalyzerEventCounts() {
+        Map<Long, AnalyzerEventCountRow> counts = analyzerEventService.countEvents(fromDate, toDate, null, null);
+        for (AnalyzerConsumptionAnalysisRow row : analyzerRows) {
+            AnalyzerEventCountRow c = row.getAnalyzer() == null ? null : counts.get(row.getAnalyzer().getId());
+            row.setStartupCount(c == null ? 0L : c.getStartupCount());
+            row.setMaintenanceCount(c == null ? 0L : c.getMaintenanceCount());
+            row.setBlankCount(c == null ? 0L : c.getBlankCount());
+            row.setWashCount(c == null ? 0L : c.getWashCount());
+            row.setShutdownCount(c == null ? 0L : c.getShutdownCount());
+        }
     }
 
     private void buildInvestigationRows() {

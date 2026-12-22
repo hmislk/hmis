@@ -223,7 +223,7 @@
                                 <h:outputText value="Analyzer Consumption Analysis" />
                             </div>
                             <div class="cons-hint mb-2">
-                                <h:outputText value="Enter task counts per analyzer. Consumption per task comes from Analyzer Consumption admin." />
+                                <h:outputText value="Task counts are filled from the Analyzer Events log for the selected dates. You can change a count. Consumption per task comes from Analyzer Consumption admin." />
                             </div>
 
                             <p:dataTable id="analyzerTable" widgetVar="analyzerTableWv"
@@ -238,7 +238,7 @@
                                 <p:column style="text-align: center; min-width: 8rem;">
                                     <f:facet name="header">
                                         <div><h:outputText value="Startup" /></div>
-                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                        <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
                                     <p:inputNumber id="startup" title="Startup count - #{ar.analyzerName}" value="#{ar.startupCount}" decimalPlaces="0" minValue="0"
                                                    emptyValue="zero" styleClass="cons-count">
@@ -251,7 +251,7 @@
                                 <p:column style="text-align: center; min-width: 8rem;">
                                     <f:facet name="header">
                                         <div><h:outputText value="Maintenance" /></div>
-                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                        <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
                                     <p:inputNumber id="maintenance" title="Maintenance count - #{ar.analyzerName}" value="#{ar.maintenanceCount}" decimalPlaces="0" minValue="0"
                                                    emptyValue="zero" styleClass="cons-count">
@@ -264,7 +264,7 @@
                                 <p:column style="text-align: center; min-width: 8rem;">
                                     <f:facet name="header">
                                         <div><h:outputText value="Blank" /></div>
-                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                        <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
                                     <p:inputNumber id="blank" title="Blank count - #{ar.analyzerName}" value="#{ar.blankCount}" decimalPlaces="0" minValue="0"
                                                    emptyValue="zero" styleClass="cons-count">
@@ -277,7 +277,7 @@
                                 <p:column style="text-align: center; min-width: 8rem;">
                                     <f:facet name="header">
                                         <div><h:outputText value="Wash" /></div>
-                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                        <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
                                     <p:inputNumber id="wash" title="Wash count - #{ar.analyzerName}" value="#{ar.washCount}" decimalPlaces="0" minValue="0"
                                                    emptyValue="zero" styleClass="cons-count">
@@ -290,7 +290,7 @@
                                 <p:column style="text-align: center; min-width: 8rem;">
                                     <f:facet name="header">
                                         <div><h:outputText value="Shutdown" /></div>
-                                        <div><h:outputText value="Manual" styleClass="cons-tag-manual" /></div>
+                                        <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
                                     <p:inputNumber id="shutdown" title="Shutdown count - #{ar.analyzerName}" value="#{ar.shutdownCount}" decimalPlaces="0" minValue="0"
                                                    emptyValue="zero" styleClass="cons-count">
