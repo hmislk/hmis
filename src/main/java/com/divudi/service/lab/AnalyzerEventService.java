@@ -370,8 +370,10 @@ public class AnalyzerEventService {
         Map<String, Object> mp = new HashMap<>();
         mp.put("ids", new ArrayList<>(byId.keySet()));
         List<Machine> machines = machineFacade.findByJpql("select m from Machine m where m.id in :ids order by m.name", mp);
-        if (machines == null) {
-            return out;
+        // findByJpql returns an empty list when the query fails. There are events, so
+        // an empty or short machine list is a failed lookup, not "no events".
+        if (machines == null || machines.size() < byId.size()) {
+            throw new AnalyzerEventException("The analyzer event counts could not be loaded. Try again.");
         }
         for (Machine m : machines) {
             AnalyzerEventCountRow row = new AnalyzerEventCountRow(m);
