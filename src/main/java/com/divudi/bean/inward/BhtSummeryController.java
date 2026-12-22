@@ -8009,7 +8009,9 @@ public class BhtSummeryController implements Serializable {
                 due = (grantTotal - discount) - paid;
             }
         }
-        return chargeItemTotals;
+        // Read once: another request can run makeNull() after the rebuild.
+        List<ChargeItemTotal> rows = chargeItemTotals;
+        return rows != null ? rows : new ArrayList<>();
     }
 
     public void onEdit(RowEditEvent event) {
