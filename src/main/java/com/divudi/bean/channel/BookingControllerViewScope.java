@@ -9054,6 +9054,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
+        if (hasUnsavedPatient(getBillSession().getBill())) {
+            JsfUtil.addErrorMessage("The patient of this booking is not saved. Please open the booking again and retry.");
+            return;
+        }
+
         Bill b = savePaidBill();
         BillItem billItemForPaidSession = savePaidBillItem(b);
         
@@ -9161,6 +9166,15 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return true;
         }
         return false;
+    }
+
+    /** Only a new patient is saved here; a saved patient is attached as it is, never rewritten from page data. */
+    static boolean needsPatientSave(Patient p) {
+        return p != null && p.getId() == null;
+    }
+
+    static boolean hasUnsavedPatient(Bill bill) {
+        return bill != null && bill.getPatient() != null && bill.getPatient().getId() == null;
     }
 
     private Bill savePaidBill() {
@@ -10151,6 +10165,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return null;
         }
 
+        // The patient may be new and unsaved. Save it before it is attached to a saved bill,
+        // otherwise a later copy of this bill (for example Settle) carries an unsaved patient.
+        if (needsPatientSave(patient)) {
+            saveSelected(patient);
+        }
         selectedBillSession.getBill().setPatient(patient);
         billFacade.edit(selectedBillSession.getBill());
         JsfUtil.addSuccessMessage("Patient Changed");
