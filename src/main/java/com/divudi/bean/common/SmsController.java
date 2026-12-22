@@ -16,6 +16,7 @@ import com.divudi.core.entity.Sms;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.core.util.CommonFunctions;
 
 import java.util.List;
@@ -573,6 +574,10 @@ public class SmsController implements Serializable {
             JsfUtil.addErrorMessage("This lab SMS is still queued. The system sends it automatically.");
             return;
         }
+        // #27066: a row that a time-change batch send owns is refused for 10 minutes; checked in every resend entry
+        if (!resendAllowed(s)) {
+            return;
+        }
         Boolean result = smsManager.resendFailedSms(s, numberChanged ? newNumber : null, note);
         if (result == null) {
             JsfUtil.addErrorMessage("This SMS is already sent, is being sent, or was changed by another user. Open the list again. Nothing was sent.");
@@ -608,6 +613,23 @@ public class SmsController implements Serializable {
                 return;
             }
         }
+    }
+
+    /**
+     * Resend guard for rows that a time-change send run may still own (#27066). Refuses a row
+     * that is already sent or still being sent. A queued row left by a dead run is claimed first.
+     */
+    private boolean resendAllowed(Sms s) {
+        String reason = SmsBatchSender.resendBlockReason(s, new Date());
+        if (reason != null) {
+            JsfUtil.addErrorMessage(reason);
+            return false;
+        }
+        if (s.isPending() && !smsManager.claimQueuedSms(s)) {
+            JsfUtil.addErrorMessage("This SMS is being sent by another user. Nothing was sent again.");
+            return false;
+        }
+        return true;
     }
 
     private void save(Sms s) {

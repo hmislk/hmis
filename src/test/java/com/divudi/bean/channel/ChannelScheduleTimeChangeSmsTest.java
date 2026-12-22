@@ -142,6 +142,17 @@ public class ChannelScheduleTimeChangeSmsTest {
         });
         inject(c, "smsManager", new SmsManagerEjb() {
             @Override
+            public boolean claimQueuedSms(Sms sms) {
+                sms.setPending(false);
+                return true;
+            }
+
+            @Override
+            public void writeBatchResult(Sms sms) {
+                edited.add(sms);
+            }
+
+            @Override
             public boolean sendSms(Sms sms) {
                 sent.add(sms);
                 return true;
