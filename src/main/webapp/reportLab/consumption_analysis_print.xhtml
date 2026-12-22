@@ -136,6 +136,7 @@
                             <h:column>
                                 <f:facet name="header"><h:outputText value="Analyzer" /></f:facet>
                                 <h:outputText value="#{ar.analyzerName}" />
+                                <h:outputText value=" (#{ar.departmentName})" rendered="#{not empty ar.departmentName}" />
                                 <f:facet name="footer"><h:outputText value="Total" /></f:facet>
                             </h:column>
                             <h:column headerClass="cap-c" footerClass="cap-n">
