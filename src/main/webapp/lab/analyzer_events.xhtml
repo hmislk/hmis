@@ -107,7 +107,15 @@
                     .ae-page .ui-panel { border-color: #c3cbd6; }
                     .ae-kpi { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.10); }
 
+                    /* Card footer */
+                    .ae-card-foot { display: flex; justify-content: flex-end; margin-top: 0.5rem; padding-top: 0.35rem; border-top: 1px solid #dde2e9; }
+                    .ae-card-foot .ui-button .ui-button-text { font-size: 0.78rem; }
 
+                    /* Audit log timeline */
+                    .ae-log-head { display: flex; align-items: center; gap: 0.65rem; margin-bottom: 0.75rem; }
+                    .ae-log-filter { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: nowrap; padding: 0.6rem; border-radius: 8px; background: #f4f6f9; margin-bottom: 0.75rem; }
+                    .ae-log-field { flex: 1 1 0; min-width: 0; }
+                    .ae-log-filter > .ui-button { flex: 0 0 auto; height: 2.5rem; min-width: 7rem; }
                     .ae-time-row > .ui-button { flex: 0 0 auto; height: 2.5rem; }
                     /* Date picker: input and calendar icon on one line */
                     .ae-dp { display: flex !important; align-items: stretch; width: 100%; }
@@ -116,6 +124,28 @@
                     .ae-dp::after { content: "\f133"; font-family: "Font Awesome 6 Free"; font-weight: 400; position: absolute; right: 0.75rem; top: 50%; transform: translateY(-50%); color: #6c757d; pointer-events: none; }
                     .ae-dp > .ui-datepicker-trigger { flex: 0 0 auto; width: 2.6rem; height: 2.5rem; margin: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
                     .ae-dp > .ui-datepicker-trigger .ui-icon { position: static; margin: 0; }
+                    @media (max-width: 576px) {
+                        .ae-log-filter { flex-wrap: wrap; }
+                        .ae-log-field { flex: 1 1 100%; }
+                        .ae-log-filter > .ui-button { width: 100%; }
+                    }
+                    .ae-timeline { position: relative; min-height: 18rem; max-height: 65vh; overflow-y: auto; padding: 0.25rem 0.25rem 0.25rem 0; }
+                    .ae-tl-item { position: relative; display: flex; gap: 0.75rem; padding-bottom: 0.9rem; }
+                    .ae-tl-item::before { content: ""; position: absolute; left: 1rem; top: 2.1rem; bottom: 0; width: 2px; background: var(--ae-border); }
+                    .ae-tl-item:last-child::before { display: none; }
+                    .ae-tl-dot { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; z-index: 1; }
+                    .ae-tl-body { flex: 1 1 auto; min-width: 0; border: 1px solid var(--ae-border); border-radius: 8px; padding: 0.5rem 0.65rem; background: #fff; }
+                    .ae-tl-title { font-weight: 700; }
+                    .ae-tl-time { font-size: 0.8rem; font-weight: 600; color: #343a40; font-variant-numeric: tabular-nums; }
+                    .ae-tl-note { font-size: 0.82rem; margin-top: 0.3rem; padding: 0.3rem 0.5rem; border-radius: 6px; background: #f8f9fa; }
+                    .ae-tl-meta { font-size: 0.74rem; color: var(--ae-muted); margin-top: 0.3rem; }
+                    .ae-tl-del { font-size: 0.74rem; color: var(--ae-shutdown); margin-top: 0.3rem; }
+                    .ae-tl-deleted .ae-tl-body { background: #fff7f7; border-style: dashed; }
+                    .ae-tl-deleted .ae-tl-title, .ae-tl-deleted .ae-tl-time { text-decoration: line-through; opacity: 0.7; }
+                    .ae-tl-deleted .ae-tl-dot { filter: grayscale(1); opacity: 0.6; }
+                    .ae-badge { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; vertical-align: middle; }
+                    .ae-badge-del { background: var(--ae-shutdown-bg); color: var(--ae-shutdown); }
+                    .ae-badge-late { background: var(--ae-maint-bg); color: var(--ae-maint); }
 
                     /* Empty state */
                     .ae-empty { text-align: center; padding: 2rem 1rem; color: #495057; border: 1px dashed #b8c1cc; border-radius: 10px; background: rgba(255, 255, 255, 0.65); }
@@ -320,6 +350,16 @@
                                                 <i class="fa fa-lock me-1" />
                                                 <h:outputText value="Mark Startup to enable the other events." />
                                             </h:panelGroup>
+                                            <div class="ae-card-foot">
+                                                <p:commandButton
+                                                    value="Audit Log"
+                                                    icon="fa fa-clock-rotate-left"
+                                                    title="See every event of #{c.analyzerName}, deleted events too"
+                                                    styleClass="ui-button-info ui-button-flat"
+                                                    action="#{analyzerEventController.openLog(c.analyzer)}"
+                                                    process="@this"
+                                                    update=":frmEventDialogs:pnlLog :frmAnalyzerEvents:growl" />
+                                            </div>
                                         </div>
                                     </div>
                                 </ui:repeat>
@@ -418,6 +458,157 @@
                         </h:panelGroup>
                     </p:dialog>
 
+                    <p:dialog
+                        id="dlgAnalyzerLog"
+                        widgetVar="dlgAnalyzerLog"
+                        focus="btnLogShow"
+                        header="Analyzer Audit Log"
+                        modal="true"
+                        resizable="false"
+                        responsive="true"
+                        width="860"
+                        style="max-width:95vw;">
+                        <h:panelGroup id="pnlLog" layout="block">
+                            <h:inputHidden id="hidLogAnalyzerId" value="#{analyzerEventController.logAnalyzerId}" />
+                            <div class="ae-log-head">
+                                <div class="ae-avatar"><i class="fa fa-microscope" /></div>
+                                <div class="flex-grow-1" style="min-width:0;">
+                                    <div class="ae-name"><h:outputText value="#{analyzerEventController.logAnalyzerName}" /></div>
+                                    <div class="ae-last">
+                                        <h:outputText value="#{analyzerEventController.logActiveCount} events" />
+                                        <h:outputText value=" · #{analyzerEventController.logDeletedCount} deleted" rendered="#{analyzerEventController.logDeletedCount gt 0}" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="ae-log-filter">
+                                <div class="ae-log-field">
+                                    <p:outputLabel for="logFrom" value="From" styleClass="ae-field-lbl" />
+                                    <p:datePicker readonlyInput="true" id="logFrom" value="#{analyzerEventController.logFromDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  styleClass="ae-dp" />
+                                </div>
+                                <div class="ae-log-field">
+                                    <p:outputLabel for="logTo" value="To" styleClass="ae-field-lbl" />
+                                    <p:datePicker readonlyInput="true" id="logTo" value="#{analyzerEventController.logToDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  styleClass="ae-dp" />
+                                </div>
+                                <p:commandButton
+                                    id="btnLogShow"
+                                    value="Show"
+                                    icon="fa fa-filter"
+                                    title="Show the events between these dates"
+                                    styleClass="ui-button-warning"
+                                    action="#{analyzerEventController.fillLog()}"
+                                    process="pnlLog"
+                                    update="pnlLog :frmAnalyzerEvents:growl" />
+                            </div>
+
+                            <div class="ae-timeline">
+                                <h:panelGroup layout="block" styleClass="ae-empty" rendered="#{empty analyzerEventController.logEvents}">
+                                    <i class="fa fa-clock-rotate-left" />
+                                    <h:outputText value="No events between these dates." />
+                                </h:panelGroup>
+                                <ui:repeat value="#{analyzerEventController.logEvents}" var="e">
+                                    <div class="ae-tl-item#{e.retired ? ' ae-tl-deleted' : ''}">
+                                        <div class="ae-tl-dot ae-type-#{e.eventType}">
+                                            <i class="#{analyzerEventController.getEventIcon(e.eventType)}" />
+                                        </div>
+                                        <div class="ae-tl-body">
+                                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                                <div style="min-width:0;">
+                                                    <span class="ae-tl-title"><h:outputText value="#{e.eventType.label}" /></span>
+                                                    <h:outputText value="Deleted" styleClass="ae-badge ae-badge-del" rendered="#{e.retired}" />
+                                                    <h:outputText value="Late entry" styleClass="ae-badge ae-badge-late" rendered="#{analyzerEventController.isLateEntry(e)}" />
+                                                    <div class="ae-tl-time">
+                                                        <h:outputText value="#{e.eventAt}">
+                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                        </h:outputText>
+                                                    </div>
+                                                </div>
+                                                <p:commandButton
+                                                    icon="fa fa-trash"
+                                                    title="Delete this event"
+                                                    styleClass="ui-button-danger ui-button-flat rounded-button"
+                                                    rendered="#{not e.retired}"
+                                                    action="#{analyzerEventController.prepareRetire(e)}"
+                                                    process="@this"
+                                                    update=":frmEventDialogs:pnlRetire :frmAnalyzerEvents:growl" />
+                                            </div>
+                                            <div class="ae-tl-note" style="#{empty e.comments ? 'display:none;' : ''}">
+                                                <i class="fa fa-note-sticky me-1" /><h:outputText value="#{e.comments}" />
+                                            </div>
+                                            <div class="ae-tl-meta">
+                                                <i class="fa fa-user me-1" />
+                                                <h:outputText value="Marked by #{e.creater.webUserPerson.name}" />
+                                                <h:outputText value=" · #{e.department.name}" rendered="#{e.department ne null}" />
+                                                <h:outputText value=" · at " />
+                                                <h:outputText value="#{e.createdAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                </h:outputText>
+                                            </div>
+                                            <h:panelGroup layout="block" styleClass="ae-tl-del" rendered="#{e.retired}">
+                                                <i class="fa fa-trash me-1" />
+                                                <h:outputText value="Deleted by #{e.retirer.webUserPerson.name} at " />
+                                                <h:outputText value="#{e.retiredAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                </h:outputText>
+                                                <h:outputText value=" · Reason: #{e.retireComments}" />
+                                            </h:panelGroup>
+                                        </div>
+                                    </div>
+                                </ui:repeat>
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+
+                    <p:dialog
+                        id="dlgRetireEvent"
+                        widgetVar="dlgRetireEvent"
+                        focus="txtReason"
+                        header="Delete Analyzer Event"
+                        modal="true"
+                        resizable="false"
+                        responsive="true"
+                        width="420"
+                        style="max-width:95vw;">
+                        <h:panelGroup id="pnlRetire" layout="block">
+                            <h:inputHidden id="hidRetireId" value="#{analyzerEventController.retireEventId}" />
+                            <div class="alert alert-danger py-2 d-flex align-items-start gap-2">
+                                <i class="fa fa-trash mt-1" />
+                                <h:outputText value="The event will not be counted in reports. It stays in the audit log as deleted. Enter the reason." />
+                            </div>
+                            <p:outputLabel for="txtReason" value="Reason (required)" styleClass="ae-field-lbl" />
+                            <p:inputTextarea
+                                id="txtReason"
+                                value="#{analyzerEventController.retireReason}"
+                                rows="2"
+                                maxlength="255"
+                                autoResize="false"
+                                placeholder="Why is this event deleted?"
+                                styleClass="w-100" />
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                <p:commandButton
+                                    value="Cancel"
+                                    icon="fa fa-times"
+                                    title="Close without deleting"
+                                    styleClass="ui-button-secondary ui-button-outlined"
+                                    type="button"
+                                    onclick="PF('dlgRetireEvent').hide()" />
+                                <p:commandButton
+                                    id="btnRetireEvent"
+                                    value="Delete"
+                                    icon="fa fa-trash"
+                                    title="Delete this event"
+                                    styleClass="ui-button-danger"
+                                    style="min-width:120px"
+                                    action="#{analyzerEventController.retireEvent()}"
+                                    process="pnlRetire"
+                                    update="pnlRetire pnlLog :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl" />
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
                 </h:form>
             </ui:define>
         </ui:composition>
