@@ -9,6 +9,7 @@ import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.inject.Inject;
+import javax.servlet.http.HttpServletRequest;
 
 /**
  * The one username + password check for callers that cannot ask for a
@@ -35,17 +36,21 @@ public class ApiUserAuthenticationService {
      * @return the user when the name and password match and the account may
      * log in with name and password only (service-login rule); otherwise null
      */
-    public WebUser authenticate(String userName, String password) {
-        return authenticateMachine(userName, password);
+    public WebUser authenticate(String userName, String password, String clientIp) {
+        return authenticateMachine(userName, password, clientIp);
     }
 
     /**
      * Same check under the name the lab callers use.
      *
-     * @return the user when the name and password match and the account may
-     * log in with name and password only (service-login rule); otherwise null
+     * The per-user "restrict login by IP" setting is applied too. A refused
+     * address gives null, the same as a wrong password.
+     *
+     * @return the user when the name and password match, the account may
+     * log in with name and password only (service-login rule) and the client
+     * address is allowed; otherwise null
      */
-    public WebUser authenticateMachine(String userName, String password) {
+    public WebUser authenticateMachine(String userName, String password, String clientIp) {
         if (userName == null || userName.trim().isEmpty() || password == null) {
             return null;
         }
@@ -66,7 +71,23 @@ public class ApiUserAuthenticationService {
         if (isPasswordOnlyLoginRefused(u)) {
             return null;
         }
+        if (!u.isIpAllowed(clientIp)) {
+            return null;
+        }
         return u;
+    }
+
+    /**
+     * The client address, read the same way as the main login page: the
+     * X-FORWARDED-FOR header when present, else the remote address. Null when
+     * there is no request (a restricted user is then refused).
+     */
+    public static String clientIpOf(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String forwarded = request.getHeader("X-FORWARDED-FOR");
+        return (forwarded == null) ? request.getRemoteAddr() : forwarded;
     }
 
     /**

@@ -3538,8 +3538,8 @@ public class ChannelService {
         return new ArrayList<>(uniqueSessions.values());
     }
 
-    public WebUser checkUserCredentialForApi(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticate(temUserName, temPassword);
+    public WebUser checkUserCredentialForApi(String temUserName, String temPassword, String clientIp) {
+        return apiUserAuthenticationService.authenticate(temUserName, temPassword, clientIp);
     }
 
     @EJB
