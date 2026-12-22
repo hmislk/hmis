@@ -98,6 +98,11 @@ public class AnalyzerEventService {
             throw new AnalyzerEventException("The note can have a maximum of " + MAX_TEXT_LENGTH + " characters");
         }
 
+        if (type != AnalyzerConsumptionUsageType.STARTUP && !isRunningAt(analyzer, at)) {
+            throw new AnalyzerEventException(analyzer.getName() + " is not running at this time. Mark Startup first, then "
+                    + type.getLabel() + ".");
+        }
+
         AnalyzerEvent e = new AnalyzerEvent();
         e.setAnalyzer(analyzer);
         e.setEventType(type);
@@ -207,19 +212,39 @@ public class AnalyzerEventService {
     }
 
     /**
-     * A warning when the event does not match the run status (Startup on a
-     * running analyzer, Shutdown on an analyzer that is off), else null.
+     * True if the analyzer was running at the given time: the last Startup or
+     * Shutdown at or before that time is a Startup. Maintenance, Blank, Wash and
+     * Shutdown can be marked only then.
+     */
+    public boolean isRunningAt(Machine analyzer, Date at) {
+        if (analyzer == null || analyzer.getId() == null || at == null) {
+            return false;
+        }
+        String jpql = "select e from AnalyzerEvent e "
+                + " where e.retired = :ret "
+                + " and e.analyzer.id = :anId "
+                + " and e.eventType in :types "
+                + " and e.eventAt <= :at "
+                + " order by e.eventAt desc, e.id desc";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("anId", analyzer.getId());
+        params.put("types", Arrays.asList(AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN));
+        params.put("at", at);
+        AnalyzerEvent last = analyzerEventFacade.findFirstByJpql(jpql, params, TemporalType.TIMESTAMP);
+        return last != null && last.getEventType() == AnalyzerConsumptionUsageType.STARTUP;
+    }
+
+    /**
+     * A warning for Startup on an analyzer that is already running (there is
+     * no Shutdown after the last Startup), else null. The Startup is still saved.
      */
     public String findStatusWarning(Machine analyzer, AnalyzerConsumptionUsageType type) {
-        if (analyzer == null || type == null) {
+        if (analyzer == null || type != AnalyzerConsumptionUsageType.STARTUP) {
             return null;
         }
-        AnalyzerStatus s = findStatus(analyzer);
-        if (type == AnalyzerConsumptionUsageType.STARTUP && s == AnalyzerStatus.RUNNING) {
+        if (findStatus(analyzer) == AnalyzerStatus.RUNNING) {
             return analyzer.getName() + " is already running. There is no Shutdown after the last Startup.";
-        }
-        if (type == AnalyzerConsumptionUsageType.SHUTDOWN && s == AnalyzerStatus.OFF) {
-            return analyzer.getName() + " is already off. There is no Startup after the last Shutdown.";
         }
         return null;
     }
