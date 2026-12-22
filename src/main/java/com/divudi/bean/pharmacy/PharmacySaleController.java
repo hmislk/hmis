@@ -2548,6 +2548,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
             tbi.setInwardChargeType(InwardChargeType.Medicine);
             tbi.setBill(getPreBill());
+            // A prescription added on the sale page can hold a patient that is not saved yet; it would
+            // make the create below fail (new object found through a relationship).
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatient(tbi.peekPrescription());
             if (tbi.getId() == null) {
                 tbi.setCreatedAt(new Date());
                 tbi.setCreater(sessionController.getLoggedUser());
@@ -2717,6 +2720,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
                 if (patient != null && patient.getId() != null) {
                     newlyCreatedPrescreptionForSaleBillItem.setPatient(patient);
                 }
+                // The clone copies the patient of the pre item prescription; never keep one that is not saved.
+                PharmacyRetailSaleSettleGuard.dropUnsavedPatient(newlyCreatedPrescreptionForSaleBillItem);
                 newlyCreatedPrescreptionForSaleBillItem.setCreatedAt(new Date());
                 newlyCreatedPrescreptionForSaleBillItem.setCreater(sessionController.getWebUser());
                 newlyCreatedPrescreptionForSaleBillItem.setInstitution(sessionController.getInstitution());
@@ -3962,18 +3967,35 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
 
-        savePreBill(pt);
-        savePreBillItems(); // Stocks are Updated here
+        List<Payment> payments;
+        try {
+            savePreBill(pt);
+            savePreBillItems(); // Stocks are Updated here
 
-        saveSaleBill();
-        saveSaleBillItems();
+            saveSaleBill();
+            saveSaleBillItems();
 
-        List<Payment> payments = createPaymentsForBill(getSaleBill());
-        drawerController.updateDrawerForIns(payments);
+            payments = createPaymentsForBill(getSaleBill());
+            String incomplete = PharmacyRetailSaleSettleGuard.incompleteReason(getSaleBill(), getPreBill().getBillItems().size(), payments);
+            if (incomplete != null) {
+                throw new IllegalStateException(incomplete);
+            }
+            drawerController.updateDrawerForIns(payments);
 
-        updateRetailSaleFinanceDetails(getSaleBill());
+            updateRetailSaleFinanceDetails(getSaleBill());
 
-        updateAll(); // REQUIRED - finance detail entities may be detached
+            updateAll(); // REQUIRED - finance detail entities may be detached
+        } catch (RuntimeException e) {
+            // The steps above are separate transactions, so the saved part cannot be rolled back here.
+            // Stop the settle: no print bill, and the latch stays on so a second click cannot take the
+            // stock again. The user must open a new bill (resetAll).
+            LOGGER.log(Level.SEVERE, "Retail sale settle failed after the bill was started. Pre bill id "
+                    + (getPreBill() == null ? null : getPreBill().getId()) + ", sale bill id "
+                    + (getSaleBill() == null ? null : getSaleBill().getId()), e);
+            billPreview = false;
+            JsfUtil.addErrorMessage(PharmacyRetailSaleSettleGuard.SETTLE_FAILED_MESSAGE);
+            return;
+        }
 
         setPrintBill(getBillFacade().find(getSaleBill().getId()));
 
