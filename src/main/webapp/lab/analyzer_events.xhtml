@@ -332,7 +332,9 @@
                                                                 disabled="#{analyzerEventController.isEventDisabled(c, t)}"
                                                                 action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
                                                                 process="@this"
-                                                                update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl" />
+                                                                update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
+                                                                <p:resetInput target=":frmEventDialogs:pnlMark" />
+                                                            </p:commandButton>
                                                             <h:outputText value="#{t eq 'STARTUP' ? 'Start' : 'Stop'}" styleClass="ae-player-lbl" />
                                                         </h:panelGroup>
                                                     </ui:repeat>
@@ -372,7 +374,9 @@
                                                         disabled="#{analyzerEventController.isEventDisabled(c, t)}"
                                                         action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
                                                         process="@this"
-                                                        update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl" />
+                                                        update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
+                                                        <p:resetInput target=":frmEventDialogs:pnlMark" />
+                                                    </p:commandButton>
                                                 </ui:repeat>
                                             </div>
                                             <h:panelGroup layout="block" styleClass="ae-locked" rendered="#{c.status ne 'RUNNING'}">
