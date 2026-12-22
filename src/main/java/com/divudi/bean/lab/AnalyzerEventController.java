@@ -47,7 +47,6 @@ public class AnalyzerEventController implements Serializable {
     // Mark page
     private List<AnalyzerEventCountRow> analyzerCards = new ArrayList<>();
     private List<AnalyzerEvent> todayEvents = new ArrayList<>();
-    private String analyzerSearch;
 
     // Mark dialog. The dialog posts the department analyzer ID and type it was opened
     // for, so a dialog that another tab opened later cannot change this one.
@@ -83,7 +82,6 @@ public class AnalyzerEventController implements Serializable {
 
     // <editor-fold defaultstate="collapsed" desc="Navigation">
     public String navigateToAnalyzerEvents() {
-        analyzerSearch = null;
         clearPending();
         retireEventId = null;
         retireReason = null;
@@ -158,20 +156,16 @@ public class AnalyzerEventController implements Serializable {
         if (dept == null || dept.getId() == null) {
             return new ArrayList<>();
         }
-        StringBuilder jpql = new StringBuilder("select dm from DepartmentMachine dm "
+        String jpql = "select dm from DepartmentMachine dm "
                 + " where dm.retired = :ret "
                 + " and dm.department.id = :depId "
                 + " and dm.machine is not null "
-                + " and dm.machine.retired = :ret ");
+                + " and dm.machine.retired = :ret "
+                + " order by dm.machine.name, dm.name, dm.id";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("depId", dept.getId());
-        if (analyzerSearch != null && !analyzerSearch.trim().isEmpty()) {
-            jpql.append(" and (upper(dm.name) like :q or upper(dm.machine.name) like :q) ");
-            params.put("q", "%" + analyzerSearch.trim().toUpperCase() + "%");
-        }
-        jpql.append(" order by dm.machine.name, dm.name, dm.id");
-        List<DepartmentMachine> list = departmentMachineFacade.findByJpql(jpql.toString(), params);
+        List<DepartmentMachine> list = departmentMachineFacade.findByJpql(jpql, params);
         return list == null ? new ArrayList<>() : list;
     }
 
@@ -544,18 +538,6 @@ public class AnalyzerEventController implements Serializable {
 
     public List<AnalyzerEventCountRow> getAnalyzerCards() {
         return analyzerCards;
-    }
-
-    public List<AnalyzerEvent> getTodayEvents() {
-        return todayEvents;
-    }
-
-    public String getAnalyzerSearch() {
-        return analyzerSearch;
-    }
-
-    public void setAnalyzerSearch(String analyzerSearch) {
-        this.analyzerSearch = analyzerSearch;
     }
 
     public Long getPendingDepartmentAnalyzerId() {
