@@ -45,6 +45,11 @@
                     .ae-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: #e0e6ee; color: #495057; }
                     .ae-pill-RUNNING { background: var(--ae-startup-bg); color: var(--ae-startup); }
                     .ae-pill-UNKNOWN { background: #e6eaf0; color: #6c757d; }
+                    .ae-eq { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid transparent; }
+                    .ae-eq-op { background: #e6f4ea; color: #1e7e34; border-color: #b7dfc2; }
+                    .ae-eq-maint { background: #fff4e0; color: #b26a00; border-color: #f3d39b; }
+                    .ae-eq-oos { background: #fde8e8; color: #c62828; border-color: #f5b5b5; }
+                    .ae-eq-none { background: #eef1f5; color: #6c757d; border-color: #dde2e9; }
                     .ae-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
                     .ae-pill-RUNNING .ae-dot { animation: ae-pulse 1.6s ease-out infinite; }
                     @keyframes ae-pulse {
@@ -290,7 +295,7 @@
                             <div class="row g-3">
                                 <ui:repeat value="#{analyzerEventController.analyzerCards}" var="c">
                                     <div class="col-12 col-md-6 col-xl-4 ae-col"
-                                         data-search="#{c.analyzerName} #{c.analyzerCode} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
+                                         data-search="#{c.analyzerName} #{c.analyzerCode} #{c.equipmentStatus} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
                                         <div class="ae-card ae-status-#{c.status}">
                                             <div class="ae-head">
                                                 <div class="ae-avatar"><i class="fa fa-microscope" /></div>
@@ -301,6 +306,10 @@
                                                     <span class="ae-pill ae-pill-#{c.status} mt-1">
                                                         <span class="ae-dot" />
                                                         <h:outputText value="#{c.status.label}" />
+                                                    </span>
+                                                    <span class="ae-eq ae-eq-#{c.equipmentStatusCss} mt-1" title="Equipment status from Lab Administration, Department Analyzers">
+                                                        <i class="fa #{c.equipmentStatusCss eq 'op' ? 'fa-circle-check' : c.equipmentStatusCss eq 'maint' ? 'fa-screwdriver-wrench' : c.equipmentStatusCss eq 'oos' ? 'fa-ban' : 'fa-circle-question'}" />
+                                                        <h:outputText value="#{c.equipmentStatus}" />
                                                     </span>
                                                     <div class="ae-last">
                                                         <h:panelGroup rendered="#{c.lastEvent ne null}">
