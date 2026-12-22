@@ -118,9 +118,19 @@ public class AnalyzerEventController implements Serializable {
         for (Machine m : machines) {
             ids.add(m.getId());
         }
-        Map<Long, AnalyzerStatus> statuses = analyzerEventService.findStatuses(ids);
-        Map<Long, AnalyzerEvent> lastEvents = analyzerEventService.findLastEvents(ids);
-        Map<Long, AnalyzerEventCountRow> todayCounts = analyzerEventService.countEvents(from, to, dept, null);
+        Map<Long, AnalyzerStatus> statuses;
+        Map<Long, AnalyzerEvent> lastEvents;
+        Map<Long, AnalyzerEventCountRow> todayCounts;
+        try {
+            statuses = analyzerEventService.findStatuses(ids);
+            lastEvents = analyzerEventService.findLastEvents(ids);
+            todayCounts = analyzerEventService.countEvents(from, to, dept, null);
+        } catch (AnalyzerEventException ex) {
+            analyzerCards = new ArrayList<>();
+            todayEvents = new ArrayList<>();
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
+        }
 
         analyzerCards = new ArrayList<>();
         for (Machine m : machines) {
@@ -158,16 +168,23 @@ public class AnalyzerEventController implements Serializable {
             JsfUtil.addErrorMessage("Select an analyzer and an event");
             return;
         }
-        if (type != AnalyzerConsumptionUsageType.STARTUP
-                && analyzerEventService.findStatus(analyzer) != AnalyzerStatus.RUNNING) {
-            JsfUtil.addErrorMessage(analyzer.getName() + " is not running. Mark Startup first.");
-            refreshMarkPage();
+        String warning;
+        try {
+            if (type != AnalyzerConsumptionUsageType.STARTUP
+                    && analyzerEventService.findStatus(analyzer) != AnalyzerStatus.RUNNING) {
+                JsfUtil.addErrorMessage(analyzer.getName() + " is not running. Mark Startup first.");
+                refreshMarkPage();
+                return;
+            }
+            warning = analyzerEventService.findStatusWarning(analyzer, type);
+        } catch (AnalyzerEventException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
             return;
         }
         pendingAnalyzerId = analyzer.getId();
         pendingType = type;
         pendingEventAt = new Date();
-        pendingWarning = analyzerEventService.findStatusWarning(analyzer, type);
+        pendingWarning = warning;
         PrimeFaces.current().executeScript("PF('dlgMarkEvent').show()");
     }
 
@@ -379,6 +396,9 @@ public class AnalyzerEventController implements Serializable {
             JsfUtil.addErrorMessage("This analyzer is not available");
             return;
         }
+        // Another tab can open another analyzer's log in this session: take the
+        // title from the analyzer whose events are loaded.
+        logAnalyzerName = m.getName();
         logEvents = analyzerEventService.findEvents(from, to, null, m, null, true);
     }
 
@@ -415,11 +435,20 @@ public class AnalyzerEventController implements Serializable {
         if (toDate == null) {
             toDate = CommonFunctions.getEndOfDay();
         }
+        // Clear the old results first, so a failed Process never leaves results that do
+        // not match the filters on the page (and in the print).
+        reportRows = new ArrayList<>();
+        reportEvents = new ArrayList<>();
         if (fromDate.after(toDate)) {
             JsfUtil.addErrorMessage("From date must be before To date");
             return;
         }
-        reportRows = new ArrayList<>(analyzerEventService.countEvents(fromDate, toDate, reportDepartment, reportAnalyzer).values());
+        try {
+            reportRows = new ArrayList<>(analyzerEventService.countEvents(fromDate, toDate, reportDepartment, reportAnalyzer).values());
+        } catch (AnalyzerEventException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
+        }
         reportEvents = analyzerEventService.findEvents(fromDate, toDate, reportDepartment, reportAnalyzer, reportType, showDeleted);
     }
 
