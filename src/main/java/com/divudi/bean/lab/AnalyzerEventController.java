@@ -151,6 +151,12 @@ public class AnalyzerEventController implements Serializable {
             JsfUtil.addErrorMessage("Select an analyzer and an event");
             return;
         }
+        if (type != AnalyzerConsumptionUsageType.STARTUP
+                && analyzerEventService.findStatus(analyzer) != AnalyzerStatus.RUNNING) {
+            JsfUtil.addErrorMessage(analyzer.getName() + " is not running. Mark Startup first.");
+            refreshMarkPage();
+            return;
+        }
         pendingAnalyzerId = analyzer.getId();
         pendingType = type;
         pendingEventAt = new Date();
@@ -238,6 +244,17 @@ public class AnalyzerEventController implements Serializable {
 
     public Date getMaxEventAt() {
         return new Date();
+    }
+
+    /**
+     * Maintenance, Blank, Wash and Shutdown are enabled only when the analyzer
+     * is running. Startup is always enabled.
+     */
+    public boolean isEventDisabled(AnalyzerEventCountRow row, AnalyzerConsumptionUsageType type) {
+        if (row == null || type == null) {
+            return true;
+        }
+        return type != AnalyzerConsumptionUsageType.STARTUP && row.getStatus() != AnalyzerStatus.RUNNING;
     }
     // </editor-fold>
 
