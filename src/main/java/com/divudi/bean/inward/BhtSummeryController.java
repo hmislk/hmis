@@ -3779,8 +3779,13 @@ public class BhtSummeryController implements Serializable {
     public String createNewVersionFromBill(Bill sourceBill) {
         creatingNewVersion = true;
         setPatientEncounter(sourceBill.getPatientEncounter());
+        Long startedEncounterId = patientEncounter == null ? null : patientEncounter.getId();
 
-        createTables();
+        if (!createTablesChecked(startedEncounterId)) {
+            creatingNewVersion = false;
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return null;
+        }
         calculateDiscount();
         updateTotal();
 
@@ -5175,8 +5180,12 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
+        Long startedEncounterId = patientEncounter.getId();
         childPatientEncouters = getInwardBean().fetchChildPatientEncounter(patientEncounter);
-        createTables();
+        if (!createTablesChecked(startedEncounterId)) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return "";
+        }
 
         calculateDiscount();
         recalculateTotalsAndSplitAfterDiscount();
@@ -5813,10 +5822,35 @@ public class BhtSummeryController implements Serializable {
         if (reloadIfChangedElsewhere()) {
             return;
         }
-        recalculateTables();
-        if (patientEncounter != null) {
-            JsfUtil.addSuccessMessage("Recalculated Successfully");
+        if (recalculateTables()) {
+            if (patientEncounter != null) {
+                JsfUtil.addSuccessMessage("Recalculated Successfully");
+            }
+        } else if (patientEncounter != null) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
         }
+    }
+
+    private static final String ADMISSION_CHANGED_MESSAGE = "The admission changed in another tab. Please try again.";
+
+    /**
+     * Same as {@link #createTables()} but tells the caller whether the rebuild
+     * ran on the admission the bean still holds. Callers that go on to use the
+     * tables (new version, settle) must stop on false (#27115). Kept apart from
+     * the void createTables(), which pages call as an action.
+     *
+     * @return false when the page was reloaded or the admission changed during the rebuild
+     */
+    private boolean createTablesChecked(Long startedEncounterId) {
+        if (reloadIfChangedElsewhere()) {
+            return false;
+        }
+        boolean ran = recalculateTables();
+        if (ran && isStillOnEncounter(startedEncounterId, "createTablesChecked")) {
+            JsfUtil.addSuccessMessage("Recalculated Successfully");
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -5853,11 +5887,11 @@ public class BhtSummeryController implements Serializable {
         return fresh;
     }
 
-    private void recalculateTables() {
+    private boolean recalculateTables() {
         makeNull();
 
         if (patientEncounter == null) {
-            return;
+            return false;
         }
         Long startedEncounterId = patientEncounter.getId();
 
@@ -5896,7 +5930,7 @@ public class BhtSummeryController implements Serializable {
 
         if (!createChargeItemTotals() || !isStillOnEncounter(startedEncounterId, "recalculateTables")) {
             // Another request on this session reset or switched the bean meanwhile; it rebuilds the tables itself.
-            return;
+            return false;
         }
         // Before updateTotal(): the saved snapshot and the credit allocations must not use a rejected discount.
         dropInterimDiscountIfAboveCharges();
@@ -5907,7 +5941,7 @@ public class BhtSummeryController implements Serializable {
         } else {
             date = null;
         }
-
+        return true;
     }
 
     public void createTablesWithEstimatedProfessionalFees() {
