@@ -1356,6 +1356,11 @@ public class SessionController implements Serializable, HttpSessionListener {
         if (u == null) {
             return false;
         }
+        // Same per-user IP setting as the main login, checked before the user is set
+        if (!u.isIpAllowed(populateRequestInfo().getIpAddress())) {
+            JsfUtil.addErrorMessage("Login not allowed from this IP address for this user.");
+            return false;
+        }
         setLoggedUser(u);
         return true;
     }
