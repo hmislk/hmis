@@ -118,6 +118,38 @@ public class AnalyzerEventCountRow implements Serializable {
         return analyzer == null ? "" : analyzer.getCode();
     }
 
+    /**
+     * The equipment status set in Lab Administration, Department Analyzers
+     * (Operational, Maintenance or Out of Service), or "Status not set".
+     */
+    public String getEquipmentStatus() {
+        if (departmentAnalyzer == null || departmentAnalyzer.getStatus() == null
+                || departmentAnalyzer.getStatus().trim().isEmpty()) {
+            return "Status not set";
+        }
+        return departmentAnalyzer.getStatus().trim();
+    }
+
+    /**
+     * A CSS suffix for the equipment status: op, maint, oos or none.
+     */
+    public String getEquipmentStatusCss() {
+        String st = departmentAnalyzer == null ? null : departmentAnalyzer.getStatus();
+        if (st == null) {
+            return "none";
+        }
+        switch (st.trim().toLowerCase()) {
+            case "operational":
+                return "op";
+            case "maintenance":
+                return "maint";
+            case "out of service":
+                return "oos";
+            default:
+                return "none";
+        }
+    }
+
     public AnalyzerStatus getStatus() {
         return status;
     }
