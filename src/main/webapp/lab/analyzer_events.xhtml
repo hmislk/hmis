@@ -45,6 +45,11 @@
                     .ae-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: #e0e6ee; color: #495057; }
                     .ae-pill-RUNNING { background: var(--ae-startup-bg); color: var(--ae-startup); }
                     .ae-pill-UNKNOWN { background: #e6eaf0; color: #6c757d; }
+                    .ae-eq { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid transparent; }
+                    .ae-eq-op { background: #e6f4ea; color: #1e7e34; border-color: #b7dfc2; }
+                    .ae-eq-maint { background: #fff4e0; color: #b26a00; border-color: #f3d39b; }
+                    .ae-eq-oos { background: #fde8e8; color: #c62828; border-color: #f5b5b5; }
+                    .ae-eq-none { background: #eef1f5; color: #6c757d; border-color: #dde2e9; }
                     .ae-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
                     .ae-pill-RUNNING .ae-dot { animation: ae-pulse 1.6s ease-out infinite; }
                     @keyframes ae-pulse {
@@ -116,6 +121,8 @@
                     /* Page background, a little darker so the white cards stand out */
                     .ae-page .ui-panel, .ae-page .ui-panel .ui-panel-content { background: #d6dce5; }
                     .ae-page .ui-panel { border-color: #c3cbd6; }
+                    /* Same grey on the whole page, so there is no white strip below the panel */
+                    body:has(#frmAnalyzerEvents) { background-color: #d6dce5 !important; }
                     .ae-kpi { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.10); }
 
                     /* Card footer */
@@ -215,16 +222,6 @@
                                     </span>
                                 </div>
                                 <div class="d-flex align-items-center gap-2">
-                                    <p:commandButton
-                                        id="btnReport"
-                                        value="Event Report"
-                                        icon="fa fa-chart-bar"
-                                        title="Open the Analyzer Event Report"
-                                        styleClass="ui-button-info ui-button-outlined"
-                                        ajax="false"
-                                        action="#{analyzerEventController.navigateToAnalyzerEventReport()}" />
-                                </div>
-                                <div class="d-flex align-items-center gap-2">
                                     <span class="ae-search">
                                         <i class="fa fa-search ae-search-icon" />
                                         <input id="aeSearch" type="search"
@@ -288,7 +285,7 @@
                         <h:panelGroup id="gridAnalyzers" layout="block">
                             <h:panelGroup layout="block" styleClass="ae-empty" rendered="#{empty analyzerEventController.analyzerCards}">
                                 <i class="fa fa-microscope" />
-                                <h:outputText value="No analyzers found. Add analyzers in Lab Administration." />
+                                <h:outputText value="No analyzers for this department. Add them in Lab Administration, Department Analyzers." />
                             </h:panelGroup>
                             <div id="aeNoMatch" class="ae-empty" style="display:none;">
                                 <i class="fa fa-magnifying-glass" />
@@ -298,7 +295,7 @@
                             <div class="row g-3">
                                 <ui:repeat value="#{analyzerEventController.analyzerCards}" var="c">
                                     <div class="col-12 col-md-6 col-xl-4 ae-col"
-                                         data-search="#{c.analyzerName} #{c.analyzer.code} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
+                                         data-search="#{c.analyzerName} #{c.analyzerCode} #{c.equipmentStatus} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
                                         <div class="ae-card ae-status-#{c.status}">
                                             <div class="ae-head">
                                                 <div class="ae-avatar"><i class="fa fa-microscope" /></div>
@@ -309,6 +306,10 @@
                                                     <span class="ae-pill ae-pill-#{c.status} mt-1">
                                                         <span class="ae-dot" />
                                                         <h:outputText value="#{c.status.label}" />
+                                                    </span>
+                                                    <span class="ae-eq ae-eq-#{c.equipmentStatusCss} mt-1" title="Equipment status from Lab Administration, Department Analyzers">
+                                                        <i class="fa #{c.equipmentStatusCss eq 'op' ? 'fa-circle-check' : c.equipmentStatusCss eq 'maint' ? 'fa-screwdriver-wrench' : c.equipmentStatusCss eq 'oos' ? 'fa-ban' : 'fa-circle-question'}" />
+                                                        <h:outputText value="#{c.equipmentStatus}" />
                                                     </span>
                                                     <div class="ae-last">
                                                         <h:panelGroup rendered="#{c.lastEvent ne null}">
@@ -327,15 +328,16 @@
                                                         <h:panelGroup layout="block" styleClass="ae-player-ctl" rendered="#{analyzerEventController.isExpectedPowerEvent(c, t)}">
                                                             <p:commandButton
                                                                 icon="#{analyzerEventController.getEventIcon(t)}"
-                                                                title="Mark #{t.label} for #{c.analyzerName}"
-                                                                styleClass="ae-player-btn #{t eq 'STARTUP' ? 'ae-play' : 'ae-stop'} ae-expected"
+                                                                title="#{t eq 'STARTUP' and c.startBlocked ? 'Start blocked: the status is '.concat(c.equipmentStatus).concat('. Change it in Lab Administration, Department Analyzers.') : 'Mark '.concat(t.label).concat(' for ').concat(c.analyzerName)}"
+                                                                styleClass="ae-player-btn #{t eq 'STARTUP' ? 'ae-play' : 'ae-stop'} #{t eq 'STARTUP' and c.startBlocked ? '' : 'ae-expected'}"
                                                                 disabled="#{analyzerEventController.isEventDisabled(c, t)}"
-                                                                action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
+                                                                action="#{analyzerEventController.prepareEvent(c.departmentAnalyzer, t)}"
                                                                 process="@this"
                                                                 update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
                                                                 <p:resetInput target=":frmEventDialogs:pnlMark" />
                                                             </p:commandButton>
-                                                            <h:outputText value="#{t eq 'STARTUP' ? 'Start' : 'Stop'}" styleClass="ae-player-lbl" />
+                                                            <h:outputText value="#{t eq 'STARTUP' ? (c.startBlocked ? 'Blocked' : 'Start') : 'Stop'}" styleClass="ae-player-lbl"
+                                                                          title="#{t eq 'STARTUP' and c.startBlocked ? 'Start blocked: the status is '.concat(c.equipmentStatus).concat('. Change it in Lab Administration, Department Analyzers.') : ''}" />
                                                         </h:panelGroup>
                                                     </ui:repeat>
                                                 </div>
@@ -372,7 +374,7 @@
                                                         title="Mark #{t.label} for #{c.analyzerName}"
                                                         styleClass="ae-task-btn ae-task-#{t}"
                                                         disabled="#{analyzerEventController.isEventDisabled(c, t)}"
-                                                        action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
+                                                        action="#{analyzerEventController.prepareEvent(c.departmentAnalyzer, t)}"
                                                         process="@this"
                                                         update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
                                                         <p:resetInput target=":frmEventDialogs:pnlMark" />
@@ -389,7 +391,7 @@
                                                     icon="fa fa-clock-rotate-left"
                                                     title="See every event of #{c.analyzerName}, deleted events too"
                                                     styleClass="ui-button-info ui-button-flat"
-                                                    action="#{analyzerEventController.openLog(c.analyzer)}"
+                                                    action="#{analyzerEventController.openLog(c.departmentAnalyzer)}"
                                                     process="@this"
                                                     update=":frmEventDialogs:pnlLog :frmAnalyzerEvents:growl" />
                                             </div>
@@ -416,7 +418,7 @@
                         style="max-width:95vw;">
                         <p:ajax event="close" listener="#{analyzerEventController.cancelEvent()}" />
                         <h:panelGroup id="pnlMark" layout="block">
-                            <h:inputHidden id="hidAnalyzerId" value="#{analyzerEventController.pendingAnalyzerId}" />
+                            <h:inputHidden id="hidAnalyzerId" value="#{analyzerEventController.pendingDepartmentAnalyzerId}" />
                             <h:inputHidden id="hidType" value="#{analyzerEventController.pendingType}" />
 
                             <div class="ae-dlg-head ae-type-#{analyzerEventController.pendingType}">
@@ -503,7 +505,7 @@
                         width="860"
                         style="max-width:95vw;">
                         <h:panelGroup id="pnlLog" layout="block">
-                            <h:inputHidden id="hidLogAnalyzerId" value="#{analyzerEventController.logAnalyzerId}" />
+                            <h:inputHidden id="hidLogAnalyzerId" value="#{analyzerEventController.logDepartmentAnalyzerId}" />
                             <div class="ae-log-head">
                                 <div class="ae-avatar"><i class="fa fa-microscope" /></div>
                                 <div class="flex-grow-1" style="min-width:0;">
