@@ -399,13 +399,14 @@
                                             <div class="row my-1"  >
                                                 <div class="col-5" >
 
-                                                    <p:selectOneMenu   
+                                                    <p:outputLabel for="pay" value="Payment Method" />
+                                                    <p:selectOneMenu
                                                         id="pay"
                                                         class="w-100"
                                                         value="#{bookingControllerViewScopeMonth.settlePaymentMethod}"
                                                         >     
                                                         <f:selectItems 
-                                                            value="#{enumController.paymentMethodsForChanneling}"  
+                                                            value="#{enumController.paymentMethodsForChannelSettling}"
                                                             var="pm"
                                                             itemLabel="#{pm.label}"
                                                             itemValue="#{pm}"/>
