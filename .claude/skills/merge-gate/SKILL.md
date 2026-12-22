@@ -83,6 +83,21 @@ they return findings to you and never post):
 Fold their findings into the classification below. Any of them you post as an
 inline comment goes through `hmis-public-guard` first.
 
+#### Break-it questions (money, stock and bill PRs only)
+
+Do this step only when the diff changes money, stock or bill code (bills, payments,
+stock or batch quantities, balances, fees, totals). The same reviewer answers in the
+review comment. Do not dispatch an extra subagent.
+
+1. What breaks first after the deploy?
+2. Which data can become wrong (bill, stock, balance)? Can we repair it?
+3. What happens on a double click, with two users or two tabs at once (for example,
+   two admissions in two tabs that overwrite totals), or when the save fails half-way?
+4. Which ONE test proves the change is safe? The e2e must run that test.
+
+A REV OK on such a PR without these 4 answers is not valid for the gate. Keep exploit
+and live-vulnerability detail off public GitHub (see the security rule in CLAUDE.md).
+
 **Before classifying anything, run the fallback below** to confirm every
 finding the sub-agent claims to have posted actually landed — do this
 *before* the classification step decides to record `BLOCKED-REVIEW` and
