@@ -127,7 +127,8 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                                 var="rf"
                                 itemLabel="#{rf.name}"
                                 itemValue="#{rf}"
-                                size="30" >
+                                size="30"
+                                scrollHeight="300" >
                             </p:autoComplete>
                         </div>
                         <div class="col-md-3 p-2">
@@ -196,7 +197,8 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                                                     var="mysp" itemLabel="#{mysp.person.name}" itemValue="#{mysp}"
                                                     styleClass="form-control w-100"
                                                     class="w-100" placeholder="Referring Consultant"
-                                                    inputStyleClass="w-100" />
+                                                    inputStyleClass="w-100"
+                                                    scrollHeight="300" />
 
                                     <p:outputLabel for="scStaff" value="OPD Doctor" class="form-label d-block mt-2"/>
                                     <p:autoComplete required="true"
@@ -209,7 +211,8 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                                                     itemValue="#{mys}"
                                                     styleClass="form-control w-100"
                                                     class="w-100"
-                                                    inputStyleClass="w-100" />
+                                                    inputStyleClass="w-100"
+                                                    scrollHeight="300" />
                                 </p:panel>
                             </div>
                         </div>
@@ -302,7 +305,17 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
             </p:panel>
 
         </h:form>
-
+        <script type="text/javascript">
+            $(window).on('resize', function () {
+                $('.ui-autocomplete-panel').css('width', '');
+                $.each(PrimeFaces.widgets, function (name, widget) {
+                    if (widget instanceof PrimeFaces.widget.SelectOneMenu) {
+                        widget.panelWidthAdjusted = false;
+                        widget.panel.css('width', '');
+                    }
+                });
+            });
+        </script>
 
     </ui:define>
 
