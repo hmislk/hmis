@@ -9,151 +9,230 @@
     <h:body>
         <ui:composition template="/admin/lims/index.xhtml">
 
-
-
             <ui:define name="subcontent">
+                <style type="text/css">
+                    .dm-card { background: #fff; border: 1px solid #e3e7ee; border-radius: 0.5rem; padding: 1rem 1.25rem; height: 100%; }
+                    .dm-card-title { display: block; font-weight: 600; font-size: 1rem; color: #212529; margin-bottom: 0.15rem; }
+                    .dm-hint { display: block; font-size: 0.78rem; color: #6c757d; margin-bottom: 0.75rem; }
+                    .dm-card .form-label { font-weight: 600; margin-bottom: 0.25rem; }
+                    .dm-readonly { display: block; min-height: 2.1rem; padding: 0.4rem 0.6rem; background: #f1f3f5; border: 1px solid #e3e7ee; border-radius: 0.35rem; color: #495057; }
+                    .dm-id { font-size: 0.72rem; color: #868e96; }
+                    .dm-status { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+                    .dm-status-op { background: #e8f6ee; color: #146c43; border-color: #b7e2c8; }
+                    .dm-status-maint { background: #fff4e0; color: #9a5b00; border-color: #f5d79e; }
+                    .dm-status-oos { background: #fdeaea; color: #b02a37; border-color: #f3c0c4; }
+                    .dm-status-none { background: #f1f3f5; color: #6c757d; border-color: #dee2e6; }
+                </style>
 
-                <h:form >
+                <h:form>
 
-                    <p:panel header="Manage Department Analyzers" >
+                    <p:panel styleClass="mb-3">
+                        <f:facet name="header">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa-solid fa-microscope fa-lg text-primary" />
+                                <div>
+                                    <div><h:outputText value="Manage Department Analyzers" style="font-weight: 600; font-size: 1.1rem;" /></div>
+                                    <div><h:outputText value="Link analyzers to departments and keep their equipment details and status"
+                                                       styleClass="dm-hint mb-0" style="font-weight: normal;" /></div>
+                                </div>
+                            </div>
+                        </f:facet>
 
-                        <p:panelGrid columns="2" >
+                        <div class="row g-3 mb-3">
+                            <!-- Find -->
+                            <div class="col-12 col-lg-5">
+                                <div class="dm-card bg-body-tertiary">
+                                    <h:outputText styleClass="dm-card-title" value="Find Department Analyzers" />
+                                    <h:outputText styleClass="dm-hint" value="Select an analyzer and a department, then list them. The department is also used when you add a new analyzer." />
 
+                                    <div class="row g-2">
+                                        <div class="col-12">
+                                            <p:outputLabel value="Analyzer" styleClass="form-label" />
+                                            <p:selectOneMenu value="#{departmentMachineController.machine}" styleClass="w-100"
+                                                             title="Analyzer to list">
+                                                <f:selectItem itemLabel="Select" ></f:selectItem>
+                                                <f:selectItems value="#{machineController.items}" ></f:selectItems>
+                                            </p:selectOneMenu>
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel for="acIns" value="Institution" styleClass="form-label" />
+                                            <p:autoComplete
+                                                id="acIns"
+                                                styleClass="w-100" inputStyleClass="w-100"
+                                                placeholder="Type to search"
+                                                title="Institution of the department"
+                                                completeMethod="#{institutionController.completeIns}"
+                                                value="#{departmentMachineController.institution}"
+                                                var="ins"
+                                                itemLabel="#{ins.name}"
+                                                itemValue="#{ins}"
+                                                >
+                                                <p:ajax event="itemSelect" process="acIns" update="gpDep" ></p:ajax>
+                                                <p:ajax event="blur" process="acIns" update="gpDep" ></p:ajax>
+                                            </p:autoComplete>
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Department" styleClass="form-label" />
+                                            <h:panelGroup id="gpDep" layout="block" styleClass="d-flex align-items-center gap-1">
+                                                <p:selectOneMenu
+                                                    id="cmbDept"
+                                                    styleClass="w-100"
+                                                    filter="true"
+                                                    filterMatchMode="contains"
+                                                    value="#{departmentMachineController.department}"
+                                                    rendered="#{departmentMachineController.institution ne null}"
+                                                    >
+                                                    <f:selectItems value="#{departmentController.getInstitutionDepatrments(departmentMachineController.institution)}"
+                                                                   var="dep"
+                                                                   itemLabel="#{dep.name}"
+                                                                   itemValue="#{dep}" >
+                                                    </f:selectItems>
+                                                </p:selectOneMenu>
+                                                <h:outputText
+                                                    styleClass="dm-readonly flex-grow-1"
+                                                    value="#{departmentMachineController.department ne null ? departmentMachineController.department.name : 'Select the institution first'}"
+                                                    rendered="#{departmentMachineController.institution eq null}" />
+                                                <p:commandButton title="Clear Department"
+                                                                 ajax="false"
+                                                                 rendered="#{departmentMachineController.department ne null}"
+                                                                 action="#{departmentMachineController.clearDeptAndDept()}"
+                                                                 icon="fa-solid fa-xmark" styleClass="ui-button-danger ui-button-outlined" >
+                                                </p:commandButton>
+                                            </h:panelGroup>
+                                        </div>
+                                        <div class="col-12 d-flex flex-wrap gap-2 mt-3">
+                                            <p:commandButton
+                                                ajax="false"
+                                                icon="fa-solid fa-list"
+                                                styleClass="ui-button-info"
+                                                title="List the department analyzers for the selected filters"
+                                                action="#{departmentMachineController.listDepMachines}"
+                                                value="List Department Analyzers" ></p:commandButton>
+                                            <p:commandButton
+                                                ajax="false"
+                                                icon="fa-solid fa-plus"
+                                                styleClass="ui-button-secondary"
+                                                title="Clear the form on the right to add a new department analyzer"
+                                                action="#{departmentMachineController.prepareToAddNew()}"
+                                                value="Add New" ></p:commandButton>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
 
+                            <!-- Details -->
+                            <div class="col-12 col-lg-7">
+                                <div class="dm-card">
+                                    <h:outputText styleClass="dm-card-title" value="Department Analyzer Details" />
+                                    <h:outputText styleClass="dm-hint" value="Fill in the details and click Save. The Status controls Startup on the Analyzer Events page." />
 
+                                    <div class="row g-2">
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Analyzer" styleClass="form-label" />
+                                            <p:selectOneMenu value="#{departmentMachineController.current.machine}" styleClass="w-100"
+                                                             title="Analyzer">
+                                                <f:selectItem itemLabel="Select" ></f:selectItem>
+                                                <f:selectItems value="#{machineController.items}" ></f:selectItems>
+                                            </p:selectOneMenu>
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Name" styleClass="form-label" />
+                                            <p:inputText value="#{departmentMachineController.current.name}" styleClass="w-100"
+                                                         title="Name of this department analyzer" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Institution" styleClass="form-label" />
+                                            <h:outputText styleClass="dm-readonly" value="#{departmentMachineController.current.department.institution.name}" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Department" styleClass="form-label" />
+                                            <h:outputText styleClass="dm-readonly" value="#{departmentMachineController.current.department.name}" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Serial Number" for="serialNumber" styleClass="form-label" />
+                                            <p:inputText id="serialNumber" value="#{departmentMachineController.current.serialNumber}" styleClass="w-100" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Status" for="status" styleClass="form-label" />
+                                            <p:selectOneMenu id="status" value="#{departmentMachineController.current.status}" styleClass="w-100">
+                                                <f:selectItem itemLabel="Select Status" itemDisabled="true" noSelectionOption="true"/>
+                                                <f:selectItem itemLabel="Operational" itemValue="Operational"/>
+                                                <f:selectItem itemLabel="Maintenance" itemValue="Maintenance"/>
+                                                <f:selectItem itemLabel="Out of Service" itemValue="Out of Service"/>
+                                            </p:selectOneMenu>
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Location" for="location" styleClass="form-label" />
+                                            <p:inputText id="location" value="#{departmentMachineController.current.location}" styleClass="w-100" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Calibration Date" for="calibrationDate" styleClass="form-label" />
+                                            <p:calendar id="calibrationDate" value="#{departmentMachineController.current.calibrationDate}" pattern="dd/MM/yyyy"
+                                                        styleClass="w-100" inputStyleClass="w-100" navigator="true" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Description" for="description" styleClass="form-label" />
+                                            <p:inputTextarea id="description" value="#{departmentMachineController.current.description}"
+                                                             rows="2" styleClass="w-100" />
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <p:outputLabel value="Maintenance Schedule" for="maintenanceSchedule" styleClass="form-label" />
+                                            <p:inputTextarea id="maintenanceSchedule" value="#{departmentMachineController.current.maintenanceSchedule}"
+                                                             rows="2" styleClass="w-100" />
+                                        </div>
+                                        <div class="col-12 d-flex justify-content-end mt-3">
+                                            <p:commandButton
+                                                ajax="false"
+                                                icon="fa-solid fa-floppy-disk"
+                                                styleClass="ui-button-success"
+                                                title="Save this department analyzer"
+                                                action="#{departmentMachineController.addDepartmentMachine()}"
+                                                value="Save Department Analyzer" ></p:commandButton>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
 
-                            <p:panelGrid columns="2" >
-                                <p:outputLabel value="Analyzer" ></p:outputLabel>
-                                <p:selectOneMenu value="#{departmentMachineController.machine}" >
-                                    <f:selectItem itemLabel="Select" ></f:selectItem>
-                                    <f:selectItems value="#{machineController.items}" ></f:selectItems>
-                                </p:selectOneMenu>
-                                <p:outputLabel value="Institution" ></p:outputLabel>
-                                <p:autoComplete 
-                                    id="acIns"
-                                    completeMethod="#{institutionController.completeIns}"
-                                    value="#{departmentMachineController.institution}"
-                                    var="ins"
-                                    itemLabel="#{ins.name}"
-                                    itemValue="#{ins}"
-                                    >
-                                    <p:ajax event="itemSelect" process="acIns" update="gpDep" ></p:ajax>
-                                    <p:ajax event="blur" process="acIns" update="gpDep" ></p:ajax>
-                                </p:autoComplete>
-                                <p:outputLabel value="Department" ></p:outputLabel>
-                                <h:panelGroup id="gpDep" >
-                                    <p:selectOneMenu 
-                                        id="cmbDept"
-                                        filter="true"
-                                        filterMatchMode="contains"
-                                        value="#{departmentMachineController.department}"
-                                        rendered="#{departmentMachineController.institution ne null}"
-                                        >
-                                        <f:selectItems value="#{departmentController.getInstitutionDepatrments(departmentMachineController.institution)}"
-                                                       var="dep"
-                                                       itemLabel="#{dep.name}"
-                                                       itemValue="#{dep}" >
-                                        </f:selectItems>
-                                    </p:selectOneMenu>
-                                    <p:outputLabel 
-                                        value="#{departmentMachineController.department}"
-                                        rendered="#{departmentMachineController.institution eq null}"
-                                        >
-                                    </p:outputLabel>
-                                    <p:commandButton title="Clear Department"
-                                                     ajax="false"
-                                                     rendered="#{departmentMachineController.department ne null}"
-                                                     action="#{departmentMachineController.clearDeptAndDept()}" 
-                                                     icon="pi pi-times" styleClass="ui-button-danger" >
-                                    </p:commandButton>
-
-                                </h:panelGroup>
-                                <p:commandButton 
-                                    ajax="false" 
-                                    action="#{departmentMachineController.listDepMachines}" 
-                                    value="List Department Analyzers" ></p:commandButton>
-                                <p:commandButton 
-                                    ajax="false" 
-                                    action="#{departmentMachineController.prepareToAddNew()}" 
-                                    value="To Add a New Machine" ></p:commandButton>
-
-                            </p:panelGrid>
-                            <p:panelGrid columns="2" >
-                                <p:outputLabel value="Analyzer" ></p:outputLabel>
-                                <p:selectOneMenu value="#{departmentMachineController.current.machine}" >
-                                    <f:selectItem itemLabel="Select" ></f:selectItem>
-                                    <f:selectItems value="#{machineController.items}" ></f:selectItems>
-                                </p:selectOneMenu>
-                                <p:outputLabel value="Institution" ></p:outputLabel>
-                                <p:outputLabel value="#{departmentMachineController.current.department.institution.name}" ></p:outputLabel>
-                                <p:outputLabel value="Department" ></p:outputLabel>
-                                <p:outputLabel value="#{departmentMachineController.current.department.name}" ></p:outputLabel>
-                                <p:outputLabel value="Name" ></p:outputLabel>
-                                <h:inputText value="#{departmentMachineController.current.name}" ></h:inputText>
-
-                                <p:outputLabel value="Serial Number:" for="serialNumber"/>
-                                <p:inputText id="serialNumber" value="#{departmentMachineController.current.serialNumber}" />
-
-                                <p:outputLabel value="Description:" for="description"/>
-                                <p:inputTextarea id="description" value="#{departmentMachineController.current.description}" />
-
-                                <p:outputLabel value="Status:" for="status"/>
-                                <p:selectOneMenu id="status" value="#{departmentMachineController.current.status}">
-                                    <f:selectItem itemLabel="Select Status" itemDisabled="true" noSelectionOption="true"/>
-                                    <f:selectItem itemLabel="Operational" itemValue="Operational"/>
-                                    <f:selectItem itemLabel="Maintenance" itemValue="Maintenance"/>
-                                    <f:selectItem itemLabel="Out of Service" itemValue="Out of Service"/>
-                                </p:selectOneMenu>
-
-                                <p:outputLabel value="Location:" for="location"/>
-                                <p:inputText id="location" value="#{departmentMachineController.current.location}" />
-
-                                <p:outputLabel value="Calibration Date:" for="calibrationDate"/>
-                                <p:calendar id="calibrationDate" value="#{departmentMachineController.current.calibrationDate}" pattern="dd/MM/yyyy" />
-
-                                <p:outputLabel value="Maintenance Schedule:" for="maintenanceSchedule"/>
-                                <p:inputTextarea id="maintenanceSchedule" value="#{departmentMachineController.current.maintenanceSchedule}" />
-
-
-                                <p:commandButton 
-                                    ajax="false" 
-                                    action="#{departmentMachineController.addDepartmentMachine()}" 
-                                    value="Add Department Analyzer" ></p:commandButton>
-
-                            </p:panelGrid>
-
-                        </p:panelGrid>
-
-                        <p:dataTable id="tbl" 
-                                     value="#{departmentMachineController.items}" 
-                                     var="t" 
-                                     rowKey="#{t.id}">
-                            <p:column headerText="ID"  >
-                                <p:inputText value="#{t.id}" ></p:inputText>
+                        <p:dataTable id="tbl"
+                                     value="#{departmentMachineController.items}"
+                                     var="t"
+                                     rowKey="#{t.id}"
+                                     styleClass="p-datatable-sm p-datatable-gridlines"
+                                     stickyHeader="true"
+                                     emptyMessage="No department analyzers. Select the filters and click List Department Analyzers.">
+                            <p:column headerText="ID" style="width: 5rem;">
+                                <h:outputText value="#{t.id}" />
                             </p:column>
                             <p:column headerText="Institution" filterBy="#{t.department.institution.name}" sortBy="#{t.department.institution.name}" >
-                                <p:outputLabel value="#{t.department.institution.name}" ></p:outputLabel>
+                                <h:outputText value="#{t.department.institution.name}" />
                             </p:column>
                             <p:column headerText="Department" filterBy="#{t.department.name}" sortBy="#{t.department.name}" >
-                                <p:outputLabel value="#{t.department.name}" ></p:outputLabel>
-                                <p:inputText value="#{t.department.id}" ></p:inputText>
+                                <h:outputText value="#{t.department.name}" />
+                                <div class="dm-id"><h:outputText value="ID #{t.department.id}" rendered="#{t.department ne null}" /></div>
                             </p:column>
                             <p:column headerText="Machine" filterBy="#{t.name}" sortBy="#{t.name}" >
-                                <p:outputLabel value="#{t.machine.name}" ></p:outputLabel>
-                                <p:inputText value="#{t.machine.id}" ></p:inputText>
+                                <h:outputText value="#{t.machine.name}" style="font-weight: 600;" />
+                                <div class="dm-id"><h:outputText value="ID #{t.machine.id}" rendered="#{t.machine ne null}" /></div>
                             </p:column>
                             <p:column headerText="Serial" filterBy="#{t.serialNumber}" sortBy="#{t.serialNumber}" >
-                                <p:outputLabel value="#{t.serialNumber}" ></p:outputLabel>
+                                <h:outputText value="#{t.serialNumber}" />
                             </p:column>
-                            <p:column headerText="Action">
-                                <p:commandButton value="Edit" 
+                            <p:column headerText="Status" style="width: 9rem;">
+                                <h:outputText styleClass="dm-status #{t.status eq 'Operational' ? 'dm-status-op' : (t.status eq 'Maintenance' ? 'dm-status-maint' : (t.status eq 'Out of Service' ? 'dm-status-oos' : 'dm-status-none'))}"
+                                              value="#{empty t.status ? 'Not set' : t.status}" />
+                            </p:column>
+                            <p:column headerText="Action" style="width: 11rem; white-space: nowrap;">
+                                <p:commandButton value="Edit"
                                                  ajax="false"
-                                                 action="#{departmentMachineController.toEdit(t)}" 
-                                                 icon="pi pi-pencil" styleClass="ui-button-primary"/>
+                                                 title="Edit this department analyzer"
+                                                 action="#{departmentMachineController.toEdit(t)}"
+                                                 icon="fa-solid fa-pencil" styleClass="ui-button-warning me-1"/>
                                 <p:commandButton value="Delete"
                                                  ajax="false"
-                                                 action="#{departmentMachineController.deleteDeptMachine(t)}" 
-                                                 icon="pi pi-times" styleClass="ui-button-danger"
+                                                 title="Delete this department analyzer"
+                                                 action="#{departmentMachineController.deleteDeptMachine(t)}"
+                                                 icon="fa-solid fa-trash" styleClass="ui-button-danger"
                                                  onclick="if (!confirm('Are you sure you want to delete this item?'))
                                                              return false;"/>
                             </p:column>
@@ -163,8 +242,6 @@
 
                 </h:form>
             </ui:define>
-
-
 
         </ui:composition>
 
