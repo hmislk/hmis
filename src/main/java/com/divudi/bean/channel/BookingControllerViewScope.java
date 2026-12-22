@@ -1234,6 +1234,42 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * Creates the reschedule bill and bill session. Returns false, with a message and
      * before any write, when the reschedule cannot be done.
      */
+    static void attachSavedRows(Bill bill, List<BillItem> items, List<BillFee> fees) {
+        if (bill == null) {
+            return;
+        }
+        if (items != null) {
+            for (BillItem bi : items) {
+                if (bi != null && !containsSame(bill.getBillItems(), bi)) {
+                    bill.getBillItems().add(bi);
+                }
+            }
+        }
+        if (fees != null) {
+            for (BillFee bf : fees) {
+                if (bf == null) {
+                    continue;
+                }
+                if (!containsSame(bill.getBillFees(), bf)) {
+                    bill.getBillFees().add(bf);
+                }
+                BillItem owner = bf.getBillItem();
+                if (owner != null && !containsSame(owner.getBillFees(), bf)) {
+                    owner.getBillFees().add(bf);
+                }
+            }
+        }
+    }
+
+    private static boolean containsSame(List<?> list, Object o) {
+        for (Object x : list) {
+            if (x == o || (x != null && x.equals(o))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean createBillSessionForReschedule(BillSession bs, SessionInstance si) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
@@ -1337,6 +1373,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         printingBill.setSingleBillItem(savingBillItem);
         printingBill.setSingleBillSession(newBillSession);
         printingBill.setBillFees(savingBillFees);
+
+        List<BillItem> savedItems = new ArrayList<>();
+        savedItems.add(savingBillItem);
+        savedItems.addAll(billItemsByItem.values());
+        attachSavedRows(printingBill, savedItems, savingBillFees);
 
         calculateBillTotalsFromBillFees(printingBill, savingBillFees);
 

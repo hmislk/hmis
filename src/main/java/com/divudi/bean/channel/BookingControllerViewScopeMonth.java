@@ -554,6 +554,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         printingBill.setSingleBillSession(newBillSession);
         printingBill.setBillFees(savingBillFees);
 
+        BookingControllerViewScope.attachSavedRows(printingBill, java.util.Collections.singletonList(savingBillItem), savingBillFees);
+
         calculateBillTotalsFromBillFees(printingBill, savingBillFees);
 
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
