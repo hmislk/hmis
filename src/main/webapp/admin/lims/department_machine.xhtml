@@ -22,6 +22,18 @@
                     .dm-status-maint { background: #fff4e0; color: #9a5b00; border-color: #f5d79e; }
                     .dm-status-oos { background: #fdeaea; color: #b02a37; border-color: #f3c0c4; }
                     .dm-status-none { background: #f1f3f5; color: #6c757d; border-color: #dee2e6; }
+
+                    /* Mobile */
+                    @media (max-width: 767.98px) {
+                        .dm-card { padding: 0.75rem; }
+                        .dm-actions .ui-button { width: 100%; }
+                        .dm-actions { flex-direction: column; }
+                        .dm-head-hint { display: none !important; }
+                        .dm-table .ui-column-filter { width: 100%; }
+                        .dm-table .ui-datatable-reflow .ui-datatable-data td[role="gridcell"] { text-align: left; }
+                        .dm-row-actions { display: flex; gap: 0.5rem; width: 100%; }
+                        .dm-row-actions .ui-button { flex: 1 1 0; margin: 0 !important; }
+                    }
                 </style>
 
                 <h:form>
@@ -32,7 +44,7 @@
                                 <h:outputText styleClass="fa-solid fa-microscope fa-lg text-primary" />
                                 <div>
                                     <div><h:outputText value="Manage Department Analyzers" style="font-weight: 600; font-size: 1.1rem;" /></div>
-                                    <div><h:outputText value="Link analyzers to departments and keep their equipment details and status"
+                                    <div class="dm-head-hint"><h:outputText value="Link analyzers to departments and keep their equipment details and status"
                                                        styleClass="dm-hint mb-0" style="font-weight: normal;" /></div>
                                 </div>
                             </div>
@@ -100,7 +112,7 @@
                                                 </p:commandButton>
                                             </h:panelGroup>
                                         </div>
-                                        <div class="col-12 d-flex flex-wrap gap-2 mt-3">
+                                        <div class="col-12 d-flex flex-wrap gap-2 mt-3 dm-actions">
                                             <p:commandButton
                                                 ajax="false"
                                                 icon="fa-solid fa-list"
@@ -180,7 +192,7 @@
                                             <p:inputTextarea id="maintenanceSchedule" value="#{departmentMachineController.current.maintenanceSchedule}"
                                                              rows="2" styleClass="w-100" />
                                         </div>
-                                        <div class="col-12 d-flex justify-content-end mt-3">
+                                        <div class="col-12 d-flex justify-content-end mt-3 dm-actions">
                                             <p:commandButton
                                                 ajax="false"
                                                 icon="fa-solid fa-floppy-disk"
@@ -198,7 +210,8 @@
                                      value="#{departmentMachineController.items}"
                                      var="t"
                                      rowKey="#{t.id}"
-                                     styleClass="p-datatable-sm p-datatable-gridlines"
+                                     styleClass="p-datatable-sm p-datatable-gridlines dm-table"
+                                     reflow="true"
                                      stickyHeader="true"
                                      emptyMessage="No department analyzers. Select the filters and click List Department Analyzers.">
                             <p:column headerText="ID" style="width: 5rem;">
@@ -223,6 +236,7 @@
                                               value="#{empty t.status ? 'Not set' : t.status}" />
                             </p:column>
                             <p:column headerText="Action" style="width: 11rem; white-space: nowrap;">
+                                <div class="dm-row-actions">
                                 <p:commandButton value="Edit"
                                                  ajax="false"
                                                  title="Edit this department analyzer"
@@ -235,6 +249,7 @@
                                                  icon="fa-solid fa-trash" styleClass="ui-button-danger"
                                                  onclick="if (!confirm('Are you sure you want to delete this item?'))
                                                              return false;"/>
+                                </div>
                             </p:column>
                         </p:dataTable>
 
