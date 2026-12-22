@@ -117,7 +117,7 @@
                                     value="Resend"
                                     icon="fa fa-paper-plane"
                                     class="ui-button-success"
-                                    title="Resend this SMS"
+                                    title="Resend SMS #{sms.smsId}"
                                     action="#{smsController.startResend(sms.smsId)}"
                                     ajax="false">
                                 </p:commandButton>
@@ -127,7 +127,7 @@
 
                     </p:panel>
 
-                    <p:dialog header="Phone number changed" widgetVar="dlgResendNumber" modal="true" resizable="false" width="420">
+                    <p:dialog id="dlgResendNumberBox" header="Phone number changed" widgetVar="dlgResendNumber" modal="true" resizable="false" width="420">
                         <p:panelGrid columns="2" layout="tabular">
                             <h:outputText value="Saved number"/>
                             <h:outputText id="txtSavedNumber" value="#{smsController.resendSavedNumber}"/>
@@ -137,12 +137,16 @@
                         <div class="d-flex gap-2 mt-3">
                             <p:commandButton id="btnSendPresent" value="Send to present number" icon="fa fa-paper-plane"
                                              class="ui-button-success"
-                                             action="#{smsController.resendToPresentNumber}" ajax="false"/>
+                                             action="#{smsController.resendToPresentNumber}" ajax="false">
+                                <f:param name="resendSmsId" value="#{smsController.resendSmsId}"/>
+                            </p:commandButton>
                             <p:commandButton id="btnSendSaved" value="Send to saved number" icon="fa fa-paper-plane"
                                              class="ui-button-warning"
-                                             action="#{smsController.resendToSavedNumber}" ajax="false"/>
+                                             action="#{smsController.resendToSavedNumber}" ajax="false">
+                                <f:param name="resendSmsId" value="#{smsController.resendSmsId}"/>
+                            </p:commandButton>
                             <p:commandButton id="btnCancelResend" value="Cancel" icon="fa fa-times"
-                                             class="ui-button-danger"
+                                             class="ui-button-secondary"
                                              action="#{smsController.cancelResend}" ajax="false"/>
                         </div>
                     </p:dialog>
