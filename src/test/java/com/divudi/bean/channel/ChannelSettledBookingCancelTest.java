@@ -26,6 +26,7 @@ import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.service.ChannelService;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +52,9 @@ public class ChannelSettledBookingCancelTest {
     private final List<Payment> newPayments = new ArrayList<>();
     private final List<BillFee> savedFees = new ArrayList<>();
     private final List<BillFee> newFees = new ArrayList<>();
+    private final List<Bill> cancelledStatesSaved = new ArrayList<>();
+    private final List<String> saves = new ArrayList<>();
+    private Bill failOnSaveOf;
     private int drawerCalls;
     private long nextId = 1000;
 
@@ -75,6 +79,14 @@ public class ChannelSettledBookingCancelTest {
         @Override
         public void edit(Bill b) {
             assertNotNull(b.getId());
+            if (b == failOnSaveOf) {
+                throw new IllegalStateException("save stopped by the test");
+            }
+            if (b.isCancelled()) {
+                assertNotNull(b.getCancelledBill().getId(), "the cancel bill is saved first");
+                cancelledStatesSaved.add(b);
+                saves.add("cancelled");
+            }
         }
     };
 
@@ -132,6 +144,7 @@ public class ChannelSettledBookingCancelTest {
         public void create(Payment p) {
             p.setId(nextId++);
             newPayments.add(p);
+            saves.add("payment");
         }
 
         @Override
@@ -307,11 +320,67 @@ public class ChannelSettledBookingCancelTest {
         assertSame(cancel, newPayments.get(0).getBill());
     }
 
+    /**
+     * The paid bill is saved as cancelled before the booking and before the
+     * payment, each one time. The last saved state of both is cancelled.
+     */
+    private void assertPaidBillCancelledFirst(Bill booking) {
+        assertEquals(2, cancelledStatesSaved.size());
+        assertSame(booking.getPaidBill(), cancelledStatesSaved.get(0));
+        assertSame(booking, cancelledStatesSaved.get(1));
+        assertEquals("cancelled", saves.get(0));
+        assertEquals(1, Collections.frequency(saves, "payment"));
+    }
+
+    private interface Cancel {
+
+        void on(BillSession bs) throws Exception;
+    }
+
+    private void assertStoppedCancelLeavesPaidBillCancelled(Cancel page) throws Exception {
+        BillSession bs = settledOnCall();
+        Bill booking = bs.getBill();
+        // The page session can hold another copy of the paid bill.
+        Bill otherCopy = new BilledBill();
+        otherCopy.setId(booking.getPaidBill().getId());
+        otherCopy.setBillType(BillType.ChannelPaid);
+        bs.getPaidBillSession().setBill(otherCopy);
+        failOnSaveOf = booking;
+        assertThrows(IllegalStateException.class, () -> page.on(bs));
+        assertEquals(Collections.singletonList(booking.getPaidBill()), cancelledStatesSaved);
+
+        // A second try after the stop writes no second cancel and no second payment.
+        failOnSaveOf = null;
+        booking.setCancelled(false);
+        int bills = newBills.size();
+        int payments = newPayments.size();
+        page.on(bs);
+        assertEquals(bills, newBills.size());
+        assertEquals(payments, newPayments.size());
+        assertTrue(faces.messages.contains("Already Cancelled"));
+    }
+
+    @Test
+    public void stoppedCancel_oldPage() throws Exception {
+        assertStoppedCancelLeavesPaidBillCancelled(this::cancelOnOldPage);
+    }
+
+    @Test
+    public void stoppedCancel_byDate() throws Exception {
+        assertStoppedCancelLeavesPaidBillCancelled(this::cancelOnByDate);
+    }
+
+    @Test
+    public void stoppedCancel_byMonth() throws Exception {
+        assertStoppedCancelLeavesPaidBillCancelled(this::cancelOnByMonth);
+    }
+
     @Test
     public void settledBooking_oldPage() throws Exception {
         BillSession bs = settledOnCall();
         cancelOnOldPage(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getBill().getPaidBill());
+        assertPaidBillCancelledFirst(bs.getBill());
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 
@@ -320,6 +389,7 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = settledOnCall();
         cancelOnByMonth(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getBill().getPaidBill());
+        assertPaidBillCancelledFirst(bs.getBill());
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 
@@ -328,6 +398,7 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = settledOnCall();
         cancelOnByDate(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getBill().getPaidBill());
+        assertPaidBillCancelledFirst(bs.getBill());
         assertOnePaymentOn(bs.getBill().getPaidBill().getCancelledBill());
         assertEquals(1, drawerCalls);
     }
@@ -337,6 +408,9 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = cashMovedOnByMonth();
         cancelOnByMonth(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getPaidBillSession().getBill());
+        // As before: the old bill, then the payment, then the booking.
+        assertEquals(Arrays.asList(bs.getPaidBillSession().getBill(), bs.getBill()), cancelledStatesSaved);
+        assertEquals(Arrays.asList("cancelled", "payment", "cancelled"), saves);
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 
@@ -345,6 +419,9 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = cashMovedOnByMonth();
         cancelOnOldPage(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getPaidBillSession().getBill());
+        // As before: the old bill, then the payment, then the booking.
+        assertEquals(Arrays.asList(bs.getPaidBillSession().getBill(), bs.getBill()), cancelledStatesSaved);
+        assertEquals(Arrays.asList("cancelled", "payment", "cancelled"), saves);
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 

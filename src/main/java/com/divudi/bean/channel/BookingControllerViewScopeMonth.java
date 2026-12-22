@@ -2468,6 +2468,17 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             billSessionFacade.edit(billSession);
 
         } else {
+            // The paid bill is saved as cancelled before the booking, so its doctor fee is not payable
+            // from here on (#27158).
+            if (bill.getPaidBill().isCancelled()) {
+                JsfUtil.addErrorMessage("Already Cancelled");
+                return;
+            }
+            CancelledBill cpb = createCancelBill(bill.getPaidBill());
+            bill.getPaidBill().setCancelled(true);
+            bill.getPaidBill().setCancelledBill(cpb);
+            getBillFacade().edit(bill.getPaidBill());
+
             CancelledBill cb = createCancelBill(bill);
             createPaymentForCancellationsAndRefunds(cb, bill.getPaidBill().getPaymentMethod());
             BillItem cItem = cancelBillItems(billItem, cb);
@@ -2478,12 +2489,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             billSession.setReferenceBillSession(cbs);
             billSessionFacade.edit(billSession);
 
-            CancelledBill cpb = createCancelBill(bill.getPaidBill());
             BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cpb);
             BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
-            bill.getPaidBill().setCancelled(true);
-            bill.getPaidBill().setCancelledBill(cpb);
-            getBillFacade().edit(bill.getPaidBill());
             billSession.getPaidBillSession().setReferenceBillSession(cpbs);
             billSessionFacade.edit(billSession.getPaidBillSession());
             if (bill.getPaymentMethod() == PaymentMethod.Agent) {
