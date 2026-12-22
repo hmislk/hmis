@@ -36,7 +36,6 @@ public class AnalyzerEventService {
     public static final String CONFIG_MAX_BACKDATE_HOURS = "Analyzer Event - Maximum Backdate Hours";
     public static final String CONFIG_COMMENTS_REQUIRED_FOR_MAINTENANCE = "Analyzer Event - Comments Required For Maintenance";
 
-    private static final long FUTURE_TOLERANCE_MILLIS = 2L * 60L * 1000L;
     private static final int MAX_TEXT_LENGTH = 255;
 
     @EJB
@@ -78,9 +77,14 @@ public class AnalyzerEventService {
         if (user == null) {
             throw new AnalyzerEventException("Log in again to mark an event");
         }
+        // Lock the analyzer row: a second save for the same analyzer waits until this
+        // one commits, so two Shutdowns cannot both pass the running check.
+        if (machineFacade.findWithLock(analyzer.getId()) == null) {
+            throw new AnalyzerEventException("This analyzer is not available");
+        }
         Date now = new Date();
         Date at = eventAt == null ? now : eventAt;
-        if (at.getTime() > now.getTime() + FUTURE_TOLERANCE_MILLIS) {
+        if (at.after(now)) {
             throw new AnalyzerEventException("The event time cannot be in the future");
         }
         long maxHours = getMaxBackdateHours();
@@ -133,7 +137,8 @@ public class AnalyzerEventService {
         if (r.length() > MAX_TEXT_LENGTH) {
             throw new AnalyzerEventException("The reason can have a maximum of " + MAX_TEXT_LENGTH + " characters");
         }
-        AnalyzerEvent e = analyzerEventFacade.find(eventId);
+        // Lock the event row, so a second delete waits and then sees it as already deleted.
+        AnalyzerEvent e = analyzerEventFacade.findWithLock(eventId);
         if (e == null) {
             throw new AnalyzerEventException("This event is not available");
         }
@@ -183,7 +188,8 @@ public class AnalyzerEventService {
         params.put("types", Arrays.asList(AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN));
         List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
         if (rows == null) {
-            return out;
+            // findAggregates returns null when the query fails. Never show that as "No events".
+            throw new AnalyzerEventException("The analyzer status could not be loaded. Try again.");
         }
         Map<Long, Date> lastStartup = new HashMap<>();
         Map<Long, Date> lastShutdown = new HashMap<>();
@@ -202,6 +208,9 @@ public class AnalyzerEventService {
             Date d = lastShutdown.get(id);
             if (s == null && d == null) {
                 out.put(id, AnalyzerStatus.UNKNOWN);
+            } else if (s != null && d != null && s.equals(d)) {
+                // Same time: the later saved event wins, the same order as isRunningAt.
+                out.put(id, isRunningAt(id, s) ? AnalyzerStatus.RUNNING : AnalyzerStatus.OFF);
             } else if (d == null || (s != null && s.after(d))) {
                 out.put(id, AnalyzerStatus.RUNNING);
             } else {
@@ -217,7 +226,14 @@ public class AnalyzerEventService {
      * Shutdown can be marked only then.
      */
     public boolean isRunningAt(Machine analyzer, Date at) {
-        if (analyzer == null || analyzer.getId() == null || at == null) {
+        if (analyzer == null) {
+            return false;
+        }
+        return isRunningAt(analyzer.getId(), at);
+    }
+
+    private boolean isRunningAt(Long analyzerId, Date at) {
+        if (analyzerId == null || at == null) {
             return false;
         }
         String jpql = "select e from AnalyzerEvent e "
@@ -228,7 +244,7 @@ public class AnalyzerEventService {
                 + " order by e.eventAt desc, e.id desc";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        params.put("anId", analyzer.getId());
+        params.put("anId", analyzerId);
         params.put("types", Arrays.asList(AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN));
         params.put("at", at);
         AnalyzerEvent last = analyzerEventFacade.findFirstByJpql(jpql, params, TemporalType.TIMESTAMP);
@@ -333,7 +349,11 @@ public class AnalyzerEventService {
         jpql.append(" group by e.analyzer.id, e.eventType");
         Map<Long, AnalyzerEventCountRow> out = new LinkedHashMap<>();
         List<Object[]> rows = analyzerEventFacade.findAggregates(jpql.toString(), params, TemporalType.TIMESTAMP);
-        if (rows == null || rows.isEmpty()) {
+        if (rows == null) {
+            // findAggregates returns null when the query fails. Never show that as zero events.
+            throw new AnalyzerEventException("The analyzer event counts could not be loaded. Try again.");
+        }
+        if (rows.isEmpty()) {
             return out;
         }
         Map<Long, Map<AnalyzerConsumptionUsageType, Long>> byId = new HashMap<>();
