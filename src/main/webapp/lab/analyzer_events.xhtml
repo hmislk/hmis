@@ -169,11 +169,19 @@
                     .ae-dlg-analyzer { font-size: 0.85rem; color: #343a40; }
                     .ae-field-lbl { font-size: 0.8rem; font-weight: 600; color: #495057; margin-bottom: 0.25rem; display: block; }
 
+                    /* Live search */
+                    .ae-search { position: relative; display: inline-flex; align-items: center; }
+                    .ae-search .ae-search-icon { position: absolute; left: 0.7rem; color: #6c757d; pointer-events: none; }
+                    .ae-search input { width: 20rem; height: 2.4rem; padding-left: 2.1rem; padding-right: 2rem; border-radius: 999px; }
+                    .ae-search input::-webkit-search-cancel-button { display: none; }
+                    .ae-search .ae-search-clear { position: absolute; right: 0.35rem; border: 0; background: transparent; color: #6c757d; width: 1.6rem; height: 1.6rem; border-radius: 50%; cursor: pointer; }
+                    .ae-search .ae-search-clear:hover { background: #e9ecef; color: #212529; }
+
                     /* Mobile */
                     @media (max-width: 768px) {
                         .ae-header > div { width: 100%; justify-content: flex-start; }
                         .ae-header .ae-search { flex: 1 1 auto; }
-                        .ae-header .ae-search .ui-inputfield { width: 100%; }
+                        .ae-header .ae-search input { width: 100%; }
                         .ae-header .ui-button { flex: 0 0 auto; }
                         .ae-kpi { padding: 0.5rem 0.6rem; gap: 0.5rem; }
                         .ae-kpi-icon { width: 2rem; height: 2rem; font-size: 0.9rem; }
@@ -217,15 +225,20 @@
                                         action="#{analyzerEventController.navigateToAnalyzerEventReport()}" />
                                 </div>
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="ui-input-icon-left ae-search">
-                                        <i class="fa fa-search" />
-                                        <p:inputText
-                                            id="txtSearch"
-                                            value="#{analyzerEventController.analyzerSearch}"
-                                            placeholder="Search analyzer"
-                                            title="Type part of the analyzer name, then press Enter"
-                                            autocomplete="off" />
+                                    <span class="ae-search">
+                                        <i class="fa fa-search ae-search-icon" />
+                                        <input id="aeSearch" type="search"
+                                               class="ui-inputfield ui-inputtext ui-widget ui-state-default ui-corner-all"
+                                               placeholder="Search name, code, status, event, user  ( / )"
+                                               title="Type to filter the analyzers. Several words must all match. Press / to search, Esc to clear."
+                                               autocomplete="off"
+                                               oninput="aeFilter()"
+                                               onkeydown="return aeSearchKey(event)" />
+                                        <button type="button" id="aeSearchClear" class="ae-search-clear" title="Clear the search" onclick="aeClearSearch()" style="display:none;">
+                                            <i class="fa fa-xmark" />
+                                        </button>
                                     </span>
+                                    <span id="aeSearchCount" class="ae-count-badge" style="display:none;"></span>
                                     <p:commandButton
                                         id="btnRefresh"
                                         value="Refresh"
@@ -233,9 +246,8 @@
                                         title="Load the analyzers and today's log again"
                                         styleClass="ui-button-secondary"
                                         action="#{analyzerEventController.refreshMarkPage()}"
-                                        process="@this txtSearch"
+                                        process="@this"
                                         update="pnlKpis gridAnalyzers growl" />
-                                    <p:defaultCommand target="btnRefresh" />
                                 </div>
                             </div>
                         </f:facet>
@@ -276,11 +288,17 @@
                         <h:panelGroup id="gridAnalyzers" layout="block">
                             <h:panelGroup layout="block" styleClass="ae-empty" rendered="#{empty analyzerEventController.analyzerCards}">
                                 <i class="fa fa-microscope" />
-                                <h:outputText value="No analyzers found. Add analyzers in Lab Administration, or clear the search." />
+                                <h:outputText value="No analyzers found. Add analyzers in Lab Administration." />
                             </h:panelGroup>
+                            <div id="aeNoMatch" class="ae-empty" style="display:none;">
+                                <i class="fa fa-magnifying-glass" />
+                                <span>No analyzer matches the search. </span>
+                                <a href="#" onclick="aeClearSearch(); return false;">Clear the search</a>
+                            </div>
                             <div class="row g-3">
                                 <ui:repeat value="#{analyzerEventController.analyzerCards}" var="c">
-                                    <div class="col-12 col-md-6 col-xl-4">
+                                    <div class="col-12 col-md-6 col-xl-4 ae-col"
+                                         data-search="#{c.analyzerName} #{c.analyzer.code} #{c.status.label} #{c.status eq 'RUNNING' ? 'on started' : 'stopped'} #{c.lastEvent.eventType.label} #{c.lastEvent.creater.webUserPerson.name}">
                                         <div class="ae-card ae-status-#{c.status}">
                                             <div class="ae-head">
                                                 <div class="ae-avatar"><i class="fa fa-microscope" /></div>
@@ -375,6 +393,7 @@
                                     </div>
                                 </ui:repeat>
                             </div>
+                            <script>if (window.aeFilter) { aeFilter(); }</script>
                         </h:panelGroup>
 
                     </p:panel>
@@ -621,6 +640,53 @@
                         </h:panelGroup>
                     </p:dialog>
                 </h:form>
+
+                <script type="text/javascript">
+                    //<![CDATA[
+                    function aeFilter() {
+                        var inp = document.getElementById('aeSearch');
+                        if (!inp) { return; }
+                        var words = (inp.value || '').toLowerCase().trim().split(/\s+/).filter(function (w) { return w.length > 0; });
+                        var cols = document.querySelectorAll('.ae-col');
+                        var shown = 0;
+                        Array.prototype.forEach.call(cols, function (c) {
+                            var text = (c.getAttribute('data-search') || '').toLowerCase();
+                            var ok = words.every(function (w) { return text.indexOf(w) >= 0; });
+                            c.style.display = ok ? '' : 'none';
+                            if (ok) { shown++; }
+                        });
+                        var searching = words.length > 0;
+                        var count = document.getElementById('aeSearchCount');
+                        if (count) {
+                            count.style.display = searching ? '' : 'none';
+                            count.textContent = shown + ' of ' + cols.length;
+                        }
+                        var clear = document.getElementById('aeSearchClear');
+                        if (clear) { clear.style.display = searching ? '' : 'none'; }
+                        var none = document.getElementById('aeNoMatch');
+                        if (none) { none.style.display = (searching && cols.length > 0 && shown === 0) ? '' : 'none'; }
+                    }
+                    function aeClearSearch() {
+                        var inp = document.getElementById('aeSearch');
+                        if (inp) { inp.value = ''; inp.focus(); }
+                        aeFilter();
+                    }
+                    function aeSearchKey(e) {
+                        if (e.key === 'Enter') { e.preventDefault(); return false; }
+                        if (e.key === 'Escape') { aeClearSearch(); return false; }
+                        return true;
+                    }
+                    document.addEventListener('keydown', function (e) {
+                        if (e.key !== '/') { return; }
+                        var t = e.target;
+                        var tag = t ? t.tagName : '';
+                        if (tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) { return; }
+                        if (document.querySelector('.ui-dialog[aria-hidden="false"]')) { return; }
+                        var inp = document.getElementById('aeSearch');
+                        if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
+                    });
+                    //]]>
+                </script>
             </ui:define>
         </ui:composition>
     </h:body>
