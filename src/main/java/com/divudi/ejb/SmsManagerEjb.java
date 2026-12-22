@@ -22,10 +22,14 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import javax.annotation.Resource;
 import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
+import javax.ejb.SessionContext;
 import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
 import javax.persistence.TemporalType;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -58,6 +62,8 @@ public class SmsManagerEjb {
     SmsFacade smsFacade;
     @EJB
     private SessionInstanceFacade sessionInstanceFacade;
+    @Resource
+    private SessionContext sessionContext;
     @EJB
     private ChannelBean channelBean;
     @EJB 
@@ -224,7 +230,7 @@ public class SmsManagerEjb {
         }
     }
 
-    private void sendSmsToDoctorsBeforeSessionWithChecks() {
+    void sendSmsToDoctorsBeforeSessionWithChecks() {
         if (doNotSendAnySms) {
             return;
         }
@@ -261,15 +267,7 @@ public class SmsManagerEjb {
         temporalTypes.put("endingTime", TemporalType.TIME);
 
         upcomingSessions = sessionInstanceFacade.findByJpql(jpql, m, temporalTypes);
-
-        for (SessionInstance s : upcomingSessions) {
-            if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                boolean isSmsSentBefore = checkSmsToDoctors(s);
-                if (!isSmsSentBefore) {
-                    sendSmsToDoctors(s);
-                }
-            }
-        }
+        dispatchDoctorReminders(upcomingSessions, true);
     }
 
     public void sendSmsToDoctorsBeforeSession() {
@@ -298,11 +296,50 @@ public class SmsManagerEjb {
                 })
                 .collect(Collectors.toList());
 
+        dispatchDoctorReminders(upcomingSessions, false);
+    }
+
+    private void dispatchDoctorReminders(List<SessionInstance> upcomingSessions, boolean checkSentBefore) {
+        if (upcomingSessions == null || upcomingSessions.isEmpty()) {
+            return;
+        }
+        SmsManagerEjb executor = getDoctorReminderExecutor();
         for (SessionInstance s : upcomingSessions) {
-            if (s.getBookedPatientCount() != null && !s.isCancelled() && s.getBookedPatientCount() > 0) {
-                sendSmsToDoctors(s);
+            try {
+                executor.sendDoctorReminderForSession(s, checkSentBefore);
+            } catch (Exception ex) {
+                Logger.getLogger(SmsManagerEjb.class.getName()).log(
+                        Level.WARNING,
+                        "Failed to send doctor reminder SMS for session ID: " + (s != null ? s.getId() : null),
+                        ex
+                );
             }
         }
+    }
+
+    protected SmsManagerEjb getDoctorReminderExecutor() {
+        if (sessionContext != null) {
+            try {
+                return sessionContext.getBusinessObject(SmsManagerEjb.class);
+            } catch (IllegalStateException ignored) {
+                // Non-container test invocations have no EJB business proxy.
+            }
+        }
+        return this;
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void sendDoctorReminderForSession(SessionInstance session, boolean checkSentBefore) {
+        if (doNotSendAnySms || session == null) {
+            return;
+        }
+        if (session.getBookedPatientCount() == null || session.isCancelled() || session.getBookedPatientCount() <= 0) {
+            return;
+        }
+        if (checkSentBefore && checkSmsToDoctors(session)) {
+            return;
+        }
+        sendSmsToDoctors(session);
     }
 
     private Date getSessionStartDateTime(SessionInstance session) {
