@@ -22,6 +22,7 @@ import com.divudi.core.facade.InvestigationConsumptionFacade;
 import com.divudi.core.facade.PatientReportFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.service.lab.AnalyzerEventException;
 import com.divudi.service.lab.AnalyzerEventService;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -160,7 +161,17 @@ public class ConsumptionAnalysisController implements Serializable {
 
         selectedInvestigationRow = null;
         buildAnalyzerRows();
-        fillAnalyzerEventCounts();
+        try {
+            fillAnalyzerEventCounts();
+        } catch (AnalyzerEventException ex) {
+            // Never print or export the report with zero task counts after a failed lookup.
+            analyzerRows = new ArrayList<>();
+            investigationRows = new ArrayList<>();
+            reagentSummaryRows = new ArrayList<>();
+            processed = false;
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
+        }
         buildInvestigationRows();
         fillPatientTestCounts();
 
