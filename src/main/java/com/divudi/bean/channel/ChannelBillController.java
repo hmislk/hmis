@@ -76,6 +76,7 @@ import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
+import org.primefaces.PrimeFaces;
 import org.primefaces.event.SelectEvent;
 import org.primefaces.event.TabChangeEvent;
 
@@ -338,6 +339,9 @@ public class ChannelBillController implements Serializable {
         paymentMethodData = null;
 
         JsfUtil.addSuccessMessage("On Call Channel Booking Settled");
+        if (PrimeFaces.current().isAjaxRequest()) {
+            PrimeFaces.current().ajax().addCallbackParam("settled", true);
+        }
     }
 
     private boolean errorChecksettle() {
