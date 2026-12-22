@@ -13,17 +13,20 @@ import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 
 /**
- * Saves the changes of a Settle on the By Date and By Month pages (#27144).
+ * Saves the changes that the By Date and By Month pages make to a booking (#27144, #27176).
  *
- * <p>Each method loads the saved record and sets the columns that Settle changes. The page
- * objects are for display only.</p>
+ * <p>Each method loads the saved record and sets its own columns. The page objects are for
+ * display only.</p>
  */
 @Stateless
 public class ChannelSettleStateService {
@@ -113,9 +116,7 @@ public class ChannelSettleStateService {
     /** Saves the totals of the booking, which the payment scheme can change, and its fee shares. */
     public void saveBookingValues(Bill booking) {
         Bill saved = savedBill(booking.getId());
-        saved.setTotal(booking.getTotal());
-        saved.setDiscount(booking.getDiscount());
-        saved.setNetTotal(booking.getNetTotal());
+        saveTotals(saved, booking.getTotal(), booking.getDiscount(), booking.getNetTotal());
         saved.setHospitalFee(booking.getHospitalFee());
         saved.setStaffFee(booking.getStaffFee());
     }
@@ -149,10 +150,95 @@ public class ChannelSettleStateService {
         saved.setPrintedUser(bill.getPrintedUser());
     }
 
-    /** The next read takes the paid bill and its rows from the database. */
-    public void readPaidBillAgain(Bill paidBill, BillItem paidItem) {
-        billFacade.evictFromSharedCache(paidBill.getId());
-        billItemFacade.evictFromSharedCache(paidItem.getId());
+    public void saveReprinted(Bill bill) {
+        Bill saved = savedBill(bill.getId());
+        saved.setDuplicatedPrinted(bill.isDuplicatedPrinted());
+        saved.setDuplicatePrintedAt(bill.getDuplicatePrintedAt());
+        saved.setDuplicatePrintedUser(bill.getDuplicatePrintedUser());
+    }
+
+    /** Saves the amounts that the page shows: the fees, the items and the totals of the booking. */
+    public void saveShownAmounts(Bill booking) {
+        for (BillFee fee : booking.getBillFees()) {
+            saveFeeValues(fee);
+        }
+        for (BillItem item : booking.getBillItems()) {
+            saveItemValues(item);
+        }
+        saveTotals(savedBill(booking.getId()), booking.getTotal(), booking.getDiscount(), booking.getNetTotal());
+    }
+
+    /** Removes an added item with its fees, and saves the amounts that the page shows after that. */
+    public void removeItem(Bill booking, BillItem item) {
+        Bill saved = savedBill(booking.getId());
+        BillItem savedItem = billItemFacade.find(item.getId());
+        if (savedItem != null && savedItem.getBill() != null && saved.getId().equals(savedItem.getBill().getId())) {
+            for (BillFee fee : findFees(saved)) {
+                if (sameRecord(fee.getBillItem(), savedItem)) {
+                    saved.getBillFees().remove(fee);
+                    savedItem.getBillFees().remove(fee);
+                    billFeeFacade.remove(fee);
+                }
+            }
+            saved.getBillItems().remove(savedItem);
+            billItemFacade.remove(savedItem);
+        }
+        saveShownAmounts(booking);
+    }
+
+    /** Saves a fee that the user changed, and the totals of the booking and its items. */
+    public void saveChangedFee(Bill booking, BillFee changedFee) {
+        saveFeeValues(changedFee);
+        Bill saved = savedBill(booking.getId());
+        List<BillFee> fees = findFees(saved);
+        double gross = 0;
+        double net = 0;
+        for (BillItem item : saved.getBillItems()) {
+            Totals itemTotals = new Totals();
+            double itemHospitalFee = 0;
+            double itemStaffFee = 0;
+            for (BillFee fee : fees) {
+                if (fee.getFee() == null || fee.isRetired() || !sameRecord(fee.getBillItem(), item)) {
+                    continue;
+                }
+                itemTotals.add(fee, 0);
+                if (fee.getStaff() != null || fee.getSpeciality() != null) {
+                    itemStaffFee += fee.getFeeGrossValue();
+                } else {
+                    itemHospitalFee += fee.getFeeGrossValue();
+                }
+            }
+            item.setGrossValue(itemTotals.gross);
+            item.setNetValue(itemTotals.net);
+            item.setHospitalFee(itemHospitalFee);
+            item.setStaffFee(itemStaffFee);
+        }
+        for (BillFee fee : fees) {
+            if (fee.getFee() != null) {
+                gross += fee.getFeeGrossValue();
+                net += fee.getFeeValue();
+            }
+        }
+        saveTotals(saved, gross, gross - net, net);
+    }
+
+    /** All saved fees of the bill. A failed read throws. */
+    public List<BillFee> findFees(Bill bill) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", bill.getId());
+        return billFeeFacade.findByJpql("select bf from BillFee bf where bf.bill.id = :id order by bf.id", params, Collections.emptyMap());
+    }
+
+    /** The next read takes the bill, its item and its rows from the database. */
+    public void readAgain(Bill bill, BillItem item) {
+        billFacade.evictFromSharedCache(bill.getId());
+        billItemFacade.evictFromSharedCache(item.getId());
+    }
+
+    private static void saveTotals(Bill saved, double total, double discount, double netTotal) {
+        saved.setTotal(total);
+        saved.setDiscount(discount);
+        saved.setNetTotal(netTotal);
     }
 
     /** Sets the discounted values on the fee and returns the discount given now. */
