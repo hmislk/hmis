@@ -175,8 +175,9 @@
                                 icon="fa fa-print"
                                 title="Print the summary and the detail list on A4 paper"
                                 styleClass="ui-button-info"
-                                type="button"
-                                onclick="window.print(); return false;" />
+                                process="@this"
+                                update="pnlPrintFoot"
+                                oncomplete="window.print();" />
                             <p:defaultCommand target="btnProcess" />
                         </div>
 
@@ -355,10 +356,10 @@
                                 </table>
                             </h:panelGroup>
 
-                            <div class="ae-print-foot">
+                            <h:panelGroup id="pnlPrintFoot" layout="block" styleClass="ae-print-foot">
                                 <h:outputText value="Printed by #{sessionController.loggedUser.webUserPerson.name} at " />
                                 <h:outputText value="#{analyzerEventController.printedAt}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText>
-                            </div>
+                            </h:panelGroup>
                         </h:panelGroup>
                     </p:panel>
                 </h:form>
