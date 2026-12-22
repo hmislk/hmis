@@ -59,6 +59,8 @@
                             id="tblfailsms" 
                             value="#{smsController.smsDtoList}"
                             reflow="true"
+                            styleClass="p-datatable-sm"
+                            stickyHeader="true"
                             var="sms"  
                             rowKey="#{sms.smsId}"
                             style="min-width: 100%;"  
@@ -114,6 +116,8 @@
                                 <p:commandButton 
                                     value="Resend"
                                     icon="fa fa-paper-plane"
+                                    class="ui-button-success"
+                                    title="Resend this SMS"
                                     action="#{smsController.startResend(sms.smsId)}"
                                     ajax="false">
                                 </p:commandButton>
