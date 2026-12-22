@@ -96,8 +96,19 @@
                     }
                     .ae-actions-row.ae-tasks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
                     .ae-actions-row .ui-button { width: 100%; }
-                    .ae-tasks .ui-button .ui-button-text { font-size: 0.8rem; }
                     .ae-actions-row .ui-button.ui-state-disabled { opacity: 0.4; }
+                    /* Maintenance, Blank and Wash: each in its own colour */
+                    .ae-tasks .ui-button.ae-task-btn { border: 1.5px solid; font-weight: 700; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease; }
+                    .ae-tasks .ui-button.ae-task-btn .ui-button-text { font-weight: 700 !important; font-size: 0.82rem; color: inherit !important; opacity: 1; }
+                    .ae-tasks .ui-button.ae-task-btn .ui-icon { color: inherit !important; font-weight: 900; }
+                    .ae-tasks .ui-button.ae-task-MAINTENANCE { background: var(--ae-maint-bg) !important; border-color: var(--ae-maint) !important; color: var(--ae-maint) !important; }
+                    .ae-tasks .ui-button.ae-task-BLANK { background: var(--ae-blank-bg) !important; border-color: var(--ae-blank) !important; color: var(--ae-blank) !important; }
+                    .ae-tasks .ui-button.ae-task-WASH { background: var(--ae-wash-bg) !important; border-color: var(--ae-wash) !important; color: var(--ae-wash) !important; }
+                    .ae-tasks .ui-button.ae-task-MAINTENANCE:not(.ui-state-disabled):hover { background: var(--ae-maint) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-BLANK:not(.ui-state-disabled):hover { background: var(--ae-blank) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-WASH:not(.ui-state-disabled):hover { background: var(--ae-wash) !important; color: #fff !important; }
+                    .ae-tasks .ui-button.ae-task-btn:not(.ui-state-disabled):active { transform: scale(0.97); }
+                    .ae-tasks .ui-button.ae-task-btn.ui-state-disabled { opacity: 0.35; box-shadow: none; filter: grayscale(0.6); }
                     .ae-locked { margin-top: 0.5rem; font-size: 0.75rem; color: var(--ae-muted); text-align: center; }
 
                     .ae-count-badge { font-size: 0.72rem; font-weight: 700; padding: 0.05rem 0.5rem; border-radius: 999px; background: #e9ecef; color: #495057; }
@@ -176,7 +187,7 @@
                         .ae-stats { gap: 0.25rem; }
                         .ae-stat-num { font-size: 0.95rem; }
                         .ae-stat-lbl { font-size: 0.56rem; letter-spacing: 0; }
-                        .ae-tasks .ui-button .ui-button-text { font-size: 0.72rem; }
+                        .ae-tasks .ui-button.ae-task-btn .ui-button-text { font-size: 0.72rem; }
                         .ae-tasks .ui-button .ui-button-icon-left { display: none; }
                         .ae-tasks .ui-button.ui-button-text-icon-left .ui-button-text { padding-left: 0.5rem; }
                     }
@@ -339,7 +350,7 @@
                                                         value="#{t.label}"
                                                         icon="#{analyzerEventController.getEventIcon(t)}"
                                                         title="Mark #{t.label} for #{c.analyzerName}"
-                                                        styleClass="ui-button-secondary ui-button-outlined"
+                                                        styleClass="ae-task-btn ae-task-#{t}"
                                                         disabled="#{analyzerEventController.isEventDisabled(c, t)}"
                                                         action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
                                                         process="@this"
