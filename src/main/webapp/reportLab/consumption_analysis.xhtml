@@ -225,16 +225,17 @@
                                 <h:outputText value="Analyzer Consumption Analysis" />
                             </div>
                             <div class="cons-hint mb-2">
-                                <h:outputText value="Task counts come from the Analyzer Events log for the selected dates. To correct a count, change the event in Analyzer Events. Consumption per task comes from Analyzer Consumption admin." />
+                                <h:outputText value="One row for each department analyzer. Task counts come from the Analyzer Events log of that department analyzer for the selected dates. To correct a count, change the event in Analyzer Events. Consumption per task comes from Analyzer Consumption admin." />
                             </div>
 
                             <p:dataTable id="analyzerTable" widgetVar="analyzerTableWv"
                                          value="#{consumptionAnalysisController.analyzerRows}" var="ar"
-                                         rowKey="#{ar.analyzer.id}"
+                                         rowKey="#{ar.rowKey}"
                                          styleClass="p-datatable-sm p-datatable-gridlines cons-table"
-                                         emptyMessage="No analyzers with consumption records found">
+                                         emptyMessage="No department analyzers with consumption records found">
                                 <p:column headerText="Analyzer" style="min-width: 10rem;">
                                     <h:outputText value="#{ar.analyzerName}" styleClass="cons-strong" />
+                                    <h:outputText value="#{ar.departmentName}" styleClass="cons-cell-hint" rendered="#{not empty ar.departmentName}" />
                                 </p:column>
 
                                 <p:column style="text-align: center; min-width: 8rem;">
