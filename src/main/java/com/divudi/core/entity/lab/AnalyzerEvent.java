@@ -36,6 +36,14 @@ public class AnalyzerEvent implements Serializable {
     @ManyToOne
     private Machine analyzer;
 
+    /**
+     * The department analyzer (the analyzer unit of a department) the event is
+     * recorded for. The analyzer above is its machine, kept for the reports
+     * that count by analyzer.
+     */
+    @ManyToOne
+    private DepartmentMachine departmentAnalyzer;
+
     @Enumerated(EnumType.STRING)
     private AnalyzerConsumptionUsageType eventType;
 
@@ -89,6 +97,25 @@ public class AnalyzerEvent implements Serializable {
 
     public void setAnalyzer(Machine analyzer) {
         this.analyzer = analyzer;
+    }
+
+    public DepartmentMachine getDepartmentAnalyzer() {
+        return departmentAnalyzer;
+    }
+
+    public void setDepartmentAnalyzer(DepartmentMachine departmentAnalyzer) {
+        this.departmentAnalyzer = departmentAnalyzer;
+    }
+
+    /**
+     * The department analyzer name, else the analyzer name.
+     */
+    public String getAnalyzerDisplayName() {
+        if (departmentAnalyzer != null && departmentAnalyzer.getName() != null
+                && !departmentAnalyzer.getName().trim().isEmpty()) {
+            return departmentAnalyzer.getName();
+        }
+        return analyzer == null ? "-" : analyzer.getName();
     }
 
     public AnalyzerConsumptionUsageType getEventType() {
