@@ -397,6 +397,88 @@ public class SmsController implements Serializable {
         this.bool = bool;
     }
 
+    private Long resendSmsId;
+    private String resendSavedNumber;
+    private String resendPresentNumber;
+    private boolean resendChoiceOpen;
+
+    /**
+     * Resend button: when the saved number differs from the present number of the
+     * SMS owner, open the choice dialog; else send as before (#27099).
+     */
+    public void startResend(Long smsId) {
+        resendChoiceOpen = false;
+        if (doNotSendAnySms) {
+            JsfUtil.addErrorMessage("SMS sending is disabled");
+            return;
+        }
+        if (smsId == null) {
+            JsfUtil.addErrorMessage("Invalid SMS");
+            return;
+        }
+        Sms s = smsFacade.findWithoutCache(smsId);
+        if (s == null) {
+            JsfUtil.addErrorMessage("SMS not found");
+            return;
+        }
+        String present = SmsResendNumbers.presentNumber(s);
+        if (SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), present)) {
+            resendSmsId = smsId;
+            resendSavedNumber = s.getReceipientNumber();
+            resendPresentNumber = present;
+            resendChoiceOpen = true;
+            return;
+        }
+        sendFailedSmsById(smsId);
+    }
+
+    public void resendToPresentNumber() {
+        resendChoiceOpen = false;
+        sendFailedSmsToNumber(resendSmsId, resendPresentNumber);
+    }
+
+    public void resendToSavedNumber() {
+        resendChoiceOpen = false;
+        sendFailedSmsToNumber(resendSmsId, resendSavedNumber);
+    }
+
+    public void cancelResend() {
+        resendChoiceOpen = false;
+        resendSmsId = null;
+    }
+
+    public Long getResendSmsId() {
+        return resendSmsId;
+    }
+
+    public String getResendSavedNumber() {
+        return resendSavedNumber;
+    }
+
+    public String getResendPresentNumber() {
+        return resendPresentNumber;
+    }
+
+    public boolean isResendChoiceOpen() {
+        return resendChoiceOpen;
+    }
+
+    /** Sets the chosen number on the SMS record (the number used), then sends it. */
+    public void sendFailedSmsToNumber(Long smsId, String number) {
+        if (smsId == null || number == null || number.trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Invalid SMS");
+            return;
+        }
+        Sms s = smsFacade.findWithoutCache(smsId);
+        if (s == null) {
+            JsfUtil.addErrorMessage("SMS not found");
+            return;
+        }
+        s.setReceipientNumber(number.trim());
+        smsFacade.edit(s);
+        sendFailedSmsById(smsId);
+    }
+
     public void sendFailedSmsById(Long smsId) {
         if (doNotSendAnySms) {
             JsfUtil.addErrorMessage("SMS sending is disabled");

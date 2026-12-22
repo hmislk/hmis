@@ -114,7 +114,7 @@
                                 <p:commandButton 
                                     value="Resend"
                                     icon="fa fa-paper-plane"
-                                    action="#{smsController.sendFailedSmsById(sms.smsId)}"
+                                    action="#{smsController.startResend(sms.smsId)}"
                                     ajax="false">
                                 </p:commandButton>
 
@@ -122,6 +122,27 @@
                         </p:dataTable>
 
                     </p:panel>
+
+                    <p:dialog header="Phone number changed" widgetVar="dlgResendNumber" modal="true" resizable="false" width="420">
+                        <p:panelGrid columns="2" layout="tabular">
+                            <h:outputText value="Saved number"/>
+                            <h:outputText id="txtSavedNumber" value="#{smsController.resendSavedNumber}"/>
+                            <h:outputText value="Present number"/>
+                            <h:outputText id="txtPresentNumber" value="#{smsController.resendPresentNumber}"/>
+                        </p:panelGrid>
+                        <div class="d-flex gap-2 mt-3">
+                            <p:commandButton id="btnSendPresent" value="Send to present number" icon="fa fa-paper-plane"
+                                             class="ui-button-success"
+                                             action="#{smsController.resendToPresentNumber}" ajax="false"/>
+                            <p:commandButton id="btnSendSaved" value="Send to saved number" icon="fa fa-paper-plane"
+                                             class="ui-button-warning"
+                                             action="#{smsController.resendToSavedNumber}" ajax="false"/>
+                            <p:commandButton id="btnCancelResend" value="Cancel" icon="fa fa-times"
+                                             class="ui-button-danger"
+                                             action="#{smsController.cancelResend}" ajax="false"/>
+                        </div>
+                    </p:dialog>
+                    <h:panelGroup rendered="#{smsController.resendChoiceOpen}"><script type="text/javascript">$(function () { PF('dlgResendNumber').show(); });</script></h:panelGroup>
                 </h:form>
             </ui:define>
         </ui:composition>
