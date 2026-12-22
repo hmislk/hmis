@@ -86,13 +86,79 @@ class SmsResendNumbersTest {
     }
 
     @Test
-    void labSmsWithCentreOnBillHasNoPresentNumberWhateverTheSavedNumber() {
+    void labSmsToThePatientOnABillWithCentreStillComparesNumbers() {
         Sms s = patientSms("0710000001", "0710000002");
         s.setSmsType(MessageType.LabReport);
         Institution cc = new Institution();
         cc.setPhone("0770000009");
         s.getBill().setCollectingCentre(cc);
+        assertEquals("0710000002", SmsResendNumbers.presentNumber(s));
+        assertTrue(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
+    }
+
+    @Test
+    void labSmsSavedWithCentreMobileHasNoPresentNumber() {
+        Sms s = patientSms("0770000008", "0710000002");
+        s.setSmsType(MessageType.LabReport);
+        Institution cc = new Institution();
+        cc.setPhone("0770000009");
+        cc.setMobile("077 000 0008");
+        s.getBill().setCollectingCentre(cc);
         assertNull(SmsResendNumbers.presentNumber(s));
+    }
+
+    @Test
+    void doctorReminderIsMobileFirstAndOtherChannelTypesArePhoneFirst() {
+        // both numbers set, saved number matches neither
+        assertEquals("0771111111", SmsResendNumbers.pick(MessageType.ChannelDoctorReminder, "0719999999", "0771111111", "0112222222"));
+        assertEquals("0112222222", SmsResendNumbers.pick(MessageType.ChannelBooking, "0719999999", "0771111111", "0112222222"));
+        assertEquals("0112222222", SmsResendNumbers.pick(MessageType.ChannelDoctorArrival, "0719999999", "0771111111", "0112222222"));
+        Staff staff = new Staff();
+        Person p = new Person();
+        p.setMobile("0771111111");
+        p.setPhone("0112222222");
+        staff.setPerson(p);
+        SessionInstance si = new SessionInstance();
+        si.setStaff(staff);
+        Sms s = new Sms();
+        s.setSessionInstance(si);
+        s.setSmsType(MessageType.ChannelDoctorReminder);
+        s.setReceipientNumber("0719999999");
+        assertEquals("0771111111", SmsResendNumbers.presentNumber(s));
+    }
+
+    @Test
+    void doctorPaymentSmsUsesTheStaffOfTheBill() {
+        Staff staff = new Staff();
+        Person p = new Person();
+        p.setMobile("0771111111");
+        p.setPhone("0112222222");
+        staff.setPerson(p);
+        Bill b = new Bill();
+        b.setStaff(staff);
+        Sms s = new Sms();
+        s.setBill(b);
+        s.setSmsType(MessageType.DoctorPayment);
+        s.setReceipientNumber("0112222222");
+        assertFalse(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
+        s.setReceipientNumber("0719999999");
+        assertTrue(SmsResendNumbers.numbersDiffer(s.getReceipientNumber(), SmsResendNumbers.presentNumber(s)));
+    }
+
+    @Test
+    void previousNumberNoteStaysOnTheReplyText() {
+        String note = SmsResendNumbers.newNote("0710000001");
+        assertEquals("Previous number: 0710000001. ", note);
+        String first = SmsResendNumbers.withNote(note, "Gateway refused");
+        assertEquals("Previous number: 0710000001. Gateway refused", first);
+        // later retry: the gateway text replaces the reply, the note is read first and put back
+        assertEquals(note, SmsResendNumbers.previousNumberNote(first));
+        assertEquals("Previous number: 0710000001. Timeout", SmsResendNumbers.withNote(SmsResendNumbers.previousNumberNote(first), "Timeout"));
+        // never twice
+        assertEquals(first, SmsResendNumbers.withNote(note, first));
+        assertNull(SmsResendNumbers.previousNumberNote("Gateway refused"));
+        assertNull(SmsResendNumbers.previousNumberNote(null));
+        assertEquals("Timeout", SmsResendNumbers.withNote(null, "Timeout"));
     }
 
     @Test
@@ -151,8 +217,6 @@ class SmsResendNumbersTest {
     @Test
     void unknownOrMissingTypeHasNoPresentNumber() {
         Sms s = patientSms("0710000001", "0710000002");
-        s.setSmsType(MessageType.DoctorPayment);
-        assertNull(SmsResendNumbers.presentNumber(s));
         s.setSmsType(MessageType.CustomSMS);
         assertNull(SmsResendNumbers.presentNumber(s));
         s.setSmsType(null);

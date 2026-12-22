@@ -541,17 +541,19 @@ public class SmsController implements Serializable {
         }
         String oldNumber = s.getReceipientNumber();
         boolean numberChanged = newNumber != null && !newNumber.equals(oldNumber);
-        if (numberChanged) {
-            s.setReceipientNumber(newNumber);
-        }
+        // The note stays on every later retry; the send replaces the reply text
+        String note = numberChanged
+                ? SmsResendNumbers.newNote(previousNumber != null ? previousNumber : oldNumber)
+                : SmsResendNumbers.previousNumberNote(s.getReceivedMessage());
 
-        boolean sent = smsManager.sendSms(s);
-
-        if (numberChanged) {
-            s.setReceivedMessage("Previous number: " + (previousNumber != null ? previousNumber : oldNumber)
-                    + ". " + (s.getReceivedMessage() == null ? "" : s.getReceivedMessage()));
-            smsFacade.edit(s);
+        // One conditional update claims the row; of two overlapping resends only one sends
+        Boolean result = smsManager.resendFailedSms(s, numberChanged ? newNumber : null, note);
+        if (result == null) {
+            JsfUtil.addErrorMessage("This SMS is already sent or is being sent by another user. Nothing was sent again.");
+            return;
         }
+        boolean sent = result;
+        refreshDto(s);
 
         if (sent) {
             if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
@@ -563,6 +565,22 @@ public class SmsController implements Serializable {
                 labTestHistoryController.addSentSMSFailureHistory(s.getPatientInvestigation(), s.getPatientReport(), s, s.getReceivedMessage());
             }
             JsfUtil.addErrorMessage("SMS sending failed to number " + s.getReceipientNumber());
+        }
+    }
+
+    /** Shows the saved recipient, result and reply text of a resent SMS in the table. */
+    private void refreshDto(Sms s) {
+        if (smsDtoList == null || s == null) {
+            return;
+        }
+        for (SmsDTO d : smsDtoList) {
+            if (d.getSmsId() != null && d.getSmsId().equals(s.getId())) {
+                d.setRecipient(s.getReceipientNumber());
+                d.setSuccess(s.getSentSuccessfully());
+                d.setPending(s.isPending());
+                d.setFailureMessage(s.getReceivedMessage() == null ? "Unknown failure" : s.getReceivedMessage());
+                return;
+            }
         }
     }
 

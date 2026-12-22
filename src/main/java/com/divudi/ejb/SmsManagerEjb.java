@@ -7,6 +7,7 @@ package com.divudi.ejb;
 
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.common.SmsResendNumbers;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Sms;
@@ -1106,6 +1107,55 @@ public class SmsManagerEjb {
         } catch (Exception e) {
             return recordResult(sms, false, cleanGatewayText("Exception: " + e.getMessage(), false, sms, accessToken, password));
         }
+    }
+
+    /**
+     * Claims a failed SMS for one resend (#27099). One conditional update marks the row
+     * as sent while the send runs; it changes a row only when it is not sent yet, so of
+     * two overlapping resends only one gets 1 row. It also clears pending, so the
+     * channel timer cannot send the same row. A timer never selects a row with pending
+     * false, and nothing else reads the row as failed until the result is saved.
+     */
+    public boolean claimForResend(Sms sms) {
+        if (sms == null || sms.getId() == null) {
+            return false;
+        }
+        Map<String, Object> claim = new HashMap<>();
+        claim.put("id", sms.getId());
+        return smsFacade.updateByJpql("update Sms e set e.sentSuccessfully=true, e.pending=false "
+                + " where e.id=:id and (e.sentSuccessfully=false or e.sentSuccessfully is null)", claim) == 1;
+    }
+
+    /**
+     * Resends a failed SMS from the Failed SMS page. Returns null when another resend
+     * holds the row (nothing is sent); else the result of the send, saved with the row.
+     * A new number is set only after the claim. The note keeps the earlier number in
+     * the reply text, which the send replaces.
+     */
+    public Boolean resendFailedSms(Sms sms, String newNumber, String note) {
+        if (!claimForResend(sms)) {
+            return null;
+        }
+        if (newNumber != null) {
+            sms.setReceipientNumber(newNumber);
+        }
+        boolean sent = false;
+        try {
+            sent = sendSms(sms);
+        } catch (Exception e) {
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE, "Failed to resend SMS ID: " + sms.getId(), e);
+            sms.setReceivedMessage("Exception: " + e.getMessage());
+        }
+        sms.setSentSuccessfully(sent);
+        if (sent) {
+            sms.setSentAt(new Date());
+        }
+        sms.setPending(false);
+        if (note != null) {
+            sms.setReceivedMessage(SmsResendNumbers.withNote(note, sms.getReceivedMessage()));
+        }
+        smsFacade.edit(sms);
+        return sent;
     }
 
     public void saveSms(Sms savingSms) {

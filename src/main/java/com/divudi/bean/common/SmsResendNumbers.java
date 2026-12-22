@@ -3,6 +3,7 @@ package com.divudi.bean.common;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillSession;
+import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.Sms;
 import com.divudi.core.entity.channel.SessionInstance;
@@ -36,6 +37,9 @@ public final class SmsResendNumbers {
 
     private static final EnumSet<MessageType> DOCTOR_TYPES = EnumSet.of(MessageType.ChannelDoctorReminder);
 
+    /** Doctor payment SMS: the bill holds the paid staff member. */
+    private static final EnumSet<MessageType> STAFF_BILL_TYPES = EnumSet.of(MessageType.DoctorPayment);
+
     /**
      * The present number of the person the SMS was meant for: the doctor of the
      * session for a doctor reminder, the patient of the bill for a patient SMS.
@@ -61,7 +65,9 @@ public final class SmsResendNumbers {
             if (bill == null && sms.getPatientInvestigation() != null && sms.getPatientInvestigation().getBillItem() != null) {
                 bill = sms.getPatientInvestigation().getBillItem().getBill();
             }
-            if (bill != null && sms.getSmsType() == MessageType.LabReport && bill.getCollectingCentre() != null) {
+            if (bill != null && sms.getSmsType() == MessageType.LabReport && bill.getCollectingCentre() != null
+                    && isCentreNumber(sms.getReceipientNumber(), bill.getCollectingCentre())) {
+                // The SMS went to the collecting centre, not to the patient
                 return null;
             }
             if (bill != null && (bill.getOnlineBooking() != null || BillSession.onlineBookingForPrint(bill) != null)) {
@@ -69,6 +75,11 @@ public final class SmsResendNumbers {
             }
             if (bill != null && bill.getPatient() != null) {
                 person = bill.getPatient().getPerson();
+            }
+        } else if (STAFF_BILL_TYPES.contains(sms.getSmsType())) {
+            Bill bill = sms.getBill();
+            if (bill != null && bill.getStaff() != null) {
+                person = bill.getStaff().getPerson();
             }
         }
         if (person == null) {
@@ -85,7 +96,9 @@ public final class SmsResendNumbers {
     static String pick(MessageType type, String saved, String mobile, String phone) {
         String m = clean(mobile);
         String p = clean(phone);
-        String first = type != null && type.name().startsWith("Channel") ? p : m;
+        // Patient channel SMS are phone first; the doctor reminder is mobile first like its creator
+        boolean phoneFirst = type != null && type.name().startsWith("Channel") && type != MessageType.ChannelDoctorReminder;
+        String first = phoneFirst ? p : m;
         String second = first == p ? m : p;
         if (first != null && sameNumber(saved, first)) {
             return first;
@@ -94,6 +107,11 @@ public final class SmsResendNumbers {
             return second;
         }
         return first != null ? first : second;
+    }
+
+    /** True when the saved number is the phone or the mobile of the collecting centre. */
+    static boolean isCentreNumber(String saved, Institution centre) {
+        return centre != null && (sameNumber(saved, centre.getPhone()) || sameNumber(saved, centre.getMobile()));
     }
 
     /** Digits only, last 9 digits (all digits when fewer than 9). Null when no digit. */
@@ -139,6 +157,30 @@ public final class SmsResendNumbers {
             return true;
         }
         return !saved.equals(present);
+    }
+
+    private static final String NOTE_START = "Previous number: ";
+
+    /** The "Previous number: X. " note at the start of a reply text; null when there is none. */
+    public static String previousNumberNote(String receivedMessage) {
+        if (receivedMessage == null || !receivedMessage.startsWith(NOTE_START)) {
+            return null;
+        }
+        int end = receivedMessage.indexOf(". ");
+        return end < 0 ? null : receivedMessage.substring(0, end + 2);
+    }
+
+    /** The reply text with the note in front, once. A null note leaves the text as it is. */
+    public static String withNote(String note, String receivedMessage) {
+        String text = receivedMessage == null ? "" : receivedMessage;
+        if (note == null || text.startsWith(note)) {
+            return text;
+        }
+        return note + text;
+    }
+
+    public static String newNote(String previousNumber) {
+        return NOTE_START + previousNumber + ". ";
     }
 
     private static String clean(String s) {
