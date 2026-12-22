@@ -337,6 +337,8 @@
                                                         var="cat"
                                                         itemLabel="#{cat}"
                                                         itemValue="#{cat}" />
+                                                    <p:ajax event="change" process="@this" update="@none"
+                                                            listener="#{inwardProfessionalBillController.onFeeCategoryChange}" />
                                                 </p:selectOneMenu>
                                             </div>
                                         </div>
