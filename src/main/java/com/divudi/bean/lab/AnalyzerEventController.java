@@ -60,6 +60,13 @@ public class AnalyzerEventController implements Serializable {
     private Long retireEventId;
     private String retireReason;
 
+    // Analyzer audit log
+    private Long logAnalyzerId;
+    private String logAnalyzerName;
+    private Date logFromDate;
+    private Date logToDate;
+    private List<AnalyzerEvent> logEvents = new ArrayList<>();
+
     // Report
     private Date fromDate;
     private Date toDate;
@@ -213,6 +220,9 @@ public class AnalyzerEventController implements Serializable {
         retireEventId = null;
         retireReason = null;
         refreshMarkPage();
+        if (logAnalyzerId != null) {
+            fillLog();
+        }
         PrimeFaces.current().executeScript("PF('dlgRetireEvent').hide()");
     }
 
@@ -327,6 +337,73 @@ public class AnalyzerEventController implements Serializable {
 
     public int getTodayEventCount() {
         return todayEvents == null ? 0 : todayEvents.size();
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="Analyzer audit log">
+    /**
+     * Opens the audit log of one analyzer: every event of the last 7 days,
+     * deleted events too, newest first.
+     */
+    public void openLog(Machine analyzer) {
+        logEvents = new ArrayList<>();
+        if (analyzer == null || analyzer.getId() == null) {
+            JsfUtil.addErrorMessage("Select an analyzer");
+            return;
+        }
+        logAnalyzerId = analyzer.getId();
+        logAnalyzerName = analyzer.getName();
+        logToDate = CommonFunctions.getEndOfDay();
+        logFromDate = CommonFunctions.getStartOfDay(new Date(System.currentTimeMillis() - 6L * 24L * 60L * 60L * 1000L));
+        fillLog();
+        PrimeFaces.current().executeScript("PF('dlgAnalyzerLog').show()");
+    }
+
+    public void fillLog() {
+        logEvents = new ArrayList<>();
+        if (logAnalyzerId == null) {
+            return;
+        }
+        if (logFromDate == null || logToDate == null) {
+            JsfUtil.addErrorMessage("Select the From and To dates");
+            return;
+        }
+        Date from = CommonFunctions.getStartOfDay(logFromDate);
+        Date to = CommonFunctions.getEndOfDay(logToDate);
+        if (from.after(to)) {
+            JsfUtil.addErrorMessage("From date must be before To date");
+            return;
+        }
+        Machine m = machineFacade.find(logAnalyzerId);
+        if (m == null) {
+            JsfUtil.addErrorMessage("This analyzer is not available");
+            return;
+        }
+        logEvents = analyzerEventService.findEvents(from, to, null, m, null, true);
+    }
+
+    /**
+     * True when the event was marked more than 10 minutes after it happened.
+     */
+    public boolean isLateEntry(AnalyzerEvent e) {
+        if (e == null || e.getEventAt() == null || e.getCreatedAt() == null) {
+            return false;
+        }
+        return e.getCreatedAt().getTime() - e.getEventAt().getTime() > 10L * 60L * 1000L;
+    }
+
+    public long getLogActiveCount() {
+        long n = 0;
+        for (AnalyzerEvent e : logEvents) {
+            if (!e.isRetired()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    public long getLogDeletedCount() {
+        return logEvents.size() - getLogActiveCount();
     }
     // </editor-fold>
 
@@ -450,6 +527,38 @@ public class AnalyzerEventController implements Serializable {
 
     public void setRetireReason(String retireReason) {
         this.retireReason = retireReason;
+    }
+
+    public Long getLogAnalyzerId() {
+        return logAnalyzerId;
+    }
+
+    public void setLogAnalyzerId(Long logAnalyzerId) {
+        this.logAnalyzerId = logAnalyzerId;
+    }
+
+    public String getLogAnalyzerName() {
+        return logAnalyzerName;
+    }
+
+    public Date getLogFromDate() {
+        return logFromDate;
+    }
+
+    public void setLogFromDate(Date logFromDate) {
+        this.logFromDate = logFromDate;
+    }
+
+    public Date getLogToDate() {
+        return logToDate;
+    }
+
+    public void setLogToDate(Date logToDate) {
+        this.logToDate = logToDate;
+    }
+
+    public List<AnalyzerEvent> getLogEvents() {
+        return logEvents;
     }
 
     public Date getFromDate() {
