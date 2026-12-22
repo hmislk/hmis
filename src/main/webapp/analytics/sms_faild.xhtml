@@ -118,8 +118,9 @@
                                     icon="fa fa-paper-plane"
                                     class="ui-button-success"
                                     title="Resend SMS #{sms.smsId}"
-                                    action="#{smsController.startResend(sms.smsId)}"
+                                    action="#{smsController.startResendFromRequest}"
                                     ajax="false">
+                                    <f:param name="resendRowSmsId" value="#{sms.smsId}"/>
                                 </p:commandButton>
 
                             </p:column>

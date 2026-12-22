@@ -407,6 +407,21 @@ public class SmsController implements Serializable {
      * Resend button: when the saved number differs from the present number of the
      * SMS owner, open the choice dialog; else send as before (#27099).
      */
+    /**
+     * Resend button of a table row. The row posts the id of the SMS it shows. The id is
+     * read from the request, not from the row object, because a stale tab can post a row
+     * index that now holds another SMS in the session list.
+     */
+    public void startResendFromRequest() {
+        Long id = SmsResendNumbers.parseId(JsfUtil.getRequestParameter("resendRowSmsId"));
+        if (id == null) {
+            cancelResend();
+            JsfUtil.addErrorMessage("Invalid SMS. Nothing was sent.");
+            return;
+        }
+        startResend(id);
+    }
+
     public void startResend(Long smsId) {
         resendChoiceOpen = false;
         resendSmsId = null;
