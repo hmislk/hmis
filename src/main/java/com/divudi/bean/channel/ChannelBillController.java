@@ -247,6 +247,17 @@ public class ChannelBillController implements Serializable {
     }
 
     public void settleCredit() {
+        if (getBillSession() == null || getBillSession().getBill() == null || getBillSession().getBill().getId() == null) {
+            JsfUtil.addErrorMessage("No booking selected to settle.");
+            return;
+        }
+        Long bookingBillId = getBillSession().getBill().getId();
+        synchronized (BookingControllerViewScope.SETTLE_LOCKS[(int) Math.floorMod(bookingBillId, (long) BookingControllerViewScope.SETTLE_LOCKS.length)]) {
+            settleCreditUnderLock();
+        }
+    }
+
+    private void settleCreditUnderLock() {
         if (errorCheckForSettle()) {
             return;
         }
@@ -669,7 +680,11 @@ public class ChannelBillController implements Serializable {
 
     private boolean errorCheckForSettle() {
 
-
+        Bill currentBookingBill = getBillFacade().findWithoutCache(getBillSession().getBill().getId());
+        if (currentBookingBill != null && (currentBookingBill.getPaidAmount() != 0 || currentBookingBill.getPaidBill() != null)) {
+            JsfUtil.addErrorMessage("Payment Already Settled.");
+            return true;
+        }
         if (settlePaymentMethod == PaymentMethod.OnCall ) {
             JsfUtil.addErrorMessage("You Can't Settle On-Call Bill with OnCall Payment");
             return true;
