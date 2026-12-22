@@ -37,7 +37,7 @@ An agent named `*-reviewer`, `*-guard` or `*-verifier` must not list Edit, Write
 
 The table gives the frontmatter defaults. A caller overrides them for one call in two cases:
 
-- A review of a money, stock or bill change: `hmis-rules-reviewer` runs with `opus` / `medium` (merge-gate Phase 1, dev-issue step 13).
+- A review of a money, stock or bill change: `hmis-rules-reviewer` runs with `opus` / `medium` (merge-gate Phase 1, dev-issue, dev-issue-unattended, review-and-fix).
 - Hard development or bug finding: see [worker-dispatch-template.md](worker-dispatch-template.md).
 
 "Think hard" in the body is just text; `effort` is the real control. Dispatch costly or rare agents conditionally (by diff path), never as "use proactively".
