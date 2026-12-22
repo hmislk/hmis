@@ -72,6 +72,21 @@ public final class PharmacyRetailSaleSettleGuard {
     }
 
     /**
+     * Removes a patient that is not saved from the prescription of every bill item. Run it before the
+     * pre bill is first saved, because the save cascades from the bill to the items and their prescriptions.
+     */
+    public static void dropUnsavedPatients(List<BillItem> billItems) {
+        if (billItems == null) {
+            return;
+        }
+        for (BillItem bi : billItems) {
+            if (bi != null) {
+                dropUnsavedPatient(bi.peekPrescription());
+            }
+        }
+    }
+
+    /**
      * Returns null when the sale bill is complete: it is saved, it has as many
      * items as the pre bill, and it has at least one payment. Otherwise returns
      * the reason, for the log.

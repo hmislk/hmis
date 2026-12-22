@@ -3976,6 +3976,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
         List<Payment> payments;
         try {
+            // The first save of the pre bill cascades to the items and their prescriptions, so clean them first.
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatients(getPreBill().getBillItems());
             savePreBill(pt);
             savePreBillItems(); // Stocks are Updated here
 

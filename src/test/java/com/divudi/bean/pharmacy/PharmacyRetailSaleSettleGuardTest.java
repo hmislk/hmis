@@ -32,6 +32,26 @@ class PharmacyRetailSaleSettleGuardTest {
     }
 
     @Test
+    void dropUnsavedPatientsCleansEveryItemAndKeepsSavedPatients() {
+        BillItem unsaved = new BillItem();
+        Prescription p1 = new Prescription();
+        p1.setPatient(new Patient());
+        unsaved.setPrescription(p1);
+        BillItem saved = new BillItem();
+        Prescription p2 = new Prescription();
+        Patient sp = new Patient();
+        sp.setId(5L);
+        p2.setPatient(sp);
+        saved.setPrescription(p2);
+        BillItem none = new BillItem();
+        PharmacyRetailSaleSettleGuard.dropUnsavedPatients(java.util.Arrays.asList(unsaved, saved, none, null));
+        assertNull(p1.getPatient());
+        assertSame(sp, p2.getPatient());
+        assertNull(none.peekPrescription());
+        PharmacyRetailSaleSettleGuard.dropUnsavedPatients(null);
+    }
+
+    @Test
     void failureMessageUsesSaleBillNumberThenPreBillNumber() {
         Bill sale = new Bill();
         sale.setDeptId("S-1");
