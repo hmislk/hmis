@@ -62,6 +62,7 @@ import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.service.channel.ChannelPatientChangeException;
 import com.divudi.service.channel.ChannelPatientChangeService;
+import com.divudi.service.channel.ChannelSettleRules;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -9222,24 +9223,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * Returns the error message, or null when Settle may go on.
      */
     static String freshBookingSettleError(Bill freshBookingBill, Bill pageBookingBill) {
-        if (freshBookingBill == null) {
-            return null;
-        }
-        if (freshBookingBill.getPaidAmount() != 0 || freshBookingBill.getPaidBill() != null) {
-            return "Payment Already Settled.";
-        }
-        if (freshBookingBill.isCancelled()) {
-            return "Booking was cancelled. Reload.";
-        }
-        if (freshBookingBill.isRefunded()) {
-            return "Booking was refunded. Reload.";
-        }
         Long pagePatientId = pageBookingBill == null || pageBookingBill.getPatient() == null ? null : pageBookingBill.getPatient().getId();
-        Long freshPatientId = freshBookingBill.getPatient() == null ? null : freshBookingBill.getPatient().getId();
-        if (pagePatientId != null && !pagePatientId.equals(freshPatientId)) {
-            return "Patient was changed. Reload.";
-        }
-        return null;
+        return ChannelSettleRules.freshBookingError(freshBookingBill, pagePatientId);
     }
 
     private Bill savePaidBill() {
