@@ -6988,8 +6988,9 @@ public class BhtSummeryController implements Serializable {
 
     private void createChargeItemTotals() {
         Map<InwardChargeType, Double> previousTypeDiscounts = new HashMap<>();
-        if (chargeItemTotals != null) {
-            for (ChargeItemTotal old : chargeItemTotals) {
+        List<ChargeItemTotal> previousRows = chargeItemTotals;
+        if (previousRows != null) {
+            for (ChargeItemTotal old : previousRows) {
                 if (old.getChargeTypeDiscount() != 0) {
                     previousTypeDiscounts.put(old.getInwardChargeType(), old.getChargeTypeDiscount());
                 }
