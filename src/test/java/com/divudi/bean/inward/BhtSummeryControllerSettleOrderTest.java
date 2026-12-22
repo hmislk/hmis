@@ -128,4 +128,67 @@ class BhtSummeryControllerSettleOrderTest {
         assertTrue(faces.messages.stream().anyMatch(m -> m.contains("recalculated in another tab")));
         assertFalse(c.refuseEditedFallbackRows(), "refused once");
     }
+
+    private BhtSummeryController withEditedFallbackRow() {
+        BhtSummeryController c = new BhtSummeryController();
+        c.setPatientEncounter(encounter(7L));
+        List<ChargeItemTotal> rows = new ArrayList<>();
+        rows.add(new ChargeItemTotal());
+        c.setChargeItemTotals(rows);
+        c.publishTotals();
+        c.publishedRowsForTest().get(0).setAdjustedTotal(50.0);
+        return c;
+    }
+
+    @Test
+    void saveActionsRefuseBeforeAnyWriteWhenAFallbackRowWasEdited() {
+        // No facade or service is set: any write would throw a NullPointerException.
+        BhtSummeryController c = withEditedFallbackRow();
+        c.settle();
+        assertEquals(1, faces.messages.size(), "settle refused");
+
+        c = withEditedFallbackRow();
+        faces.messages.clear();
+        c.saveProvisionalBill();
+        assertEquals(1, faces.messages.size(), "saveProvisionalBill refused");
+
+        c = withEditedFallbackRow();
+        faces.messages.clear();
+        c.createTempBill();
+        assertEquals(1, faces.messages.size(), "createTempBill refused");
+
+        c = withEditedFallbackRow();
+        faces.messages.clear();
+        c.processFinalBill();
+        assertEquals(1, faces.messages.size(), "processFinalBill refused");
+
+        c = withEditedFallbackRow();
+        faces.messages.clear();
+        c.settleOriginalBill();
+        assertEquals(1, faces.messages.size(), "settleOriginalBill refused");
+
+        c = withEditedFallbackRow();
+        faces.messages.clear();
+        assertEquals("", c.settleProvisionalBill(provisionalOf(encounter(7L))), "settleProvisionalBill refused");
+        assertEquals(1, faces.messages.size());
+    }
+
+    @Test
+    void theFlagIsClearedByARebuildAndByAnAdmissionChange() {
+        BhtSummeryController c = withEditedFallbackRow();
+        c.makeNull();
+        assertFalse(c.refuseEditedFallbackRows(), "makeNull clears the flag");
+
+        c = withEditedFallbackRow();
+        c.setPatientEncounter(encounter(8L));
+        assertFalse(c.refuseEditedFallbackRows(), "an admission change clears the flag");
+    }
+
+    @Test
+    void theBlurListenerRefusesOnceAndClearsTheFlag() {
+        BhtSummeryController c = withEditedFallbackRow();
+        c.updateTotal();
+        assertEquals(1, faces.messages.size(), "the blur listener refuses");
+        assertFalse(c.refuseEditedFallbackRows(), "and clears the flag");
+    }
 }
