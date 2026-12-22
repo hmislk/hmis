@@ -443,7 +443,7 @@
 
                                         <p:dataTable rowIndexVar="rowIndex" id="bFee"
                                                      value="#{inwardProfessionalBillController.encounterProfessionalFees}" var="bif"
-                                                     styleClass="mt-2 border-0"
+                                                     styleClass="mt-2 border-0 p-datatable-sm"
                                                      emptyMessage="No professional fees added for this encounter yet.">
 
                                             <p:column headerText="No" width="50">
@@ -644,7 +644,7 @@
 
                                     <p:dataTable rowIndexVar="rowIndex"
                                                  value="#{inwardProfessionalBillController.lstBillFees}" var="bif"
-                                                 styleClass="border-0"
+                                                 styleClass="border-0 p-datatable-sm"
                                                  emptyMessage="No fees found.">
                                         <p:column headerText="No" width="50">
                                             <h:outputLabel value="#{rowIndex + 1}"/>
