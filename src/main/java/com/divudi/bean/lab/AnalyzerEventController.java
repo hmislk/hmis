@@ -1,0 +1,422 @@
+package com.divudi.bean.lab;
+
+import com.divudi.bean.common.SessionController;
+import com.divudi.core.data.lab.AnalyzerConsumptionUsageType;
+import com.divudi.core.data.lab.AnalyzerEventCountRow;
+import com.divudi.core.data.lab.AnalyzerStatus;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.lab.AnalyzerEvent;
+import com.divudi.core.entity.lab.Machine;
+import com.divudi.core.facade.MachineFacade;
+import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.JsfUtil;
+import com.divudi.service.lab.AnalyzerEventException;
+import com.divudi.service.lab.AnalyzerEventService;
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.ejb.EJB;
+import javax.enterprise.context.SessionScoped;
+import javax.inject.Inject;
+import javax.inject.Named;
+import org.primefaces.PrimeFaces;
+
+/**
+ * Lab staff mark analyzer events (startup, maintenance, blank, wash,
+ * shutdown) and see the Analyzer Event Report.
+ *
+ * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com
+ */
+@Named
+@SessionScoped
+public class AnalyzerEventController implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    @EJB
+    private AnalyzerEventService analyzerEventService;
+    @EJB
+    private MachineFacade machineFacade;
+    @Inject
+    private SessionController sessionController;
+
+    // Mark page
+    private List<AnalyzerEventCountRow> analyzerCards = new ArrayList<>();
+    private List<AnalyzerEvent> todayEvents = new ArrayList<>();
+    private String analyzerSearch;
+
+    // Mark dialog. The dialog posts the analyzer ID and type it was opened for,
+    // so a dialog that another tab opened later cannot change this one.
+    private Long pendingAnalyzerId;
+    private AnalyzerConsumptionUsageType pendingType;
+    private Date pendingEventAt;
+    private String pendingComments;
+    private String pendingWarning;
+
+    // Delete dialog
+    private Long retireEventId;
+    private String retireReason;
+
+    // Report
+    private Date fromDate;
+    private Date toDate;
+    private Department reportDepartment;
+    private Machine reportAnalyzer;
+    private AnalyzerConsumptionUsageType reportType;
+    private boolean showDeleted;
+    private List<AnalyzerEventCountRow> reportRows = new ArrayList<>();
+    private List<AnalyzerEvent> reportEvents = new ArrayList<>();
+
+    public AnalyzerEventController() {
+    }
+
+    // <editor-fold defaultstate="collapsed" desc="Navigation">
+    public String navigateToAnalyzerEvents() {
+        analyzerSearch = null;
+        clearPending();
+        retireEventId = null;
+        retireReason = null;
+        refreshMarkPage();
+        return "/lab/analyzer_events?faces-redirect=true";
+    }
+
+    public String navigateToAnalyzerEventReport() {
+        fromDate = CommonFunctions.getStartOfDay();
+        toDate = CommonFunctions.getEndOfDay();
+        reportDepartment = null;
+        reportAnalyzer = null;
+        reportType = null;
+        showDeleted = false;
+        reportRows = new ArrayList<>();
+        reportEvents = new ArrayList<>();
+        return "/reportLab/analyzer_event_report?faces-redirect=true";
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="Mark page">
+    /**
+     * Loads the analyzer cards (status, last event, today's counts) and
+     * today's log of the logged department.
+     */
+    public void refreshMarkPage() {
+        Department dept = sessionController.getDepartment();
+        Date from = CommonFunctions.getStartOfDay();
+        Date to = CommonFunctions.getEndOfDay();
+
+        List<Machine> machines = fillAnalyzers();
+        List<Long> ids = new ArrayList<>();
+        for (Machine m : machines) {
+            ids.add(m.getId());
+        }
+        Map<Long, AnalyzerStatus> statuses = analyzerEventService.findStatuses(ids);
+        Map<Long, AnalyzerEvent> lastEvents = analyzerEventService.findLastEvents(ids);
+        Map<Long, AnalyzerEventCountRow> todayCounts = analyzerEventService.countEvents(from, to, dept, null);
+
+        analyzerCards = new ArrayList<>();
+        for (Machine m : machines) {
+            AnalyzerEventCountRow row = todayCounts.get(m.getId());
+            if (row == null) {
+                row = new AnalyzerEventCountRow(m);
+            }
+            row.setStatus(statuses.get(m.getId()));
+            row.setLastEvent(lastEvents.get(m.getId()));
+            analyzerCards.add(row);
+        }
+        todayEvents = analyzerEventService.findEvents(from, to, dept, null, null, false);
+    }
+
+    private List<Machine> fillAnalyzers() {
+        StringBuilder jpql = new StringBuilder("select m from Machine m where m.retired = :ret ");
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        if (analyzerSearch != null && !analyzerSearch.trim().isEmpty()) {
+            jpql.append(" and upper(m.name) like :q ");
+            params.put("q", "%" + analyzerSearch.trim().toUpperCase() + "%");
+        }
+        jpql.append(" order by m.name");
+        List<Machine> list = machineFacade.findByJpql(jpql.toString(), params);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Opens the mark dialog for the analyzer and event type of the clicked
+     * button, with the event time set to now.
+     */
+    public void prepareEvent(Machine analyzer, AnalyzerConsumptionUsageType type) {
+        clearPending();
+        if (analyzer == null || analyzer.getId() == null || type == null) {
+            JsfUtil.addErrorMessage("Select an analyzer and an event");
+            return;
+        }
+        pendingAnalyzerId = analyzer.getId();
+        pendingType = type;
+        pendingEventAt = new Date();
+        pendingWarning = analyzerEventService.findStatusWarning(analyzer, type);
+        PrimeFaces.current().executeScript("PF('dlgMarkEvent').show()");
+    }
+
+    public void saveEvent() {
+        Machine analyzer = pendingAnalyzerId == null ? null : machineFacade.find(pendingAnalyzerId);
+        try {
+            AnalyzerEvent e = analyzerEventService.markEvent(analyzer, pendingType, pendingEventAt, pendingComments,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            JsfUtil.addSuccessMessage(e.getEventType().getLabel() + " marked for " + analyzer.getName());
+        } catch (AnalyzerEventException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
+        }
+        clearPending();
+        refreshMarkPage();
+        PrimeFaces.current().executeScript("PF('dlgMarkEvent').hide()");
+    }
+
+    public void cancelEvent() {
+        clearPending();
+    }
+
+    private void clearPending() {
+        pendingAnalyzerId = null;
+        pendingType = null;
+        pendingEventAt = null;
+        pendingComments = null;
+        pendingWarning = null;
+    }
+
+    public void prepareRetire(AnalyzerEvent e) {
+        retireEventId = null;
+        retireReason = null;
+        if (e == null || e.getId() == null) {
+            JsfUtil.addErrorMessage("Nothing selected");
+            return;
+        }
+        retireEventId = e.getId();
+        PrimeFaces.current().executeScript("PF('dlgRetireEvent').show()");
+    }
+
+    public void retireEvent() {
+        try {
+            analyzerEventService.retireEvent(retireEventId, retireReason, sessionController.getLoggedUser());
+            JsfUtil.addSuccessMessage("Deleted");
+        } catch (AnalyzerEventException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
+        }
+        retireEventId = null;
+        retireReason = null;
+        refreshMarkPage();
+        PrimeFaces.current().executeScript("PF('dlgRetireEvent').hide()");
+    }
+
+    public String getPendingAnalyzerName() {
+        if (pendingAnalyzerId == null) {
+            return "";
+        }
+        for (AnalyzerEventCountRow r : analyzerCards) {
+            if (r.getAnalyzer() != null && pendingAnalyzerId.equals(r.getAnalyzer().getId())) {
+                return r.getAnalyzerName();
+            }
+        }
+        Machine m = machineFacade.find(pendingAnalyzerId);
+        return m == null ? "" : m.getName();
+    }
+
+    public boolean isMaintenanceNoteRequired() {
+        return pendingType == AnalyzerConsumptionUsageType.MAINTENANCE
+                && analyzerEventService.isCommentsRequiredForMaintenance();
+    }
+
+    public Date getMinEventAt() {
+        long hours = analyzerEventService.getMaxBackdateHours();
+        if (hours <= 0) {
+            return null;
+        }
+        return new Date(System.currentTimeMillis() - hours * 60L * 60L * 1000L);
+    }
+
+    public Date getMaxEventAt() {
+        return new Date();
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="Report">
+    public void processReport() {
+        if (fromDate == null) {
+            fromDate = CommonFunctions.getStartOfDay();
+        }
+        if (toDate == null) {
+            toDate = CommonFunctions.getEndOfDay();
+        }
+        if (fromDate.after(toDate)) {
+            JsfUtil.addErrorMessage("From date must be before To date");
+            return;
+        }
+        reportRows = new ArrayList<>(analyzerEventService.countEvents(fromDate, toDate, reportDepartment, reportAnalyzer).values());
+        reportEvents = analyzerEventService.findEvents(fromDate, toDate, reportDepartment, reportAnalyzer, reportType, showDeleted);
+    }
+
+    public long getReportTotal(AnalyzerConsumptionUsageType type) {
+        long s = 0;
+        for (AnalyzerEventCountRow r : reportRows) {
+            s += type == null ? r.getTotal() : r.getCount(type);
+        }
+        return s;
+    }
+
+    public long getReportTotalStartup() {
+        return getReportTotal(AnalyzerConsumptionUsageType.STARTUP);
+    }
+
+    public long getReportTotalMaintenance() {
+        return getReportTotal(AnalyzerConsumptionUsageType.MAINTENANCE);
+    }
+
+    public long getReportTotalBlank() {
+        return getReportTotal(AnalyzerConsumptionUsageType.BLANK);
+    }
+
+    public long getReportTotalWash() {
+        return getReportTotal(AnalyzerConsumptionUsageType.WASH);
+    }
+
+    public long getReportTotalShutdown() {
+        return getReportTotal(AnalyzerConsumptionUsageType.SHUTDOWN);
+    }
+
+    public long getReportGrandTotal() {
+        return getReportTotal(null);
+    }
+    // </editor-fold>
+
+    // <editor-fold defaultstate="collapsed" desc="Getters and Setters">
+    public AnalyzerConsumptionUsageType[] getEventTypes() {
+        return AnalyzerConsumptionUsageType.values();
+    }
+
+    public List<AnalyzerEventCountRow> getAnalyzerCards() {
+        return analyzerCards;
+    }
+
+    public List<AnalyzerEvent> getTodayEvents() {
+        return todayEvents;
+    }
+
+    public String getAnalyzerSearch() {
+        return analyzerSearch;
+    }
+
+    public void setAnalyzerSearch(String analyzerSearch) {
+        this.analyzerSearch = analyzerSearch;
+    }
+
+    public Long getPendingAnalyzerId() {
+        return pendingAnalyzerId;
+    }
+
+    public void setPendingAnalyzerId(Long pendingAnalyzerId) {
+        this.pendingAnalyzerId = pendingAnalyzerId;
+    }
+
+    public AnalyzerConsumptionUsageType getPendingType() {
+        return pendingType;
+    }
+
+    public void setPendingType(AnalyzerConsumptionUsageType pendingType) {
+        this.pendingType = pendingType;
+    }
+
+    public Date getPendingEventAt() {
+        return pendingEventAt;
+    }
+
+    public void setPendingEventAt(Date pendingEventAt) {
+        this.pendingEventAt = pendingEventAt;
+    }
+
+    public String getPendingComments() {
+        return pendingComments;
+    }
+
+    public void setPendingComments(String pendingComments) {
+        this.pendingComments = pendingComments;
+    }
+
+    public String getPendingWarning() {
+        return pendingWarning;
+    }
+
+    public Long getRetireEventId() {
+        return retireEventId;
+    }
+
+    public void setRetireEventId(Long retireEventId) {
+        this.retireEventId = retireEventId;
+    }
+
+    public String getRetireReason() {
+        return retireReason;
+    }
+
+    public void setRetireReason(String retireReason) {
+        this.retireReason = retireReason;
+    }
+
+    public Date getFromDate() {
+        return fromDate;
+    }
+
+    public void setFromDate(Date fromDate) {
+        this.fromDate = fromDate;
+    }
+
+    public Date getToDate() {
+        return toDate;
+    }
+
+    public void setToDate(Date toDate) {
+        this.toDate = toDate;
+    }
+
+    public Department getReportDepartment() {
+        return reportDepartment;
+    }
+
+    public void setReportDepartment(Department reportDepartment) {
+        this.reportDepartment = reportDepartment;
+    }
+
+    public Machine getReportAnalyzer() {
+        return reportAnalyzer;
+    }
+
+    public void setReportAnalyzer(Machine reportAnalyzer) {
+        this.reportAnalyzer = reportAnalyzer;
+    }
+
+    public AnalyzerConsumptionUsageType getReportType() {
+        return reportType;
+    }
+
+    public void setReportType(AnalyzerConsumptionUsageType reportType) {
+        this.reportType = reportType;
+    }
+
+    public boolean isShowDeleted() {
+        return showDeleted;
+    }
+
+    public void setShowDeleted(boolean showDeleted) {
+        this.showDeleted = showDeleted;
+    }
+
+    public List<AnalyzerEventCountRow> getReportRows() {
+        return reportRows;
+    }
+
+    public List<AnalyzerEvent> getReportEvents() {
+        return reportEvents;
+    }
+    // </editor-fold>
+}

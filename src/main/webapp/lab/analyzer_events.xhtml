@@ -1,0 +1,272 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets">
+    <h:head>
+        <title>Analyzer Events</title>
+    </h:head>
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+                <style type="text/css">
+                    .ae-card { border: 1px solid #dee2e6; border-radius: 6px; padding: 0.6rem 0.75rem; background: #fff; height: 100%; }
+                    .ae-card-title { font-weight: 700; font-size: 1rem; }
+                    .ae-meta { font-size: 0.8rem; color: #6c757d; }
+                    .ae-counts { font-size: 0.8rem; }
+                    .ae-counts span { margin-right: 0.6rem; }
+                    .ae-buttons .ui-button { margin: 0.15rem 0.15rem 0 0; }
+                </style>
+
+                <h:form id="frmAnalyzerEvents">
+                    <p:growl id="growl" />
+
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-microscope" />
+                                    <h:outputText value="Analyzer Events" />
+                                    <h:outputText value="#{sessionController.department.name}" styleClass="ae-meta" />
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        id="btnReport"
+                                        value="Event Report"
+                                        icon="fa fa-chart-bar"
+                                        title="Open the Analyzer Event Report"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        ajax="false"
+                                        action="#{analyzerEventController.navigateToAnalyzerEventReport()}" />
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:inputText
+                                        id="txtSearch"
+                                        value="#{analyzerEventController.analyzerSearch}"
+                                        placeholder="Search analyzer"
+                                        title="Type part of the analyzer name"
+                                        autocomplete="off" />
+                                    <p:commandButton
+                                        id="btnRefresh"
+                                        value="Refresh"
+                                        icon="fa fa-sync"
+                                        title="Load the analyzers and today's log again"
+                                        styleClass="ui-button-secondary"
+                                        action="#{analyzerEventController.refreshMarkPage()}"
+                                        process="@this txtSearch"
+                                        update="gridAnalyzers tblToday growl" />
+                                    <p:defaultCommand target="btnRefresh" />
+                                </div>
+                            </div>
+                        </f:facet>
+
+                        <p:dataGrid
+                            id="gridAnalyzers"
+                            value="#{analyzerEventController.analyzerCards}"
+                            var="c"
+                            columns="3"
+                            layout="grid"
+                            emptyMessage="No analyzers found. Add analyzers in Lab Administration.">
+                            <div class="ae-card">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <h:outputText value="#{c.analyzerName}" styleClass="ae-card-title" />
+                                    <p:tag value="#{c.status.label}"
+                                           severity="#{c.status eq 'RUNNING' ? 'success' : (c.status eq 'OFF' ? 'secondary' : 'info')}" />
+                                </div>
+                                <div class="ae-meta mt-1">
+                                    <h:outputText value="Last: " />
+                                    <h:outputText value="#{c.lastEvent.eventType.label} " rendered="#{c.lastEvent ne null}" />
+                                    <h:outputText value="#{c.lastEvent.eventAt}" rendered="#{c.lastEvent ne null}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                    <h:outputText value=" by #{c.lastEvent.creater.webUserPerson.name}" rendered="#{c.lastEvent ne null}" />
+                                    <h:outputText value="No events" rendered="#{c.lastEvent eq null}" />
+                                </div>
+                                <div class="ae-counts mt-1">
+                                    <h:outputText value="Today: " styleClass="ae-meta" />
+                                    <span title="Startup">S <h:outputText value="#{c.startupCount}" /></span>
+                                    <span title="Maintenance">M <h:outputText value="#{c.maintenanceCount}" /></span>
+                                    <span title="Blank">B <h:outputText value="#{c.blankCount}" /></span>
+                                    <span title="Wash">W <h:outputText value="#{c.washCount}" /></span>
+                                    <span title="Shutdown">SD <h:outputText value="#{c.shutdownCount}" /></span>
+                                </div>
+                                <div class="ae-buttons mt-2">
+                                    <ui:repeat value="#{analyzerEventController.eventTypes}" var="t">
+                                        <p:commandButton
+                                            value="#{t.label}"
+                                            icon="#{t eq 'STARTUP' ? 'fa fa-power-off' : (t eq 'SHUTDOWN' ? 'fa fa-stop-circle' : (t eq 'MAINTENANCE' ? 'fa fa-wrench' : 'fa fa-tint'))}"
+                                            title="Mark #{t.label} for #{c.analyzerName}"
+                                            styleClass="#{t eq 'STARTUP' ? 'ui-button-success' : (t eq 'SHUTDOWN' ? 'ui-button-danger ui-button-outlined' : 'ui-button-secondary ui-button-outlined')}"
+                                            action="#{analyzerEventController.prepareEvent(c.analyzer, t)}"
+                                            process="@this"
+                                            update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:growl" />
+                                    </ui:repeat>
+                                </div>
+                            </div>
+                        </p:dataGrid>
+
+                        <div class="mt-3 mb-1">
+                            <h:outputText styleClass="fa fa-list me-2" />
+                            <h:outputText value="Today's Log" style="font-weight: 700;" />
+                        </div>
+                        <p:dataTable
+                            id="tblToday"
+                            value="#{analyzerEventController.todayEvents}"
+                            var="e"
+                            rowKey="#{e.id}"
+                            rows="20"
+                            paginator="true"
+                            paginatorPosition="bottom"
+                            paginatorAlwaysVisible="false"
+                            rowsPerPageTemplate="20,50,100"
+                            emptyMessage="No events marked today in this department"
+                            styleClass="p-datatable-sm"
+                            size="small">
+                            <p:column headerText="Time" width="11em">
+                                <h:outputText value="#{e.eventAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Analyzer" sortBy="#{e.analyzer.name}" filterBy="#{e.analyzer.name}" filterMatchMode="contains">
+                                <h:outputText value="#{e.analyzer.name}" />
+                            </p:column>
+                            <p:column headerText="Event" width="9em">
+                                <h:outputText value="#{e.eventType.label}" />
+                            </p:column>
+                            <p:column headerText="Note">
+                                <h:outputText value="#{e.comments}" />
+                            </p:column>
+                            <p:column headerText="Marked By" width="10em">
+                                <h:outputText value="#{e.creater.webUserPerson.name}" />
+                            </p:column>
+                            <p:column headerText="Actions" width="7em" styleClass="text-center">
+                                <p:commandButton
+                                    icon="fa fa-trash"
+                                    title="Delete this event"
+                                    styleClass="ui-button-danger ui-button-outlined"
+                                    action="#{analyzerEventController.prepareRetire(e)}"
+                                    process="@this"
+                                    update=":frmEventDialogs:pnlRetire :frmAnalyzerEvents:growl" />
+                            </p:column>
+                        </p:dataTable>
+                    </p:panel>
+                </h:form>
+
+                <h:form id="frmEventDialogs">
+                    <p:dialog
+                        id="dlgMarkEvent"
+                        widgetVar="dlgMarkEvent"
+                        header="Mark Analyzer Event"
+                        modal="true"
+                        resizable="false"
+                        width="460">
+                        <p:ajax event="close" listener="#{analyzerEventController.cancelEvent()}" />
+                        <h:panelGroup id="pnlMark" layout="block">
+                            <h:inputHidden id="hidAnalyzerId" value="#{analyzerEventController.pendingAnalyzerId}" />
+                            <h:inputHidden id="hidType" value="#{analyzerEventController.pendingType}" />
+
+                            <h:panelGroup layout="block" styleClass="alert alert-warning py-2" rendered="#{analyzerEventController.pendingWarning ne null}">
+                                <h:outputText styleClass="fa fa-exclamation-triangle me-2" />
+                                <h:outputText value="#{analyzerEventController.pendingWarning}" />
+                            </h:panelGroup>
+
+                            <p:panelGrid columns="2" layout="tabular" columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+                                <p:outputLabel value="Analyzer" />
+                                <h:outputText value="#{analyzerEventController.pendingAnalyzerName}" style="font-weight: 700;" />
+
+                                <p:outputLabel value="Event" />
+                                <h:outputText value="#{analyzerEventController.pendingType.label}" style="font-weight: 700;" />
+
+                                <p:outputLabel for="calEventAt" value="Event Time" />
+                                <p:datePicker
+                                    id="calEventAt"
+                                    value="#{analyzerEventController.pendingEventAt}"
+                                    showTime="true"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
+                                    minDate="#{analyzerEventController.minEventAt}"
+                                    maxDate="#{analyzerEventController.maxEventAt}"
+                                    required="true"
+                                    requiredMessage="Enter the event time"
+                                    styleClass="w-100"
+                                    inputStyleClass="w-100" />
+
+                                <p:outputLabel for="txtNote" value="Note" />
+                                <p:inputTextarea
+                                    id="txtNote"
+                                    value="#{analyzerEventController.pendingComments}"
+                                    rows="2"
+                                    maxlength="255"
+                                    autoResize="false"
+                                    placeholder="#{analyzerEventController.maintenanceNoteRequired ? 'Required: the maintenance work done' : 'Optional'}"
+                                    styleClass="w-100" />
+                            </p:panelGrid>
+
+                            <div class="d-flex justify-content-end gap-2 mt-2">
+                                <p:commandButton
+                                    value="Cancel"
+                                    icon="fa fa-times"
+                                    title="Close without saving"
+                                    styleClass="ui-button-secondary"
+                                    type="button"
+                                    onclick="PF('dlgMarkEvent').hide()" />
+                                <p:commandButton
+                                    id="btnSaveEvent"
+                                    value="Save"
+                                    icon="fa fa-save"
+                                    title="Save this event"
+                                    styleClass="ui-button-success"
+                                    style="min-width:120px"
+                                    action="#{analyzerEventController.saveEvent()}"
+                                    process="pnlMark"
+                                    update="pnlMark :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:tblToday :frmAnalyzerEvents:growl" />
+                                <p:defaultCommand target="btnSaveEvent" scope="pnlMark" />
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+
+                    <p:dialog
+                        id="dlgRetireEvent"
+                        widgetVar="dlgRetireEvent"
+                        header="Delete Analyzer Event"
+                        modal="true"
+                        resizable="false"
+                        width="420">
+                        <h:panelGroup id="pnlRetire" layout="block">
+                            <h:inputHidden id="hidRetireId" value="#{analyzerEventController.retireEventId}" />
+                            <p:outputLabel for="txtReason" value="Reason" />
+                            <p:inputTextarea
+                                id="txtReason"
+                                value="#{analyzerEventController.retireReason}"
+                                rows="2"
+                                maxlength="255"
+                                autoResize="false"
+                                placeholder="Why is this event deleted?"
+                                styleClass="w-100" />
+                            <div class="d-flex justify-content-end gap-2 mt-2">
+                                <p:commandButton
+                                    value="Cancel"
+                                    icon="fa fa-times"
+                                    title="Close without deleting"
+                                    styleClass="ui-button-secondary"
+                                    type="button"
+                                    onclick="PF('dlgRetireEvent').hide()" />
+                                <p:commandButton
+                                    id="btnRetireEvent"
+                                    value="Delete"
+                                    icon="fa fa-trash"
+                                    title="Delete this event"
+                                    styleClass="ui-button-danger"
+                                    style="min-width:120px"
+                                    action="#{analyzerEventController.retireEvent()}"
+                                    process="pnlRetire"
+                                    update="pnlRetire :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:tblToday :frmAnalyzerEvents:growl" />
+                            </div>
+                        </h:panelGroup>
+                    </p:dialog>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>
