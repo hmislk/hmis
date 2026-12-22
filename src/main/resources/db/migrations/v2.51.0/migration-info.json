@@ -16,5 +16,8 @@
     {"description": "Add DEPARTMENTANALYZER_ID and an index on (department analyzer, event time) when missing"},
     {"description": "Link each event that has no department analyzer to the one active department analyzer of its department and analyzer. Events with no match or more than one match stay unlinked."}
   ],
-  "rollbackNotes": ["rollback.sql drops the index and the DEPARTMENTANALYZER_ID column. Deploy the previous build first."]
+  "rollbackNotes": [
+    "rollback.sql drops the index and the DEPARTMENTANALYZER_ID column. Deploy the previous build first.",
+    "The rollback loses the department analyzer link of every event. Running v2.51.0 again later links only events whose department and analyzer have exactly one active department analyzer. Before the rollback, keep a copy of the ID and DEPARTMENTANALYZER_ID columns of ANALYZEREVENT if the exact links must be restored."
+  ]
 }
