@@ -211,14 +211,22 @@ public class ChannelServiceCancelPaymentTest {
         referenceBill.setId(7L);
         referenceBill.setOnlineBooking(booking);
 
+        Institution toHospital = new Institution();
+        toHospital.setId(11L);
+        toHospital.setName("Destination Hospital");
+
+        Department toDepartment = new Department();
+        toDepartment.setId(12L);
+        toDepartment.setInstitution(toHospital);
+
         BilledBill bookingBill = new BilledBill();
         bookingBill.setId(8L);
         bookingBill.setBillType(BillType.ChannelAgent);
         bookingBill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
         bookingBill.setInstitution(hospital);
         bookingBill.setDepartment(department);
-        bookingBill.setToInstitution(hospital);
-        bookingBill.setToDepartment(department);
+        bookingBill.setToInstitution(toHospital);
+        bookingBill.setToDepartment(toDepartment);
         bookingBill.setPaymentMethod(PaymentMethod.OnlineSettlement);
         bookingBill.setNetTotal(1500.0);
         bookingBill.setReferenceBill(referenceBill);
@@ -273,8 +281,8 @@ public class ChannelServiceCancelPaymentTest {
 
         Payment payment = paymentFacade.created.get(0);
         assertSame(cancelBill, payment.getBill());
-        assertSame(hospital, payment.getInstitution());
-        assertSame(department, payment.getDepartment());
+        assertSame(toHospital, payment.getInstitution());
+        assertSame(toDepartment, payment.getDepartment());
         assertEquals(PaymentMethod.Agent, payment.getPaymentMethod());
         assertEquals(-1500.0, payment.getPaidValue(), 0.001);
     }
