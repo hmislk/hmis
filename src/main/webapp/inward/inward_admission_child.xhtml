@@ -110,14 +110,15 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                                 class="m-1 w-100 form-control" />
                         </div>
                         <div class="col-md-3 p-2">
-                            <h:outputText
+                            <p:outputLabel
+                                for="cmbDoc"
                                 class="m-1 form-label"
                                 value="Room No (optional) :"
                                 title="Leave blank if the baby will stay in the mother's room — assigning a separate room here would charge the room fee twice" />
                             <p:autoComplete
                                 forceSelection="true"
                                 id="cmbDoc"
-                                inputStyleClass="w-100"
+                                inputStyleClass="w-100 form-control"
                                 class="m-1 w-100"
                                 placeholder="Leave blank to stay in mother's room"
                                 disabled="#{admissionController.current.admissionType eq null or admissionController.current.admissionType.roomFacilityCharge ne null}"
@@ -143,7 +144,7 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
 
                     <div class="row">
                         <div class="col-4">
-                            <div class="row my-2">
+                            <div class="my-2">
                                 <p:panel>
                                     <f:facet name="header">
                                         <div class="d-flex justify-content-between align-items-center w-100">
@@ -161,63 +162,54 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                                     <common:patient patient="#{admissionController.parentAdmission.patient}" class="w-100"/>
                                 </p:panel>
                             </div>
-                            <div class="row my-2">
+                            <div class="my-2">
                                 <common:parent_admission_details admission="#{admissionController.parentAdmission}" class="w-100 m-1"></common:parent_admission_details>
                             </div>
                         </div>
-                        <div class="col-4 my-2">
+                        <div class="col-5 my-2">
                             <common:patient_details_for_addmission editable="true" controller="#{admissionController}" />
                         </div>
-                        <div class="col-4">
-                            <div class="row my-2">
+                        <div class="col-3">
+                            <div class="my-2">
                                 <p:panel header="Hospital Use">
-                                    <h:panelGrid columns="2">
-
+                                    <div class="d-flex flex-wrap gap-3 mb-2">
                                         <p:selectBooleanCheckbox value="#{admissionController.current.foriegner}"
                                                                  itemLabel="Mark as Foreigner"/>
-
-                                        <p:selectBooleanCheckbox value="#{admissionController.current.claimable}" 
+                                        <p:selectBooleanCheckbox value="#{admissionController.current.claimable}"
                                                                  itemLabel="Claimable"/>
+                                    </div>
 
-                                        <p:outputLabel value="Admitted Time"/>
-                                        <p:calendar value="#{admissionController.current.dateOfAdmission}" 
-                                                    id="admissionTimeStamp"
-                                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  >                               
-                                        </p:calendar>     
+                                    <p:outputLabel for="admissionTimeStamp" value="Admitted Time" class="form-label d-block"/>
+                                    <p:calendar value="#{admissionController.current.dateOfAdmission}"
+                                                id="admissionTimeStamp"
+                                                styleClass="w-100"
+                                                inputStyleClass="w-100 form-control"
+                                                pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
+                                    </p:calendar>
 
+                                    <p:outputLabel for="refCon" value="Referring Doctor" class="form-label d-block mt-2"/>
+                                    <p:autoComplete forceSelection="true"
+                                                    value="#{admissionController.current.referringConsultant}"
+                                                    id="refCon"
+                                                    required="true" requiredMessage="Please select referring consultant"
+                                                    completeMethod="#{consultantController.completeConsultant}"
+                                                    var="mysp" itemLabel="#{mysp.person.name}" itemValue="#{mysp}"
+                                                    styleClass="form-control w-100"
+                                                    class="w-100" placeholder="Referring Consultant"
+                                                    inputStyleClass="w-100" />
 
-
-
-                                        <h:outputLabel value="Referring Doctor"/>
-                                        <p:autoComplete forceSelection="true" 
-                                                        value="#{admissionController.current.referringConsultant}" 
-                                                        id="refCon"
-                                                        required="true" requiredMessage="Please select referring consultant"
-                                                        completeMethod="#{consultantController.completeConsultant}" 
-                                                        var="mysp" itemLabel="#{mysp.person.name}" itemValue="#{mysp}"
-                                                        styleClass="form-control w-100"
-                                                        class="w-100" placeholder="Referring Consultant"
-                                                        inputStyleClass="w-100" />
-
-
-
-
-                                        <h:outputLabel  value="OPD Doctor" ></h:outputLabel>
-                                         <p:autoComplete required="true" 
-                                                        requiredMessage="Please select referring doctor"
-                                                        forceSelection="true" id="scStaff" placeholder="OPD Doctor"
-                                                        value="#{admissionController.current.opdDoctor}" 
-                                                        completeMethod="#{doctorController.completeDoctor}"
-                                                        var="mys" 
-                                                        itemLabel="#{mys.person.name}" 
-                                                        itemValue="#{mys}"
-                                                        styleClass="form-control w-100"
-                                                        class="w-100" 
-                                                        inputStyleClass="w-100"
-                                                        >
-                                        </p:autoComplete>
-
-                                    </h:panelGrid>
+                                    <p:outputLabel for="scStaff" value="OPD Doctor" class="form-label d-block mt-2"/>
+                                    <p:autoComplete required="true"
+                                                    requiredMessage="Please select referring doctor"
+                                                    forceSelection="true" id="scStaff" placeholder="OPD Doctor"
+                                                    value="#{admissionController.current.opdDoctor}"
+                                                    completeMethod="#{doctorController.completeDoctor}"
+                                                    var="mys"
+                                                    itemLabel="#{mys.person.name}"
+                                                    itemValue="#{mys}"
+                                                    styleClass="form-control w-100"
+                                                    class="w-100"
+                                                    inputStyleClass="w-100" />
                                 </p:panel>
                             </div>
                         </div>
