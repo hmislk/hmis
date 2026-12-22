@@ -1,6 +1,9 @@
 package com.divudi.service;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.bean.common.SecurityController;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.facade.WebUserFacade;
 import java.lang.reflect.Proxy;
 import javax.servlet.http.HttpServletRequest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,5 +57,58 @@ class ApiUserAuthenticationServiceClientIpTest {
     @Test
     void unrestrictedUserIsAllowedAnywhere() {
         assertTrue(new WebUser().isIpAllowed(null));
+    }
+
+    private static ApiUserAuthenticationService serviceWith(WebUser user) throws Exception {
+        WebUserFacade facade = new WebUserFacade() {
+            @Override
+            public WebUser findFirstByJpql(String jpql, java.util.Map<String, Object> parameters) {
+                return user;
+            }
+        };
+        ConfigOptionApplicationController config = new ConfigOptionApplicationController() {
+            @Override
+            public boolean doesTwoFactorApplyToServiceLogin(WebUser u) {
+                return false;
+            }
+        };
+        ApiUserAuthenticationService service = new ApiUserAuthenticationService();
+        setField(service, "webUserFacade", facade);
+        setField(service, "configOptionApplicationController", config);
+        return service;
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(target, value);
+    }
+
+    private static WebUser machineUser(boolean restricted) {
+        WebUser u = new WebUser();
+        u.setName("machine1");
+        u.setWebUserPassword(new SecurityController().hashAndCheck("pw"));
+        u.setRestrictLoginByIp(restricted);
+        u.setAllowedIpAddresses("10.0.0.5");
+        return u;
+    }
+
+    @Test
+    void authenticateMachineRefusesRestrictedUserFromUnlistedAddress() throws Exception {
+        ApiUserAuthenticationService s = serviceWith(machineUser(true));
+        assertNull(s.authenticateMachine("machine1", "pw", "10.0.0.7"));
+        assertNull(s.authenticateMachine("machine1", "pw", null));
+    }
+
+    @Test
+    void authenticateMachineAllowsRestrictedUserFromListedAddress() throws Exception {
+        ApiUserAuthenticationService s = serviceWith(machineUser(true));
+        assertTrue(s.authenticateMachine("machine1", "pw", "10.0.0.5") != null);
+    }
+
+    @Test
+    void authenticateMachineAllowsUserWithSettingOff() throws Exception {
+        ApiUserAuthenticationService s = serviceWith(machineUser(false));
+        assertTrue(s.authenticateMachine("machine1", "pw", "10.0.0.7") != null);
     }
 }

@@ -15,7 +15,6 @@ import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
 import javax.servlet.http.HttpServletRequest;
-import javax.ws.rs.core.Context;
 import javax.ws.rs.core.Response;
 import com.google.gson.Gson;
 import org.carecode.lims.libraries.PatientDataBundle;
@@ -40,7 +39,7 @@ public class MiddlewareController {
     WebUserFacade webUserFacade;
     @EJB
     private ApiUserAuthenticationService apiUserAuthenticationService;
-    @Context
+    @Inject
     private HttpServletRequest servletRequest;
     @EJB
     PatientSampleFacade patientSampleFacade;
