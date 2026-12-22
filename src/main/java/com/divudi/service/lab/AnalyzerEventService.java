@@ -111,6 +111,11 @@ public class AnalyzerEventService {
             throw new AnalyzerEventException("The note can have a maximum of " + MAX_TEXT_LENGTH + " characters");
         }
 
+        String blocked = type == AnalyzerConsumptionUsageType.STARTUP ? findStartBlockedMessage(da) : null;
+        if (blocked != null) {
+            throw new AnalyzerEventException(blocked);
+        }
+
         if (type != AnalyzerConsumptionUsageType.STARTUP && !isRunningAt(da, at)) {
             throw new AnalyzerEventException(displayName(da) + " is not running at this time. Mark Startup first, then "
                     + type.getLabel() + ".");
@@ -128,6 +133,24 @@ public class AnalyzerEventService {
         e.setCreatedAt(now);
         analyzerEventFacade.create(e);
         return e;
+    }
+
+    /**
+     * A department analyzer with the status Maintenance or Out of Service (set in
+     * Lab Administration, Department Analyzers) cannot be started.
+     *
+     * @return the message to show, or null when Startup is allowed
+     */
+    public String findStartBlockedMessage(DepartmentMachine da) {
+        if (da == null || da.getStatus() == null) {
+            return null;
+        }
+        String st = da.getStatus().trim();
+        if (st.equalsIgnoreCase("Maintenance") || st.equalsIgnoreCase("Out of Service")) {
+            return displayName(da) + " is in " + st + " status. Change the status in Lab Administration,"
+                    + " Department Analyzers, before you mark Startup.";
+        }
+        return null;
     }
 
     /**
