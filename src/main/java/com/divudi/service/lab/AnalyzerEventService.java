@@ -18,9 +18,11 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.inject.Inject;
@@ -430,6 +432,39 @@ public class AnalyzerEventService {
             }
             out.computeIfAbsent((Long) r[0], k -> new HashMap<>())
                     .put((AnalyzerConsumptionUsageType) r[1], ((Number) r[2]).longValue());
+        }
+        return out;
+    }
+
+    /**
+     * IDs of the department analyzers (retired ones too) of the given analyzers
+     * that have not-deleted events in the date range. A report uses them so that
+     * a retired department analyzer keeps its past tasks.
+     */
+    public Set<Long> findDepartmentAnalyzerIdsWithEvents(Date from, Date to, Collection<Long> machineIds) {
+        Set<Long> out = new HashSet<>();
+        if (machineIds == null || machineIds.isEmpty()) {
+            return out;
+        }
+        String jpql = "select e.departmentAnalyzer.id, count(e) "
+                + " from AnalyzerEvent e "
+                + " where e.retired = :ret "
+                + " and e.eventAt between :fd and :td "
+                + " and e.departmentAnalyzer.machine.id in :mids "
+                + " group by e.departmentAnalyzer.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("fd", from);
+        params.put("td", to);
+        params.put("mids", new ArrayList<>(machineIds));
+        List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
+        if (rows == null) {
+            throw new AnalyzerEventException("The analyzer events could not be loaded. Try again.");
+        }
+        for (Object[] r : rows) {
+            if (r[0] != null) {
+                out.add((Long) r[0]);
+            }
         }
         return out;
     }
