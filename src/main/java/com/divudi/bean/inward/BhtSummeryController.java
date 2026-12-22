@@ -188,6 +188,8 @@ public class BhtSummeryController implements Serializable {
     static final long RENDER_LOCK_WAIT_SECONDS = 30;
     long renderLockWaitMillis = TimeUnit.SECONDS.toMillis(RENDER_LOCK_WAIT_SECONDS);
     static final String TABLES_BUSY_MESSAGE = "This bill is being recalculated in another tab. Please wait and try again.";
+    /** True when a user typed into a published display copy of a row (the busy fallback); see updateTotal(). */
+    private volatile transient boolean editedOnPublishedRows;
     private static final String TABLES_BUSY_REQUEST_KEY = BhtSummeryController.class.getName() + ".tablesBusy";
     /** The last totals a finished rebuild published; a render that cannot wait shows these. */
     private transient volatile PublishedTotals publishedTotals;
@@ -276,6 +278,9 @@ public class BhtSummeryController implements Serializable {
     private static final String DEFAULT_STAY_WINDOW_PATTERN = "dd MMM yyyy HH:mm";
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
+    private static final int SETTLE_DONE = 0;
+    private static final int SETTLE_FINALIZED = 1;
+    private static final int SETTLE_ADMISSION_CHANGED = 2;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
     private static final String INTERIM_DISCOUNT_CHANGED_MESSAGE = "The discount saved at the Interim Bill was changed in another session"
             + " after this page was opened. Nothing was saved. Open the Final Bill again to see the current discount.";
@@ -3798,22 +3803,32 @@ public class BhtSummeryController implements Serializable {
             return "";
         }
 
-        Long previousEncounterId = patientEncounter == null ? null : patientEncounter.getId();
-        setPatientEncounter(b.getPatientEncounter());
-        Long settleEncounterId = patientEncounter == null ? null : patientEncounter.getId();
-        if (!Objects.equals(previousEncounterId, settleEncounterId)) {
-            // The bean held another admission: its rows and totals belong to that one.
-            // Rebuild them for this admission before the save, so the credit-bill step
-            // and the final bill page do not use the other admission's values (#27115).
-            // The saved bill amounts come from the provisional bill itself.
-            if (!recalculateTables() || !isStillOnEncounter(settleEncounterId, "settleProvisionalBill")) {
-                JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
-                return "";
-            }
+        if (refuseEditedFallbackRows()) {
+            return "";
         }
 
-        boolean settled = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> convertProvisionalToFinalBill(b));
-        if (!settled) {
+        setPatientEncounter(b.getPatientEncounter());
+        Long settleEncounterId = patientEncounter == null ? null : patientEncounter.getId();
+
+        // The refusal checks come first: a refused settle writes nothing. The rows and totals
+        // are rebuilt for this admission on every settle, because the bean can hold another
+        // admission's cached rows even when its admission id is the same (#27115). The
+        // rebuild runs in the same per-admission lock as the conversion, after the
+        // finalized check. The saved bill amounts come from the provisional bill itself.
+        int outcome = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+            if (isFinalizedInDatabase()) {
+                return SETTLE_FINALIZED;
+            }
+            if (!recalculateTables() || !isStillOnEncounter(settleEncounterId, "settleProvisionalBill")) {
+                return SETTLE_ADMISSION_CHANGED;
+            }
+            return convertProvisionalToFinalBill(b) ? SETTLE_DONE : SETTLE_FINALIZED;
+        });
+        if (outcome == SETTLE_ADMISSION_CHANGED) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return "";
+        }
+        if (outcome != SETTLE_DONE) {
             JsfUtil.addErrorMessage(PAYMENT_FINALIZED_MESSAGE);
             return "";
         }
@@ -7523,11 +7538,27 @@ public class BhtSummeryController implements Serializable {
         return last;
     }
 
+    /** The live rows without a rebuild; for tests. */
+    List<ChargeItemTotal> chargeItemTotalsForTest() {
+        return chargeItemTotals;
+    }
+
+    /** The rows of the last published snapshot; for tests. */
+    List<ChargeItemTotal> publishedRowsForTest() {
+        return publishedTotals == null ? null : publishedTotals.rows;
+    }
+
     /** Called with tablesLock held, after the totals of a rebuild are final. Package-private for tests. */
     void publishTotals() {
-        publishedTotals = new PublishedTotals(patientEncounter == null ? null : patientEncounter.getId(),
+        PublishedTotals snapshot = new PublishedTotals(patientEncounter == null ? null : patientEncounter.getId(),
                 chargeItemTotals, grossTotal, marginTotal, vatTotal, itemDiscountTotal, chargeTypeDiscountTotal,
                 billLevelDiscount, discount, grantTotal, paid, due);
+        // A value typed into a display copy would not reach the live rows: note it, so the
+        // next recalculation is refused with the busy message instead of dropping the value.
+        for (ChargeItemTotal row : snapshot.rows) {
+            row.setOnDisplayEdit(() -> editedOnPublishedRows = true);
+        }
+        publishedTotals = snapshot;
     }
 
     /** Immutable copy of the totals one rebuild published (#27115). */
@@ -8120,7 +8151,26 @@ public class BhtSummeryController implements Serializable {
         runUnderTablesLock(() -> updateTotalUnderLock());
     }
 
+    /**
+     * A value typed into the read-only fallback rows (shown while another tab rebuilt the
+     * bill) is not in the live rows. Refuse the action with the busy message, never drop
+     * the value silently. Package-private for tests.
+     *
+     * @return true when the action must stop
+     */
+    boolean refuseEditedFallbackRows() {
+        if (!editedOnPublishedRows) {
+            return false;
+        }
+        editedOnPublishedRows = false;
+        JsfUtil.addErrorMessage(TABLES_BUSY_MESSAGE);
+        return true;
+    }
+
     private void updateTotalUnderLock() {
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         calFinalValue();
 
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {

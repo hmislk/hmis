@@ -16,6 +16,12 @@ import java.util.List;
  */
 public class ChargeItemTotal {
 
+    /**
+     * Set only on a display copy: called when a user value is typed into the copy,
+     * so the owner can refuse the action instead of losing the value (#27115).
+     */
+    private transient Runnable onDisplayEdit;
+
     private InwardChargeType inwardChargeType;
     private double total = 0;
     private double discount = 0;
@@ -48,6 +54,17 @@ public class ChargeItemTotal {
      * A detached copy for display (#27115): changes to this row later do not
      * change the copy. The lists are new lists; their elements are shared.
      */
+    public void setOnDisplayEdit(Runnable onDisplayEdit) {
+        this.onDisplayEdit = onDisplayEdit;
+    }
+
+    private void editedOnDisplayCopy() {
+        Runnable callback = onDisplayEdit;
+        if (callback != null) {
+            callback.run();
+        }
+    }
+
     public ChargeItemTotal copyForDisplay() {
         ChargeItemTotal copy = new ChargeItemTotal();
         copy.inwardChargeType = inwardChargeType;
@@ -139,6 +156,7 @@ public class ChargeItemTotal {
 
     public void setChargeTypeDiscount(double chargeTypeDiscount) {
         this.chargeTypeDiscount = chargeTypeDiscount;
+        editedOnDisplayCopy();
     }
 
     public double getTotal() {
@@ -162,6 +180,7 @@ public class ChargeItemTotal {
 
     public void setAdjustedTotal(double adjustedTotal) {
         this.adjustedTotal = adjustedTotal;
+        editedOnDisplayCopy();
     }
 
     public double getGross() {
@@ -194,6 +213,7 @@ public class ChargeItemTotal {
 
     public void setComments(String comments) {
         this.comments = comments;
+        editedOnDisplayCopy();
     }
 
     public List<PatientRoom> getPatientRooms() {
