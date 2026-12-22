@@ -480,9 +480,9 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = cashMovedOnByMonth();
         cancelOnByMonth(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getPaidBillSession().getBill());
-        // As before: the old bill, then the payment, then the booking.
+        // The old bill, then the booking, then the payment (#27163).
         assertEquals(Arrays.asList(bs.getPaidBillSession().getBill(), bs.getBill()), cancelledStatesSaved);
-        assertEquals(Arrays.asList("cancelled", "payment", "cancelled"), saves);
+        assertEquals(Arrays.asList("cancelled", "cancelled", "payment"), saves);
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 
@@ -491,9 +491,9 @@ public class ChannelSettledBookingCancelTest {
         BillSession bs = cashMovedOnByMonth();
         cancelOnOldPage(bs);
         assertTwoCompleteCancelBills(bs.getBill(), bs.getPaidBillSession().getBill());
-        // As before: the old bill, then the payment, then the booking.
+        // The old bill, then the booking, then the payment (#27163).
         assertEquals(Arrays.asList(bs.getPaidBillSession().getBill(), bs.getBill()), cancelledStatesSaved);
-        assertEquals(Arrays.asList("cancelled", "payment", "cancelled"), saves);
+        assertEquals(Arrays.asList("cancelled", "cancelled", "payment"), saves);
         assertOnePaymentOn(bs.getBill().getCancelledBill());
     }
 

@@ -8,6 +8,7 @@ import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.PaymentMethodData;
+import com.divudi.core.entity.AgentHistory;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
@@ -17,13 +18,17 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.entity.Payment;
+import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
+import com.divudi.core.facade.InstitutionFacade;
 import com.divudi.core.facade.OnlineBookingFacade;
 import com.divudi.core.facade.PaymentFacade;
+import com.divudi.core.facade.StaffFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.service.ChannelService;
 import com.divudi.service.channel.ChannelCancelStateService;
@@ -71,7 +76,23 @@ public class ChannelCancelStateTest {
     private final AtomicInteger smsCalls = new AtomicInteger();
     private volatile boolean slowWrites;
 
+    /** The number of saves that still succeed, or -1 for no stop. */
+    private int savesLeft = -1;
+    /** The number of bill numbers that are still given, or -1 for no limit. */
+    private int numbersLeft = -1;
+    private PaymentMethod cancelMethod = PaymentMethod.Cash;
+    private int balanceCalls;
+
+    private static class Stopped extends RuntimeException {
+    }
+
     private void write() {
+        if (savesLeft == 0) {
+            throw new Stopped();
+        }
+        if (savesLeft > 0) {
+            savesLeft--;
+        }
         writes.incrementAndGet();
         if (slowWrites) {
             try {
@@ -225,15 +246,25 @@ public class ChannelCancelStateTest {
             write();
         }
     };
+    private String nextNumber() {
+        if (numbersLeft == 0) {
+            return "";
+        }
+        if (numbersLeft > 0) {
+            numbersLeft--;
+        }
+        return "N" + nextId.getAndIncrement();
+    }
+
     private final BillNumberGenerator numbers = new BillNumberGenerator() {
         @Override
         public synchronized String institutionBillNumberGenerator(Institution i, List<BillType> t, BillClassType c, String s) {
-            return "N" + nextId.getAndIncrement();
+            return nextNumber();
         }
 
         @Override
         public synchronized String departmentBillNumberGenerator(Institution i, Department d, List<BillType> t, BillClassType c, String s) {
-            return "N" + nextId.getAndIncrement();
+            return nextNumber();
         }
     };
     private final ChannelService channelService = new ChannelService() {
@@ -247,10 +278,45 @@ public class ChannelCancelStateTest {
         }
     };
     private final ChannelCancelStateService cancelState = new ChannelCancelStateService() {
+        @Override
+        public void saveCancelled(Long billId, Bill cancelBill, boolean paysItself) {
+            write();
+            super.saveCancelled(billId, cancelBill, paysItself);
+        }
+    };
+    private final InstitutionFacade institutionFacade = new InstitutionFacade() {
+        @Override
+        public double[] adjustBalance(Institution institution, double delta) {
+            write();
+            balanceCalls++;
+            return new double[]{0, delta};
+        }
+    };
+    private final AgentHistoryFacade agentHistoryFacade = new AgentHistoryFacade() {
+        @Override
+        public void create(AgentHistory h) {
+            write();
+        }
+    };
+    /** The saved staff record; a page holds another object. */
+    private final Staff savedStaff = new Staff();
+    private final StaffFacade staffFacade = new StaffFacade() {
+        @Override
+        public Staff findWithoutCache(Object id) {
+            assertEquals(savedStaff.getId(), id);
+            return savedStaff;
+        }
+
+        @Override
+        public void edit(Staff s) {
+            write();
+            assertSame(savedStaff, s);
+        }
     };
     private final DrawerController drawer = new DrawerController() {
         @Override
         public void updateDrawerForOuts(List<Payment> payments) {
+            write();
             drawerCalls.incrementAndGet();
         }
     };
@@ -295,7 +361,7 @@ public class ChannelCancelStateTest {
         channelService.setBillFeeFacade(billFeeFacade);
         wire(cancelState, ChannelCancelStateService.class, billFacade, channelService);
         wire(page, type, billFacade, billItemFacade, billSessionFacade, billFeeFacade, paymentFacade,
-                onlineBookingFacade, numbers, channelService, cancelState, drawer, login);
+                onlineBookingFacade, institutionFacade, agentHistoryFacade, staffFacade, numbers, channelService, cancelState, drawer, login);
     }
 
     // ---- the pages ----
@@ -334,7 +400,7 @@ public class ChannelCancelStateTest {
         wirePage(page, ChannelBillController.class);
         page.setBillSession(copy);
         page.setComment("test");
-        page.setCancelPaymentMethod(PaymentMethod.Cash);
+        page.setCancelPaymentMethod(cancelMethod);
         return page;
     }
 
@@ -362,7 +428,7 @@ public class ChannelCancelStateTest {
         wirePage(page, BookingControllerViewScope.class);
         page.setBillSession(copy);
         page.setComment("test");
-        page.setCancelPaymentMethod(PaymentMethod.Cash);
+        page.setCancelPaymentMethod(cancelMethod);
         List<String> messages = click(actionFor(copy, page::cancelAgentPaidBill, page::cancelCashFlowBill,
                 page::cancelBookingBill, page::cancelCreditPaidBill));
         return new Outcome(messages, page.getComment(), page.isPrintPreviewC());
@@ -378,7 +444,7 @@ public class ChannelCancelStateTest {
         wirePage(page, BookingControllerViewScopeMonth.class);
         page.setBillSession(copy);
         page.setComment("test");
-        page.setCancelPaymentMethod(PaymentMethod.Cash);
+        page.setCancelPaymentMethod(cancelMethod);
         List<String> messages = click(page::channelBookingCancel);
         return new Outcome(messages, page.getComment(), page.isPrintPreviewC());
     }
@@ -522,6 +588,8 @@ public class ChannelCancelStateTest {
         c.setPaidBill(copy(b.getPaidBill(), done));
         c.setReferenceBill(copy(b.getReferenceBill(), done));
         c.setOnlineBooking(b.getOnlineBooking());
+        c.setCreditCompany(b.getCreditCompany());
+        c.setToStaff(b.getToStaff());
         return c;
     }
 
@@ -767,6 +835,135 @@ public class ChannelCancelStateTest {
             cancelBills.set(0);
             assertDone(name, saved, 1, page.cancel(open(saved)));
             assertSame(saved.getBill(), saved.getBill().getPaidBill(), name);
+        });
+    }
+
+    // ---- a stop after each save, then the same booking again ----
+    /**
+     * Stops the cancel after 0, 1, 2 ... saves, then clicks Cancel again: on the same page object, or on
+     * a page opened again. Counts the payments, drawer updates and balance changes of both clicks.
+     */
+    private void assertStopAfterEachSave(String at, Page page, Supplier<BillSession> kind, int expectedPayments, boolean usesDrawer) {
+        for (boolean samePage : new boolean[]{true, false}) {
+            boolean completed = false;
+            for (int saves = 0; !completed; saves++) {
+                assertTrue(saves < 60, at);
+                BillSession saved = kind.get();
+                Bill booking = saved.getBill();
+                Bill paid = booking.getPaidBill();
+                Bill old = saved.getPaidBillSession() == null ? null : saved.getPaidBillSession().getBill();
+                BillSession copy = open(saved);
+                int payments = savedPayments.size();
+                int drawers = drawerCalls.get();
+                int sms = smsCalls.get();
+                balanceCalls = 0;
+                savedStaff.setCurrentCreditValue(5000);
+                savesLeft = saves;
+                try {
+                    page.cancel(copy);
+                    completed = true;
+                } catch (Stopped e) {
+                    assertEquals(sms, smsCalls.get(), at);
+                }
+                savesLeft = -1;
+                String where = at + ", samePage " + samePage + ", stop after " + saves;
+                boolean cancelSaved = booking.isCancelled() || (paid != null && paid.isCancelled()) || (old != null && old.isCancelled());
+                int moneyRows = savedPayments.size() - payments + drawerCalls.get() - drawers + balanceCalls;
+                assertTrue(moneyRows == 0 || cancelSaved, where);
+                assertTrue(savedStaff.getCurrentCreditValue() == 5000 || cancelSaved, where);
+
+                BillSession again = samePage ? copy : open(saved);
+                if (cancelSaved) {
+                    double credit = savedStaff.getCurrentCreditValue();
+                    int balances = balanceCalls;
+                    int paymentsBefore = savedPayments.size();
+                    assertRefused(where, CANCELLED, page, again);
+                    assertEquals(paymentsBefore, savedPayments.size(), where);
+                    assertEquals(balances, balanceCalls, where);
+                    assertEquals(credit, savedStaff.getCurrentCreditValue(), where);
+                } else {
+                    page.cancel(again);
+                    assertTrue(booking.isCancelled(), where);
+                    assertEquals(payments + expectedPayments, savedPayments.size(), where);
+                }
+                assertTrue(savedPayments.size() - payments <= expectedPayments, where);
+                assertTrue(drawerCalls.get() - drawers <= (usesDrawer ? expectedPayments : 0), where);
+                assertTrue(balanceCalls <= 1, where);
+                if (completed) {
+                    assertEquals(payments + expectedPayments, savedPayments.size(), where);
+                    assertEquals(drawers + (usesDrawer ? expectedPayments : 0), drawerCalls.get(), where);
+                }
+            }
+        }
+    }
+
+    private BillSession agentWithAgency() {
+        BillSession bs = agent();
+        bs.getBill().setCreditCompany(new Institution());
+        return bs;
+    }
+
+    @Test
+    public void stopAfterEachSave_thenAgain_onEveryPageAndPath() {
+        pages().forEach((name, page) -> {
+            boolean drawerPage = "By Date".equals(name);
+            assertStopAfterEachSave(name + ", cash", page, this::cash, 1, drawerPage);
+            assertStopAfterEachSave(name + ", agent", page, this::agent, 1, drawerPage);
+            assertStopAfterEachSave(name + ", unpaid", page, this::unpaid, 0, drawerPage);
+            assertStopAfterEachSave(name + ", settled", page, this::settled, 1, drawerPage);
+            assertStopAfterEachSave(name + ", settled then moved", page, this::settledThenMoved, 1, drawerPage);
+            if (!drawerPage) {
+                assertStopAfterEachSave(name + ", cash moved on By Month", page, this::cashMovedOnByMonth, 1, false);
+            }
+        });
+    }
+
+    @Test
+    public void stopAfterEachSave_agencyBalance() {
+        cancelMethod = PaymentMethod.Agent;
+        pages().forEach((name, page) -> {
+            assertStopAfterEachSave(name + ", to the agency", page, this::agentWithAgency, 1, false);
+            assertEquals(1, balanceCalls, name);
+        });
+    }
+
+    private BillSession staffBooking(BillType type) {
+        BillSession bs = saved(type, PaymentMethod.Staff);
+        if (type != BillType.ChannelStaff) {
+            bs.setPaidBillSession(bs);
+        }
+        savedStaff.setId(77L);
+        Staff onPage = new Staff();
+        onPage.setId(77L);
+        onPage.setCurrentCreditValue(9000);
+        bs.getBill().setToStaff(onPage);
+        return bs;
+    }
+
+    @Test
+    public void staffCredit_isGivenBackOnceOnTheSavedRecord_byDate() {
+        cancelMethod = PaymentMethod.Staff;
+        for (BillType type : new BillType[]{BillType.ChannelStaff, BillType.ChannelCash}) {
+            assertStopAfterEachSave("By Date, " + type, this::byDate, () -> staffBooking(type), type == BillType.ChannelStaff ? 0 : 1, true);
+            assertEquals(3500, savedStaff.getCurrentCreditValue(), type.toString());
+        }
+    }
+
+    @Test
+    public void aMissingBillNumber_isRefusedBeforeTheFirstSave() {
+        pages().forEach((name, page) -> {
+            for (Supplier<BillSession> kind : everyKind()) {
+                BillSession first = kind.get();
+                int needed = hasSeparatePaidBill(first) ? 4 : 2;
+                for (int given = 0; given < needed; given++) {
+                    BillSession saved = kind.get();
+                    numbersLeft = given;
+                    assertRefused(name + ", " + given + " numbers", "The cancel bill has no bill number. The booking was not cancelled.",
+                            page, open(saved));
+                    assertFalse(saved.getBill().isCancelled());
+                }
+                numbersLeft = -1;
+            }
         });
     }
 }
