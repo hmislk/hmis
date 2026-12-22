@@ -83,4 +83,55 @@ class InwardProfessionalFeeClassificationServiceDefaultCategoryTest {
         assertEquals(InwardChargeType.ProfessionalCharge, service.defaultCategoryFor(null, null));
         assertEquals(InwardChargeType.ProfessionalCharge, service.defaultCategoryFor(null, speciality(null)));
     }
+
+    private static Speciality named(String name, InwardChargeType defaultCategory) {
+        Speciality s = speciality(defaultCategory);
+        s.setName(name);
+        return s;
+    }
+
+    @Test
+    void technicianSpecialityWithoutDefault_givesTechnicianFee() {
+        Speciality technician = named("TECHNICIAN", null);
+
+        assertEquals(InwardChargeType.TechnicianAndParamedicalCharge,
+                service.defaultCategoryFor(withSpeciality(new Consultant(), technician)));
+        assertEquals(InwardChargeType.TechnicianAndParamedicalCharge,
+                service.defaultCategoryFor(new Consultant(), technician));
+        assertEquals(InwardChargeType.TechnicianAndParamedicalCharge,
+                service.defaultCategoryFor(null, named(" technician ", null)));
+    }
+
+    @Test
+    void technicianSpecialityWithConfiguredDefault_givesThatDefault() {
+        Speciality technician = named("TECHNICIAN", InwardChargeType.DoctorAndNurses);
+
+        assertEquals(InwardChargeType.DoctorAndNurses,
+                service.defaultCategoryFor(withSpeciality(new Consultant(), technician)));
+    }
+
+    @Test
+    void consultantWithOtherSpeciality_givesConsultantFee() {
+        assertEquals(InwardChargeType.ProfessionalCharge,
+                service.defaultCategoryFor(withSpeciality(new Consultant(), named("SURGEON", null))));
+    }
+
+    @Test
+    void keepUserChoice_emptyOrLastDefaultIsReplaced_otherChoiceIsKept() {
+        InwardChargeType consultant = InwardChargeType.ProfessionalCharge;
+        InwardChargeType technician = InwardChargeType.TechnicianAndParamedicalCharge;
+        InwardChargeType assistant = InwardChargeType.DoctorAndNurses;
+
+        // empty field: default applied
+        assertEquals(technician,
+                InwardProfessionalFeeClassificationService.keepUserChoiceOrApplyDefault(null, null, technician));
+        // still the last default: new default applied
+        assertEquals(technician,
+                InwardProfessionalFeeClassificationService.keepUserChoiceOrApplyDefault(consultant, consultant, technician));
+        // user changed it after the last default: kept
+        assertEquals(technician,
+                InwardProfessionalFeeClassificationService.keepUserChoiceOrApplyDefault(technician, consultant, assistant));
+        assertEquals(technician,
+                InwardProfessionalFeeClassificationService.keepUserChoiceOrApplyDefault(technician, null, consultant));
+    }
 }
