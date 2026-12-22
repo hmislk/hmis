@@ -4103,7 +4103,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             JsfUtil.addErrorMessage("Please enter a comment");
             return;
         }
-        //cancel1(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
         cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession());
         sendSmsOnChannelCancellationBookings();
         comment = null;
@@ -4189,7 +4188,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 //Payment p = createPaymentForCancellationsAndRefunds(cb, bill.getPaidBill().getPaymentMethod());
                 drawerController.updateDrawerForOuts(paymentsForPaidBill);
 
-                BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cb);
+                BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cpb);
                 BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
                 bill.getPaidBill().setCancelled(true);
                 bill.getPaidBill().setCancelledBill(cpb);
@@ -4224,71 +4223,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         fresh.setCurrentCreditValue(ChannelRefundRules.creditAfterGiveBack(fresh.getCurrentCreditValue(), amount));
         staffFacade.edit(fresh);
-    }
-
-    public void cancel1(Bill bill, BillItem billItem, BillSession billSession) {
-        if (errorCheckCancelling()) {
-            return;
-        }
-
-        if ((bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent) && bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-            billFacade.edit(bill);
-        } else if (bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-        }
-
-        //dr. buddhika said
-        if (bill.getPaidBill() == null) {
-            return;
-        }
-
-        if (bill.getPaidBill().equals(bill)) {
-            CancelledBill cb = createCancelCashBill1(bill);
-            BillItem cItem = cancelBillItems(billItem, cb);
-            BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
-
-            if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-                if (cancelPaymentMethod == PaymentMethod.Agent) {
-                    updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, cItem, cbs, cbs.getBillItem().getAgentRefNo());
-                }
-            }
-
-            //Update BillSession
-            billSession.setReferenceBillSession(cbs);
-            billSessionFacade.edit(billSession);
-
-        } else {
-            CancelledBill cb = createCancelBill1(bill);
-            BillItem cItem = cancelBillItems(billItem, cb);
-            BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
-            billSession.setReferenceBillSession(cbs);
-            billSessionFacade.edit(billSession);
-
-            CancelledBill cpb = createCancelBill(bill.getPaidBill());
-            BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cb);
-            BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
-            bill.getPaidBill().setCancelled(true);
-            bill.getPaidBill().setCancelledBill(cpb);
-            getBillFacade().edit(bill.getPaidBill());
-            billSession.getPaidBillSession().setReferenceBillSession(cpbs);
-            billSessionFacade.edit(billSession.getPaidBillSession());
-            if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-                if (cancelPaymentMethod == PaymentMethod.Agent) {
-                    updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, cItem, cbs, cbs.getBillItem().getAgentRefNo());
-                }
-            }
-
-        }
-
-        JsfUtil.addSuccessMessage("Cancelled");
-
     }
 
     public void fetchRecentChannelBooks(Institution ins) {
@@ -4482,49 +4416,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     private CancelledBill createCancelBill1(Bill bill) {
-        CancelledBill cb = new CancelledBill();
-
-        cb.copy(bill);
-        cb.invertAndAssignValuesFromOtherBill(bill);
-        cb.setBilledBill(bill);
-        cb.setBillDate(new Date());
-        cb.setBillTime(new Date());
-        cb.setCreatedAt(new Date());
-        cb.setCreater(getSessionController().getLoggedUser());
-        cb.setDepartment(getSessionController().getLoggedUser().getDepartment());
-        cb.setInstitution(getSessionController().getInstitution());
-        cb.setComments(comment);
-
-//        cb.setInsId(billNumberBean.institutionChannelBillNumberGenerator(sessionController.getInstitution(), cb));
-        String insId = generateBillNumberInsId(cb);
-
-        if (insId.equals("")) {
-            return null;
-        }
-        cb.setInsId(insId);
-
-        String deptId = generateBillNumberDeptId(cb);
-
-        if (deptId.equals("")) {
-            return null;
-        }
-        cb.setDeptId(deptId);
-        getBillFacade().create(cb);
-
-        if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-            cb.setPaymentMethod(cancelPaymentMethod);
-//            if (cancelPaymentMethod == PaymentMethod.Agent) {
-//                updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, selectedBillSession.getBillItem(), selectedBillSession, selectedBillSession.getBill().getReferralNumber());
-//            }
-        } else {
-            cb.setPaymentMethod(bill.getPaymentMethod());
-        }
-
-        getBillFacade().edit(cb);
-        return cb;
-    }
-
-    private CancelledBill createCancelCashBill1(Bill bill) {
         CancelledBill cb = new CancelledBill();
 
         cb.copy(bill);
