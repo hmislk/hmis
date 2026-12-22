@@ -84,4 +84,114 @@ public class ChannelServiceStaffFeePaidTest {
         assertFalse(s.isStaffFeePaid(null));
         assertNull(s.askedIds);
     }
+
+    // ---- isDoctorPaidForCancel (#27163) ----
+
+    private final java.util.Map<Object, Bill> savedBills = new java.util.HashMap<>();
+    private final java.util.Map<Object, com.divudi.core.entity.BillSession> savedSessions = new java.util.HashMap<>();
+
+    private FixedCount withSavedRecords(long count) {
+        FixedCount s = new FixedCount(count);
+        s.setBillFacade(new com.divudi.core.facade.BillFacade() {
+            @Override
+            public Bill findWithoutCache(Object id) {
+                return savedBills.get(id);
+            }
+        });
+        s.setBillSessionFacade(new com.divudi.core.facade.BillSessionFacade() {
+            @Override
+            public com.divudi.core.entity.BillSession findWithoutCache(Object id) {
+                return savedSessions.get(id);
+            }
+        });
+        return s;
+    }
+
+    private static com.divudi.core.entity.BillSession session(Long id, Bill b) {
+        com.divudi.core.entity.BillSession bs = new com.divudi.core.entity.BillSession();
+        bs.setId(id);
+        bs.setBill(b);
+        b.setSingleBillSession(bs);
+        return bs;
+    }
+
+    private static Set<Long> ids(Long... ids) {
+        return new java.util.HashSet<>(java.util.Arrays.asList(ids));
+    }
+
+    @Test
+    public void cancel_usesTheSavedPaidBill_notThePageCopy() {
+        com.divudi.core.entity.BillSession onPage = session(11L, bill(1L));
+        Bill saved = bill(1L);
+        saved.setPaidBill(bill(2L));
+        savedBills.put(1L, saved);
+        savedSessions.put(11L, session(11L, saved));
+        FixedCount s = withSavedRecords(1);
+        assertTrue(s.isDoctorPaidForCancel(onPage));
+        assertEquals(ids(1L, 2L), s.askedIds);
+    }
+
+    @Test
+    public void cancel_twoSessionsOnOneBill_checksTheBookingAndItsPaidBill() {
+        Bill booking = bill(1L);
+        booking.setPaidBill(bill(2L));
+        com.divudi.core.entity.BillSession oldBs = session(11L, booking);
+        com.divudi.core.entity.BillSession newBs = session(12L, booking);
+        booking.setSingleBillSession(oldBs);
+        oldBs.setRescheduledToBillSession(newBs);
+        newBs.setRescheduledFromBillSession(oldBs);
+        savedBills.put(1L, booking);
+        savedSessions.put(11L, oldBs);
+        savedSessions.put(12L, newBs);
+        FixedCount s = withSavedRecords(0);
+        assertFalse(s.isDoctorPaidForCancel(newBs));
+        assertEquals(ids(1L, 2L), s.askedIds);
+        s.isDoctorPaidForCancel(oldBs);
+        assertEquals(ids(1L, 2L), s.askedIds);
+    }
+
+    @Test
+    public void cancel_movedToANewBill_checksEveryBillOfTheBooking() {
+        Bill first = bill(1L);
+        first.setPaidBill(first);
+        Bill second = bill(3L);
+        second.setPaidBill(second);
+        Bill third = bill(5L);
+        third.setPaidBill(third);
+        com.divudi.core.entity.BillSession a = session(11L, first);
+        com.divudi.core.entity.BillSession b = session(12L, second);
+        com.divudi.core.entity.BillSession c = session(13L, third);
+        a.setPaidBillSession(a);
+        b.setPaidBillSession(a);
+        c.setPaidBillSession(a);
+        a.setRescheduledToBillSession(b);
+        b.setRescheduledFromBillSession(a);
+        b.setRescheduledToBillSession(c);
+        c.setRescheduledFromBillSession(b);
+        savedBills.put(5L, third);
+        savedSessions.put(13L, c);
+        FixedCount s = withSavedRecords(1);
+        assertTrue(s.isDoctorPaidForCancel(c));
+        assertEquals(ids(1L, 3L, 5L), s.askedIds);
+    }
+
+    @Test
+    public void cancel_paidBillSessionWithoutARescheduleLink_isChecked() {
+        Bill booking = bill(1L);
+        com.divudi.core.entity.BillSession bs = session(11L, booking);
+        bs.setPaidBillSession(session(12L, bill(2L)));
+        savedBills.put(1L, booking);
+        savedSessions.put(11L, bs);
+        FixedCount s = withSavedRecords(1);
+        assertTrue(s.isDoctorPaidForCancel(bs));
+        assertEquals(ids(1L, 2L), s.askedIds);
+    }
+
+    @Test
+    public void cancel_noSession_noQuery() {
+        FixedCount s = withSavedRecords(1);
+        assertFalse(s.isDoctorPaidForCancel(null));
+        assertFalse(s.isDoctorPaidForCancel(new com.divudi.core.entity.BillSession()));
+        assertNull(s.askedIds);
+    }
 }

@@ -2360,7 +2360,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return true;
         }
 
-        if (checkPaid()) {
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
             JsfUtil.addErrorMessage("Doctor Payment has paid");
             return true;
         }
@@ -2414,6 +2414,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
         if (getBillSession().getPaidBillSession().getBill().isCancelled()) {
             JsfUtil.addErrorMessage("Already Cancelled");
+            return;
+        }
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
+            JsfUtil.addErrorMessage("Doctor Payment has paid");
             return;
         }
         if (getComment() == null || getComment().trim().equals("")) {

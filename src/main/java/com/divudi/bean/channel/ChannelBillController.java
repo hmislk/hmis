@@ -135,6 +135,8 @@ public class ChannelBillController implements Serializable {
     @EJB
     private BillSessionFacade billSessionFacade;
     @EJB
+    private com.divudi.service.ChannelService channelService;
+    @EJB
     private FeeFacade feeFacade;
     @EJB
     private InstitutionFacade institutionFacade;
@@ -1086,19 +1088,6 @@ public class ChannelBillController implements Serializable {
         this.billItems = billItems;
     }
 
-    private boolean checkPaid() {
-        String sql = "SELECT bf FROM BillFee bf where bf.retired=false and bf.bill.id=" + getBillSession().getBill().getId();
-        List<BillFee> tempFe = getBillFeeFacade().findByJpql(sql);
-
-        for (BillFee f : tempFe) {
-            if (f.getPaidValue() != 0.0) {
-                return true;
-            }
-
-        }
-        return false;
-    }
-
     public void channelBookingCancel() {
         if (getBillSession() != null && com.divudi.core.util.CancellationBillCheck.refuse(getBillSession().getBill())) {
             return;
@@ -1140,7 +1129,7 @@ public class ChannelBillController implements Serializable {
             return true;
         }
 
-        if (checkPaid()) {
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
             JsfUtil.addErrorMessage("Doctor Payment has paid");
             return true;
         }
@@ -1223,6 +1212,10 @@ public class ChannelBillController implements Serializable {
             return;
         }
 
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
+            JsfUtil.addErrorMessage("Doctor Payment has paid");
+            return;
+        }
         if (getCancelPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Select Payment Method");
             return;
@@ -1265,6 +1258,10 @@ public class ChannelBillController implements Serializable {
         }
         if (getBillSession().getPaidBillSession().getBill().isCancelled()) {
             JsfUtil.addErrorMessage("Already Cancelled");
+            return;
+        }
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
+            JsfUtil.addErrorMessage("Doctor Payment has paid");
             return;
         }
         if (getComment() == null || getComment().trim().equals("")) {

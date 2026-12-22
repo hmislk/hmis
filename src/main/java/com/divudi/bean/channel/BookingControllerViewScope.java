@@ -4043,7 +4043,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return true;
         }
 
-        if (checkPaid()) {
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
             JsfUtil.addErrorMessage("Doctor Payment has paid");
             return true;
         }
@@ -4097,6 +4097,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         if (getBillSession().getPaidBillSession().getBill().isCancelled()) {
             JsfUtil.addErrorMessage("Already Cancelled");
+            return;
+        }
+        if (channelService.isDoctorPaidForCancel(getBillSession())) {
+            JsfUtil.addErrorMessage("Doctor Payment has paid");
             return;
         }
         if (getComment() == null || getComment().trim().equals("")) {

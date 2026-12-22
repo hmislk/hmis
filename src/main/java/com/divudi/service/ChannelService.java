@@ -2952,6 +2952,32 @@ public class ChannelService {
         return countPaidFees(billIds) > 0;
     }
 
+    /**
+     * Same check, for a cancel on the channel pages: the booking bill, its paid bill and
+     * every bill of the reschedule chain. The booking is read fresh from the database;
+     * the page only says which booking it is.
+     */
+    public boolean isDoctorPaidForCancel(BillSession selected) {
+        if (selected == null || selected.getBill() == null || selected.getBill().getId() == null) {
+            return false;
+        }
+        Bill freshBill = getBillFacade().findWithoutCache(selected.getBill().getId());
+        BillSession freshSession = selected.getId() == null ? null : getBillSessionFacade().findWithoutCache(selected.getId());
+
+        Set<Long> billIds = collectBookingBillIds(freshBill != null ? freshBill : selected.getBill());
+        BillSession bs = BillSession.followReschedule(freshSession != null ? freshSession : selected);
+        int guard = 0;
+        while (bs != null && guard < 20) {
+            billIds.addAll(collectBookingBillIds(bs.getBill()));
+            if (bs.getPaidBillSession() != null) {
+                addBillId(billIds, bs.getPaidBillSession().getBill());
+            }
+            bs = bs.getRescheduledFromBillSession();
+            guard++;
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
     static Set<Long> collectBookingBillIds(Bill bookingBill) {
         Set<Long> ids = new LinkedHashSet<>();
         if (bookingBill == null) {
