@@ -1126,7 +1126,8 @@ public class SmsManagerEjb {
     /**
      * Claims a failed SMS for one resend (#27099). One conditional update marks the row
      * as sent while the send runs; it changes a row only when it is not sent yet, so of
-     * two overlapping resends only one gets 1 row. It also clears pending, so the
+     * two overlapping resends only one gets 1 row. The row must also still hold the
+     * recipient that the caller loaded, else the caller read an old row and is refused. It also clears pending, so the
      * channel timer cannot send the same row. A timer never selects a row with pending
      * false. The claim and the result are in the one transaction of resendFailedSms: a
      * crash or an error rolls the claim back and the row stays failed. The cost is that
@@ -1143,8 +1144,18 @@ public class SmsManagerEjb {
         }
         Map<String, Object> claim = new HashMap<>();
         claim.put("id", sms.getId());
+        // The row must still hold the recipient this request was prepared with: a request
+        // that read the row before another user corrected the number is refused.
+        String recipientTest;
+        String number = sms.getReceipientNumber();
+        if (number == null) {
+            recipientTest = " and e.receipientNumber is null";
+        } else {
+            recipientTest = " and e.receipientNumber=:expectedNumber";
+            claim.put("expectedNumber", number);
+        }
         return smsFacade.updateByJpql("update Sms e set e.sentSuccessfully=true, e.pending=false "
-                + " where e.id=:id and (e.sentSuccessfully=false or e.sentSuccessfully is null)", claim) == 1;
+                + " where e.id=:id and (e.sentSuccessfully=false or e.sentSuccessfully is null)" + recipientTest, claim) == 1;
     }
 
     /**

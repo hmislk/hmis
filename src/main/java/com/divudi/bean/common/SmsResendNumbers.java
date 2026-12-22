@@ -134,6 +134,11 @@ public final class SmsResendNumbers {
         return x != null && y != null && x.equals(y);
     }
 
+    /** True when the number the dialog showed is the number the server holds now. */
+    public static boolean sameShownNumber(String serverNumber, String postedNumber) {
+        return serverNumber != null && serverNumber.equals(postedNumber);
+    }
+
     /** The posted id of the SMS the dialog showed; null when missing or not a number. */
     public static Long parseId(String s) {
         try {
@@ -182,7 +187,9 @@ public final class SmsResendNumbers {
     }
 
     public static String newNote(String previousNumber) {
-        return NOTE_START + previousNumber + ". ";
+        // The parser ends the note at the first ". ", so the number must not contain it
+        String n = previousNumber == null ? "" : previousNumber.replaceAll("\\.\\s+", ".");
+        return NOTE_START + n + ". ";
     }
 
     private static String clean(String s) {

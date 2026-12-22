@@ -151,6 +151,16 @@ class SmsResendNumbersTest {
     }
 
     @Test
+    void noteRoundTripsAndShownNumberMustMatch() {
+        String note = SmsResendNumbers.newNote("077. 123 4567");
+        assertEquals(note, SmsResendNumbers.previousNumberNote(SmsResendNumbers.withNote(note, "Refused")));
+        assertTrue(SmsResendNumbers.sameShownNumber("0771234567", "0771234567"));
+        assertFalse(SmsResendNumbers.sameShownNumber("0771234567", "0771234568"));
+        assertFalse(SmsResendNumbers.sameShownNumber("0771234567", null));
+        assertFalse(SmsResendNumbers.sameShownNumber(null, null));
+    }
+
+    @Test
     void previousNumberNoteStaysOnTheReplyText() {
         String note = SmsResendNumbers.newNote("0710000001");
         assertEquals("Previous number: 0710000001. ", note);

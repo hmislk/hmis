@@ -468,12 +468,14 @@ public class SmsController implements Serializable {
         Long postedId = SmsResendNumbers.parseId(JsfUtil.getRequestParameter("resendSmsId"));
         Long pendingId = resendSmsId;
         String number = presentNumber ? resendPresentNumber : resendSavedNumber;
+        String postedNumber = JsfUtil.getRequestParameter("resendShownNumber");
         String saved = resendSavedNumber;
         resendChoiceOpen = false;
         resendSmsId = null;
         resendSavedNumber = null;
         resendPresentNumber = null;
-        if (!SmsResendNumbers.samePending(pendingId, postedId)) {
+        // A dialog of another tab may show other numbers for the same SMS: send only what this dialog showed
+        if (!SmsResendNumbers.samePending(pendingId, postedId) || !SmsResendNumbers.sameShownNumber(number, postedNumber)) {
             JsfUtil.addErrorMessage("Open the dialog again. Nothing was sent.");
             return;
         }
@@ -568,7 +570,7 @@ public class SmsController implements Serializable {
         }
         Boolean result = smsManager.resendFailedSms(s, numberChanged ? newNumber : null, note);
         if (result == null) {
-            JsfUtil.addErrorMessage("This SMS is already sent or is being sent by another user. Nothing was sent again.");
+            JsfUtil.addErrorMessage("This SMS is already sent, is being sent, or was changed by another user. Open the list again. Nothing was sent.");
             return;
         }
         boolean sent = result;

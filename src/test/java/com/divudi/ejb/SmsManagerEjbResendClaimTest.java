@@ -32,6 +32,7 @@ class SmsManagerEjbResendClaimTest {
     private Boolean rowSentSuccessfully = false;
     private boolean rowPending = true;
     private int saves;
+    private String rowNumber = "0710000001";
     private final java.util.List<String> updates = new java.util.ArrayList<>();
     private SmsManagerEjb manager;
 
@@ -56,6 +57,10 @@ class SmsManagerEjbResendClaimTest {
             public synchronized int updateByJpql(String jpql, Map<String, Object> parameters) {
                 updates.add(jpql);
                 if (jpql.contains("sentSuccessfully=false or e.sentSuccessfully is null")) {
+                    Object expected = parameters.get("expectedNumber");
+                    if (expected != null && !expected.equals(rowNumber)) {
+                        return 0;
+                    }
                     if (rowSentSuccessfully == null || !rowSentSuccessfully) {
                         rowSentSuccessfully = true;
                         rowPending = false;
@@ -65,6 +70,7 @@ class SmsManagerEjbResendClaimTest {
                 }
                 if (jpql.contains("e.sentSuccessfully=:sent")) {
                     rowSentSuccessfully = (Boolean) parameters.get("sent");
+                    rowNumber = (String) parameters.get("num");
                     rowPending = false;
                     return 1;
                 }
@@ -178,6 +184,21 @@ class SmsManagerEjbResendClaimTest {
     }
 
     @Test
+    void requestReadBeforeAnotherUsersCorrectionIsRefusedAndSendsNothing() {
+        // another user corrected the number after this request loaded the row (old number saved)
+        rowNumber = "0720000002";
+        Sms stale = failedSms();
+        assertNull(manager.resendFailedSms(stale, null, null));
+        assertEquals(0, posts.get());
+        assertEquals("0710000001", stale.getReceipientNumber());
+        // a request that freshly loaded the corrected number is allowed
+        Sms fresh = failedSms();
+        fresh.setReceipientNumber("0720000002");
+        assertEquals(Boolean.TRUE, manager.resendFailedSms(fresh, null, null));
+        assertEquals(1, posts.get());
+    }
+
+    @Test
     void failedSendReleasesTheRowAndKeepsTheNoteOnRetry() {
         answer = "FAIL";
         Sms s = failedSms();
@@ -188,6 +209,7 @@ class SmsManagerEjbResendClaimTest {
         assertTrue(s.getReceivedMessage().startsWith("Previous number: 0710000001. "));
         // a later retry of the same row can claim again and keeps the note
         Sms again = failedSms();
+        again.setReceipientNumber("0720000002");
         again.setReceivedMessage(s.getReceivedMessage());
         assertEquals(Boolean.FALSE, manager.resendFailedSms(again, null, "Previous number: 0710000001. "));
         assertEquals(2, posts.get());

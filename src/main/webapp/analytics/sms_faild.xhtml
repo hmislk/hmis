@@ -140,11 +140,13 @@
                                              class="ui-button-success"
                                              action="#{smsController.resendToPresentNumber}" ajax="false">
                                 <f:param name="resendSmsId" value="#{smsController.resendSmsId}"/>
+                                <f:param name="resendShownNumber" value="#{smsController.resendPresentNumber}"/>
                             </p:commandButton>
                             <p:commandButton id="btnSendSaved" value="Send to saved number" icon="fa fa-paper-plane"
                                              class="ui-button-warning"
                                              action="#{smsController.resendToSavedNumber}" ajax="false">
                                 <f:param name="resendSmsId" value="#{smsController.resendSmsId}"/>
+                                <f:param name="resendShownNumber" value="#{smsController.resendSavedNumber}"/>
                             </p:commandButton>
                             <p:commandButton id="btnCancelResend" value="Cancel" icon="fa fa-times"
                                              class="ui-button-secondary"
