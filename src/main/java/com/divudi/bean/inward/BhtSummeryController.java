@@ -2681,7 +2681,9 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
+        if (!createChargeItemTotals()) {
+            return;
+        }
         updateTotal();
 
     }
@@ -2706,7 +2708,9 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
+        if (!createChargeItemTotals()) {
+            return;
+        }
         updateTotal();
     }
 
@@ -2728,7 +2732,9 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
+        if (!createChargeItemTotals()) {
+            return;
+        }
         updateTotal();
         if (patientItem.isRetired()) {
             JsfUtil.addSuccessMessage("Timed service deleted.");
@@ -5853,6 +5859,7 @@ public class BhtSummeryController implements Serializable {
         if (patientEncounter == null) {
             return;
         }
+        Long startedEncounterId = patientEncounter.getId();
 
         // Interim discount (#26526): makeNull() cleared it; read it back from the admission.
         restoreInterimDiscount();
@@ -5887,9 +5894,8 @@ public class BhtSummeryController implements Serializable {
         technicianFee = getInwardBean().createTechnicianFee(getPatientEncounter(), childPatientEncouters, estimatedBillView);
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
-        createChargeItemTotals();
-        if (chargeItemTotals == null) {
-            // Another request on this session reset the bean meanwhile; it rebuilds the tables itself.
+        if (!createChargeItemTotals() || !isStillOnEncounter(startedEncounterId, "recalculateTables")) {
+            // Another request on this session reset or switched the bean meanwhile; it rebuilds the tables itself.
             return;
         }
         // Before updateTotal(): the saved snapshot and the credit allocations must not use a rejected discount.
@@ -5918,6 +5924,7 @@ public class BhtSummeryController implements Serializable {
         if (patientEncounter == null) {
             return;
         }
+        Long startedEncounterId = patientEncounter.getId();
         if (patientEncounter.getParentEncounter() != null) {
             JsfUtil.addErrorMessage("Estimated bills can only be generated for the parent (mother) encounter. "
                     + "Generate it from the mother's admission — it will automatically include this baby's charges.");
@@ -5943,9 +5950,8 @@ public class BhtSummeryController implements Serializable {
         technicianFee = getInwardBean().createTechnicianFee(getPatientEncounter(), childPatientEncouters, estimatedBillView);
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
-        createChargeItemTotals();
-        if (chargeItemTotals == null) {
-            // Another request on this session reset the bean meanwhile; it rebuilds the tables itself.
+        if (!createChargeItemTotals() || !isStillOnEncounter(startedEncounterId, "createTablesWithEstimatedProfessionalFees")) {
+            // Another request on this session reset or switched the bean meanwhile; it rebuilds the tables itself.
             return;
         }
 
@@ -6986,7 +6992,32 @@ public class BhtSummeryController implements Serializable {
     @Inject
     EnumController enumController;
 
-    private void createChargeItemTotals() {
+    /**
+     * True when the bean still holds the admission a rebuild started with. A
+     * second request on the same session (another tab, another admission) can
+     * switch the admission while a rebuild runs; the older rebuild must then
+     * neither publish its rows nor save totals over the new admission.
+     */
+    boolean isStillOnEncounter(Long startedEncounterId, String where) {
+        PatientEncounter current = patientEncounter;
+        if (current != null && java.util.Objects.equals(current.getId(), startedEncounterId)) {
+            return true;
+        }
+        java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                .log(java.util.logging.Level.INFO,
+                        "{0}: admission changed during the rebuild (started on id {1}); result dropped, nothing saved.",
+                        new Object[]{where, startedEncounterId});
+        return false;
+    }
+
+    /**
+     * Rebuilds the charge rows and publishes them.
+     *
+     * @return false when the admission changed during the rebuild; the rows are
+     * then not published and the caller must not save totals.
+     */
+    private boolean createChargeItemTotals() {
+        Long startedEncounterId = patientEncounter == null ? null : patientEncounter.getId();
         Map<InwardChargeType, Double> previousTypeDiscounts = new HashMap<>();
         List<ChargeItemTotal> previousRows = chargeItemTotals;
         if (previousRows != null) {
@@ -7036,9 +7067,12 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
+        if (!isStillOnEncounter(startedEncounterId, "createChargeItemTotals")) {
+            return false;
+        }
         // Publish the finished list once; the field is never half built.
         chargeItemTotals = rows;
-
+        return true;
     }
 
     /**
@@ -7925,7 +7959,10 @@ public class BhtSummeryController implements Serializable {
             if (childPatientEncouters == null || childPatientEncouters.isEmpty()) {
                 childPatientEncouters = getInwardBean().fetchChildPatientEncounter(getPatientEncounter());
             }
-            createChargeItemTotals();
+            if (!createChargeItemTotals()) {
+                // The admission changed during the rebuild; never hand the page a null list.
+                return new ArrayList<>();
+            }
             // This lazy path runs at render time when no action recomputed the
             // totals (e.g. the page is redisplayed after a validation failure).
             // Without recomputing here the charge tables show values while the
