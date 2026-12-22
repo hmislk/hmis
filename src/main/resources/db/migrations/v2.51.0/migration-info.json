@@ -1,0 +1,19 @@
+{
+  "version": "v2.51.0",
+  "description": "Record analyzer events by department analyzer: add ANALYZEREVENT.DEPARTMENTANALYZER_ID and link existing events",
+  "author": "H.K. Damith Deshan",
+  "date": "2026-12-22",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["analyzerevent"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Run v2.50.0 first (it creates ANALYZEREVENT).",
+    "Idempotent. Run before deploying the build that records events by department analyzer."
+  ],
+  "migrationSteps": [
+    {"description": "Add DEPARTMENTANALYZER_ID and an index on (department analyzer, event time) when missing"},
+    {"description": "Link each event that has no department analyzer to the one active department analyzer of its department and analyzer. Events with no match or more than one match stay unlinked."}
+  ],
+  "rollbackNotes": ["rollback.sql drops the index and the DEPARTMENTANALYZER_ID column. Deploy the previous build first."]
+}
