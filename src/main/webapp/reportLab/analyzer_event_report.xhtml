@@ -1,0 +1,224 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets">
+    <h:head>
+        <title>Analyzer Event Report</title>
+    </h:head>
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+                <h:form id="frmAnalyzerEventReport">
+                    <p:growl id="growl" />
+
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-chart-bar" />
+                                    <h:outputText value="Analyzer Event Report" />
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        id="btnMarkPage"
+                                        value="Mark Analyzer Events"
+                                        icon="fa fa-microscope"
+                                        title="Open the page to mark analyzer events"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        ajax="false"
+                                        action="#{analyzerEventController.navigateToAnalyzerEvents()}" />
+                                </div>
+                                <div></div>
+                            </div>
+                        </f:facet>
+
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2" />
+                                <h:outputLabel value="From" for="fromDate" class="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="fromDate" styleClass="w-100" inputStyleClass="w-100 form-control"
+                                        value="#{analyzerEventController.fromDate}"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2" />
+                                <h:outputLabel value="To" for="toDate" class="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="toDate" styleClass="w-100" inputStyleClass="w-100 form-control"
+                                        value="#{analyzerEventController.toDate}"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf0e8;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Department" for="cmbDept" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbDept" styleClass="w-100 form-control"
+                                             value="#{analyzerEventController.reportDepartment}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments" />
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                            </p:selectOneMenu>
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf610;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Analyzer" for="cmbAnalyzer" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbAnalyzer" styleClass="w-100 form-control"
+                                             value="#{analyzerEventController.reportAnalyzer}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Analyzers" />
+                                <f:selectItems value="#{machineController.items}" var="m" itemLabel="#{m.name}" itemValue="#{m}" />
+                            </p:selectOneMenu>
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf0b0;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Event (Detail)" for="cmbType" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbType" styleClass="w-100 form-control"
+                                             value="#{analyzerEventController.reportType}">
+                                <f:selectItem itemLabel="All Events" />
+                                <f:selectItems value="#{analyzerEventController.eventTypes}" var="t" itemLabel="#{t.label}" itemValue="#{t}" />
+                            </p:selectOneMenu>
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf1f8;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Show Deleted" for="chkDeleted" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectBooleanCheckbox id="chkDeleted" value="#{analyzerEventController.showDeleted}"
+                                                     title="Also list deleted events in the detail list" />
+                        </h:panelGrid>
+
+                        <div class="d-flex gap-2 my-2">
+                            <p:commandButton
+                                id="btnProcess"
+                                value="Process"
+                                icon="fa fa-cogs"
+                                title="Make the report for the selected filters"
+                                styleClass="ui-button-warning"
+                                action="#{analyzerEventController.processReport()}"
+                                process="@form"
+                                update="tabResults growl" />
+                            <p:commandButton
+                                value="Summary Excel"
+                                icon="fa fa-file-excel"
+                                title="Download the summary as Excel"
+                                styleClass="ui-button-success"
+                                ajax="false">
+                                <p:dataExporter type="xlsx" target="tabResults:tblSummary" fileName="analyzer_event_summary" />
+                            </p:commandButton>
+                            <p:commandButton
+                                value="Detail Excel"
+                                icon="fa fa-file-excel"
+                                title="Download the detail list as Excel"
+                                styleClass="ui-button-success"
+                                ajax="false">
+                                <p:dataExporter type="xlsx" target="tabResults:tblDetail" fileName="analyzer_event_detail" />
+                            </p:commandButton>
+                            <p:commandButton
+                                value="Print"
+                                icon="fa fa-print"
+                                title="Print the summary"
+                                styleClass="ui-button-info"
+                                type="button">
+                                <p:printer target="tabResults:tblSummary" />
+                            </p:commandButton>
+                            <p:defaultCommand target="btnProcess" />
+                        </div>
+
+                        <p:tabView id="tabResults">
+                            <p:tab title="Summary">
+                                <p:dataTable
+                                    id="tblSummary"
+                                    value="#{analyzerEventController.reportRows}"
+                                    var="r"
+                                    rowKey="#{r.analyzer.id}"
+                                    emptyMessage="No events. Select the filters and click Process."
+                                    styleClass="p-datatable-sm p-datatable-gridlines"
+                                    size="small">
+                                    <p:column headerText="Analyzer">
+                                        <h:outputText value="#{r.analyzerName}" />
+                                        <f:facet name="footer"><h:outputText value="Total" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Startup" styleClass="text-end">
+                                        <h:outputText value="#{r.startupCount}" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportTotalStartup}" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Maintenance" styleClass="text-end">
+                                        <h:outputText value="#{r.maintenanceCount}" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportTotalMaintenance}" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Blank" styleClass="text-end">
+                                        <h:outputText value="#{r.blankCount}" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportTotalBlank}" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Wash" styleClass="text-end">
+                                        <h:outputText value="#{r.washCount}" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportTotalWash}" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Shutdown" styleClass="text-end">
+                                        <h:outputText value="#{r.shutdownCount}" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportTotalShutdown}" /></f:facet>
+                                    </p:column>
+                                    <p:column headerText="Total" styleClass="text-end">
+                                        <h:outputText value="#{r.total}" style="font-weight: 700;" />
+                                        <f:facet name="footer"><h:outputText value="#{analyzerEventController.reportGrandTotal}" /></f:facet>
+                                    </p:column>
+                                </p:dataTable>
+                            </p:tab>
+
+                            <p:tab title="Detail">
+                                <p:dataTable
+                                    id="tblDetail"
+                                    value="#{analyzerEventController.reportEvents}"
+                                    var="e"
+                                    rowKey="#{e.id}"
+                                    rows="50"
+                                    paginator="true"
+                                    paginatorPosition="bottom"
+                                    paginatorAlwaysVisible="false"
+                                    rowsPerPageTemplate="50,100,500"
+                                    emptyMessage="No events. Select the filters and click Process."
+                                    styleClass="p-datatable-sm"
+                                    stickyHeader="true"
+                                    size="small">
+                                    <p:column headerText="Event Time" sortBy="#{e.eventAt}" width="11em">
+                                        <h:outputText value="#{e.eventAt}">
+                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column headerText="Analyzer" sortBy="#{e.analyzer.name}" filterBy="#{e.analyzer.name}" filterMatchMode="contains">
+                                        <h:outputText value="#{e.analyzer.name}" />
+                                    </p:column>
+                                    <p:column headerText="Event" sortBy="#{e.eventType.label}" width="9em">
+                                        <h:outputText value="#{e.eventType.label}" />
+                                    </p:column>
+                                    <p:column headerText="Department">
+                                        <h:outputText value="#{e.department.name}" />
+                                    </p:column>
+                                    <p:column headerText="Note">
+                                        <h:outputText value="#{e.comments}" />
+                                    </p:column>
+                                    <p:column headerText="Marked By" width="10em">
+                                        <h:outputText value="#{e.creater.webUserPerson.name}" />
+                                    </p:column>
+                                    <p:column headerText="Marked At" width="11em">
+                                        <h:outputText value="#{e.createdAt}">
+                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column headerText="Deleted" rendered="#{analyzerEventController.showDeleted}">
+                                        <h:outputText value="#{e.retireComments} (#{e.retirer.webUserPerson.name})" rendered="#{e.retired}" styleClass="text-danger" />
+                                    </p:column>
+                                </p:dataTable>
+                            </p:tab>
+                        </p:tabView>
+                    </p:panel>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>
