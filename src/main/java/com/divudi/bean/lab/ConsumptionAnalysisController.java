@@ -44,6 +44,8 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.servlet.http.HttpServletResponse;
 
 /**
@@ -163,16 +165,24 @@ public class ConsumptionAnalysisController implements Serializable {
         investigationSearch = null;
 
         selectedInvestigationRow = null;
-        buildAnalyzerRows();
+        String failure = null;
         try {
+            buildAnalyzerRows();
             fillAnalyzerEventCounts();
         } catch (AnalyzerEventException ex) {
-            // Never print or export the report with zero task counts after a failed lookup.
+            failure = ex.getMessage();
+        } catch (RuntimeException ex) {
+            Logger.getLogger(ConsumptionAnalysisController.class.getName())
+                    .log(Level.SEVERE, "Consumption Analysis: department analyzer lookup failed", ex);
+            failure = "The department analyzers could not be loaded. Try again.";
+        }
+        if (failure != null) {
+            // Never print or export the report with an empty analyzer section or zero task counts after a failed lookup.
             analyzerRows = new ArrayList<>();
             investigationRows = new ArrayList<>();
             reagentSummaryRows = new ArrayList<>();
             processed = false;
-            JsfUtil.addErrorMessage(ex.getMessage());
+            JsfUtil.addErrorMessage(failure);
             return;
         }
         buildInvestigationRows();
@@ -340,7 +350,9 @@ public class ConsumptionAnalysisController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("machineIds", new ArrayList<>(byMachineId.keySet()));
-        List<DepartmentMachine> departmentAnalyzers = departmentMachineFacade.findByJpql(daJpql, params);
+        // This overload throws on a query failure, so process() never shows a failed lookup as "no department analyzers".
+        List<DepartmentMachine> departmentAnalyzers = departmentMachineFacade.findByJpql(daJpql, params,
+                new HashMap<String, TemporalType>());
         if (departmentAnalyzers == null) {
             return;
         }
