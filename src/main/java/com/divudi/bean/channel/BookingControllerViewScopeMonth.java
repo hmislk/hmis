@@ -6658,8 +6658,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         // Fresh DB read; runs inside settleCredit()'s per-bill lock, so a concurrent
         // settle of the same booking has either fully saved its paid bill or not started.
         Bill currentBookingBill = getBillFacade().findWithoutCache(getBillSession().getBill().getId());
-        if (currentBookingBill != null && (currentBookingBill.getPaidAmount() != 0 || currentBookingBill.getPaidBill() != null)) {
-            JsfUtil.addErrorMessage("Payment Already Settled.");
+        String freshError = BookingControllerViewScope.freshBookingSettleError(currentBookingBill, getBillSession().getBill());
+        if (freshError != null) {
+            JsfUtil.addErrorMessage(freshError);
             return true;
         }
 
