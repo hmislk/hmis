@@ -1052,21 +1052,27 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 smsSummary.addNoPhone();
                 continue;
             }
-            Sms e = new Sms();
-            e.setCreatedAt(new Date());
-            e.setCreater(sessionController.getLoggedUser());
-            e.setBill(bs.getBill());
-            e.setReceipientNumber(smsTo);
-            e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
-            e.setDepartment(getSessionController().getLoggedUser().getDepartment());
-            e.setInstitution(getSessionController().getLoggedUser().getInstitution());
-            e.setPending(false);
-            e.setSmsType(MessageType.ChannelTimeDateChange);
-            SmsBatchSender.markUnsent(e);
-            getSmsFacade().create(e);
-            prepared.add(e);
+            try {
+                Sms e = new Sms();
+                e.setCreatedAt(new Date());
+                e.setCreater(sessionController.getLoggedUser());
+                e.setBill(bs.getBill());
+                e.setReceipientNumber(smsTo);
+                e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
+                e.setDepartment(getSessionController().getLoggedUser().getDepartment());
+                e.setInstitution(getSessionController().getLoggedUser().getInstitution());
+                e.setPending(false);
+                e.setSmsType(MessageType.ChannelTimeDateChange);
+                SmsBatchSender.markQueued(e);
+                getSmsFacade().create(e);
+                prepared.add(e);
+            } catch (RuntimeException ex) {
+                // One booking must not stop the SMS to the others
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE, "Time-change SMS row not saved", ex);
+                smsSummary.add(false);
+            }
         }
-        SmsBatchSender.sendAll(prepared, smsManager::sendSms, getSmsFacade()::edit, smsSummary);
+        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendSms, getSmsFacade()::edit, smsSummary);
         smsSummary.reportWithResendHint("SMS to all Patients");
     }
 

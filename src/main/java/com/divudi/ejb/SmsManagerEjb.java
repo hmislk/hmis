@@ -852,6 +852,24 @@ public class SmsManagerEjb {
     }
 
     /**
+     * Claims a queued SMS: pending true to false in one update. Returns true for the one
+     * caller that changed the row; that caller alone may send it (#27066). The object
+     * in memory is set to the same state, so a later save does not queue it again.
+     */
+    public boolean claimQueuedSms(Sms sms) {
+        if (sms == null || sms.getId() == null) {
+            return false;
+        }
+        Map<String, Object> claim = new HashMap<>();
+        claim.put("id", sms.getId());
+        if (smsFacade.updateByJpql("update Sms e set e.pending=false where e.id=:id and e.pending=true", claim) != 1) {
+            return false;
+        }
+        sms.setPending(false);
+        return true;
+    }
+
+    /**
      * Sends a pending SMS once and records the result. The row is claimed
      * first (pending true to false in one update), so only one sender sends it,
      * even when two applications share this database.
