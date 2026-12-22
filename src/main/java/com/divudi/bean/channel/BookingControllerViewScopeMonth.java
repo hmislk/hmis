@@ -334,6 +334,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private double cashPaid;
     private double cashBalance = 0.0;
     private static final String MANAGE_BOOKING_VIEW_ID = "/channel/manage_booking_by_month.xhtml";
+    private static final String NEW_BOOKING_VIEW_ID = "/channel/channel_booking_by_month.xhtml";
     private List<BillItem> additionalBillItems;
 
     private Institution referredByInstitution;
@@ -1755,6 +1756,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         selectedSessionInstance = viewScopeDataTransferController.getSelectedSessionInstance();
+        // The list above calculates the totals of its first session. They are not the totals of this session.
+        feeDiscountForSelectedBill = null;
+        feeNetTotalForSelectedBill = null;
         needToFillSessionInstanceDetails = viewScopeDataTransferController.getNeedToFillSessionInstanceDetails();
         if (needToFillSessionInstanceDetails == null || needToFillSessionInstanceDetails != false) {
             fillSessionInstanceDetails();
@@ -1779,6 +1783,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (viewScopeDataTransferController.getNeedToFillMembershipDetails() != null && viewScopeDataTransferController.getNeedToFillMembershipDetails()) {
             patient = viewScopeDataTransferController.getPatient();
             paymentScheme = viewScopeDataTransferController.getPaymentScheme();
+        }
+
+        // After the membership scheme is set: the discount depends on it.
+        if (NEW_BOOKING_VIEW_ID.equals(currentViewId())) {
+            calculateNewBookingTotals();
         }
 
         // Runs each time the manage page opens, so a browser refresh shows the settle totals again.
@@ -2157,6 +2166,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (refuseRescheduledAwaySession()) {
             return;
         }
+        cancelSelectedBooking();
+        if (selectedBillSession != null && selectedBillSession.getBill() != null && selectedBillSession.getBill().isCancelled()) {
+            // Nothing is left to settle, so the page shows no net total and no balance.
+            feeDiscountForSelectedBill = null;
+            feeNetTotalForSelectedBill = null;
+        }
+    }
+
+    private void cancelSelectedBooking() {
         if (selectedBillSession != null && com.divudi.core.util.CancellationBillCheck.refuse(selectedBillSession.getBill())) {
             return;
         }
@@ -3285,6 +3303,13 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
 
+        // Before the payment checks: they and the save use the totals.
+        if (paymentMethod != null && feeNetTotalForSelectedBill == null && !calculateNewBookingTotals()) {
+            JsfUtil.addErrorMessage("The booking amount is not known. Please select the session again.");
+            settleSucessFully = false;
+            return;
+        }
+
         if (paymentMethodErrorPresent()) {
             JsfUtil.addErrorMessage("Please Enter Payment Details");
             settleSucessFully = false;
@@ -3326,7 +3351,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         if (configOptionApplicationController.getBooleanValueByKey("Allow Tenderd amount for channel booking")) {
             if (paymentMethod == PaymentMethod.Cash) {
-                String tenderedError = ChannelTenderedAmountRules.tenderedAmountError(strTenderedValue, feeNetTotalForSelectedBill == null ? 0.0 : feeNetTotalForSelectedBill, true);
+                String tenderedError = ChannelTenderedAmountRules.tenderedAmountError(strTenderedValue, feeNetTotalForSelectedBill, true);
                 if (tenderedError != null) {
                     JsfUtil.addErrorMessage(tenderedError);
                     return;
@@ -5233,7 +5258,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
         if (savingBill.getPaidAmount() == 0.0) {
             if (!(savingBill.getPaymentMethod() == PaymentMethod.OnCall)) {
-                savingBill.setPaidAmount(feeNetTotalForSelectedBill == null ? 0.0 : feeNetTotalForSelectedBill);
+                savingBill.setPaidAmount(feeNetTotalForSelectedBill);
             } else {
                 if (feeNetTotalForSelectedBill != null) {
                     savingBill.setNetTotal(feeNetTotalForSelectedBill);
@@ -6729,13 +6754,20 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         // Shares BookingControllerViewScope's locks, so a By Date and a By Month
         // settle of the same booking also serialize.
         Long bookingBillId = getBillSession().getBill().getId();
+        Double shownNetTotal = feeNetTotalForSelectedBill;
         synchronized (BookingControllerViewScope.SETTLE_LOCKS[(int) Math.floorMod(bookingBillId, (long) BookingControllerViewScope.SETTLE_LOCKS.length)]) {
-            settleCreditUnderLock();
+            settleCreditUnderLock(shownNetTotal);
         }
     }
 
-    private void settleCreditUnderLock() {
+    private void settleCreditUnderLock(Double shownNetTotal) {
         if (errorCheckForSettle()) {
+            return;
+        }
+
+        String shownError = shownNetTotalError(shownNetTotal, getBillSession().getBill().getNetTotal());
+        if (shownError != null) {
+            JsfUtil.addErrorMessage(shownError);
             return;
         }
 
@@ -8039,9 +8071,44 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         return listed.contains(PaymentMethod.Cash) ? PaymentMethod.Cash : listed.get(0);
     }
 
-    private boolean isSettleTotalsNeeded() {
+    String currentViewId() {
         FacesContext fc = FacesContext.getCurrentInstance();
-        String viewId = fc == null || fc.getViewRoot() == null ? null : fc.getViewRoot().getViewId();
+        return fc == null || fc.getViewRoot() == null ? null : fc.getViewRoot().getViewId();
+    }
+
+    /**
+     * Reads the fees of the selected session and the added items, and calculates
+     * the totals of a new booking with the method and scheme on the page.
+     *
+     * @return false when there is no session, so the net total is not known
+     */
+    private boolean calculateNewBookingTotals() {
+        if (selectedSessionInstance == null || selectedSessionInstance.getOriginatingSession() == null) {
+            return false;
+        }
+        fillFees();
+        calculateSelectedBillSessionTotal();
+        return feeNetTotalForSelectedBill != null;
+    }
+
+    /**
+     * Two tabs of one login can hold the same bill, and one tab can change its
+     * amount. Settle saves the amount of the bill, so it must be the amount
+     * that this page shows.
+     *
+     * @param shownNetTotal the net total on this page, null when none is shown
+     * @param netTotalToSave the net total that Settle saves as paid
+     * @return the error message to show, or null when the amounts are the same
+     */
+    static String shownNetTotalError(Double shownNetTotal, double netTotalToSave) {
+        if (shownNetTotal != null && Math.abs(shownNetTotal - netTotalToSave) <= 0.01) {
+            return null;
+        }
+        return "The booking amount was changed. Open the booking again.";
+    }
+
+    private boolean isSettleTotalsNeeded() {
+        String viewId = currentViewId();
         Bill bill = selectedBillSession == null ? null : selectedBillSession.getBill();
         if (!needsSettleTotals(viewId, bill) || bill.getId() == null) {
             return false;
