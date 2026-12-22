@@ -8,17 +8,21 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.AnalyzerEvent;
+import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.facade.AnalyzerEventFacade;
+import com.divudi.core.facade.DepartmentMachineFacade;
 import com.divudi.core.facade.MachineFacade;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.inject.Inject;
@@ -42,6 +46,8 @@ public class AnalyzerEventService {
     private AnalyzerEventFacade analyzerEventFacade;
     @EJB
     private MachineFacade machineFacade;
+    @EJB
+    private DepartmentMachineFacade departmentMachineFacade;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
 
@@ -66,9 +72,9 @@ public class AnalyzerEventService {
      *
      * @throws AnalyzerEventException if the input is not valid
      */
-    public AnalyzerEvent markEvent(Machine analyzer, AnalyzerConsumptionUsageType type, Date eventAt,
+    public AnalyzerEvent markEvent(DepartmentMachine departmentAnalyzer, AnalyzerConsumptionUsageType type, Date eventAt,
             String comments, WebUser user, Department department, Institution institution) {
-        if (analyzer == null || analyzer.getId() == null) {
+        if (departmentAnalyzer == null || departmentAnalyzer.getId() == null) {
             throw new AnalyzerEventException("Select an analyzer");
         }
         if (type == null) {
@@ -77,10 +83,15 @@ public class AnalyzerEventService {
         if (user == null) {
             throw new AnalyzerEventException("Log in again to mark an event");
         }
-        // Lock the analyzer row: a second save for the same analyzer waits until this
-        // one commits, so two Shutdowns cannot both pass the running check.
-        if (machineFacade.findWithLock(analyzer.getId()) == null) {
+        // Lock the department analyzer row: a second save for the same analyzer waits
+        // until this one commits, so two Shutdowns cannot both pass the running check.
+        DepartmentMachine da = departmentMachineFacade.findWithLock(departmentAnalyzer.getId());
+        if (da == null || da.isRetired() || da.getMachine() == null || da.getMachine().isRetired()) {
             throw new AnalyzerEventException("This analyzer is not available");
+        }
+        if (department == null || department.getId() == null || da.getDepartment() == null
+                || !department.getId().equals(da.getDepartment().getId())) {
+            throw new AnalyzerEventException(displayName(da) + " is not an analyzer of this department");
         }
         Date now = new Date();
         Date at = eventAt == null ? now : eventAt;
@@ -102,13 +113,19 @@ public class AnalyzerEventService {
             throw new AnalyzerEventException("The note can have a maximum of " + MAX_TEXT_LENGTH + " characters");
         }
 
-        if (type != AnalyzerConsumptionUsageType.STARTUP && !isRunningAt(analyzer, at)) {
-            throw new AnalyzerEventException(analyzer.getName() + " is not running at this time. Mark Startup first, then "
+        String blocked = type == AnalyzerConsumptionUsageType.STARTUP ? findStartBlockedMessage(da) : null;
+        if (blocked != null) {
+            throw new AnalyzerEventException(blocked);
+        }
+
+        if (type != AnalyzerConsumptionUsageType.STARTUP && !isRunningAt(da, at)) {
+            throw new AnalyzerEventException(displayName(da) + " is not running at this time. Mark Startup first, then "
                     + type.getLabel() + ".");
         }
 
         AnalyzerEvent e = new AnalyzerEvent();
-        e.setAnalyzer(analyzer);
+        e.setDepartmentAnalyzer(da);
+        e.setAnalyzer(da.getMachine());
         e.setEventType(type);
         e.setEventAt(at);
         e.setComments(note);
@@ -118,6 +135,24 @@ public class AnalyzerEventService {
         e.setCreatedAt(now);
         analyzerEventFacade.create(e);
         return e;
+    }
+
+    /**
+     * A department analyzer with the status Maintenance or Out of Service (set in
+     * Lab Administration, Department Analyzers) cannot be started.
+     *
+     * @return the message to show, or null when Startup is allowed
+     */
+    public String findStartBlockedMessage(DepartmentMachine da) {
+        if (da == null || da.getStatus() == null) {
+            return null;
+        }
+        String st = da.getStatus().trim();
+        if (st.equalsIgnoreCase("Maintenance") || st.equalsIgnoreCase("Out of Service")) {
+            return displayName(da) + " is in " + st + " status. Change the status in Lab Administration,"
+                    + " Department Analyzers, before you mark Startup.";
+        }
+        return null;
     }
 
     /**
@@ -157,34 +192,36 @@ public class AnalyzerEventService {
     // <editor-fold defaultstate="collapsed" desc="Status">
     /**
      * RUNNING if the last Startup is after the last Shutdown, OFF if there is a
-     * Shutdown and no later Startup, UNKNOWN if there is neither.
+     * Shutdown and no later Startup, UNKNOWN if there is neither. The status is
+     * for one department analyzer.
      */
-    public AnalyzerStatus findStatus(Machine analyzer) {
-        if (analyzer == null || analyzer.getId() == null) {
+    public AnalyzerStatus findStatus(DepartmentMachine departmentAnalyzer) {
+        if (departmentAnalyzer == null || departmentAnalyzer.getId() == null) {
             return AnalyzerStatus.UNKNOWN;
         }
-        Map<Long, AnalyzerStatus> m = findStatuses(Arrays.asList(analyzer.getId()));
-        AnalyzerStatus s = m.get(analyzer.getId());
+        Map<Long, AnalyzerStatus> m = findStatuses(Arrays.asList(departmentAnalyzer.getId()));
+        AnalyzerStatus s = m.get(departmentAnalyzer.getId());
         return s == null ? AnalyzerStatus.UNKNOWN : s;
     }
 
     /**
-     * Run status of each analyzer, in one query.
+     * Run status of each department analyzer, in one query. Key: department
+     * analyzer ID.
      */
-    public Map<Long, AnalyzerStatus> findStatuses(Collection<Long> analyzerIds) {
+    public Map<Long, AnalyzerStatus> findStatuses(Collection<Long> departmentAnalyzerIds) {
         Map<Long, AnalyzerStatus> out = new HashMap<>();
-        if (analyzerIds == null || analyzerIds.isEmpty()) {
+        if (departmentAnalyzerIds == null || departmentAnalyzerIds.isEmpty()) {
             return out;
         }
-        String jpql = "select e.analyzer.id, e.eventType, max(e.eventAt) "
+        String jpql = "select e.departmentAnalyzer.id, e.eventType, max(e.eventAt) "
                 + " from AnalyzerEvent e "
                 + " where e.retired = :ret "
-                + " and e.analyzer.id in :ids "
+                + " and e.departmentAnalyzer.id in :ids "
                 + " and e.eventType in :types "
-                + " group by e.analyzer.id, e.eventType";
+                + " group by e.departmentAnalyzer.id, e.eventType";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        params.put("ids", new ArrayList<>(analyzerIds));
+        params.put("ids", new ArrayList<>(departmentAnalyzerIds));
         params.put("types", Arrays.asList(AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN));
         List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
         if (rows == null) {
@@ -203,7 +240,7 @@ public class AnalyzerEventService {
                 lastShutdown.put(id, d);
             }
         }
-        for (Long id : analyzerIds) {
+        for (Long id : departmentAnalyzerIds) {
             Date s = lastStartup.get(id);
             Date d = lastShutdown.get(id);
             if (s == null && d == null) {
@@ -221,30 +258,30 @@ public class AnalyzerEventService {
     }
 
     /**
-     * True if the analyzer was running at the given time: the last Startup or
-     * Shutdown at or before that time is a Startup. Maintenance, Blank, Wash and
-     * Shutdown can be marked only then.
+     * True if the department analyzer was running at the given time: the last
+     * Startup or Shutdown at or before that time is a Startup. Maintenance,
+     * Blank, Wash and Shutdown can be marked only then.
      */
-    public boolean isRunningAt(Machine analyzer, Date at) {
-        if (analyzer == null) {
+    public boolean isRunningAt(DepartmentMachine departmentAnalyzer, Date at) {
+        if (departmentAnalyzer == null) {
             return false;
         }
-        return isRunningAt(analyzer.getId(), at);
+        return isRunningAt(departmentAnalyzer.getId(), at);
     }
 
-    private boolean isRunningAt(Long analyzerId, Date at) {
-        if (analyzerId == null || at == null) {
+    private boolean isRunningAt(Long departmentAnalyzerId, Date at) {
+        if (departmentAnalyzerId == null || at == null) {
             return false;
         }
         String jpql = "select e from AnalyzerEvent e "
                 + " where e.retired = :ret "
-                + " and e.analyzer.id = :anId "
+                + " and e.departmentAnalyzer.id = :daId "
                 + " and e.eventType in :types "
                 + " and e.eventAt <= :at "
                 + " order by e.eventAt desc, e.id desc";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        params.put("anId", analyzerId);
+        params.put("daId", departmentAnalyzerId);
         params.put("types", Arrays.asList(AnalyzerConsumptionUsageType.STARTUP, AnalyzerConsumptionUsageType.SHUTDOWN));
         params.put("at", at);
         AnalyzerEvent last = analyzerEventFacade.findFirstByJpql(jpql, params, TemporalType.TIMESTAMP);
@@ -252,44 +289,59 @@ public class AnalyzerEventService {
     }
 
     /**
-     * A warning for Startup on an analyzer that is already running (there is
-     * no Shutdown after the last Startup), else null. The Startup is still saved.
+     * A warning for Startup on a department analyzer that is already running
+     * (there is no Shutdown after the last Startup), else null. The Startup is
+     * still saved.
      */
-    public String findStatusWarning(Machine analyzer, AnalyzerConsumptionUsageType type) {
-        if (analyzer == null || type != AnalyzerConsumptionUsageType.STARTUP) {
+    public String findStatusWarning(DepartmentMachine departmentAnalyzer, AnalyzerConsumptionUsageType type) {
+        if (departmentAnalyzer == null || type != AnalyzerConsumptionUsageType.STARTUP) {
             return null;
         }
-        if (findStatus(analyzer) == AnalyzerStatus.RUNNING) {
-            return analyzer.getName() + " is already running. There is no Shutdown after the last Startup.";
+        if (findStatus(departmentAnalyzer) == AnalyzerStatus.RUNNING) {
+            return displayName(departmentAnalyzer) + " is already running. There is no Shutdown after the last Startup.";
         }
         return null;
     }
 
     /**
-     * The newest not-deleted event of each analyzer.
+     * The newest not-deleted event of each department analyzer. Key: department
+     * analyzer ID.
      */
-    public Map<Long, AnalyzerEvent> findLastEvents(Collection<Long> analyzerIds) {
+    public Map<Long, AnalyzerEvent> findLastEvents(Collection<Long> departmentAnalyzerIds) {
         Map<Long, AnalyzerEvent> out = new HashMap<>();
-        if (analyzerIds == null || analyzerIds.isEmpty()) {
+        if (departmentAnalyzerIds == null || departmentAnalyzerIds.isEmpty()) {
             return out;
         }
         String jpql = "select e from AnalyzerEvent e "
                 + " where e.retired = :ret "
-                + " and e.analyzer.id in :ids "
+                + " and e.departmentAnalyzer.id in :ids "
                 + " and e.eventAt = (select max(e2.eventAt) from AnalyzerEvent e2 "
-                + "   where e2.retired = :ret and e2.analyzer = e.analyzer) "
+                + "   where e2.retired = :ret and e2.departmentAnalyzer = e.departmentAnalyzer) "
                 + " order by e.id";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        params.put("ids", new ArrayList<>(analyzerIds));
+        params.put("ids", new ArrayList<>(departmentAnalyzerIds));
         List<AnalyzerEvent> list = analyzerEventFacade.findByJpql(jpql, params, TemporalType.TIMESTAMP);
         if (list == null) {
             return out;
         }
         for (AnalyzerEvent e : list) {
-            out.put(e.getAnalyzer().getId(), e);
+            out.put(e.getDepartmentAnalyzer().getId(), e);
         }
         return out;
+    }
+
+    /**
+     * The department analyzer name, else its analyzer name.
+     */
+    public String displayName(DepartmentMachine departmentAnalyzer) {
+        if (departmentAnalyzer == null) {
+            return "-";
+        }
+        if (departmentAnalyzer.getName() != null && !departmentAnalyzer.getName().trim().isEmpty()) {
+            return departmentAnalyzer.getName();
+        }
+        return departmentAnalyzer.getMachine() == null ? "-" : departmentAnalyzer.getMachine().getName();
     }
     // </editor-fold>
 
@@ -323,6 +375,98 @@ public class AnalyzerEventService {
         jpql.append(" order by e.eventAt desc, e.id desc");
         List<AnalyzerEvent> list = analyzerEventFacade.findByJpql(jpql.toString(), params, TemporalType.TIMESTAMP);
         return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Every event of one department analyzer in the time range, newest first.
+     */
+    public List<AnalyzerEvent> findEvents(Date from, Date to, DepartmentMachine departmentAnalyzer, boolean includeDeleted) {
+        if (departmentAnalyzer == null || departmentAnalyzer.getId() == null) {
+            return new ArrayList<>();
+        }
+        StringBuilder jpql = new StringBuilder("select e from AnalyzerEvent e "
+                + " where e.eventAt between :fd and :td "
+                + " and e.departmentAnalyzer.id = :daId ");
+        Map<String, Object> params = new HashMap<>();
+        params.put("fd", from);
+        params.put("td", to);
+        params.put("daId", departmentAnalyzer.getId());
+        if (!includeDeleted) {
+            jpql.append(" and e.retired = :ret ");
+            params.put("ret", false);
+        }
+        jpql.append(" order by e.eventAt desc, e.id desc");
+        List<AnalyzerEvent> list = analyzerEventFacade.findByJpql(jpql.toString(), params, TemporalType.TIMESTAMP);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * Not-deleted event counts of each department analyzer and event type, in
+     * one query. Key: department analyzer ID, then event type.
+     */
+    public Map<Long, Map<AnalyzerConsumptionUsageType, Long>> countDepartmentAnalyzerEvents(Date from, Date to,
+            Collection<Long> departmentAnalyzerIds) {
+        Map<Long, Map<AnalyzerConsumptionUsageType, Long>> out = new HashMap<>();
+        if (departmentAnalyzerIds == null || departmentAnalyzerIds.isEmpty()) {
+            return out;
+        }
+        String jpql = "select e.departmentAnalyzer.id, e.eventType, count(e) "
+                + " from AnalyzerEvent e "
+                + " where e.retired = :ret "
+                + " and e.eventAt between :fd and :td "
+                + " and e.departmentAnalyzer.id in :ids "
+                + " group by e.departmentAnalyzer.id, e.eventType";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("fd", from);
+        params.put("td", to);
+        params.put("ids", new ArrayList<>(departmentAnalyzerIds));
+        List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
+        if (rows == null) {
+            // findAggregates returns null when the query fails. Never show that as zero events.
+            throw new AnalyzerEventException("The analyzer event counts could not be loaded. Try again.");
+        }
+        for (Object[] r : rows) {
+            if (r[0] == null) {
+                continue;
+            }
+            out.computeIfAbsent((Long) r[0], k -> new HashMap<>())
+                    .put((AnalyzerConsumptionUsageType) r[1], ((Number) r[2]).longValue());
+        }
+        return out;
+    }
+
+    /**
+     * IDs of the department analyzers (retired ones too) of the given analyzers
+     * that have not-deleted events in the date range. A report uses them so that
+     * a retired department analyzer keeps its past tasks.
+     */
+    public Set<Long> findDepartmentAnalyzerIdsWithEvents(Date from, Date to, Collection<Long> machineIds) {
+        Set<Long> out = new HashSet<>();
+        if (machineIds == null || machineIds.isEmpty()) {
+            return out;
+        }
+        String jpql = "select e.departmentAnalyzer.id, count(e) "
+                + " from AnalyzerEvent e "
+                + " where e.retired = :ret "
+                + " and e.eventAt between :fd and :td "
+                + " and e.departmentAnalyzer.machine.id in :mids "
+                + " group by e.departmentAnalyzer.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("fd", from);
+        params.put("td", to);
+        params.put("mids", new ArrayList<>(machineIds));
+        List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
+        if (rows == null) {
+            throw new AnalyzerEventException("The analyzer events could not be loaded. Try again.");
+        }
+        for (Object[] r : rows) {
+            if (r[0] != null) {
+                out.add((Long) r[0]);
+            }
+        }
+        return out;
     }
 
     /**

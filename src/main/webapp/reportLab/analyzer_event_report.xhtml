@@ -242,8 +242,8 @@
                                             <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                                         </h:outputText>
                                     </p:column>
-                                    <p:column headerText="Analyzer" sortBy="#{e.analyzer.name}" filterBy="#{e.analyzer.name}" filterMatchMode="contains">
-                                        <h:outputText value="#{e.analyzer.name}" />
+                                    <p:column headerText="Analyzer" sortBy="#{e.analyzerDisplayName}" filterBy="#{e.analyzerDisplayName}" filterMatchMode="contains">
+                                        <h:outputText value="#{e.analyzerDisplayName}" />
                                     </p:column>
                                     <p:column headerText="Event" sortBy="#{e.eventType.label}" width="9em">
                                         <h:outputText value="#{e.eventType.label}" />
@@ -342,7 +342,7 @@
                                         <ui:repeat value="#{analyzerEventController.reportEvents}" var="e">
                                             <tr class="#{e.retired ? 'del' : ''}">
                                                 <td><h:outputText value="#{e.eventAt}"><f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" /></h:outputText></td>
-                                                <td><h:outputText value="#{e.analyzer.name}" /></td>
+                                                <td><h:outputText value="#{e.analyzerDisplayName}" /></td>
                                                 <td><h:outputText value="#{e.eventType.label}" /></td>
                                                 <td><h:outputText value="#{e.department.name}" /></td>
                                                 <td>

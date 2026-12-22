@@ -6,8 +6,9 @@ import com.divudi.core.data.lab.AnalyzerEventCountRow;
 import com.divudi.core.data.lab.AnalyzerStatus;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.lab.AnalyzerEvent;
+import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Machine;
-import com.divudi.core.facade.MachineFacade;
+import com.divudi.core.facade.DepartmentMachineFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.service.lab.AnalyzerEventException;
@@ -39,18 +40,17 @@ public class AnalyzerEventController implements Serializable {
     @EJB
     private AnalyzerEventService analyzerEventService;
     @EJB
-    private MachineFacade machineFacade;
+    private DepartmentMachineFacade departmentMachineFacade;
     @Inject
     private SessionController sessionController;
 
     // Mark page
     private List<AnalyzerEventCountRow> analyzerCards = new ArrayList<>();
     private List<AnalyzerEvent> todayEvents = new ArrayList<>();
-    private String analyzerSearch;
 
-    // Mark dialog. The dialog posts the analyzer ID and type it was opened for,
-    // so a dialog that another tab opened later cannot change this one.
-    private Long pendingAnalyzerId;
+    // Mark dialog. The dialog posts the department analyzer ID and type it was opened
+    // for, so a dialog that another tab opened later cannot change this one.
+    private Long pendingDepartmentAnalyzerId;
     private AnalyzerConsumptionUsageType pendingType;
     private Date pendingEventAt;
     private String pendingComments;
@@ -60,8 +60,8 @@ public class AnalyzerEventController implements Serializable {
     private Long retireEventId;
     private String retireReason;
 
-    // Analyzer audit log
-    private Long logAnalyzerId;
+    // Analyzer audit log (one department analyzer)
+    private Long logDepartmentAnalyzerId;
     private String logAnalyzerName;
     private Date logFromDate;
     private Date logToDate;
@@ -82,7 +82,6 @@ public class AnalyzerEventController implements Serializable {
 
     // <editor-fold defaultstate="collapsed" desc="Navigation">
     public String navigateToAnalyzerEvents() {
-        analyzerSearch = null;
         clearPending();
         retireEventId = null;
         retireReason = null;
@@ -105,26 +104,26 @@ public class AnalyzerEventController implements Serializable {
 
     // <editor-fold defaultstate="collapsed" desc="Mark page">
     /**
-     * Loads the analyzer cards (status, last event, today's counts) and
-     * today's log of the logged department.
+     * Loads the department analyzer cards (status, last event, today's counts)
+     * and today's log of the logged department.
      */
     public void refreshMarkPage() {
         Department dept = sessionController.getDepartment();
         Date from = CommonFunctions.getStartOfDay();
         Date to = CommonFunctions.getEndOfDay();
 
-        List<Machine> machines = fillAnalyzers();
+        List<DepartmentMachine> analyzers = fillDepartmentAnalyzers();
         List<Long> ids = new ArrayList<>();
-        for (Machine m : machines) {
-            ids.add(m.getId());
+        for (DepartmentMachine da : analyzers) {
+            ids.add(da.getId());
         }
         Map<Long, AnalyzerStatus> statuses;
         Map<Long, AnalyzerEvent> lastEvents;
-        Map<Long, AnalyzerEventCountRow> todayCounts;
+        Map<Long, Map<AnalyzerConsumptionUsageType, Long>> todayCounts;
         try {
             statuses = analyzerEventService.findStatuses(ids);
             lastEvents = analyzerEventService.findLastEvents(ids);
-            todayCounts = analyzerEventService.countEvents(from, to, dept, null);
+            todayCounts = analyzerEventService.countDepartmentAnalyzerEvents(from, to, ids);
         } catch (AnalyzerEventException ex) {
             analyzerCards = new ArrayList<>();
             todayEvents = new ArrayList<>();
@@ -133,55 +132,97 @@ public class AnalyzerEventController implements Serializable {
         }
 
         analyzerCards = new ArrayList<>();
-        for (Machine m : machines) {
-            AnalyzerEventCountRow row = todayCounts.get(m.getId());
-            if (row == null) {
-                row = new AnalyzerEventCountRow(m);
+        for (DepartmentMachine da : analyzers) {
+            AnalyzerEventCountRow row = new AnalyzerEventCountRow(da);
+            Map<AnalyzerConsumptionUsageType, Long> counts = todayCounts.get(da.getId());
+            if (counts != null) {
+                for (Map.Entry<AnalyzerConsumptionUsageType, Long> c : counts.entrySet()) {
+                    row.setCount(c.getKey(), c.getValue());
+                }
             }
-            row.setStatus(statuses.get(m.getId()));
-            row.setLastEvent(lastEvents.get(m.getId()));
+            row.setStatus(statuses.get(da.getId()));
+            row.setLastEvent(lastEvents.get(da.getId()));
             analyzerCards.add(row);
         }
         todayEvents = analyzerEventService.findEvents(from, to, dept, null, null, false);
     }
 
-    private List<Machine> fillAnalyzers() {
-        StringBuilder jpql = new StringBuilder("select m from Machine m where m.retired = :ret ");
+    /**
+     * The analyzers added to the logged department in Department Analyzers.
+     * No department, no analyzers.
+     */
+    private List<DepartmentMachine> fillDepartmentAnalyzers() {
+        Department dept = sessionController.getDepartment();
+        if (dept == null || dept.getId() == null) {
+            return new ArrayList<>();
+        }
+        String jpql = "select dm from DepartmentMachine dm "
+                + " where dm.retired = :ret "
+                + " and dm.department.id = :depId "
+                + " and dm.machine is not null "
+                + " and dm.machine.retired = :ret "
+                + " order by dm.machine.name, dm.name, dm.id";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
-        if (analyzerSearch != null && !analyzerSearch.trim().isEmpty()) {
-            jpql.append(" and upper(m.name) like :q ");
-            params.put("q", "%" + analyzerSearch.trim().toUpperCase() + "%");
-        }
-        jpql.append(" order by m.name");
-        List<Machine> list = machineFacade.findByJpql(jpql.toString(), params);
+        params.put("depId", dept.getId());
+        List<DepartmentMachine> list = departmentMachineFacade.findByJpql(jpql, params);
         return list == null ? new ArrayList<>() : list;
     }
 
     /**
-     * Opens the mark dialog for the analyzer and event type of the clicked
-     * button, with the event time set to now.
+     * The department analyzer with this ID, only if it is an active analyzer of
+     * the logged department. Else null.
      */
-    public void prepareEvent(Machine analyzer, AnalyzerConsumptionUsageType type) {
+    private DepartmentMachine findDepartmentAnalyzer(Long id) {
+        Department dept = sessionController.getDepartment();
+        if (id == null || dept == null || dept.getId() == null) {
+            return null;
+        }
+        DepartmentMachine da = departmentMachineFacade.find(id);
+        if (da == null || da.isRetired() || da.getMachine() == null || da.getMachine().isRetired()
+                || da.getDepartment() == null || !dept.getId().equals(da.getDepartment().getId())) {
+            return null;
+        }
+        return da;
+    }
+
+    /**
+     * Opens the mark dialog for the department analyzer and event type of the
+     * clicked button, with the event time set to now.
+     */
+    public void prepareEvent(DepartmentMachine departmentAnalyzer, AnalyzerConsumptionUsageType type) {
         clearPending();
-        if (analyzer == null || analyzer.getId() == null || type == null) {
+        if (departmentAnalyzer == null || departmentAnalyzer.getId() == null || type == null) {
             JsfUtil.addErrorMessage("Select an analyzer and an event");
+            return;
+        }
+        DepartmentMachine da = findDepartmentAnalyzer(departmentAnalyzer.getId());
+        if (da == null) {
+            JsfUtil.addErrorMessage("This analyzer is not an analyzer of this department");
+            refreshMarkPage();
             return;
         }
         String warning;
         try {
-            if (type != AnalyzerConsumptionUsageType.STARTUP
-                    && analyzerEventService.findStatus(analyzer) != AnalyzerStatus.RUNNING) {
-                JsfUtil.addErrorMessage(analyzer.getName() + " is not running. Mark Startup first.");
+            String blocked = type == AnalyzerConsumptionUsageType.STARTUP
+                    ? analyzerEventService.findStartBlockedMessage(da) : null;
+            if (blocked != null) {
+                JsfUtil.addErrorMessage(blocked);
                 refreshMarkPage();
                 return;
             }
-            warning = analyzerEventService.findStatusWarning(analyzer, type);
+            if (type != AnalyzerConsumptionUsageType.STARTUP
+                    && analyzerEventService.findStatus(da) != AnalyzerStatus.RUNNING) {
+                JsfUtil.addErrorMessage(analyzerEventService.displayName(da) + " is not running. Mark Startup first.");
+                refreshMarkPage();
+                return;
+            }
+            warning = analyzerEventService.findStatusWarning(da, type);
         } catch (AnalyzerEventException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
             return;
         }
-        pendingAnalyzerId = analyzer.getId();
+        pendingDepartmentAnalyzerId = da.getId();
         pendingType = type;
         pendingEventAt = new Date();
         pendingWarning = warning;
@@ -189,11 +230,15 @@ public class AnalyzerEventController implements Serializable {
     }
 
     public void saveEvent() {
-        Machine analyzer = pendingAnalyzerId == null ? null : machineFacade.find(pendingAnalyzerId);
+        DepartmentMachine da = findDepartmentAnalyzer(pendingDepartmentAnalyzerId);
+        if (da == null) {
+            JsfUtil.addErrorMessage("This analyzer is not an analyzer of this department");
+            return;
+        }
         try {
-            AnalyzerEvent e = analyzerEventService.markEvent(analyzer, pendingType, pendingEventAt, pendingComments,
+            AnalyzerEvent e = analyzerEventService.markEvent(da, pendingType, pendingEventAt, pendingComments,
                     sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
-            JsfUtil.addSuccessMessage(e.getEventType().getLabel() + " marked for " + analyzer.getName());
+            JsfUtil.addSuccessMessage(e.getEventType().getLabel() + " marked for " + analyzerEventService.displayName(da));
         } catch (AnalyzerEventException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
             return;
@@ -208,7 +253,7 @@ public class AnalyzerEventController implements Serializable {
     }
 
     private void clearPending() {
-        pendingAnalyzerId = null;
+        pendingDepartmentAnalyzerId = null;
         pendingType = null;
         pendingEventAt = null;
         pendingComments = null;
@@ -237,23 +282,23 @@ public class AnalyzerEventController implements Serializable {
         retireEventId = null;
         retireReason = null;
         refreshMarkPage();
-        if (logAnalyzerId != null) {
+        if (logDepartmentAnalyzerId != null) {
             fillLog();
         }
         PrimeFaces.current().executeScript("PF('dlgRetireEvent').hide()");
     }
 
     public String getPendingAnalyzerName() {
-        if (pendingAnalyzerId == null) {
+        if (pendingDepartmentAnalyzerId == null) {
             return "";
         }
         for (AnalyzerEventCountRow r : analyzerCards) {
-            if (r.getAnalyzer() != null && pendingAnalyzerId.equals(r.getAnalyzer().getId())) {
+            if (r.getDepartmentAnalyzer() != null && pendingDepartmentAnalyzerId.equals(r.getDepartmentAnalyzer().getId())) {
                 return r.getAnalyzerName();
             }
         }
-        Machine m = machineFacade.find(pendingAnalyzerId);
-        return m == null ? "" : m.getName();
+        DepartmentMachine da = departmentMachineFacade.find(pendingDepartmentAnalyzerId);
+        return da == null ? "" : analyzerEventService.displayName(da);
     }
 
     public boolean isMaintenanceNoteRequired() {
@@ -325,13 +370,17 @@ public class AnalyzerEventController implements Serializable {
 
     /**
      * Maintenance, Blank, Wash and Shutdown are enabled only when the analyzer
-     * is running. Startup is always enabled.
+     * is running. Startup is disabled when the department analyzer status is
+     * Maintenance or Out of Service.
      */
     public boolean isEventDisabled(AnalyzerEventCountRow row, AnalyzerConsumptionUsageType type) {
         if (row == null || type == null) {
             return true;
         }
-        return type != AnalyzerConsumptionUsageType.STARTUP && row.getStatus() != AnalyzerStatus.RUNNING;
+        if (type == AnalyzerConsumptionUsageType.STARTUP) {
+            return row.isStartBlocked();
+        }
+        return row.getStatus() != AnalyzerStatus.RUNNING;
     }
 
     public long getRunningCount() {
@@ -359,17 +408,18 @@ public class AnalyzerEventController implements Serializable {
 
     // <editor-fold defaultstate="collapsed" desc="Analyzer audit log">
     /**
-     * Opens the audit log of one analyzer: every event of the last 7 days,
-     * deleted events too, newest first.
+     * Opens the audit log of one department analyzer: every event of the last 7
+     * days, deleted events too, newest first.
      */
-    public void openLog(Machine analyzer) {
+    public void openLog(DepartmentMachine departmentAnalyzer) {
         logEvents = new ArrayList<>();
-        if (analyzer == null || analyzer.getId() == null) {
-            JsfUtil.addErrorMessage("Select an analyzer");
+        DepartmentMachine da = departmentAnalyzer == null ? null : findDepartmentAnalyzer(departmentAnalyzer.getId());
+        if (da == null) {
+            JsfUtil.addErrorMessage("Select an analyzer of this department");
             return;
         }
-        logAnalyzerId = analyzer.getId();
-        logAnalyzerName = analyzer.getName();
+        logDepartmentAnalyzerId = da.getId();
+        logAnalyzerName = analyzerEventService.displayName(da);
         logToDate = CommonFunctions.getEndOfDay();
         logFromDate = CommonFunctions.getStartOfDay(new Date(System.currentTimeMillis() - 6L * 24L * 60L * 60L * 1000L));
         fillLog();
@@ -378,7 +428,7 @@ public class AnalyzerEventController implements Serializable {
 
     public void fillLog() {
         logEvents = new ArrayList<>();
-        if (logAnalyzerId == null) {
+        if (logDepartmentAnalyzerId == null) {
             return;
         }
         if (logFromDate == null || logToDate == null) {
@@ -391,15 +441,15 @@ public class AnalyzerEventController implements Serializable {
             JsfUtil.addErrorMessage("From date must be before To date");
             return;
         }
-        Machine m = machineFacade.find(logAnalyzerId);
-        if (m == null) {
+        DepartmentMachine da = findDepartmentAnalyzer(logDepartmentAnalyzerId);
+        if (da == null) {
             JsfUtil.addErrorMessage("This analyzer is not available");
             return;
         }
         // Another tab can open another analyzer's log in this session: take the
         // title from the analyzer whose events are loaded.
-        logAnalyzerName = m.getName();
-        logEvents = analyzerEventService.findEvents(from, to, null, m, null, true);
+        logAnalyzerName = analyzerEventService.displayName(da);
+        logEvents = analyzerEventService.findEvents(from, to, da, true);
     }
 
     /**
@@ -501,24 +551,12 @@ public class AnalyzerEventController implements Serializable {
         return analyzerCards;
     }
 
-    public List<AnalyzerEvent> getTodayEvents() {
-        return todayEvents;
+    public Long getPendingDepartmentAnalyzerId() {
+        return pendingDepartmentAnalyzerId;
     }
 
-    public String getAnalyzerSearch() {
-        return analyzerSearch;
-    }
-
-    public void setAnalyzerSearch(String analyzerSearch) {
-        this.analyzerSearch = analyzerSearch;
-    }
-
-    public Long getPendingAnalyzerId() {
-        return pendingAnalyzerId;
-    }
-
-    public void setPendingAnalyzerId(Long pendingAnalyzerId) {
-        this.pendingAnalyzerId = pendingAnalyzerId;
+    public void setPendingDepartmentAnalyzerId(Long pendingDepartmentAnalyzerId) {
+        this.pendingDepartmentAnalyzerId = pendingDepartmentAnalyzerId;
     }
 
     public AnalyzerConsumptionUsageType getPendingType() {
@@ -565,12 +603,12 @@ public class AnalyzerEventController implements Serializable {
         this.retireReason = retireReason;
     }
 
-    public Long getLogAnalyzerId() {
-        return logAnalyzerId;
+    public Long getLogDepartmentAnalyzerId() {
+        return logDepartmentAnalyzerId;
     }
 
-    public void setLogAnalyzerId(Long logAnalyzerId) {
-        this.logAnalyzerId = logAnalyzerId;
+    public void setLogDepartmentAnalyzerId(Long logDepartmentAnalyzerId) {
+        this.logDepartmentAnalyzerId = logDepartmentAnalyzerId;
     }
 
     public String getLogAnalyzerName() {

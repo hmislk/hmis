@@ -27,6 +27,8 @@
             .cons-tag-manual { font-size: 0.62rem; color: #8a6d00; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
             .cons-tag-system { font-size: 0.62rem; color: #0d6efd; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
             .cons-system-col { background: #eef4fd !important; font-weight: 600; }
+            .cons-event-count { display: inline-block; min-width: 3rem; padding: 0.2rem 0.6rem; border-radius: 999px; background: #e7f0ff; color: #0d6efd; border: 1px solid #b6d0fb; font-size: 1rem; font-weight: 700; }
+            .cons-event-zero { background: #f1f3f5; color: #868e96; border-color: #dee2e6; font-weight: 600; }
             .cons-count input { width: 5rem; text-align: right; background: #fffbea; border-color: #ecdfa8; }
             .cons-count input:focus { background: #fff; }
             .cons-cell-hint { display: block; font-size: 0.72rem; color: #6c757d; margin-top: 0.2rem; white-space: nowrap; }
@@ -49,6 +51,14 @@
             .cons-note { background: #fff; border: 1px solid #d6e4fa; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.8rem; color: #33475b; margin-bottom: 0.35rem; }
             .cons-calc-table tr.cons-group-start td { border-top: 2px solid #c9d3e0 !important; }
 
+            /* Small processing indicator in the page center */
+            .cons-loader { display: none; position: fixed; inset: 0; z-index: 2000; align-items: center; justify-content: center;
+                           background: rgba(255, 255, 255, 0.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+            .cons-loader.show { display: flex; }
+            .cons-loader-box { display: flex; align-items: center; gap: 1rem; background: #fff; border: 1px solid #e3e7ee; border-radius: 1rem;
+                               padding: 1.5rem 2.5rem; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2); color: #0d6efd; font-weight: 600; font-size: 1.5rem; }
+            .cons-loader-box i { font-size: 3rem; }
+
             @media print {
                 body * { visibility: hidden; }
                 .cons-print-area, .cons-print-area * { visibility: visible; }
@@ -60,6 +70,13 @@
 
         <h:form id="frm">
             <p:defaultCommand target="btnProcess" />
+
+            <div id="consLoader" class="cons-loader cons-noprint">
+                <div class="cons-loader-box">
+                    <i class="fa-solid fa-spinner fa-spin"></i>
+                    <span>Processing...</span>
+                </div>
+            </div>
 
             <p:panel styleClass="mb-3 cons-print-area">
                 <!-- Header: title left; actions and Back on the right -->
@@ -142,6 +159,9 @@
                                              style="min-width: 120px;"
                                              title="Generate the report for the selected date range"
                                              process="@form"
+                                             onstart="PF('btnProcessWv').disable(); document.getElementById('consLoader').classList.add('show');"
+                                             oncomplete="document.getElementById('consLoader').classList.remove('show'); PF('btnProcessWv').enable();"
+                                             widgetVar="btnProcessWv"
                                              action="#{consumptionAnalysisController.process()}"
                                              update="reportPanel rangeInfo btnExportCsv btnPrint :growl" />
                         </div>
@@ -223,16 +243,17 @@
                                 <h:outputText value="Analyzer Consumption Analysis" />
                             </div>
                             <div class="cons-hint mb-2">
-                                <h:outputText value="Task counts are filled from the Analyzer Events log for the selected dates. You can change a count. Consumption per task comes from Analyzer Consumption admin." />
+                                <h:outputText value="One row for each department analyzer. Task counts come from the Analyzer Events log of that department analyzer for the selected dates. To correct a count, change the event in Analyzer Events. Consumption per task comes from Analyzer Consumption admin." />
                             </div>
 
                             <p:dataTable id="analyzerTable" widgetVar="analyzerTableWv"
                                          value="#{consumptionAnalysisController.analyzerRows}" var="ar"
-                                         rowKey="#{ar.analyzer.id}"
+                                         rowKey="#{ar.rowKey}"
                                          styleClass="p-datatable-sm p-datatable-gridlines cons-table"
-                                         emptyMessage="No analyzers with consumption records found">
+                                         emptyMessage="No department analyzers with consumption records found">
                                 <p:column headerText="Analyzer" style="min-width: 10rem;">
                                     <h:outputText value="#{ar.analyzerName}" styleClass="cons-strong" />
+                                    <h:outputText value="#{ar.departmentName}" styleClass="cons-cell-hint" rendered="#{not empty ar.departmentName}" />
                                 </p:column>
 
                                 <p:column style="text-align: center; min-width: 8rem;">
@@ -240,11 +261,9 @@
                                         <div><h:outputText value="Startup" /></div>
                                         <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
-                                    <p:inputNumber id="startup" title="Startup count - #{ar.analyzerName}" value="#{ar.startupCount}" decimalPlaces="0" minValue="0"
-                                                   emptyValue="zero" styleClass="cons-count">
-                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
-                                                update="startupHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftStartup',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
-                                    </p:inputNumber>
+                                    <h:outputText id="startup" styleClass="cons-num cons-event-count#{ar.startupCount gt 0 ? '' : ' cons-event-zero'}" value="#{ar.startupCount}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
                                     <h:outputText id="startupHint" styleClass="cons-cell-hint" value="#{ar.startupHint}" />
                                 </p:column>
 
@@ -253,11 +272,9 @@
                                         <div><h:outputText value="Maintenance" /></div>
                                         <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
-                                    <p:inputNumber id="maintenance" title="Maintenance count - #{ar.analyzerName}" value="#{ar.maintenanceCount}" decimalPlaces="0" minValue="0"
-                                                   emptyValue="zero" styleClass="cons-count">
-                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
-                                                update="maintenanceHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftMaintenance',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
-                                    </p:inputNumber>
+                                    <h:outputText id="maintenance" styleClass="cons-num cons-event-count#{ar.maintenanceCount gt 0 ? '' : ' cons-event-zero'}" value="#{ar.maintenanceCount}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
                                     <h:outputText id="maintenanceHint" styleClass="cons-cell-hint" value="#{ar.maintenanceHint}" />
                                 </p:column>
 
@@ -266,11 +283,9 @@
                                         <div><h:outputText value="Blank" /></div>
                                         <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
-                                    <p:inputNumber id="blank" title="Blank count - #{ar.analyzerName}" value="#{ar.blankCount}" decimalPlaces="0" minValue="0"
-                                                   emptyValue="zero" styleClass="cons-count">
-                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
-                                                update="blankHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftBlank',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
-                                    </p:inputNumber>
+                                    <h:outputText id="blank" styleClass="cons-num cons-event-count#{ar.blankCount gt 0 ? '' : ' cons-event-zero'}" value="#{ar.blankCount}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
                                     <h:outputText id="blankHint" styleClass="cons-cell-hint" value="#{ar.blankHint}" />
                                 </p:column>
 
@@ -279,11 +294,9 @@
                                         <div><h:outputText value="Wash" /></div>
                                         <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
-                                    <p:inputNumber id="wash" title="Wash count - #{ar.analyzerName}" value="#{ar.washCount}" decimalPlaces="0" minValue="0"
-                                                   emptyValue="zero" styleClass="cons-count">
-                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
-                                                update="washHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftWash',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
-                                    </p:inputNumber>
+                                    <h:outputText id="wash" styleClass="cons-num cons-event-count#{ar.washCount gt 0 ? '' : ' cons-event-zero'}" value="#{ar.washCount}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
                                     <h:outputText id="washHint" styleClass="cons-cell-hint" value="#{ar.washHint}" />
                                 </p:column>
 
@@ -292,11 +305,9 @@
                                         <div><h:outputText value="Shutdown" /></div>
                                         <div><h:outputText value="Event log" styleClass="cons-tag-system" /></div>
                                     </f:facet>
-                                    <p:inputNumber id="shutdown" title="Shutdown count - #{ar.analyzerName}" value="#{ar.shutdownCount}" decimalPlaces="0" minValue="0"
-                                                   emptyValue="zero" styleClass="cons-count">
-                                        <p:ajax event="change" process="@this" listener="#{consumptionAnalysisController.recalculate()}"
-                                                update="shutdownHint rowTasks rowConsumption :#{p:resolveFirstComponentWithId('ftShutdown',view).clientId} :#{p:resolveFirstComponentWithId('ftTasks',view).clientId} :#{p:resolveFirstComponentWithId('ftAnalyzerConsumption',view).clientId} :#{p:resolveFirstComponentWithId('cardsPanel',view).clientId} :#{p:resolveFirstComponentWithId('reagentTable',view).clientId}" />
-                                    </p:inputNumber>
+                                    <h:outputText id="shutdown" styleClass="cons-num cons-event-count#{ar.shutdownCount gt 0 ? '' : ' cons-event-zero'}" value="#{ar.shutdownCount}">
+                                        <f:convertNumber integerOnly="true" />
+                                    </h:outputText>
                                     <h:outputText id="shutdownHint" styleClass="cons-cell-hint" value="#{ar.shutdownHint}" />
                                 </p:column>
 

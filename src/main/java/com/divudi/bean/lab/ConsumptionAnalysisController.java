@@ -3,7 +3,6 @@ package com.divudi.bean.lab;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.lab.AnalyzerConsumptionAnalysisRow;
 import com.divudi.core.data.lab.AnalyzerConsumptionUsageType;
-import com.divudi.core.data.lab.AnalyzerEventCountRow;
 import com.divudi.core.data.lab.ConsumptionCountDateType;
 import com.divudi.core.data.lab.InvestigationConsumptionAnalysisRow;
 import com.divudi.core.data.lab.InvestigationConsumptionUsageType;
@@ -13,10 +12,12 @@ import com.divudi.core.data.lab.UnitQuantityTotals;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.lab.AnalyzerConsumption;
+import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.InvestigationConsumption;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.facade.AnalyzerConsumptionFacade;
+import com.divudi.core.facade.DepartmentMachineFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.InvestigationConsumptionFacade;
 import com.divudi.core.facade.PatientReportFacade;
@@ -38,11 +39,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.servlet.http.HttpServletResponse;
 
 /**
@@ -69,6 +73,8 @@ public class ConsumptionAnalysisController implements Serializable {
     private PatientReportFacade patientReportFacade;
     @EJB
     private AnalyzerEventService analyzerEventService;
+    @EJB
+    private DepartmentMachineFacade departmentMachineFacade;
 
     private Date fromDate;
     private Date toDate;
@@ -160,16 +166,24 @@ public class ConsumptionAnalysisController implements Serializable {
         investigationSearch = null;
 
         selectedInvestigationRow = null;
-        buildAnalyzerRows();
+        String failure = null;
         try {
+            buildAnalyzerRows();
             fillAnalyzerEventCounts();
         } catch (AnalyzerEventException ex) {
-            // Never print or export the report with zero task counts after a failed lookup.
+            failure = ex.getMessage();
+        } catch (RuntimeException ex) {
+            Logger.getLogger(ConsumptionAnalysisController.class.getName())
+                    .log(Level.SEVERE, "Consumption Analysis: department analyzer lookup failed", ex);
+            failure = "The department analyzers could not be loaded. Try again.";
+        }
+        if (failure != null) {
+            // Never print or export the report with an empty analyzer section or zero task counts after a failed lookup.
             analyzerRows = new ArrayList<>();
             investigationRows = new ArrayList<>();
             reagentSummaryRows = new ArrayList<>();
             processed = false;
-            JsfUtil.addErrorMessage(ex.getMessage());
+            JsfUtil.addErrorMessage(failure);
             return;
         }
         buildInvestigationRows();
@@ -257,13 +271,13 @@ public class ConsumptionAnalysisController implements Serializable {
             w.println("Item Department," + csv(processedItemDepartment == null ? "All" : processedItemDepartment.getName()));
             w.println();
             w.println("Analyzer Consumption");
-            w.println("Analyzer,Startup,Maintenance,Blank,Wash,Shutdown,Total Tasks,Total Consumption");
+            w.println("Analyzer,Department,Startup,Maintenance,Blank,Wash,Shutdown,Total Tasks,Total Consumption");
             for (AnalyzerConsumptionAnalysisRow r : analyzerRows) {
-                w.println(csv(r.getAnalyzerName()) + "," + nz(r.getStartupCount()) + "," + nz(r.getMaintenanceCount())
+                w.println(csv(r.getAnalyzerName()) + "," + csv(r.getDepartmentName()) + "," + nz(r.getStartupCount()) + "," + nz(r.getMaintenanceCount())
                         + "," + nz(r.getBlankCount()) + "," + nz(r.getWashCount()) + "," + nz(r.getShutdownCount())
                         + "," + r.getTotalTasks() + "," + csv(r.getTotalConsumptionDisplay()));
             }
-            w.println("Total," + getTotalStartup() + "," + getTotalMaintenance() + "," + getTotalAnalyzerBlank()
+            w.println("Total,," + getTotalStartup() + "," + getTotalMaintenance() + "," + getTotalAnalyzerBlank()
                     + "," + getTotalWash() + "," + getTotalShutdown() + "," + getTotalTasks()
                     + "," + csv(getAnalyzerConsumptionDisplay()));
             w.println();
@@ -310,6 +324,12 @@ public class ConsumptionAnalysisController implements Serializable {
         }
     }
 
+    /**
+     * Builds one row for each active department analyzer (and each retired one
+     * with events in the date range) whose analyzer has
+     * consumption records. The reagent quantities come from the analyzer's
+     * Analyzer Consumption records.
+     */
     private void buildAnalyzerRows() {
         analyzerRows = new ArrayList<>();
         String jpql = "select ac from AnalyzerConsumption ac "
@@ -317,35 +337,76 @@ public class ConsumptionAnalysisController implements Serializable {
                 + "and ac.analyzer.retired = false "
                 + "order by ac.analyzer.name, ac.id";
         List<AnalyzerConsumption> list = analyzerConsumptionFacade.findByJpql(jpql);
-        Map<Long, AnalyzerConsumptionAnalysisRow> byId = new LinkedHashMap<>();
-        for (AnalyzerConsumption ac : list) {
-            AnalyzerConsumptionAnalysisRow row = byId.get(ac.getAnalyzer().getId());
-            if (row == null) {
-                row = new AnalyzerConsumptionAnalysisRow(ac.getAnalyzer());
-                byId.put(ac.getAnalyzer().getId(), row);
-            }
-            row.addQuantity(ac.getUsageType(), toQuantity(ac.getReagent() == null ? null : ac.getReagent().getId(),
-                    ac.getReagent() == null ? null : ac.getReagent().getName(),
-                    ac.getUnit() == null ? null : ac.getUnit().getName(), ac.getQuantity()));
+        if (list == null || list.isEmpty()) {
+            return;
         }
-        analyzerRows.addAll(byId.values());
+        Map<Long, List<AnalyzerConsumption>> byMachineId = new LinkedHashMap<>();
+        for (AnalyzerConsumption ac : list) {
+            byMachineId.computeIfAbsent(ac.getAnalyzer().getId(), k -> new ArrayList<>()).add(ac);
+        }
+
+        // A retired department analyzer keeps its row when it has events in the date range,
+        // so a past period still shows its tasks.
+        Set<Long> withEvents = analyzerEventService.findDepartmentAnalyzerIdsWithEvents(fromDate, toDate, byMachineId.keySet());
+        String daJpql = "select dm from DepartmentMachine dm "
+                + " where dm.machine.id in :machineIds "
+                + (withEvents.isEmpty() ? " and dm.retired = :ret " : " and (dm.retired = :ret or dm.id in :withEventIds) ")
+                + " order by dm.department.name, dm.machine.name, dm.name, dm.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("machineIds", new ArrayList<>(byMachineId.keySet()));
+        if (!withEvents.isEmpty()) {
+            params.put("withEventIds", new ArrayList<>(withEvents));
+        }
+        // This overload throws on a query failure, so process() never shows a failed lookup as "no department analyzers".
+        List<DepartmentMachine> departmentAnalyzers = departmentMachineFacade.findByJpql(daJpql, params,
+                new HashMap<String, TemporalType>());
+        if (departmentAnalyzers == null) {
+            return;
+        }
+        for (DepartmentMachine da : departmentAnalyzers) {
+            AnalyzerConsumptionAnalysisRow row = new AnalyzerConsumptionAnalysisRow(da);
+            for (AnalyzerConsumption ac : byMachineId.get(da.getMachine().getId())) {
+                row.addQuantity(ac.getUsageType(), toQuantity(ac.getReagent() == null ? null : ac.getReagent().getId(),
+                        ac.getReagent() == null ? null : ac.getReagent().getName(),
+                        ac.getUnit() == null ? null : ac.getUnit().getName(), ac.getQuantity()));
+            }
+            analyzerRows.add(row);
+        }
     }
 
     /**
-     * Fills the five task counts of each analyzer row from the Analyzer Events
-     * log (not-deleted events in the date range, all departments). The user can
-     * still change a count before printing.
+     * Fills the five task counts of each department analyzer row from the
+     * Analyzer Events log (not-deleted events of that department analyzer in the
+     * date range). The counts are read-only on the report; a wrong count is
+     * corrected in Analyzer Events.
      */
     private void fillAnalyzerEventCounts() {
-        Map<Long, AnalyzerEventCountRow> counts = analyzerEventService.countEvents(fromDate, toDate, null, null);
+        List<Long> ids = new ArrayList<>();
         for (AnalyzerConsumptionAnalysisRow row : analyzerRows) {
-            AnalyzerEventCountRow c = row.getAnalyzer() == null ? null : counts.get(row.getAnalyzer().getId());
-            row.setStartupCount(c == null ? 0L : c.getStartupCount());
-            row.setMaintenanceCount(c == null ? 0L : c.getMaintenanceCount());
-            row.setBlankCount(c == null ? 0L : c.getBlankCount());
-            row.setWashCount(c == null ? 0L : c.getWashCount());
-            row.setShutdownCount(c == null ? 0L : c.getShutdownCount());
+            if (row.getDepartmentAnalyzer() != null && row.getDepartmentAnalyzer().getId() != null) {
+                ids.add(row.getDepartmentAnalyzer().getId());
+            }
         }
+        Map<Long, Map<AnalyzerConsumptionUsageType, Long>> counts
+                = analyzerEventService.countDepartmentAnalyzerEvents(fromDate, toDate, ids);
+        for (AnalyzerConsumptionAnalysisRow row : analyzerRows) {
+            Map<AnalyzerConsumptionUsageType, Long> c = row.getDepartmentAnalyzer() == null
+                    ? null : counts.get(row.getDepartmentAnalyzer().getId());
+            row.setStartupCount(countOf(c, AnalyzerConsumptionUsageType.STARTUP));
+            row.setMaintenanceCount(countOf(c, AnalyzerConsumptionUsageType.MAINTENANCE));
+            row.setBlankCount(countOf(c, AnalyzerConsumptionUsageType.BLANK));
+            row.setWashCount(countOf(c, AnalyzerConsumptionUsageType.WASH));
+            row.setShutdownCount(countOf(c, AnalyzerConsumptionUsageType.SHUTDOWN));
+        }
+    }
+
+    private long countOf(Map<AnalyzerConsumptionUsageType, Long> counts, AnalyzerConsumptionUsageType type) {
+        if (counts == null) {
+            return 0L;
+        }
+        Long c = counts.get(type);
+        return c == null ? 0L : c;
     }
 
     private void buildInvestigationRows() {
