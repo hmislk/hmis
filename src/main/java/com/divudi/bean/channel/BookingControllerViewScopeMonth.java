@@ -11,6 +11,7 @@ import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.ConfigOptionController;
 import com.divudi.bean.common.DoctorSpecialityController;
+import com.divudi.bean.common.EnumController;
 import com.divudi.bean.common.ItemForItemController;
 import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SecurityController;
@@ -230,6 +231,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     SecurityController securityController;
     @Inject
     DrawerController drawerController;
+    @Inject
+    EnumController enumController;
     /**
      * Properties
      */
@@ -1764,6 +1767,13 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             paymentScheme = viewScopeDataTransferController.getPaymentScheme();
         }
 
+        if (viewScopeDataTransferController.isNeedToFillFeeTotalsByBillFeesForMonth()) {
+            viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(false);
+            // Set the default method first: the totals below depend on it.
+            settlePaymentMethod = getSettlePaymentMethod();
+            calculateSelectedBillSessionTotalForSettlingByBillFees();
+        }
+
     }
 
     public String navigateToChannelBookingFromMenuByMonth() {
@@ -1889,6 +1899,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         viewScopeDataTransferController.setNeedToFillMembershipDetails(false);
         viewScopeDataTransferController.setNeedToPrepareForNewBooking(false);
         printPreviewC = false;
+
+        // The page opens with a new bean, so its init() calculates the settle totals of an unpaid credit booking.
+        viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(isUnpaidCreditBooking(selectedBillSession.getBill()));
+
         if (configOptionApplicationController.getBooleanValueByKey("Automatically Load and Display the Refund Amount Upon Page Load")) {
             if (configOptionApplicationController.getBooleanValueByKey("Disable Hospital Fee Refunds")) {
                 for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
@@ -7969,9 +7983,31 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
     public PaymentMethod getSettlePaymentMethod() {
         if (settlePaymentMethod == null || settlePaymentMethod == PaymentMethod.OnCall) {
-            settlePaymentMethod = PaymentMethod.Cash;
+            settlePaymentMethod = settleMethodOrDefault(settlePaymentMethod, enumController.getPaymentMethodsForChannelSettling());
         }
         return settlePaymentMethod;
+    }
+
+    /**
+     * Keeps the chosen method. With no choice (or On Call, which cannot settle):
+     * Cash if the menu lists it, else the first listed method, else null.
+     */
+    static PaymentMethod settleMethodOrDefault(PaymentMethod chosen, List<PaymentMethod> listed) {
+        if (chosen != null && chosen != PaymentMethod.OnCall) {
+            return chosen;
+        }
+        if (listed == null || listed.isEmpty()) {
+            return null;
+        }
+        return listed.contains(PaymentMethod.Cash) ? PaymentMethod.Cash : listed.get(0);
+    }
+
+    static boolean isUnpaidCreditBooking(Bill bill) {
+        return bill != null
+                && bill.getBillType() != null
+                && bill.getBillType().getParent() == BillType.ChannelOnCall.getParent()
+                && bill.getPaidAmount() == 0
+                && !bill.isCancelled();
     }
 
     public void setSettlePaymentMethod(PaymentMethod settlePaymentMethod) {
