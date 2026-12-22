@@ -204,6 +204,13 @@ public class AnalyzerEventController implements Serializable {
         }
         String warning;
         try {
+            String blocked = type == AnalyzerConsumptionUsageType.STARTUP
+                    ? analyzerEventService.findStartBlockedMessage(da) : null;
+            if (blocked != null) {
+                JsfUtil.addErrorMessage(blocked);
+                refreshMarkPage();
+                return;
+            }
             if (type != AnalyzerConsumptionUsageType.STARTUP
                     && analyzerEventService.findStatus(da) != AnalyzerStatus.RUNNING) {
                 JsfUtil.addErrorMessage(analyzerEventService.displayName(da) + " is not running. Mark Startup first.");
@@ -363,13 +370,17 @@ public class AnalyzerEventController implements Serializable {
 
     /**
      * Maintenance, Blank, Wash and Shutdown are enabled only when the analyzer
-     * is running. Startup is always enabled.
+     * is running. Startup is disabled when the department analyzer status is
+     * Maintenance or Out of Service.
      */
     public boolean isEventDisabled(AnalyzerEventCountRow row, AnalyzerConsumptionUsageType type) {
         if (row == null || type == null) {
             return true;
         }
-        return type != AnalyzerConsumptionUsageType.STARTUP && row.getStatus() != AnalyzerStatus.RUNNING;
+        if (type == AnalyzerConsumptionUsageType.STARTUP) {
+            return row.isStartBlocked();
+        }
+        return row.getStatus() != AnalyzerStatus.RUNNING;
     }
 
     public long getRunningCount() {
