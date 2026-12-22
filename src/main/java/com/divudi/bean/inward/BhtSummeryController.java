@@ -183,7 +183,8 @@ public class BhtSummeryController implements Serializable {
      * Pages read through tryTablesLockForRender(), which waits at most
      * RENDER_LOCK_WAIT_SECONDS and then shows the last published values.
      */
-    private final ReentrantLock tablesLock = new ReentrantLock();
+    private volatile ReentrantLock tablesLock = new ReentrantLock();
+    private static final Object TABLES_LOCK_INIT = new Object();
     static final long RENDER_LOCK_WAIT_SECONDS = 30;
     long renderLockWaitMillis = TimeUnit.SECONDS.toMillis(RENDER_LOCK_WAIT_SECONDS);
     static final String TABLES_BUSY_MESSAGE = "This bill is being recalculated in another tab. Please wait and try again.";
@@ -865,12 +866,12 @@ public class BhtSummeryController implements Serializable {
             }
             return patientRooms;
         } finally {
-            tablesLock.unlock();
+            tablesLock().unlock();
         }
     }
 
     public void setPatientRooms(List<PatientRoom> patientRooms) {
-        this.patientRooms = patientRooms;
+        runUnderTablesLock(() -> this.patientRooms = patientRooms);
     }
 
     public List<BillFee> getDoctorAndNurseFee() {
@@ -6304,7 +6305,7 @@ public class BhtSummeryController implements Serializable {
             }
             return patientItems;
         } finally {
-            tablesLock.unlock();
+            tablesLock().unlock();
         }
     }
 
@@ -7397,23 +7398,38 @@ public class BhtSummeryController implements Serializable {
         return false;
     }
 
+    /** The session lock; never null, also after a session is restored from its serialised form. */
+    private ReentrantLock tablesLock() {
+        ReentrantLock lock = tablesLock;
+        if (lock == null) {
+            synchronized (TABLES_LOCK_INIT) {
+                lock = tablesLock;
+                if (lock == null) {
+                    lock = new ReentrantLock();
+                    tablesLock = lock;
+                }
+            }
+        }
+        return lock;
+    }
+
     /** Runs the action while this session holds tablesLock (#27115). Reentrant. */
     <T> T underTablesLock(Supplier<T> action) {
-        tablesLock.lock();
+        tablesLock().lock();
         try {
             return action.get();
         } finally {
-            tablesLock.unlock();
+            tablesLock().unlock();
         }
     }
 
     /** Runs the action while this session holds tablesLock (#27115). Reentrant. */
     void runUnderTablesLock(Runnable action) {
-        tablesLock.lock();
+        tablesLock().lock();
         try {
             action.run();
         } finally {
-            tablesLock.unlock();
+            tablesLock().unlock();
         }
     }
 
@@ -7425,7 +7441,7 @@ public class BhtSummeryController implements Serializable {
      * @return true when the caller now holds tablesLock and must unlock it
      */
     boolean tryTablesLockForRender() {
-        if (tablesLock.tryLock()) {
+        if (tablesLock().tryLock()) {
             // Free, or already held by this thread (reentrant).
             return true;
         }
@@ -7435,8 +7451,8 @@ public class BhtSummeryController implements Serializable {
         boolean locked;
         try {
             locked = timedOutBefore
-                    ? tablesLock.tryLock()
-                    : tablesLock.tryLock(renderLockWaitMillis, TimeUnit.MILLISECONDS);
+                    ? tablesLock().tryLock()
+                    : tablesLock().tryLock(renderLockWaitMillis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             locked = false;
@@ -7467,7 +7483,7 @@ public class BhtSummeryController implements Serializable {
             try {
                 return live.getAsDouble();
             } finally {
-                tablesLock.unlock();
+                tablesLock().unlock();
             }
         }
         PublishedTotals last = publishedForCurrentEncounter();
@@ -8507,7 +8523,7 @@ public class BhtSummeryController implements Serializable {
         try {
             return chargeItemTotalsUnderLock();
         } finally {
-            tablesLock.unlock();
+            tablesLock().unlock();
         }
     }
 

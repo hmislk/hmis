@@ -62,6 +62,17 @@ class BhtSummeryControllerTablesLockTest {
 
     @Test
     @Timeout(10)
+    void lockIsCreatedAgainWhenNull() throws Exception {
+        BhtSummeryController c = new BhtSummeryController();
+        java.lang.reflect.Field field = BhtSummeryController.class.getDeclaredField("tablesLock");
+        field.setAccessible(true);
+        field.set(c, null); // as after a session restored without the lock
+        assertEquals(5, (int) c.underTablesLock(() -> 5));
+        assertTrue(field.get(c) != null);
+    }
+
+    @Test
+    @Timeout(10)
     void twoThreadsRunOneAtATime() throws Exception {
         BhtSummeryController c = new BhtSummeryController();
         CountDownLatch held = new CountDownLatch(1);
