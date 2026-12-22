@@ -34,9 +34,60 @@ class ApiUserAuthenticationServiceClientIpTest {
         assertEquals("10.0.0.5", ApiUserAuthenticationService.clientIpOf(request(null, "10.0.0.5")));
     }
 
+    private static HttpServletRequest requestWith(String realIp, String forwardedFor, String remote) {
+        return (HttpServletRequest) Proxy.newProxyInstance(
+                HttpServletRequest.class.getClassLoader(),
+                new Class<?>[]{HttpServletRequest.class},
+                (proxy, method, args) -> {
+                    if ("getHeader".equals(method.getName())) {
+                        String h = String.valueOf(args[0]);
+                        if ("X-Real-IP".equalsIgnoreCase(h)) {
+                            return realIp;
+                        }
+                        if ("X-Forwarded-For".equalsIgnoreCase(h)) {
+                            return forwardedFor;
+                        }
+                        return null;
+                    }
+                    if ("getRemoteAddr".equals(method.getName())) {
+                        return remote;
+                    }
+                    return null;
+                });
+    }
+
+    private static final java.util.List<String> TRUSTED = java.util.Arrays.asList("127.0.0.1", "::1");
+
     @Test
-    void usesForwardedHeaderWhenPresent() {
-        assertEquals("10.0.0.9", ApiUserAuthenticationService.clientIpOf(request("10.0.0.9", "10.0.0.5")));
+    void forgedHeadersFromUntrustedRemoteAreIgnored() {
+        HttpServletRequest r = requestWith("10.0.0.5", "10.0.0.5", "203.0.113.7");
+        assertEquals("203.0.113.7", ApiUserAuthenticationService.clientIpOf(r, TRUSTED));
+        WebUser u = new WebUser();
+        u.setRestrictLoginByIp(true);
+        u.setAllowedIpAddresses("10.0.0.5");
+        assertFalse(u.isIpAllowed(ApiUserAuthenticationService.clientIpOf(r, TRUSTED)));
+    }
+
+    @Test
+    void realIpFromTrustedProxyIsUsed() {
+        HttpServletRequest r = requestWith("10.0.0.5", "198.51.100.1, 10.0.0.5", "127.0.0.1");
+        assertEquals("10.0.0.5", ApiUserAuthenticationService.clientIpOf(r, TRUSTED));
+        WebUser u = new WebUser();
+        u.setRestrictLoginByIp(true);
+        u.setAllowedIpAddresses("10.0.0.5");
+        assertTrue(u.isIpAllowed(ApiUserAuthenticationService.clientIpOf(r, TRUSTED)));
+    }
+
+    @Test
+    void trustedProxyWithoutRealIpUsesRemoteAddress() {
+        HttpServletRequest r = requestWith(null, "10.0.0.5", "127.0.0.1");
+        assertEquals("127.0.0.1", ApiUserAuthenticationService.clientIpOf(r, TRUSTED));
+    }
+
+    @Test
+    void defaultListIgnoresForgedHeaderFromOutside() {
+        HttpServletRequest r = requestWith("10.0.0.5", "10.0.0.5", "203.0.113.7");
+        assertEquals("203.0.113.7", ApiUserAuthenticationService.clientIpOf(r));
     }
 
     @Test

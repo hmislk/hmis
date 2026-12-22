@@ -78,17 +78,27 @@ public class ApiUserAuthenticationService {
     }
 
     /**
-     * The client address, read the same way as the main login page: the
-     * X-FORWARDED-FOR header when present, else the remote address. Null when
+     * The client address (see ClientAddress): the proxy header is used only
+     * for a request from a trusted proxy, else the remote address. Null when
      * there is no request (a restricted user is then refused).
      */
     public static String clientIpOf(HttpServletRequest request) {
+        return clientIpOf(request, TRUSTED_PROXY_SETTINGS.get().trustedProxies);
+    }
+
+    /**
+     * Same, with the trusted proxy list given. The forwarded address is used
+     * only when the request comes from a trusted proxy.
+     */
+    public static String clientIpOf(HttpServletRequest request, java.util.List<String> trustedProxies) {
         if (request == null) {
             return null;
         }
-        String forwarded = request.getHeader("X-FORWARDED-FOR");
-        return (forwarded == null) ? request.getRemoteAddr() : forwarded;
+        return com.divudi.web.filter.ClientAddress.resolve(request, trustedProxies);
     }
+
+    private static final com.divudi.web.filter.RequestLimiterSettings TRUSTED_PROXY_SETTINGS
+            = new com.divudi.web.filter.RequestLimiterSettings();
 
     /**
      * True when the account is locked, or two-factor login protects it one
