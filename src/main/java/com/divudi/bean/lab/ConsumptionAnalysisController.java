@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
@@ -324,7 +325,8 @@ public class ConsumptionAnalysisController implements Serializable {
     }
 
     /**
-     * Builds one row for each active department analyzer whose analyzer has
+     * Builds one row for each active department analyzer (and each retired one
+     * with events in the date range) whose analyzer has
      * consumption records. The reagent quantities come from the analyzer's
      * Analyzer Consumption records.
      */
@@ -343,13 +345,19 @@ public class ConsumptionAnalysisController implements Serializable {
             byMachineId.computeIfAbsent(ac.getAnalyzer().getId(), k -> new ArrayList<>()).add(ac);
         }
 
+        // A retired department analyzer keeps its row when it has events in the date range,
+        // so a past period still shows its tasks.
+        Set<Long> withEvents = analyzerEventService.findDepartmentAnalyzerIdsWithEvents(fromDate, toDate, byMachineId.keySet());
         String daJpql = "select dm from DepartmentMachine dm "
-                + " where dm.retired = :ret "
-                + " and dm.machine.id in :machineIds "
+                + " where dm.machine.id in :machineIds "
+                + (withEvents.isEmpty() ? " and dm.retired = :ret " : " and (dm.retired = :ret or dm.id in :withEventIds) ")
                 + " order by dm.department.name, dm.machine.name, dm.name, dm.id";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("machineIds", new ArrayList<>(byMachineId.keySet()));
+        if (!withEvents.isEmpty()) {
+            params.put("withEventIds", new ArrayList<>(withEvents));
+        }
         // This overload throws on a query failure, so process() never shows a failed lookup as "no department analyzers".
         List<DepartmentMachine> departmentAnalyzers = departmentMachineFacade.findByJpql(daJpql, params,
                 new HashMap<String, TemporalType>());
