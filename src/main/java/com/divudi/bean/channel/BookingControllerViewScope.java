@@ -60,6 +60,8 @@ import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.service.channel.ChannelPatientChangeException;
+import com.divudi.service.channel.ChannelPatientChangeService;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -174,6 +176,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     private InstitutionFacade institutionFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private ChannelPatientChangeService channelPatientChangeService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -9189,6 +9193,25 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return p != null && p.getId() == null;
     }
 
+    /** The per-booking lock that Settle holds; Change Patient holds it too. */
+    static Object settleLock(Long bookingBillId) {
+        return SETTLE_LOCKS[(int) Math.floorMod(bookingBillId, (long) SETTLE_LOCKS.length)];
+    }
+
+    /**
+     * Change Patient: a new patient gets the same checks as Save Patient Details.
+     * A saved patient is not checked here. Returns the error, or null.
+     */
+    static String newPatientErrorForChange(Patient p) {
+        if (!needsPatientSave(p)) {
+            return null;
+        }
+        if (p.getPerson() != null) {
+            p.getPerson().fillDobFromAgeComponentsIfMissing();
+        }
+        return ChannelPatientValidationRules.validatePatientForSave(p);
+    }
+
     static boolean hasUnsavedPatient(Bill bill) {
         return bill != null && bill.getPatient() != null && bill.getPatient().getId() == null;
     }
@@ -10181,13 +10204,29 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return null;
         }
 
-        // The patient may be new and unsaved. Save it before it is attached to a saved bill,
-        // otherwise a later copy of this bill (for example Settle) carries an unsaved patient.
-        if (needsPatientSave(patient)) {
-            saveSelected(patient);
+        String newPatientError = BookingControllerViewScope.newPatientErrorForChange(patient);
+        if (newPatientError != null) {
+            JsfUtil.addErrorMessage(newPatientError);
+            return null;
         }
-        selectedBillSession.getBill().setPatient(patient);
-        billFacade.edit(selectedBillSession.getBill());
+        Long bookingBillId = selectedBillSession.getBill() == null ? null : selectedBillSession.getBill().getId();
+        if (bookingBillId == null) {
+            JsfUtil.addErrorMessage("No Session Selected");
+            return null;
+        }
+        // Same lock as Settle. The booking is read again and only its patient changes (#27120).
+        Patient changed;
+        synchronized (BookingControllerViewScope.settleLock(bookingBillId)) {
+            try {
+                changed = channelPatientChangeService.changePatient(bookingBillId, patient,
+                        sessionController.getLoggedUser(), sessionController.getInstitution());
+            } catch (ChannelPatientChangeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return null;
+            }
+        }
+        patient = changed;
+        selectedBillSession.getBill().setPatient(changed);
         JsfUtil.addSuccessMessage("Patient Changed");
 
         if (getSelectedBillSession().isAbsent()) {

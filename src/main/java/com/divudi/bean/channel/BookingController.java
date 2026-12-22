@@ -57,6 +57,8 @@ import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.service.channel.ChannelPatientChangeException;
+import com.divudi.service.channel.ChannelPatientChangeService;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -133,6 +135,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     private InstitutionFacade institutionFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private ChannelPatientChangeService channelPatientChangeService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -4906,8 +4910,29 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return null;
         }
 
-        selectedBillSession.getBill().setPatient(patient);
-        billFacade.edit(selectedBillSession.getBill());
+        String newPatientError = BookingControllerViewScope.newPatientErrorForChange(patient);
+        if (newPatientError != null) {
+            JsfUtil.addErrorMessage(newPatientError);
+            return null;
+        }
+        Long bookingBillId = selectedBillSession.getBill() == null ? null : selectedBillSession.getBill().getId();
+        if (bookingBillId == null) {
+            JsfUtil.addErrorMessage("No Session Selected");
+            return null;
+        }
+        // Same lock as Settle. The booking is read again and only its patient changes (#27120).
+        Patient changed;
+        synchronized (BookingControllerViewScope.settleLock(bookingBillId)) {
+            try {
+                changed = channelPatientChangeService.changePatient(bookingBillId, patient,
+                        sessionController.getLoggedUser(), sessionController.getInstitution());
+            } catch (ChannelPatientChangeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return null;
+            }
+        }
+        patient = changed;
+        selectedBillSession.getBill().setPatient(changed);
         JsfUtil.addSuccessMessage("Patient Changed");
         return navigateToManageBooking();
     }

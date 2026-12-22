@@ -5,7 +5,10 @@ import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Patient;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BookingSettleUnsavedPatientTest {
@@ -44,5 +47,26 @@ class BookingSettleUnsavedPatientTest {
         Bill bill = new BilledBill();
         bill.setPatient(new Patient());
         assertTrue(BookingControllerViewScope.hasUnsavedPatient(bill));
+    }
+
+    @Test
+    void changePatientChecksANewPatientLikeSavePatientDetails() {
+        Patient fresh = new Patient();
+        fresh.setPerson(new com.divudi.core.entity.Person());
+        fresh.getPerson().setName("A");
+        assertEquals("Please enter a phone or mobile number", BookingControllerViewScope.newPatientErrorForChange(fresh));
+        fresh.getPerson().setMobile("0700000000");
+        assertNull(BookingControllerViewScope.newPatientErrorForChange(fresh));
+
+        Patient saved = new Patient();
+        saved.setId(9L);
+        saved.setPerson(new com.divudi.core.entity.Person());
+        assertNull(BookingControllerViewScope.newPatientErrorForChange(saved));
+    }
+
+    @Test
+    void changePatientUsesTheSettleLockOfTheBooking() {
+        assertSame(BookingControllerViewScope.settleLock(3L), BookingControllerViewScope.settleLock(3L + BookingControllerViewScope.SETTLE_LOCKS.length));
+        assertSame(BookingControllerViewScope.SETTLE_LOCKS[3], BookingControllerViewScope.settleLock(3L));
     }
 }
