@@ -1157,10 +1157,7 @@ public class ChannelApi {
             return Response.status(Response.Status.NOT_ACCEPTABLE).entity(response.toString()).build();
         }
 
-        String ipAddress = requestContext.getHeader("X-Forwarded-For");
-        if (ipAddress == null || ipAddress.isEmpty() || "unknown".equalsIgnoreCase(ipAddress)) {
-            ipAddress = requestContext.getRemoteAddr();
-        }
+        String ipAddress = ApiUserAuthenticationService.clientIpOf(requestContext);
 
         OnlineBooking newBooking = new OnlineBooking();
         newBooking.setPatientName(patientName);
