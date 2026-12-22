@@ -83,7 +83,12 @@ public class ApiUserAuthenticationService {
      * there is no request (a restricted user is then refused).
      */
     public static String clientIpOf(HttpServletRequest request) {
-        return clientIpOf(request, TRUSTED_PROXY_SETTINGS.get().trustedProxies);
+        return clientIpOf(request, trustedProxies());
+    }
+
+    /** The live trusted proxy list (Request Limiter setting). */
+    public static java.util.List<String> trustedProxies() {
+        return TRUSTED_PROXY_SETTINGS.get().trustedProxies;
     }
 
     /**

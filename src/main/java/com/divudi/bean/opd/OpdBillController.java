@@ -2906,8 +2906,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (req == null) {
             return null;
         }
-        String forwarded = req.getHeader("X-FORWARDED-FOR");
-        return forwarded == null ? req.getRemoteAddr() : forwarded;
+        return com.divudi.service.ApiUserAuthenticationService.clientIpOf(req);
     }
 
     private static String userAgentForLoyaltyCode() {
