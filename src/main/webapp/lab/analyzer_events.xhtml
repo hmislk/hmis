@@ -328,7 +328,7 @@
                                                         <h:panelGroup layout="block" styleClass="ae-player-ctl" rendered="#{analyzerEventController.isExpectedPowerEvent(c, t)}">
                                                             <p:commandButton
                                                                 icon="#{analyzerEventController.getEventIcon(t)}"
-                                                                title="#{t eq 'STARTUP' and c.startBlocked ? 'Start blocked: the status is '.concat(c.equipmentStatus) : 'Mark '.concat(t.label).concat(' for ').concat(c.analyzerName)}"
+                                                                title="#{t eq 'STARTUP' and c.startBlocked ? 'Start blocked: the status is '.concat(c.equipmentStatus).concat('. Change it in Lab Administration, Department Analyzers.') : 'Mark '.concat(t.label).concat(' for ').concat(c.analyzerName)}"
                                                                 styleClass="ae-player-btn #{t eq 'STARTUP' ? 'ae-play' : 'ae-stop'} #{t eq 'STARTUP' and c.startBlocked ? '' : 'ae-expected'}"
                                                                 disabled="#{analyzerEventController.isEventDisabled(c, t)}"
                                                                 action="#{analyzerEventController.prepareEvent(c.departmentAnalyzer, t)}"
@@ -336,7 +336,8 @@
                                                                 update=":frmEventDialogs:pnlMark :frmAnalyzerEvents:pnlKpis :frmAnalyzerEvents:gridAnalyzers :frmAnalyzerEvents:growl">
                                                                 <p:resetInput target=":frmEventDialogs:pnlMark" />
                                                             </p:commandButton>
-                                                            <h:outputText value="#{t eq 'STARTUP' ? (c.startBlocked ? 'Blocked' : 'Start') : 'Stop'}" styleClass="ae-player-lbl" />
+                                                            <h:outputText value="#{t eq 'STARTUP' ? (c.startBlocked ? 'Blocked' : 'Start') : 'Stop'}" styleClass="ae-player-lbl"
+                                                                          title="#{t eq 'STARTUP' and c.startBlocked ? 'Start blocked: the status is '.concat(c.equipmentStatus).concat('. Change it in Lab Administration, Department Analyzers.') : ''}" />
                                                         </h:panelGroup>
                                                     </ui:repeat>
                                                 </div>
