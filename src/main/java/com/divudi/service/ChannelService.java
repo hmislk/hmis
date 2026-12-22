@@ -2954,28 +2954,67 @@ public class ChannelService {
 
     /**
      * Same check, for a cancel on the channel pages: the booking bill, its paid bill and
-     * every bill of the reschedule chain. The booking is read fresh from the database;
-     * the page only says which booking it is.
+     * every bill of the reschedule chain. Reads only ids from the database; the page only
+     * says which booking it is, and no bill is loaded or refreshed in the shared cache.
      */
     public boolean isDoctorPaidForCancel(BillSession selected) {
         if (selected == null || selected.getBill() == null || selected.getBill().getId() == null) {
             return false;
         }
-        Bill freshBill = getBillFacade().findWithoutCache(selected.getBill().getId());
-        BillSession freshSession = selected.getId() == null ? null : getBillSessionFacade().findWithoutCache(selected.getId());
+        Set<Long> billIds = new LinkedHashSet<>();
+        addSavedBillIds(billIds, selected.getBill().getId());
 
-        Set<Long> billIds = collectBookingBillIds(freshBill != null ? freshBill : selected.getBill());
-        BillSession bs = BillSession.followReschedule(freshSession != null ? freshSession : selected);
-        int guard = 0;
-        while (bs != null && guard < 20) {
-            billIds.addAll(collectBookingBillIds(bs.getBill()));
-            if (bs.getPaidBillSession() != null) {
-                addBillId(billIds, bs.getPaidBillSession().getBill());
+        Object[] session = savedSessionLinks(selected.getId());
+        // forward to the session that holds the booking now, then back over the whole chain
+        for (int guard = 0; session != null && session[2] != null && guard < 10; guard++) {
+            session = savedSessionLinks((Long) session[2]);
+        }
+        for (int guard = 0; session != null && guard < 20; guard++) {
+            addSavedBillIds(billIds, (Long) session[0]);
+            if (session[1] != null) {
+                billIds.add((Long) session[1]);
             }
-            bs = bs.getRescheduledFromBillSession();
-            guard++;
+            session = savedSessionLinks((Long) session[3]);
         }
         return countPaidFees(billIds) > 0;
+    }
+
+    /** Adds the bill, its paid bill and its reference bill, as saved now. */
+    private void addSavedBillIds(Set<Long> ids, Long billId) {
+        if (billId == null) {
+            return;
+        }
+        ids.add(billId);
+        for (Object[] row : savedIds("select pb.id, rb.id from Bill b left join b.paidBill pb"
+                + " left join b.referenceBill rb where b.id = :id", billId)) {
+            for (Object id : row) {
+                if (id != null) {
+                    ids.add((Long) id);
+                }
+            }
+        }
+    }
+
+    /** Bill id, bill id of the paid session, session moved to, session moved from; null when not found. */
+    private Object[] savedSessionLinks(Long sessionId) {
+        if (sessionId == null) {
+            return null;
+        }
+        List<Object[]> rows = savedIds("select b.id, pb.id, nextBs.id, prevBs.id from BillSession s"
+                + " left join s.bill b left join s.paidBillSession ps left join ps.bill pb"
+                + " left join s.rescheduledToBillSession nextBs left join s.rescheduledFromBillSession prevBs"
+                + " where s.id = :id", sessionId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Object[]> savedIds(String jpql, Long id) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", id);
+        List<Object[]> rows = new ArrayList<>();
+        for (Object row : getBillFacade().findLightsByJpqlStrict(jpql, params)) {
+            rows.add((Object[]) row);
+        }
+        return rows;
     }
 
     static Set<Long> collectBookingBillIds(Bill bookingBill) {

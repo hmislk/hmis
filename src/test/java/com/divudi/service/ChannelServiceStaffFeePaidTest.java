@@ -1,6 +1,14 @@
 package com.divudi.service;
 
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillSession;
+import com.divudi.core.facade.BillFacade;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -67,8 +75,8 @@ public class ChannelServiceStaffFeePaidTest {
     @Test
     public void rescheduledBookingChecksBillsOfCurrentSession() {
         Bill original = bill(1L);
-        com.divudi.core.entity.BillSession oldBs = new com.divudi.core.entity.BillSession();
-        com.divudi.core.entity.BillSession newBs = new com.divudi.core.entity.BillSession();
+        BillSession oldBs = new BillSession();
+        BillSession newBs = new BillSession();
         newBs.setBill(bill(9L));
         oldBs.setRescheduledToBillSession(newBs);
         original.setSingleBillSession(oldBs);
@@ -87,28 +95,44 @@ public class ChannelServiceStaffFeePaidTest {
 
     // ---- isDoctorPaidForCancel (#27163) ----
 
-    private final java.util.Map<Object, Bill> savedBills = new java.util.HashMap<>();
-    private final java.util.Map<Object, com.divudi.core.entity.BillSession> savedSessions = new java.util.HashMap<>();
+    private final Map<Object, Bill> savedBills = new HashMap<>();
+    private final Map<Object, BillSession> savedSessions = new HashMap<>();
 
     private FixedCount withSavedRecords(long count) {
         FixedCount s = new FixedCount(count);
-        s.setBillFacade(new com.divudi.core.facade.BillFacade() {
+        s.setBillFacade(new BillFacade() {
+            @Override
+            public List<?> findLightsByJpqlStrict(String jpql, Map<String, Object> parameters) {
+                Object id = parameters.get("id");
+                if (jpql.contains("from BillSession s")) {
+                    BillSession bs = savedSessions.get(id);
+                    return bs == null ? Collections.emptyList() : Collections.singletonList(new Object[]{
+                        id(bs.getBill()), bs.getPaidBillSession() == null ? null : id(bs.getPaidBillSession().getBill()),
+                        id(bs.getRescheduledToBillSession()), id(bs.getRescheduledFromBillSession())});
+                }
+                Bill b = savedBills.get(id);
+                return b == null ? Collections.emptyList()
+                        : Collections.singletonList(new Object[]{id(b.getPaidBill()), id(b.getReferenceBill())});
+            }
+
             @Override
             public Bill findWithoutCache(Object id) {
-                return savedBills.get(id);
-            }
-        });
-        s.setBillSessionFacade(new com.divudi.core.facade.BillSessionFacade() {
-            @Override
-            public com.divudi.core.entity.BillSession findWithoutCache(Object id) {
-                return savedSessions.get(id);
+                throw new AssertionError("the check loads no bill");
             }
         });
         return s;
     }
 
-    private static com.divudi.core.entity.BillSession session(Long id, Bill b) {
-        com.divudi.core.entity.BillSession bs = new com.divudi.core.entity.BillSession();
+    private static Long id(Bill b) {
+        return b == null ? null : b.getId();
+    }
+
+    private static Long id(BillSession bs) {
+        return bs == null ? null : bs.getId();
+    }
+
+    private static BillSession session(Long id, Bill b) {
+        BillSession bs = new BillSession();
         bs.setId(id);
         bs.setBill(b);
         b.setSingleBillSession(bs);
@@ -116,12 +140,12 @@ public class ChannelServiceStaffFeePaidTest {
     }
 
     private static Set<Long> ids(Long... ids) {
-        return new java.util.HashSet<>(java.util.Arrays.asList(ids));
+        return new HashSet<>(Arrays.asList(ids));
     }
 
     @Test
     public void cancel_usesTheSavedPaidBill_notThePageCopy() {
-        com.divudi.core.entity.BillSession onPage = session(11L, bill(1L));
+        BillSession onPage = session(11L, bill(1L));
         Bill saved = bill(1L);
         saved.setPaidBill(bill(2L));
         savedBills.put(1L, saved);
@@ -135,8 +159,8 @@ public class ChannelServiceStaffFeePaidTest {
     public void cancel_twoSessionsOnOneBill_checksTheBookingAndItsPaidBill() {
         Bill booking = bill(1L);
         booking.setPaidBill(bill(2L));
-        com.divudi.core.entity.BillSession oldBs = session(11L, booking);
-        com.divudi.core.entity.BillSession newBs = session(12L, booking);
+        BillSession oldBs = session(11L, booking);
+        BillSession newBs = session(12L, booking);
         booking.setSingleBillSession(oldBs);
         oldBs.setRescheduledToBillSession(newBs);
         newBs.setRescheduledFromBillSession(oldBs);
@@ -158,9 +182,9 @@ public class ChannelServiceStaffFeePaidTest {
         second.setPaidBill(second);
         Bill third = bill(5L);
         third.setPaidBill(third);
-        com.divudi.core.entity.BillSession a = session(11L, first);
-        com.divudi.core.entity.BillSession b = session(12L, second);
-        com.divudi.core.entity.BillSession c = session(13L, third);
+        BillSession a = session(11L, first);
+        BillSession b = session(12L, second);
+        BillSession c = session(13L, third);
         a.setPaidBillSession(a);
         b.setPaidBillSession(a);
         c.setPaidBillSession(a);
@@ -168,7 +192,11 @@ public class ChannelServiceStaffFeePaidTest {
         b.setRescheduledFromBillSession(a);
         b.setRescheduledToBillSession(c);
         c.setRescheduledFromBillSession(b);
+        savedBills.put(1L, first);
+        savedBills.put(3L, second);
         savedBills.put(5L, third);
+        savedSessions.put(11L, a);
+        savedSessions.put(12L, b);
         savedSessions.put(13L, c);
         FixedCount s = withSavedRecords(1);
         assertTrue(s.isDoctorPaidForCancel(c));
@@ -178,7 +206,7 @@ public class ChannelServiceStaffFeePaidTest {
     @Test
     public void cancel_paidBillSessionWithoutARescheduleLink_isChecked() {
         Bill booking = bill(1L);
-        com.divudi.core.entity.BillSession bs = session(11L, booking);
+        BillSession bs = session(11L, booking);
         bs.setPaidBillSession(session(12L, bill(2L)));
         savedBills.put(1L, booking);
         savedSessions.put(11L, bs);
@@ -191,7 +219,7 @@ public class ChannelServiceStaffFeePaidTest {
     public void cancel_noSession_noQuery() {
         FixedCount s = withSavedRecords(1);
         assertFalse(s.isDoctorPaidForCancel(null));
-        assertFalse(s.isDoctorPaidForCancel(new com.divudi.core.entity.BillSession()));
+        assertFalse(s.isDoctorPaidForCancel(new BillSession()));
         assertNull(s.askedIds);
     }
 }

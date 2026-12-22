@@ -35,9 +35,9 @@ public class ChannelCancelSourceTest {
     public void extraCancelOfThePaidBillIsBehindTheRule() throws Exception {
         for (String name : new String[]{"ChannelBillController", "BookingControllerViewScopeMonth"}) {
             String src = source(name);
-            assertEquals(1, count(src, " cancel1(getBillSession()"), name);
+            assertEquals(1, count(src, " cancel1(selected.getPaidBillSession()"), name);
             int rule = src.indexOf(RULE);
-            int call = src.indexOf(" cancel1(getBillSession()");
+            int call = src.indexOf(" cancel1(selected.getPaidBillSession()");
             assertTrue(rule > 0 && call > rule && !src.substring(rule, call).contains("}"), name);
         }
         assertFalse(source("BookingControllerViewScope").contains("cancel1("));
@@ -54,6 +54,20 @@ public class ChannelCancelSourceTest {
                 assertTrue(body.contains("type(bf.bill)=:class"), name + " " + method);
                 assertTrue(body.contains("hm.put(\"class\", BilledBill.class);"), name + " " + method);
             }
+        }
+    }
+
+    /** #27163: ChannelCancelStateService checks and saves the cancel state. */
+    @Test
+    public void cancelStateIsSavedByTheService() throws Exception {
+        for (String name : new String[]{"ChannelBillController", "BookingControllerViewScope", "BookingControllerViewScopeMonth"}) {
+            String src = source(name);
+            int start = src.indexOf("private boolean cancel(Bill bill,");
+            String nextMethod = "BookingControllerViewScope".equals(name) ? "private void giveBackStaffCredit(" : "JsfUtil.addSuccessMessage(\"Cancelled\");";
+            String body = src.substring(start, src.indexOf(nextMethod, start));
+            assertFalse(body.contains("getBillFacade().edit(bill"), name);
+            assertFalse(body.contains("billFacade.edit("), name);
+            assertEquals(4, count(src, "if (!cancelUnderLock(selected, "), name);
         }
     }
 }

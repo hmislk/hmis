@@ -24,11 +24,14 @@ import com.divudi.core.facade.BillSessionFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.service.ChannelService;
+import com.divudi.service.channel.ChannelCancelStateService;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +59,7 @@ public class ChannelSettledBookingCancelTest {
     private final List<String> saves = new ArrayList<>();
     private final List<String> writes = new ArrayList<>();
     private Bill failOnSaveOf;
+    private final Map<Long, Bill> originals = new HashMap<>();
     private Bill followedBooking;
     private int stopAtWrite = -1;
     private boolean noBillNumber;
@@ -97,15 +101,7 @@ public class ChannelSettledBookingCancelTest {
         @Override
         public void edit(Bill b) {
             assertNotNull(b.getId());
-            if (b == failOnSaveOf) {
-                throw new IllegalStateException("save stopped by the test");
-            }
-            if (b.isCancelled()) {
-                write(b, "cancelled");
-                assertNotNull(b.getCancelledBill().getId(), "the cancel bill is saved first");
-                cancelledStatesSaved.add(b);
-                saves.add("cancelled");
-            }
+            assertFalse(originals.containsKey(b.getId()), "saved by ChannelCancelStateService");
         }
     };
 
@@ -190,7 +186,7 @@ public class ChannelSettledBookingCancelTest {
     };
 
     private final ChannelService channelService = new ChannelService() {
-        // No @Override, so this compiles before and after #27163 is merged.
+        @Override
         public boolean isDoctorPaidForCancel(BillSession bs) {
             return false;
         }
@@ -203,6 +199,27 @@ public class ChannelSettledBookingCancelTest {
             p.setPaidValue(0 - Math.abs(cancelBill.getNetTotal()));
             paymentFacade.create(p);
             return Collections.singletonList(p);
+        }
+    };
+
+    private final ChannelCancelStateService cancelState = new ChannelCancelStateService() {
+        @Override
+        public String refusal(BillSession onPage, boolean withPaidSession) {
+            Bill bill = onPage.getBill();
+            boolean cancelled = bill.isCancelled() || (bill.getPaidBill() != null && bill.getPaidBill().isCancelled());
+            return cancelled ? "Already Cancelled" : null;
+        }
+
+        @Override
+        public void saveCancelled(Long billId, Bill cancelBill, boolean paysItself) {
+            Bill b = originals.get(billId);
+            if (b == failOnSaveOf) {
+                throw new IllegalStateException("save stopped by the test");
+            }
+            write(b, "cancelled");
+            assertNotNull(cancelBill.getId(), "the cancel bill is saved first");
+            cancelledStatesSaved.add(b);
+            saves.add("cancelled");
         }
     };
 
@@ -235,7 +252,7 @@ public class ChannelSettledBookingCancelTest {
     };
 
     private <T> T withFakes(T page) throws Exception {
-        Object[] fakes = {billFacade, billItemFacade, billSessionFacade, billFeeFacade, paymentFacade, numbers, channelService, drawer, session};
+        Object[] fakes = {billFacade, billItemFacade, billSessionFacade, billFeeFacade, paymentFacade, numbers, channelService, cancelState, drawer, session};
         Class<?> type = page.getClass().isAnonymousClass() ? page.getClass().getSuperclass() : page.getClass();
         for (Field f : type.getDeclaredFields()) {
             for (Object fake : fakes) {
@@ -252,6 +269,7 @@ public class ChannelSettledBookingCancelTest {
     private BillSession savedBooking(BillType type, PaymentMethod method) {
         Bill bill = new BilledBill();
         bill.setId(nextId++);
+        originals.put(bill.getId(), bill);
         bill.setBillType(type);
         bill.setPaymentMethod(method);
         bill.setNetTotal(TOTAL);

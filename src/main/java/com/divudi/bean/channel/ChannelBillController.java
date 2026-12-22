@@ -57,6 +57,8 @@ import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.service.channel.ChannelCancelStateService;
+import java.util.function.BooleanSupplier;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.dataStructure.ComponentDetail;
@@ -135,7 +137,7 @@ public class ChannelBillController implements Serializable {
     @EJB
     private BillSessionFacade billSessionFacade;
     @EJB
-    private com.divudi.service.ChannelService channelService;
+    private ChannelCancelStateService channelCancelStateService;
     @EJB
     private FeeFacade feeFacade;
     @EJB
@@ -1114,6 +1116,21 @@ public class ChannelBillController implements Serializable {
         }
     }
 
+    /**
+     * Runs the writes of a cancel under the lock of the booking, the one that Settle holds. The saved
+     * booking is checked first; when it cannot be cancelled, the message is shown and nothing is written.
+     */
+    private boolean cancelUnderLock(BillSession selected, boolean withPaidSession, BooleanSupplier writes) {
+        synchronized (BookingControllerViewScope.settleLock(selected.getBill().getId())) {
+            String refusal = channelCancelStateService.refusal(selected, withPaidSession);
+            if (refusal != null) {
+                JsfUtil.addErrorMessage(refusal);
+                return false;
+            }
+            return writes.getAsBoolean();
+        }
+    }
+
     private boolean errorCheckCancelling() {
         if (getBillSession() == null) {
             return true;
@@ -1129,10 +1146,6 @@ public class ChannelBillController implements Serializable {
             return true;
         }
 
-        if (channelService.isDoctorPaidForCancel(getBillSession())) {
-            JsfUtil.addErrorMessage("Doctor Payment has paid");
-            return true;
-        }
         if (getComment() == null || getComment().trim().equals("")) {
             JsfUtil.addErrorMessage("Please enter a comment");
             return true;
@@ -1148,7 +1161,8 @@ public class ChannelBillController implements Serializable {
             return;
         }
 
-        if (!cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession())) {
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, false, () -> cancel(selected.getBill(), selected.getBillItem(), selected))) {
             return;
         }
         comment = null;
@@ -1163,17 +1177,26 @@ public class ChannelBillController implements Serializable {
             return;
         }
 
-        CancelledBill cb = createCancelBill1(getBillSession().getBill());
-        BillItem cItem = cancelBillItems(getBillSession().getBillItem(), cb);
-        BillSession cbs = cancelBillSession(getBillSession(), cb, cItem);
-        getBillSession().getBill().setCancelled(true);
-        getBillSession().getBill().setCancelledBill(cb);
-        getBillFacade().edit(getBillSession().getBill());
-        getBillSession().setReferenceBillSession(cbs);
-        billSessionFacade.edit(billSession);
-
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, false, () -> cancelUnpaid(selected.getBill(), selected))) {
+            return;
+        }
         comment = null;
         printPreviewC = true;
+    }
+
+    private boolean cancelUnpaid(Bill bill, BillSession selected) {
+        CancelledBill cb = createCancelBill1(bill);
+        if (cb == null) {
+            JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+            return false;
+        }
+        BillItem cItem = cancelBillItems(selected.getBillItem(), cb);
+        BillSession cbs = cancelBillSession(selected, cb, cItem);
+        saveCancelled(bill, cb);
+        selected.setReferenceBillSession(cbs);
+        billSessionFacade.edit(selected);
+        return true;
     }
 
     public void cancelAgentPaidBill() {
@@ -1214,10 +1237,6 @@ public class ChannelBillController implements Serializable {
             return;
         }
 
-        if (channelService.isDoctorPaidForCancel(getBillSession())) {
-            JsfUtil.addErrorMessage("Doctor Payment has paid");
-            return;
-        }
         if (getCancelPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Select Payment Method");
             return;
@@ -1228,7 +1247,8 @@ public class ChannelBillController implements Serializable {
         }
 
         //cancel(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
-        if (!cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession())) {
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, true, () -> cancel(selected.getBill(), selected.getBillItem(), selected))) {
             return;
         }
         cancelPaymentMethod = null;
@@ -1264,23 +1284,12 @@ public class ChannelBillController implements Serializable {
             JsfUtil.addErrorMessage("Already Cancelled");
             return;
         }
-        if (channelService.isDoctorPaidForCancel(getBillSession())) {
-            JsfUtil.addErrorMessage("Doctor Payment has paid");
-            return;
-        }
         if (getComment() == null || getComment().trim().equals("")) {
             JsfUtil.addErrorMessage("Please enter a comment");
             return;
         }
-        // cancel() below also cancels the paid bill of a settled booking. Only another old bill, such as the
-        // cash bill of a booking moved on By Month, is cancelled here (#27158).
-        if (!ChannelCancelRules.paidBillCancelledWithBooking(getBillSession().getBill(), getBillSession().getPaidBillSession().getBill())) {
-            boolean oldBillCancelled = cancel1(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
-            if (!oldBillCancelled) {
-                return;
-            }
-        }
-        if (!cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession())) {
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, true, () -> cancelCreditPaid(selected))) {
             return;
         }
         comment = null;
@@ -1288,34 +1297,41 @@ public class ChannelBillController implements Serializable {
 
     }
 
+    private boolean cancelCreditPaid(BillSession selected) {
+        // cancel() below also cancels the paid bill of a settled booking. Only another old bill, such as the
+        // cash bill of a booking moved on By Month, is cancelled here (#27158).
+        if (!ChannelCancelRules.paidBillCancelledWithBooking(selected.getBill(), selected.getPaidBillSession().getBill())) {
+            boolean oldBillCancelled = cancel1(selected.getPaidBillSession().getBill(), selected.getPaidBillSession().getBillItem(), selected.getPaidBillSession());
+            if (!oldBillCancelled) {
+                return false;
+            }
+        }
+        return cancel(selected.getBill(), selected.getBillItem(), selected);
+    }
+
     /**
      * @return true when the booking was cancelled, false when the cancel was refused
      */
-    public boolean cancel(Bill bill, BillItem billItem, BillSession billSession) {
+    private boolean cancel(Bill bill, BillItem billItem, BillSession billSession) {
         if (errorCheckCancelling()) {
             return false;
         }
 
-        if ((bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent) && bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-            billFacade.edit(bill);
-        } else if (bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-        }
-
-        //dr. buddhika said
+        // Saved together with the cancelled state.
         if (bill.getPaidBill() == null) {
-            return false;
+            bill.setPaidBill(bill);
         }
 
         if (bill.getPaidBill().equals(bill)) {
             CancelledBill cb = createCancelCashBill(bill);
-            createPaymentForCancellationsAndRefunds(cb,cb.getPaymentMethod());
+            if (cb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
+            cb.getPayments().add(createPaymentForCancellationsAndRefunds(cb, cb.getPaymentMethod()));
             BillItem cItem = cancelBillItems(billItem, cb);
             BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
+            saveCancelled(bill, cb);
 
             if (bill.getPaymentMethod() == PaymentMethod.Agent) {
                 if (cancelPaymentMethod == PaymentMethod.Agent) {
@@ -1343,21 +1359,17 @@ public class ChannelBillController implements Serializable {
             BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
             billSession.getPaidBillSession().setReferenceBillSession(cpbs);
             billSessionFacade.edit(billSession.getPaidBillSession());
-            bill.getPaidBill().setCancelled(true);
-            bill.getPaidBill().setCancelledBill(cpb);
-            getBillFacade().edit(bill.getPaidBill());
+            saveCancelled(bill.getPaidBill(), cpb);
 
             CancelledBill cb = createCancelBill(bill);
             if (cb == null) {
                 JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
                 return false;
             }
-            createPaymentForCancellationsAndRefunds(cb,bill.getPaidBill().getPaymentMethod());
+            cb.getPayments().add(createPaymentForCancellationsAndRefunds(cb, bill.getPaidBill().getPaymentMethod()));
             BillItem cItem = cancelBillItems(billItem, cb);
             BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
+            saveCancelled(bill, cb);
             billSession.setReferenceBillSession(cbs);
             billSessionFacade.edit(billSession);
 
@@ -1377,30 +1389,25 @@ public class ChannelBillController implements Serializable {
     /**
      * @return true when the bill was cancelled, false when the cancel was refused and nothing was saved
      */
-    public boolean cancel1(Bill bill, BillItem billItem, BillSession billSession) {
+    private boolean cancel1(Bill bill, BillItem billItem, BillSession billSession) {
         if (errorCheckCancelling()) {
             return false;
         }
 
-        if ((bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent) && bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-            billFacade.edit(bill);
-        } else if (bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-        }
-
-        //dr. buddhika said
+        // Saved together with the cancelled state.
         if (bill.getPaidBill() == null) {
-            return false;
+            bill.setPaidBill(bill);
         }
 
         if (bill.getPaidBill().equals(bill)) {
             CancelledBill cb = createCancelCashBill1(bill);
+            if (cb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
             BillItem cItem = cancelBillItems(billItem, cb);
             BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
+            saveCancelled(bill, cb);
 
             if (bill.getPaymentMethod() == PaymentMethod.Agent) {
                 if (cancelPaymentMethod == PaymentMethod.Agent) {
@@ -1414,20 +1421,24 @@ public class ChannelBillController implements Serializable {
 
         } else {
             CancelledBill cb = createCancelBill1(bill);
+            if (cb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
             BillItem cItem = cancelBillItems(billItem, cb);
             BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
+            saveCancelled(bill, cb);
             billSession.setReferenceBillSession(cbs);
             billSessionFacade.edit(billSession);
 
             CancelledBill cpb = createCancelBill(bill.getPaidBill());
+            if (cpb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
             BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cpb);
             BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
-            bill.getPaidBill().setCancelled(true);
-            bill.getPaidBill().setCancelledBill(cpb);
-            getBillFacade().edit(bill.getPaidBill());
+            saveCancelled(bill.getPaidBill(), cpb);
             billSession.getPaidBillSession().setReferenceBillSession(cpbs);
             billSessionFacade.edit(billSession.getPaidBillSession());
             if (bill.getPaymentMethod() == PaymentMethod.Agent) {
@@ -1457,6 +1468,16 @@ public class ChannelBillController implements Serializable {
 //
 //        cancelBillFeeOld(can, b);
 //    }
+    /** Saves only the cancel state of an existing bill, then shows it on the page copy. */
+    private void saveCancelled(Bill bill, Bill cancelBill) {
+        boolean paysItself = bill.equals(bill.getPaidBill());
+        channelCancelStateService.saveCancelled(bill.getId(), cancelBill, paysItself);
+        bill.setCancelled(true);
+        if (cancelBill != null) {
+            bill.setCancelledBill(cancelBill);
+        }
+    }
+
     private BillItem cancelBillItems(BillItem bi, CancelledBill can) {
 
         BillItem b = new BillItem();
@@ -1467,6 +1488,8 @@ public class ChannelBillController implements Serializable {
         b.setCreater(getSessionController().getLoggedUser());
 
         getBillItemFacade().create(b);
+        // Later saves of the cancel bill cascade to its lists, so the lists hold the real children.
+        can.getBillItems().add(b);
         String sql = "Select bf From BillFee bf where bf.retired=false and bf.billItem.id=" + bi.getId();
         List<BillFee> tmp = getBillFeeFacade().findByJpql(sql);
         cancelBillFee(can, b, tmp);
@@ -1690,6 +1713,8 @@ public class ChannelBillController implements Serializable {
             bf.setCreater(getSessionController().getLoggedUser());
 
             getBillFeeFacade().create(bf);
+            can.getBillFees().add(bf);
+            bt.getBillFees().add(bf);
         }
     }
 
