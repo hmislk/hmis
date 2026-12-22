@@ -51,6 +51,14 @@
             .cons-note { background: #fff; border: 1px solid #d6e4fa; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.8rem; color: #33475b; margin-bottom: 0.35rem; }
             .cons-calc-table tr.cons-group-start td { border-top: 2px solid #c9d3e0 !important; }
 
+            /* Small processing indicator in the page center */
+            .cons-loader { display: none; position: fixed; inset: 0; z-index: 2000; align-items: center; justify-content: center;
+                           background: rgba(255, 255, 255, 0.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+            .cons-loader.show { display: flex; }
+            .cons-loader-box { display: flex; align-items: center; gap: 1rem; background: #fff; border: 1px solid #e3e7ee; border-radius: 1rem;
+                               padding: 1.5rem 2.5rem; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2); color: #0d6efd; font-weight: 600; font-size: 1.5rem; }
+            .cons-loader-box i { font-size: 3rem; }
+
             @media print {
                 body * { visibility: hidden; }
                 .cons-print-area, .cons-print-area * { visibility: visible; }
@@ -62,6 +70,13 @@
 
         <h:form id="frm">
             <p:defaultCommand target="btnProcess" />
+
+            <div id="consLoader" class="cons-loader cons-noprint">
+                <div class="cons-loader-box">
+                    <i class="fa-solid fa-spinner fa-spin"></i>
+                    <span>Processing...</span>
+                </div>
+            </div>
 
             <p:panel styleClass="mb-3 cons-print-area">
                 <!-- Header: title left; actions and Back on the right -->
@@ -144,6 +159,9 @@
                                              style="min-width: 120px;"
                                              title="Generate the report for the selected date range"
                                              process="@form"
+                                             onstart="PF('btnProcessWv').disable(); document.getElementById('consLoader').classList.add('show');"
+                                             oncomplete="document.getElementById('consLoader').classList.remove('show'); PF('btnProcessWv').enable();"
+                                             widgetVar="btnProcessWv"
                                              action="#{consumptionAnalysisController.process()}"
                                              update="reportPanel rangeInfo btnExportCsv btnPrint :growl" />
                         </div>
