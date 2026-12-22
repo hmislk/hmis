@@ -333,6 +333,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private String strTenderedValue;
     private double cashPaid;
     private double cashBalance = 0.0;
+    private static final String MANAGE_BOOKING_VIEW_ID = "/channel/manage_booking_by_month.xhtml";
     private List<BillItem> additionalBillItems;
 
     private Institution referredByInstitution;
@@ -1780,8 +1781,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             paymentScheme = viewScopeDataTransferController.getPaymentScheme();
         }
 
-        if (viewScopeDataTransferController.isNeedToFillFeeTotalsByBillFeesForMonth()) {
-            viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(false);
+        // Runs each time the manage page opens, so a browser refresh shows the settle totals again.
+        if (isSettleTotalsNeeded()) {
             // Set the default method first: the totals below depend on it.
             settlePaymentMethod = getSettlePaymentMethod();
             calculateSelectedBillSessionTotalForSettlingByBillFees();
@@ -1912,10 +1913,6 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         viewScopeDataTransferController.setNeedToFillMembershipDetails(false);
         viewScopeDataTransferController.setNeedToPrepareForNewBooking(false);
         printPreviewC = false;
-
-        // The page opens with a new bean, so its init() calculates the settle totals of an unpaid credit booking.
-        viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(isUnpaidCreditBooking(selectedBillSession.getBill()));
-
         if (configOptionApplicationController.getBooleanValueByKey("Automatically Load and Display the Refund Amount Upon Page Load")) {
             if (configOptionApplicationController.getBooleanValueByKey("Disable Hospital Fee Refunds")) {
                 for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
@@ -3329,7 +3326,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         if (configOptionApplicationController.getBooleanValueByKey("Allow Tenderd amount for channel booking")) {
             if (paymentMethod == PaymentMethod.Cash) {
-                String tenderedError = ChannelTenderedAmountRules.tenderedAmountError(strTenderedValue, feeNetTotalForSelectedBill, true);
+                String tenderedError = ChannelTenderedAmountRules.tenderedAmountError(strTenderedValue, feeNetTotalForSelectedBill == null ? 0.0 : feeNetTotalForSelectedBill, true);
                 if (tenderedError != null) {
                     JsfUtil.addErrorMessage(tenderedError);
                     return;
@@ -5236,7 +5233,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
         if (savingBill.getPaidAmount() == 0.0) {
             if (!(savingBill.getPaymentMethod() == PaymentMethod.OnCall)) {
-                savingBill.setPaidAmount(feeNetTotalForSelectedBill);
+                savingBill.setPaidAmount(feeNetTotalForSelectedBill == null ? 0.0 : feeNetTotalForSelectedBill);
             } else {
                 if (feeNetTotalForSelectedBill != null) {
                     savingBill.setNetTotal(feeNetTotalForSelectedBill);
@@ -8042,6 +8039,35 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         return listed.contains(PaymentMethod.Cash) ? PaymentMethod.Cash : listed.get(0);
     }
 
+    private boolean isSettleTotalsNeeded() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        String viewId = fc == null || fc.getViewRoot() == null ? null : fc.getViewRoot().getViewId();
+        Bill bill = selectedBillSession == null ? null : selectedBillSession.getBill();
+        if (!needsSettleTotals(viewId, bill) || bill.getId() == null) {
+            return false;
+        }
+        // The transferred bill can be old: another page or user may have settled or cancelled the booking.
+        // Same check as Settle, so no totals show for a booking that Settle refuses.
+        Bill freshBill = getBillFacade().findWithoutCache(bill.getId());
+        return BookingControllerViewScope.freshBookingSettleError(freshBill, bill) == null;
+    }
+
+    /**
+     * This bean also opens on the booking pages and on By Date. The settle totals
+     * are only for an unpaid credit booking on the By Month manage page.
+     */
+    static boolean needsSettleTotals(String viewId, Bill bill) {
+        return MANAGE_BOOKING_VIEW_ID.equals(viewId) && isUnpaidCreditBooking(bill);
+    }
+
+    /**
+     * Net total less the tendered amount, or 0 while the net total is not known,
+     * so the tendered amount is never shown as change.
+     */
+    static double cashBalanceOf(Double netTotal, double tendered) {
+        return netTotal == null ? 0.0 : netTotal - tendered;
+    }
+
     static boolean isUnpaidCreditBooking(Bill bill) {
         return bill != null
                 && bill.getBillType() != null
@@ -8288,12 +8314,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     public double getCashBalance() {
-        if (feeTotalForSelectedBill != null) {
-            if (feeNetTotalForSelectedBill == null) {
-                feeNetTotalForSelectedBill = 0.0;
-            }
-            cashBalance = feeNetTotalForSelectedBill - cashPaid;
-        }
+        cashBalance = cashBalanceOf(feeNetTotalForSelectedBill, cashPaid);
         return cashBalance;
     }
 
