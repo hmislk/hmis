@@ -1696,8 +1696,9 @@ public class PharmacyStockTakeController implements Serializable {
 
         billFacade.create(countBill);
 
-        if (doApprovalLogic(countBill) != ApprovalResult.APPROVED) {
-            if (lastApprovalResult == ApprovalResult.STOCK_MOVED) {
+        ApprovalResult approvalResult = doApprovalLogic(countBill);
+        if (approvalResult != ApprovalResult.APPROVED) {
+            if (approvalResult == ApprovalResult.STOCK_MOVED) {
                 // The count is saved but refused for moved stock; block a second Confirm on this page (#26990).
                 lateRefusedCountBill = countBill;
             }
@@ -4517,16 +4518,13 @@ public class PharmacyStockTakeController implements Serializable {
     private static final String COUNT_NOT_PENDING_MESSAGE
             = "This count is no longer pending. It was approved, rejected or removed.";
 
-    private ApprovalResult lastApprovalResult;
-
     /**
      * Core approval logic — no privilege check. Called from:
      * - approvePhysicalCount() (review page, after privilege check)
      * - parseAndPersistNavigateNativeSQL() (upload path, privilege already checked via Pharmacy)
      */
     private ApprovalResult doApprovalLogic(Bill countBill) {
-        lastApprovalResult = runApprovalLogic(countBill);
-        return lastApprovalResult;
+        return runApprovalLogic(countBill);
     }
 
     private ApprovalResult runApprovalLogic(Bill countBill) {
@@ -4571,7 +4569,8 @@ public class PharmacyStockTakeController implements Serializable {
         countBill.setApproveAt(approvedAt);
 
         Department dept = countBill.getDepartment();
-        this.adjustmentBill = new Bill();
+        // Local for the whole posting: another request of this session can clear the shared field.
+        final Bill adjustmentBill = new Bill();
         this.adjustmentBill.setBillType(BillType.PharmacyStockAdjustmentBill);
         adjustmentBill.setBillClassType(BillClassType.BilledBill);
         adjustmentBill.setComments(comments);
@@ -4714,6 +4713,8 @@ public class PharmacyStockTakeController implements Serializable {
         billFacade.edit(countBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
                 new Object[]{countBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
+        // Shared fields are set only now, for the page display.
+        this.adjustmentBill = adjustmentBill;
         this.printPreview = true;
         this.comments = null;
         if (appliedLines != expectedLines) {
