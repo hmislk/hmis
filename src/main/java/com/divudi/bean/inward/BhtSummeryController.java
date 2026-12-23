@@ -4222,6 +4222,15 @@ public class BhtSummeryController implements Serializable {
         return BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).longValue();
     }
 
+    /** Adds the allocation rows in whole cents; each row is rounded on its own (Math.round). */
+    static long sumAllocationCents(List<CreditCompanyAllocation> rows) {
+        long cents = 0L;
+        for (CreditCompanyAllocation alloc : rows) {
+            cents += Math.round(alloc.getAllocatedAmount() * 100);
+        }
+        return cents;
+    }
+
     /** True when the allocation is outside the allowed gap to the net due (compared in whole cents). */
     static boolean isAllocationOutsideTolerance(long allocatedCents, long expectedCents) {
         return Math.abs(allocatedCents - expectedCents) > ALLOCATION_TOLERANCE_CENTS;
@@ -4240,14 +4249,13 @@ public class BhtSummeryController implements Serializable {
         // Credit limits are enforced only when auto-generating the split; the
         // cashier may exceed them when adjusting by hand. The only hard rules at
         // settlement: no negative rows, and the rows must add up to the net due.
-        long allocatedCents = 0L;
         for (CreditCompanyAllocation alloc : creditCompanyAllocations) {
             if (alloc.getAllocatedAmount() < 0) {
                 JsfUtil.addErrorMessage("Allocated amounts cannot be negative");
                 return true;
             }
-            allocatedCents += Math.round(alloc.getAllocatedAmount() * 100);
         }
+        long allocatedCents = sumAllocationCents(creditCompanyAllocations);
         long expectedCents = toCents(expected);
         if (isAllocationOutsideTolerance(allocatedCents, expectedCents)) {
             if (configOptionApplicationController.getBooleanValueByKey("Block Inward Final Bill When Credit Allocation Total Differs From Net Due Amount", true)) {

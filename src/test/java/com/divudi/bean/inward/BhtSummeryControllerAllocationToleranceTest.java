@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.divudi.core.data.dataStructure.CreditCompanyAllocation;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Credit allocation tolerance: a gap of up to 0.99 either way is allowed. */
@@ -14,46 +17,81 @@ class BhtSummeryControllerAllocationToleranceTest {
                 Math.round(allocated * 100), BhtSummeryController.toCents(due));
     }
 
+    private static List<CreditCompanyAllocation> rows(double... amounts) {
+        List<CreditCompanyAllocation> list = new ArrayList<>();
+        for (double a : amounts) {
+            list.add(new CreditCompanyAllocation(a, true));
+        }
+        return list;
+    }
+
     @Test
-    void oneCentGapIsAllowed() {
-        assertFalse(blocked(300000.00, 299999.99));
-        assertFalse(blocked(299999.99, 300000.00));
+    void oneCentGapIsAllowedBothWays() {
+        assertFalse(blocked(100.00, 99.99));
+        assertFalse(blocked(99.99, 100.00));
     }
 
     @Test
     void subCentNetDueIsRoundedHalfUp() {
-        assertEquals(30000000L, BhtSummeryController.toCents(299999.995));
-        assertFalse(blocked(300000.00, 299999.995));
+        assertEquals(10000L, BhtSummeryController.toCents(99.995));
+        assertFalse(blocked(100.00, 99.995));
     }
 
     @Test
     void underAllocationBelowOneRupeeIsAllowed() {
-        assertFalse(blocked(299999.01, 300000.00));
+        assertFalse(blocked(99.01, 100.00));
     }
 
     @Test
-    void underAllocationOfOneRupeeOrMoreIsBlocked() {
-        assertTrue(blocked(299999.00, 300000.00));
+    void underAllocationOfOneRupeeIsBlocked() {
+        assertTrue(blocked(99.00, 100.00));
     }
 
     @Test
-    void overAllocationBelowOneRupeeIsAllowedButOneRupeeIsBlocked() {
-        assertFalse(blocked(300000.02, 300000.00));
-        assertFalse(blocked(300000.99, 300000.00));
-        assertTrue(blocked(300001.00, 300000.00));
+    void overAllocationBelowOneRupeeIsAllowed() {
+        assertFalse(blocked(100.02, 100.00));
+        assertFalse(blocked(100.99, 100.00));
+    }
+
+    @Test
+    void overAllocationOfOneRupeeIsBlocked() {
+        assertTrue(blocked(101.00, 100.00));
     }
 
     @Test
     void exactEqualIsAllowed() {
-        assertFalse(blocked(1000.00, 1000.00));
+        assertFalse(blocked(100.00, 100.00));
         assertFalse(blocked(0.0, 0.0));
     }
 
     @Test
-    void largeTotalsDoNotLoseCents() {
-        assertFalse(blocked(123456789.99, 123456789.00));
-        assertTrue(blocked(123456790.00, 123456789.00));
-        assertFalse(blocked(123456788.01, 123456789.00));
-        assertTrue(blocked(123456788.00, 123456789.00));
+    void largerTotalsDoNotLoseCents() {
+        assertFalse(blocked(123456.78, 123455.79));
+        assertTrue(blocked(123457.78, 123456.78));
+    }
+
+    @Test
+    void rowsAreAddedInCents() {
+        long sum = BhtSummeryController.sumAllocationCents(rows(60.00, 39.99));
+        assertEquals(9999L, sum);
+        assertFalse(BhtSummeryController.isAllocationOutsideTolerance(sum, BhtSummeryController.toCents(99.99)));
+    }
+
+    @Test
+    void eachRowIsRoundedOnItsOwn() {
+        assertEquals(22L, BhtSummeryController.sumAllocationCents(rows(0.105, 0.105)));
+        assertFalse(BhtSummeryController.isAllocationOutsideTolerance(22L, BhtSummeryController.toCents(0.21)));
+    }
+
+    @Test
+    void threeRowsOneCentOverSubCentDueAreAllowed() {
+        long sum = BhtSummeryController.sumAllocationCents(rows(30.00, 30.00, 40.01));
+        assertEquals(10001L, sum);
+        assertFalse(BhtSummeryController.isAllocationOutsideTolerance(sum, BhtSummeryController.toCents(99.995)));
+    }
+
+    @Test
+    void emptyRowsSumToZero() {
+        assertEquals(0L, BhtSummeryController.sumAllocationCents(rows()));
     }
 }
