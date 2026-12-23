@@ -628,4 +628,17 @@ class SmsManagerEjbGatewayTest {
         assertFalse(SmsManagerEjb.isNoAnswerException(new java.net.ConnectException("refused")));
         assertFalse(SmsManagerEjb.isNoAnswerException(new java.net.UnknownHostException("host")));
     }
+
+    @Test
+    void onlyAReadPhaseFailureIsNoAnswer() {
+        assertFalse(SmsManagerEjb.isNoAnswerException(new javax.net.ssl.SSLHandshakeException("handshake")));
+        assertFalse(SmsManagerEjb.isNoAnswerException(new javax.net.ssl.SSLPeerUnverifiedException("peer")));
+        assertFalse(SmsManagerEjb.isNoAnswerException(new IOException("HTTPS hostname wrong:  should be <x>")));
+        assertFalse(SmsManagerEjb.isNoAnswerException(new IOException("Unable to tunnel through proxy. Proxy returns \"HTTP/1.1 403\"")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.net.SocketTimeoutException("Read timed out")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.net.SocketException("Connection reset")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.net.SocketException("Broken pipe")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new IOException("Unexpected end of file from server")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.io.EOFException()));
+    }
 }

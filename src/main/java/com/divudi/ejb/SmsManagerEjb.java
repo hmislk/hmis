@@ -560,15 +560,30 @@ public class SmsManagerEjb {
      * reached the gateway (no route, connection refused, unknown host): that SMS was not sent (#27097).
      */
     static boolean isNoAnswerException(Exception e) {
-        if (e instanceof java.net.ConnectException || e instanceof java.net.UnknownHostException
-                || e instanceof java.net.NoRouteToHostException || e instanceof java.net.MalformedURLException) {
+        // Allow list: only a failure after the request went out counts as "no answer".
+        // Every other error (TLS, proxy, connect, DNS) means nothing was sent.
+        // HttpURLConnection sends the request and does the TLS step lazily, so the phase
+        // cannot be tracked reliably with a flag; the error type decides.
+        if (e instanceof javax.net.ssl.SSLException) {
             return false;
         }
+        String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
         if (e instanceof java.net.SocketTimeoutException) {
-            String m = e.getMessage();
-            return m == null || !m.toLowerCase().contains("connect timed out");
+            return !m.contains("connect timed out");
         }
-        return e instanceof IOException;
+        if (e instanceof java.io.EOFException) {
+            return true;
+        }
+        if (e instanceof java.net.ConnectException || e instanceof java.net.UnknownHostException
+                || e instanceof java.net.NoRouteToHostException || e instanceof java.net.MalformedURLException
+                || m.contains("tunnel")) {
+            return false;
+        }
+        if (e instanceof java.net.SocketException) {
+            return m.contains("connection reset") || m.contains("broken pipe")
+                    || m.contains("unexpected end of file");
+        }
+        return e instanceof IOException && m.contains("unexpected end of file");
     }
 
     /** The forms in which a secret can come back in an answer, longest first. */
