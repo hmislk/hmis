@@ -18,11 +18,13 @@
         <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForEstimate()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
+        <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
         <h:panelGroup >
             <h:form id="frmIntrimEstimate">
                 <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
                     <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                 </h:inputHidden>
+                <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.pageRenderBlocked}">
                 <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" >
 
                     <f:facet name="header">
@@ -826,6 +828,7 @@
 
 
 
+            </h:panelGroup>
             </h:form>
 
         </h:panelGroup>

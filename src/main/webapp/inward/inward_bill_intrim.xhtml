@@ -22,10 +22,12 @@
                 <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForInterim()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
                 <h:form id="pageForm" >
                     <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
                         <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                     </h:inputHidden>
+                    <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.pageRenderBlocked}">
 
                     <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" styleClass="shadow-sm">
                         <f:facet name="header">
@@ -1200,8 +1202,8 @@
                                                                 id="saveBtn"
                                                                 icon="fa fa-save"
                                                                 class="col-3"
-                                                                action="#{billController.save(iss)}"
-                                                                process="commentContainer"
+                                                                action="#{bhtSummeryController.saveIssueComment(iss)}"
+                                                                process="commentContainer :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                                 update="pageForm:pageMessages"
                                                                 title="Save">
                                                             </p:commandButton>
@@ -1968,6 +1970,7 @@
                         <p:commandButton value="No" type="button" styleClass="ui-confirmdialog-no ui-button-secondary" icon="pi pi-times" />
                     </p:confirmDialog>
 
+                </h:panelGroup>
                 </h:form>
             </ui:define>
         </ui:composition>

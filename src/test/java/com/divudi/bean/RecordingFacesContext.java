@@ -25,6 +25,7 @@ public class RecordingFacesContext extends FacesContext {
     public final List<String> messages = new ArrayList<>();
     public final Map<String, String> requestParameters = new HashMap<>();
     public final Map<String, Object> requestMap = new HashMap<>();
+    public final List<String> redirects = new ArrayList<>();
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -40,6 +41,16 @@ public class RecordingFacesContext extends FacesContext {
         @Override
         public Map<String, Object> getRequestMap() {
             return requestMap;
+        }
+
+        @Override
+        public void redirect(String url) {
+            redirects.add(url);
+        }
+
+        @Override
+        public String getRequestContextPath() {
+            return "/app";
         }
     };
 
@@ -117,7 +128,7 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public boolean getRenderResponse() {
-        return false;
+        return renderResponseCalled;
     }
 
     @Override
@@ -156,8 +167,11 @@ public class RecordingFacesContext extends FacesContext {
     public void release() {
     }
 
+    public boolean renderResponseCalled;
+
     @Override
     public void renderResponse() {
+        renderResponseCalled = true;
     }
 
     @Override

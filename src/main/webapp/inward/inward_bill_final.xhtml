@@ -14,6 +14,7 @@
     <ui:define name="content">
         <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForFinal()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
+        <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
 
         <h:head>
             <h:outputScript library="js" name="custom4-paged-print.js" target="head"/>
@@ -41,6 +42,7 @@
                 <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
                     <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                 </h:inputHidden>
+                <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.pageRenderBlocked}">
                 <p:panel rendered="#{!bhtSummeryController.printPreview}">
                     <f:facet name="header">
                         <div class="d-flex justify-content-between align-items-center w-100">
@@ -1441,6 +1443,7 @@
                     </div>
                 </p:dialog>
 
+            </h:panelGroup>
             </h:form>
 
         </h:panelGroup>

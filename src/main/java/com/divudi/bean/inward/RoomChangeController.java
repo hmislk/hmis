@@ -473,6 +473,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void dischargeWithCurrentTime(PatientRoom pR) {
+        if (BhtSummeryController.stalePostWasRefused()) {
+            return;
+        }
         if (refuseRoomStepAfterFinalBill(pR, "discharge the room")) {
             return;
         }
@@ -545,6 +548,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void dischargeCancel(PatientRoom pR) {
+        if (BhtSummeryController.stalePostWasRefused()) {
+            return;
+        }
         if (pR == null) {
             return;
         }

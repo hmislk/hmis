@@ -452,6 +452,9 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public void removePatientItem(PatientItem patientItem) {
+        if (BhtSummeryController.stalePostWasRefused()) {
+            return;
+        }
         if (patientItem != null && isLockedForChanges(patientItem.getPatientEncounter())) {
             return;
         }
