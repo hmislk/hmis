@@ -7405,6 +7405,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         calculateBillTotalsFromBillFees(savingBill, savingBillFees);
+        ChannelBookingAmountRules.applyFinalAmounts(savingBill);
 
         getBillFacade().edit(savingBill);
         getBillSessionFacade().edit(savingBillSession);
