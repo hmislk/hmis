@@ -326,6 +326,7 @@
                                                       timeInput="true"
                                                       id="serviceStartTimeStamp"
                                                       value="#{pt.fromTime}"
+                                                      disabled="#{pt.bill.checkedBy ne null}"
                                                       pattern="dd/MM/yyyy  hh:mm:ss a" />
                                     </p:column>
                                     <p:column headerText="Stopped Time">
@@ -333,6 +334,7 @@
                                                       timeInput="true"
                                                       id="serviceStoppedTimeStamp"
                                                       value="#{pt.toTime}"
+                                                      disabled="#{pt.bill.checkedBy ne null}"
                                                       pattern="dd/MM/yyyy  hh:mm:ss a" />
                                     </p:column>
                                     <p:column headerText="Total" style="text-align: right;">
@@ -354,11 +356,18 @@
                                     </p:column>
                                     <p:column >
                                         <p:commandButton ajax="false" value="Update"
+                                                         disabled="#{pt.bill.checkedBy ne null}"
                                                          action="#{bhtSummeryController.updatePatientItem(pt)}" />
                                     </p:column>
                                     <p:column>
-                                        <p:commandButton ajax="false" value="Remove "
-                                                         action="#{bhtSummeryController.deleteTimedService(pt)}" />
+                                        <p:commandButton ajax="false" value="Delete"
+                                                         disabled="#{pt.bill.checkedBy ne null}"
+                                                         title="Delete #{pt.item.name} entered by mistake. It and its charge leave the bill."
+                                                         action="#{bhtSummeryController.deleteTimedService(pt)}" >
+                                            <p:confirm header="Delete Timed Service"
+                                                       message="This deletes #{pt.item.name} and its charge from the bill. To end a running service, press Stop instead."
+                                                       icon="pi pi-exclamation-triangle" />
+                                        </p:commandButton>
                                     </p:column>
                                 </p:dataTable>
                             </p:tab>
@@ -836,6 +845,11 @@
                     <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
                 </h:panelGroup>
             </h:form>
+
+            <p:confirmDialog global="true" showEffect="fade" hideEffect="fade">
+                <p:commandButton value="Yes" type="button" styleClass="ui-confirmdialog-yes ui-button-danger" icon="pi pi-check" />
+                <p:commandButton value="No" type="button" styleClass="ui-confirmdialog-no ui-button-secondary" icon="pi pi-times" />
+            </p:confirmDialog>
 
         </h:panelGroup>
 
