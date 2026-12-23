@@ -52,7 +52,7 @@
 ### Testing
 - XHTML-only changes need no compile or test.
 - **🚨 Never navigate to an inner page by URL;** open the app root and click through the menus. [+](developer_docs/testing/playwright-e2e-workflow.md)
-- **🚨 No ask for any read** (DB SELECT, one exact server setting, logs, pages, API GETs that change nothing), **or for any QA or local database read, or write and delete through `db-guard` (test-data cleanup included).** Never write test data to production; prove the target is not production before a write; staging counts as production; a production write needs the user; after a block, stop and tell the user. [+](developer_docs/process/autonomy-tiers.md) [+](developer_docs/rules/database-access.md)
+- **🚨 No ask for any read** (DB SELECT with a SELECT-only login, one exact server setting, logs, pages, API GETs that change nothing), **or for any QA or local database read, or write and delete through `db-guard` (test-data cleanup included).** Never write test data to production; prove the target is not production before a write; staging counts as production; a production write needs the user; after a block, stop and tell the user. [+](developer_docs/process/autonomy-tiers.md) [+](developer_docs/rules/database-access.md)
 - **🚨 Local test DBs: never change the developer's own login; agents use the shared local QA user and post account changes on the hub.** [+](developer_docs/testing/local-test-logins.md)
 
 ### Git and deployment
