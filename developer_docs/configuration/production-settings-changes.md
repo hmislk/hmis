@@ -43,7 +43,7 @@ The application can hold a value for the whole application and a separate value 
 
 If a change is not only a setting, stop and ask the user.
 
-A setting that switches OFF a money, stock, clinical or security check also needs the user's order, a named watcher, an end date and a daily count of affected records while it is off. See [autonomy tiers](../process/autonomy-tiers.md).
+A setting that switches OFF a money, stock, clinical or security check also needs the user's order, a named watcher, a review date agreed with the user (no switch-back without the user) and a daily count of affected records while it is off. See [autonomy tiers](../process/autonomy-tiers.md).
 
 ## How to undo
 

@@ -4,7 +4,7 @@ Detail for the database rule in the root CLAUDE.md.
 
 ## No ask needed
 
-1. Any read. A member reads a production database (and any other read in [autonomy tiers](../process/autonomy-tiers.md)) without asking the user. Use the SELECT-only login for a database read.
+1. Any read. A member reads a production database (and any other read in [autonomy tiers](../process/autonomy-tiers.md)) without asking the user, only with a login that is SELECT-only by database grant. If you have no SELECT-only login, do not read; tell the team.
 2. QA and local databases. A member reads without a guard. A member writes and deletes without asking the user, but only through `db-guard`. This includes test-data cleanup.
 
 ## Production reads
