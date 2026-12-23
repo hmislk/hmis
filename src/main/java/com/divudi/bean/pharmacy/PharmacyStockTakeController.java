@@ -1650,16 +1650,15 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
 
+        // Refuse before any write: new batches, stock rows, bill number or save.
+        if (!isStillShownCount(countBill)) {
+            return null;
+        }
         if (!addTickedUnmatchedRowsAsNewBatches(countBill)) {
             return null;
         }
         if (countBill.getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
-            return null;
-        }
-
-        // Refuse before any bill number is used or anything is saved.
-        if (!isStillShownCount(countBill)) {
             return null;
         }
 
