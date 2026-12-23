@@ -106,6 +106,8 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
 import com.divudi.service.BillService;
 import com.divudi.service.ChannelService;
+import com.divudi.service.channel.ChannelMoveRefusedException;
+import com.divudi.service.channel.ChannelMoveService;
 import com.divudi.service.channel.ChannelCancelStateService;
 import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.channel.ChannelSettleStateService;
@@ -221,6 +223,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     AgentReferenceBookFacade agentReferenceBookFacade;
     @EJB
     ChannelService channelService;
+    @EJB
+    private ChannelMoveService channelMoveService;
     @EJB
     private ChannelCancelStateService channelCancelStateService;
     @EJB
@@ -1186,7 +1190,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         if (selectedBillSession.getRescheduledFromBillSession() == null) {    // TODO: can remove after ReferenceBillSession is deprecated
-            if (!createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
+            if (!moveUnderLock(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
                 return;
             }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
@@ -1243,7 +1247,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * Creates the reschedule bill and bill session. Returns false, with a message and
      * before any write, when the reschedule cannot be done.
      */
-    private boolean createBillSessionForReschedule(BillSession bs, SessionInstance si) {
+    private boolean createBillSessionForReschedule(Bill lockedBill, BillSession bs, SessionInstance si, String deptId) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
             return false;
@@ -1257,7 +1261,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return false;
         }
 
-        Bill printingBill = createBillForChannelReshedule(bs);
+        Bill printingBill = createBillForChannelReshedule(lockedBill, bs, deptId);
         if (printingBill == null) {
             JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
             return false;
@@ -1267,7 +1271,9 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (printingBill.getBillType() == BillType.ChannelResheduleWithPayment) {
             List<Payment> p = createPayment(printingBill, paymentMethod);
             printingBill.getPayments().addAll(p);
-            drawerController.updateDrawerForIns(p);
+            // The drawer is updated after the move has committed (drawer save flushes and clears the
+            // persistence context, which must not happen inside the move transaction) (#27187).
+            reschedulePaymentsForDrawer = p;
         }
 
         newBillSession.copy(bs);
@@ -1295,13 +1301,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         PriceMatrix priceMatrix;
 
         // Fees follow the booking being moved (its payment method, scheme and foreign status), not the page values.
-        PaymentMethod feePaymentMethod = ChannelRescheduleRules.feePaymentMethod(bs.getBill(), paymentMethod);
+        PaymentMethod feePaymentMethod = ChannelRescheduleRules.feePaymentMethod(lockedBill, paymentMethod);
         priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(feePaymentMethod, ChannelRescheduleRules.feePaymentScheme(bs, paymentScheme), getSelectedSessionInstanceForRechedule().getOriginatingSession().getCategory());
 
         ArrayList<BillFee> savingBillFees = new ArrayList<>();
 
         List<BillFee> savingBillFeesFromSession = createBillFeeForSessions(printingBill, savingBillItem, true, priceMatrix,
-                feePaymentMethod, ChannelRescheduleRules.foreignFees(bs.getBill(), foriegn), ChannelRescheduleRules.agency(bs.getBill(), institution));
+                feePaymentMethod, ChannelRescheduleRules.foreignFees(lockedBill, foriegn), ChannelRescheduleRules.agency(lockedBill, institution));
 
         if (savingBillFeesFromSession != null) {
             savingBillFees.addAll(savingBillFeesFromSession);
@@ -1310,7 +1316,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         Map<Long, BillItem> billItemsByItem = new HashMap<>();
 
-        for (BillFee originalBillFee : bs.getBill().getBillFees()) {
+        for (BillFee originalBillFee : lockedBill.getBillFees()) {
             BillItem originalBillItem = originalBillFee.getBillItem();
             if (originalBillItem.getItem() instanceof ServiceSession) {
                 continue;  // do not create. it's created above
@@ -1355,7 +1361,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
-        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(getSelectedSessionInstanceForRechedule())) {
+        { // the session-booking lock is held by moveUnderLock until the move has committed (#27187)
             Integer count = null;
             boolean reservedSession;
 
@@ -1398,7 +1404,69 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 //            bi.setBillSession(newBillSession);
 //            billItemFacade.edit(bi);
 //        }
-        recountSessionsAfterMove(bs.getSessionInstance(), si);
+        return true;
+    }
+
+    // The bill type that decides which bill-number counter a reschedule bill uses (see createBillForChannelReshedule).
+    private static BillType rescheduleNumberBillType(Bill source) {
+        if (source == null || source.getPaymentMethod() == null) {
+            return BillType.ChannelCash;
+        }
+        switch (source.getPaymentMethod()) {
+            case OnCall:
+                return BillType.ChannelOnCall;
+            case Staff:
+                return BillType.ChannelStaff;
+            default:
+                return BillType.ChannelCash;
+        }
+    }
+
+    /**
+     * Moves the booking in one transaction under a row lock on the old booking. It is read again
+     * under the lock and refused when it is already moved. The page copy is never saved; it only
+     * shows the result. The counts are recounted after the commit.
+     */
+    private List<Payment> reschedulePaymentsForDrawer;
+
+    private boolean moveUnderLock(BillSession selected, SessionInstance si) {
+        boolean done;
+        // Lock order, same on every path: session-booking lock, then the bill number (its own commit),
+        // then the move transaction: booking Bill row, then BillSession row. The session-booking lock
+        // is released only after the move has committed, so two moves cannot get the same serial number (#27187).
+        reschedulePaymentsForDrawer = null;
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(si)) {
+            BillType numberType = rescheduleNumberBillType(selected.getBill());
+            Bill probe = new BilledBill();
+            probe.setBillType(numberType);
+            String deptId = generateBillNumberDeptId(probe);
+            if (deptId == null || deptId.isEmpty()) {
+                JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
+                return false;
+            }
+            done = channelMoveService.moveOnce(selected.getId(), (lockedBill, fresh) -> {
+                // The payment method may have changed since the page loaded it, so the counter would be another one.
+                if (rescheduleNumberBillType(lockedBill) != numberType) {
+                    throw new ChannelMoveRefusedException(ChannelMoveService.MOVED_MESSAGE);
+                }
+                return createBillSessionForReschedule(lockedBill, fresh, si, deptId);
+            });
+        } catch (ChannelMoveRefusedException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (!done) {
+            return false;
+        }
+        // The move is committed here; the session-booking lock is released. Update the drawer now.
+        List<Payment> drawerPayments = reschedulePaymentsForDrawer;
+        reschedulePaymentsForDrawer = null;
+        if (drawerPayments != null) {
+            drawerController.updateDrawerForIns(drawerPayments);
+        }
+        selected.setRecheduledSession(true);
+        selected.setRescheduledToBillSession(newBillSessionForSMS);
+        recountSessionsAfterMove(selected.getSessionInstance(), si);
         return true;
     }
 
@@ -1431,7 +1499,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
     }
 
-    private Bill createBillForChannelReshedule(BillSession bs) {
+    private Bill createBillForChannelReshedule(Bill lockedBill, BillSession bs, String deptId) {
         Bill bill = new BilledBill();
         List<BillItem> billItems = new ArrayList<>();
         bill.setBillItems(billItems);
@@ -1440,12 +1508,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         bill.setAppointmentAt(getSelectedSessionInstanceForRechedule().getSessionDate());
         bill.setTotal(getSelectedSessionInstanceForRechedule().getOriginatingSession().getTotal());
         bill.setNetTotal(getSelectedSessionInstanceForRechedule().getOriginatingSession().getTotal());
-        bill.setPaymentMethod(bs.getBill().getPaymentMethod());
-        bill.setPatient(bs.getBill().getPatient());
-        if (bs.getBill().getPaidBill() != null) {
-            bill.setPaidBill(bs.getBill().getPaidBill());
+        bill.setPaymentMethod(lockedBill.getPaymentMethod());
+        bill.setPatient(lockedBill.getPatient());
+        if (lockedBill.getPaidBill() != null) {
+            bill.setPaidBill(lockedBill.getPaidBill());
         }
-        switch (bs.getBill().getPaymentMethod()) {
+        switch (lockedBill.getPaymentMethod()) {
             case OnCall:
                 bill.setBillType(BillType.ChannelOnCall);
                 bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_OUT_PAYMENT);
@@ -1473,8 +1541,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             case Agent:
                 // An agent or eChannelling booking keeps its agency and reference number.
                 bill.setBillType(BillType.ChannelAgent);
-                bill.setCreditCompany(ChannelRescheduleRules.agency(bs.getBill(), institution));
-                bill.setAgentRefNo(ChannelRescheduleRules.agentRefNo(bs.getBill(), agentRefNo));
+                bill.setCreditCompany(ChannelRescheduleRules.agency(lockedBill, institution));
+                bill.setAgentRefNo(ChannelRescheduleRules.agentRefNo(lockedBill, agentRefNo));
                 bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_PAYMENT);
                 break;
             case Staff:
@@ -1496,16 +1564,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 break;
         }
 
-        String deptId = generateBillNumberDeptId(bill);
-        if (deptId.equals("")) {
-            return null;
-        }
         bill.setDeptId(deptId);
         bill.setInsId(deptId);
 
-        bill.setPaidAmount(bs.getBill().getPaidAmount());
-        bill.setPaidAt(bs.getBill().getPaidAt());
-        bill.setPaidBill(bs.getBill().getPaidBill());
+        bill.setPaidAmount(lockedBill.getPaidAmount());
+        bill.setPaidAt(lockedBill.getPaidAt());
+        bill.setPaidBill(lockedBill.getPaidBill());
 
         bill.setBillDate(new Date());
         bill.setBillTime(new Date());
@@ -1521,7 +1585,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         billItems.add(savingBillItem);
         bill.setBillItems(billItems);
         getBillFacade().edit(bill);
-        if (bs.getBill().getBillType() == BillType.ChannelCash || bs.getBill().getBillType() == BillType.ChannelAgent) {
+        if (lockedBill.getBillType() == BillType.ChannelCash || lockedBill.getBillType() == BillType.ChannelAgent) {
             bill.setPaidBill(bill);
             getBillFacade().edit(bill);
         }
