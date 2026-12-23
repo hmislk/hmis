@@ -88,6 +88,7 @@ public class ChannelCreditSettleService {
         // Patient Deposit, Staff Credit and Staff Welfare take the amount after the discount.
         double balanceAmount = booking.getNetTotal();
         refuseOverStaffCreditLimit(request.getSettlePaymentMethod(), staff, balanceAmount);
+        refuseShortPatientDeposit(depositPatient, balanceAmount);
 
         Bill paidBill = savePaidBill(request, booking);
         BillItem paidItem = savePaidItem(request, bookingSession, paidBill);
@@ -176,6 +177,25 @@ public class ChannelCreditSettleService {
         if (method == PaymentMethod.Staff && staff != null
                 && staff.getCreditLimitQualified() < staff.getCurrentCreditValue() + amount) {
             throw new ChannelCreditSettleException("Staff credit limit exceeded. The booking was not settled.");
+        }
+    }
+
+    /**
+     * The same rule as the check of the page, on the locked patient row: the patient has an account,
+     * and the running balance plus the absolute credit limit covers the amount.
+     *
+     * @param patient the locked patient of a Patient Deposit settle, or null for other methods
+     */
+    private void refuseShortPatientDeposit(Patient patient, double amount) {
+        if (patient == null) {
+            return;
+        }
+        if (!Boolean.TRUE.equals(patient.getHasAnAccount())) {
+            throw new ChannelCreditSettleException("Patient has not account. Can't proceed with Patient Deposits");
+        }
+        double balance = patient.getRunningBalance() == null ? 0.0 : patient.getRunningBalance();
+        if (amount > balance + Math.abs(patient.getCreditLimit())) {
+            throw new ChannelCreditSettleException("No Sufficient Patient Deposit");
         }
     }
 

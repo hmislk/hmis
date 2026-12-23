@@ -66,6 +66,7 @@ class ChannelCreditSettleServiceTest {
         patient = new Patient();
         patient.setId(5L);
         patient.setRunningBalance(3000.0);
+        patient.setHasAnAccount(true);
         staff = new Staff();
         staff.setId(9L);
         staff.setCreditLimitQualified(5000.0);
@@ -241,13 +242,14 @@ class ChannelCreditSettleServiceTest {
     }
 
     private void assertRefused(String message, ChannelCreditSettleRequest r) {
+        Double balanceBefore = patient.getRunningBalance();
         ChannelCreditSettleException e = assertThrows(ChannelCreditSettleException.class, () -> service.settle(r));
         assertEquals(message, e.getMessage());
         for (String step : log) {
             assertTrue(step.startsWith("lock ") || step.startsWith("read "), "A refused settle must not write: " + step);
         }
         assertNull(bookingSession.getPaidBillSession());
-        assertEquals(3000.0, patient.getRunningBalance());
+        assertEquals(balanceBefore, patient.getRunningBalance());
     }
 
     @Test
@@ -469,7 +471,61 @@ class ChannelCreditSettleServiceTest {
     @Test
     void depositSettleOfAPatientWithoutABalanceStartsFromZero() {
         patient.setRunningBalance(null);
+        patient.setCreditLimit(NET);
         assertEquals(-NET, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
+    }
+
+    @Test
+    void depositOfExactlyTheAmountAfterDiscountIsAccepted() {
+        patient.setRunningBalance(NET);
+        assertEquals(0.0, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
+    }
+
+    @Test
+    void depositOneCentShortIsRefusedWithoutAnyWrite() {
+        patient.setRunningBalance(NET - 0.01);
+        assertRefused("No Sufficient Patient Deposit", request(PaymentMethod.PatientDeposit));
+        assertNull(booking.getPaidBill());
+    }
+
+    @Test
+    void theCreditLimitCountsWhateverItsSign() {
+        patient.setRunningBalance(400.0);
+        patient.setCreditLimit(-600.0);
+        assertEquals(400.0 - NET, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
+    }
+
+    @Test
+    void depositOverTheBalanceAndCreditLimitIsRefused() {
+        patient.setRunningBalance(400.0);
+        patient.setCreditLimit(599.99);
+        assertRefused("No Sufficient Patient Deposit", request(PaymentMethod.PatientDeposit));
+    }
+
+    @Test
+    void theSavedBalanceCountsNotTheOlderValueOfThePage() {
+        Patient pageCopy = new Patient();
+        pageCopy.setId(5L);
+        pageCopy.setHasAnAccount(true);
+        pageCopy.setRunningBalance(3000.0);
+        booking.setPatient(pageCopy);
+        patient.setRunningBalance(100.0);
+        assertRefused("No Sufficient Patient Deposit", request(PaymentMethod.PatientDeposit));
+    }
+
+    @Test
+    void depositOfAPatientWithoutAnAccountIsRefused() {
+        patient.setHasAnAccount(false);
+        assertRefused("Patient has not account. Can't proceed with Patient Deposits", request(PaymentMethod.PatientDeposit));
+        patient.setHasAnAccount(null);
+        assertRefused("Patient has not account. Can't proceed with Patient Deposits", request(PaymentMethod.PatientDeposit));
+    }
+
+    @Test
+    void theDepositRuleDoesNotApplyToOtherMethods() {
+        patient.setHasAnAccount(false);
+        patient.setRunningBalance(0.0);
+        service.settle(request(PaymentMethod.Cash));
     }
 
     @Test
