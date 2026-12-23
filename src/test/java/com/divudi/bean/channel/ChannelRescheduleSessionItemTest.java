@@ -97,12 +97,14 @@ class ChannelRescheduleSessionItemTest {
         @Override
         public synchronized String departmentBillNumberGenerator(Institution institution, Department department,
                 List<BillType> billTypes, BillClassType billClassType, String suffix) {
+            lockOrder.add("number");
             return "N1";
         }
 
         @Override
         public synchronized String departmentBillNumberGenerator(Institution institution, Department department,
                 BillType billType, BillClassType billClassType, String suffix) {
+            lockOrder.add("number");
             return "N1";
         }
     };
@@ -149,6 +151,30 @@ class ChannelRescheduleSessionItemTest {
     /** What the database holds for the booking under the lock. */
     private BillSession storedBooking;
     private int lockReads;
+    /** The locked bill; when null the bill of the stored booking is used. */
+    private Bill storedBill;
+    /** The id the unlocked read gives for the bill of the booking; when null the stored booking's bill id. */
+    private Long billIdRead;
+    private final List<String> lockOrder = new ArrayList<>();
+
+    /** True when, during the move, another thread could not take the session-booking lock. */
+    private boolean sessionBookingLockHeldDuringMove;
+
+    private void probeSessionBookingLock() {
+        boolean[] got = {false};
+        Thread t = new Thread(() -> {
+            try (com.divudi.core.util.SessionBookingLock.Hold h = com.divudi.core.util.SessionBookingLock.acquire(toSession)) {
+                got[0] = true;
+            }
+        });
+        t.start();
+        try {
+            t.join(300);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        sessionBookingLockHeldDuringMove = t.isAlive() && !got[0];
+    }
 
     private final BillSessionFacade lockFacade = new BillSessionFacade() {
         @Override
@@ -157,9 +183,35 @@ class ChannelRescheduleSessionItemTest {
         }
 
         @Override
+        public Long findBillIdOfSession(Long id) {
+            if (billIdRead != null) {
+                return billIdRead;
+            }
+            return storedBooking == null || storedBooking.getBill() == null ? null : storedBooking.getBill().getId();
+        }
+
+        @Override
         public BillSession findWithLock(Object id) {
             lockReads++;
+            lockOrder.add("session");
+            probeSessionBookingLock();
             return storedBooking;
+        }
+    };
+
+    private final BillFacade lockBillFacade = new BillFacade() {
+        @Override
+        protected EntityManager getEntityManager() {
+            return null;
+        }
+
+        @Override
+        public Bill findWithLock(Object id) {
+            lockOrder.add("bill");
+            if (storedBill != null) {
+                return storedBill;
+            }
+            return storedBooking == null ? null : storedBooking.getBill();
         }
     };
 
@@ -274,6 +326,7 @@ class ChannelRescheduleSessionItemTest {
     @BeforeEach
     void setUp() throws Exception {
         set(moveService, "billSessionFacade", lockFacade);
+        set(moveService, "billFacade", lockBillFacade);
         facesContext.install();
         ins.setId(1L);
         dept.setId(1L);
@@ -401,9 +454,9 @@ class ChannelRescheduleSessionItemTest {
 
     private BillSession move(Object page, BillSession bs) throws Exception {
         set(page, "selectedBillSession", bs);
-        Method m = page.getClass().getDeclaredMethod("createBillSessionForReschedule", BillSession.class, SessionInstance.class);
+        Method m = page.getClass().getDeclaredMethod("createBillSessionForReschedule", Bill.class, BillSession.class, SessionInstance.class, String.class);
         m.setAccessible(true);
-        boolean ok = (Boolean) m.invoke(page, bs, toSession);
+        boolean ok = (Boolean) m.invoke(page, bs.getBill(), bs, toSession, "N1");
         assertTrue(ok, "the move must succeed: " + facesContext.messages);
         assertNotNull(bs.getRescheduledToBillSession());
         return bs.getRescheduledToBillSession();
@@ -597,6 +650,152 @@ class ChannelRescheduleSessionItemTest {
         BookingControllerViewScopeMonth page = new BookingControllerViewScopeMonth();
         wire(page, PaymentMethod.Cash);
         assertMoveWritesOnTheLockedBooking(page);
+    }
+
+    @Test
+    void billIsLockedBeforeTheSessionOnEveryPage() throws Exception {
+        BookingControllerViewScope byDate = new BookingControllerViewScope();
+        wire(byDate, PaymentMethod.Cash);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(moveUnderLock(byDate, booking(PaymentMethod.Cash, false)));
+        // the bill number is taken (own commit) before the service is called, then Bill, then BillSession
+        assertEquals(java.util.Arrays.asList("number", "bill", "session"), lockOrder);
+        assertTrue(sessionBookingLockHeldDuringMove, "the session-booking lock is held while the move runs");
+
+        lockOrder.clear();
+        BookingControllerViewScopeMonth byMonth = new BookingControllerViewScopeMonth();
+        wire(byMonth, PaymentMethod.Cash);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(moveUnderLock(byMonth, booking(PaymentMethod.Cash, false)));
+        assertEquals(java.util.Arrays.asList("number", "bill", "session"), lockOrder);
+        assertTrue(sessionBookingLockHeldDuringMove);
+
+        lockOrder.clear();
+        BookingController old = new BookingController();
+        wireOldPage(old);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(moveUnderLock(old, booking(PaymentMethod.Cash, false)));
+        assertEquals(java.util.Arrays.asList("bill", "session"), lockOrder);
+        assertTrue(sessionBookingLockHeldDuringMove);
+    }
+
+    @Test
+    void refundedBookingIsRefused() throws Exception {
+        BookingControllerViewScope page = new BookingControllerViewScope();
+        wire(page, PaymentMethod.Cash);
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        storedBooking.getBill().setRefunded(true);
+        created.clear();
+        assertFalse(moveUnderLock(page, pageCopy));
+        assertTrue(created.isEmpty());
+        assertFalse(storedBooking.isRecheduledSession());
+    }
+
+    @Test
+    void numberIsLostButNothingElseIsWrittenWhenThePaymentMethodChangedToAnotherCounter() throws Exception {
+        BookingControllerViewScope page = new BookingControllerViewScope();
+        wire(page, PaymentMethod.Cash);
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        storedBooking.getBill().setPaymentMethod(PaymentMethod.OnCall);
+        created.clear();
+        assertFalse(moveUnderLock(page, pageCopy));
+        assertEquals(java.util.Arrays.asList("number", "bill", "session"), lockOrder);
+        assertTrue(created.isEmpty());
+    }
+
+    private void assertMoveIsRefusedWhenTheBillOfTheSessionChanged(Object page) throws Exception {
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        // the bill that was read without a lock is not the bill of the locked session any more
+        Bill other = new BilledBill();
+        other.setId(storedBooking.getBill().getId() + 5000);
+        billIdRead = other.getId();
+        storedBill = other;
+        created.clear();
+        edited.clear();
+        assertFalse(moveUnderLock(page, pageCopy));
+        assertTrue(created.isEmpty());
+        assertTrue(edited.isEmpty());
+        assertFalse(storedBooking.isRecheduledSession());
+    }
+
+    @Test
+    void moveIsRefusedWhenTheBillOfTheSessionChangedOnByDatePage() throws Exception {
+        BookingControllerViewScope page = new BookingControllerViewScope();
+        wire(page, PaymentMethod.Cash);
+        assertMoveIsRefusedWhenTheBillOfTheSessionChanged(page);
+    }
+
+    @Test
+    void moveIsRefusedWhenTheBillOfTheSessionChangedOnByMonthPage() throws Exception {
+        BookingControllerViewScopeMonth page = new BookingControllerViewScopeMonth();
+        wire(page, PaymentMethod.Cash);
+        assertMoveIsRefusedWhenTheBillOfTheSessionChanged(page);
+    }
+
+    @Test
+    void moveIsRefusedWhenTheBillOfTheSessionChangedOnManageBookingPage() throws Exception {
+        BookingController page = new BookingController();
+        wireOldPage(page);
+        assertMoveIsRefusedWhenTheBillOfTheSessionChanged(page);
+    }
+
+    private static final Date PAID_AT = new Date(1700000000000L);
+
+    private void settle(Bill bill) {
+        bill.setPaidBill(bill);
+        bill.setPaidAmount(500.0);
+        bill.setPaidAt(PAID_AT);
+    }
+
+    private void assertNewBookingIsPaidFromTheLockedBill(Object page, boolean amountIsCopied) throws Exception {
+        // The page copy was read before the booking was settled; the locked bill is settled.
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(pageCopy.getBill().getPaidAmount() == 0.0);
+        settle(storedBooking.getBill());
+        if (!amountIsCopied) {
+            storedBooking.getBill().setPaymentMethod(PaymentMethod.Card);
+        }
+        assertTrue(moveUnderLock(page, pageCopy));
+        Bill moved = storedBooking.getRescheduledToBillSession().getBill();
+        if (amountIsCopied) {
+            assertEquals(500.0, moved.getPaidAmount(), 0.0001);
+        }
+        if (amountIsCopied) {
+            assertEquals(PAID_AT, moved.getPaidAt());
+        } else {
+            // This page sets its own paid values later; the copy still comes from the locked bill.
+            assertEquals(PaymentMethod.Card, moved.getPaymentMethod());
+        }
+        assertNotNull(moved.getPaidBill());
+    }
+
+    @Test
+    void newBookingIsPaidFromTheLockedBillOnByDatePage() throws Exception {
+        BookingControllerViewScope page = new BookingControllerViewScope();
+        wire(page, PaymentMethod.Cash);
+        assertNewBookingIsPaidFromTheLockedBill(page, true);
+    }
+
+    @Test
+    void newBookingIsPaidFromTheLockedBillOnByMonthPage() throws Exception {
+        BookingControllerViewScopeMonth page = new BookingControllerViewScopeMonth();
+        wire(page, PaymentMethod.Cash);
+        assertNewBookingIsPaidFromTheLockedBill(page, false);
+    }
+
+    @Test
+    void manageBookingMoveKeepsTheLockedBillNotThePageBill() throws Exception {
+        BookingController page = new BookingController();
+        wireOldPage(page);
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(moveUnderLock(page, pageCopy));
+        assertSame(storedBooking.getBill(), storedBooking.getRescheduledToBillSession().getBill());
+        assertFalse(pageCopy.getBill() == storedBooking.getRescheduledToBillSession().getBill());
     }
 
     private void wireOldPage(BookingController page) throws Exception {

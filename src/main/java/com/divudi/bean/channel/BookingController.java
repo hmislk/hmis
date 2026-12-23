@@ -835,8 +835,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
      */
     private boolean moveUnderLock(BillSession selected, SessionInstance si) {
         boolean done;
-        try {
-            done = channelMoveService.moveOnce(selected.getId(), fresh -> createBillSessionForReschedule(fresh, si));
+        // Lock order: session-booking lock, then the move transaction (booking Bill row, then BillSession row).
+        // The session-booking lock is released only after the move has committed (#27187).
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(si)) {
+            done = channelMoveService.moveOnce(selected.getId(), (lockedBill, fresh) -> createBillSessionForReschedule(lockedBill, fresh, si));
         } catch (ChannelMoveRefusedException e) {
             JsfUtil.addErrorMessage(e.getMessage());
             return false;
@@ -851,7 +853,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         return true;
     }
 
-    private boolean createBillSessionForReschedule(BillSession bs, SessionInstance si) {
+    private boolean createBillSessionForReschedule(Bill lockedBill, BillSession bs, SessionInstance si) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
             return false;
@@ -861,7 +863,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         }
 
         newBillSession.copy(bs);
-        newBillSession.setBill(bs.getBill());
+        newBillSession.setBill(lockedBill);
         newBillSession.setBillItem(bs.getBillItem());
         newBillSession.setReferenceBillSession(bs);
         newBillSession.setRescheduledFromBillSession(bs);
@@ -876,7 +878,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
-        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(getSelectedSessionInstanceForRechedule())) {
+        { // the session-booking lock is held by moveUnderLock until the move has committed (#27187)
             Integer count = null;
             boolean reservedSession;
 
