@@ -296,6 +296,28 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * The parts of a Multiple Payment Methods payment never include a credit method
+     * (Staff Credit, Credit) or another Multiple Payment Methods part.
+     *
+     * @return the error message, or null when every part has a non-credit method
+     */
+    public static String creditPartError(List<ComponentDetail> parts) {
+        if (parts == null) {
+            return null;
+        }
+        for (ComponentDetail cd : parts) {
+            PaymentMethod pm = cd == null ? null : cd.getPaymentMethod();
+            if (pm == null) {
+                return "Select a payment method for every payment part.";
+            }
+            if (pm == PaymentMethod.MultiplePaymentMethods || pm.getPaymentType() == PaymentType.CREDIT) {
+                return "Credit payments are not allowed inside Multiple Payment Methods.";
+            }
+        }
+        return null;
+    }
+
+    /**
      * True for a booking made on credit: its own payment method is Staff Credit
      * or Credit, or it is an On Call booking nobody has paid yet. Such a booking
      * keeps the old cancel and refund methods and flow, because no code on the
