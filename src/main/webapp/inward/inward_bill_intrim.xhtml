@@ -19,6 +19,7 @@
 
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForInterim()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
                 <h:form id="pageForm" >
@@ -1947,7 +1948,7 @@
                         </p:panel>
 
                     </p:panel>
-                    <p:messages id="pageMessages" ></p:messages>
+                    <p:messages id="pageMessages" rendered="#{not bhtSummeryController.refusedRequest}"></p:messages>
 
                     <p:dialog widgetVar="settleBillLoadingDlg"
                               modal="true"

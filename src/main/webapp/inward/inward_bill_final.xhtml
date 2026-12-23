@@ -12,6 +12,7 @@
 
 
     <ui:define name="content">
+        <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForFinal()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
 
         <h:head>

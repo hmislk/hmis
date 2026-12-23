@@ -124,6 +124,7 @@ import javax.faces.component.UIViewRoot;
 import javax.faces.component.visit.VisitContext;
 import javax.faces.component.visit.VisitResult;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
 import javax.faces.event.ComponentSystemEvent;
 import javax.faces.event.PhaseId;
 import javax.inject.Inject;
@@ -202,6 +203,9 @@ public class BhtSummeryController implements Serializable {
     private transient Long postedPageEncounterIdFallback;
     private static final String STALE_POST_REFUSED_KEY = BhtSummeryController.class.getName() + ".stalePostRefused";
     private static final String POSTED_PAGE_ENCOUNTER_KEY = BhtSummeryController.class.getName() + ".postedPageEncounterId";
+    private static final String REFUSED_REQUEST_KEY = BhtSummeryController.class.getName() + ".requestRefused";
+    /** Client id of the template growl, outside every form. */
+    static final String MESSAGE_COMPONENT_CLIENT_ID = "growl";
     static final String ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE = "Another tab opened a different admission. Open this admission again from the admission list.";
     private static final String TABLES_BUSY_REQUEST_KEY = BhtSummeryController.class.getName() + ".tablesBusy";
     /** The last totals a finished rebuild published; a render that cannot wait shows these. */
@@ -395,7 +399,7 @@ public class BhtSummeryController implements Serializable {
     private String navigateToIntrimBillEstimateUnderLock() {
         institution = sessionController.getInstitution();
         createTablesWithEstimatedProfessionalFees();
-        return "/inward/inward_bill_intrim_estimate?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim_estimate?faces-redirect=true");
     }
 
     public String navigateToPatientRoomDetails() {
@@ -3918,7 +3922,7 @@ public class BhtSummeryController implements Serializable {
         originalBill = null;
 
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
     }
 
     /**
@@ -4102,7 +4106,7 @@ public class BhtSummeryController implements Serializable {
         getCurrent().setPreviousVersion(sourceBill);
 
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
     }
 
     /**
@@ -5552,7 +5556,7 @@ public class BhtSummeryController implements Serializable {
         originalBill = null;
         errorCheck();
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
 
     }
 
@@ -6180,7 +6184,7 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public void createTables() {
@@ -6844,7 +6848,7 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String navigateToIntrimBillRefresh() {
@@ -6858,7 +6862,7 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String navigateToIntrimBillRefreshFromRefund() {
@@ -6872,7 +6876,7 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     /**
@@ -6895,7 +6899,7 @@ public class BhtSummeryController implements Serializable {
         this.patientEncounter = pe;
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     /**
@@ -6924,7 +6928,7 @@ public class BhtSummeryController implements Serializable {
         this.patientEncounter = pe;
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String toIntrimBillclear() {
@@ -8354,8 +8358,115 @@ public class BhtSummeryController implements Serializable {
             return false;
         }
         JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        keepPagePanelsOfRefusedRequest(FacesContext.getCurrentInstance());
         rebuildForCurrentAdmission();
         return true;
+    }
+
+    /**
+     * A refused request must not repaint the page with the values of the admission the bean
+     * holds. An ajax request then renders only the message component; the page keeps what
+     * it showed. A normal post renders the page again, after the rows are rebuilt.
+     */
+    void keepPagePanelsOfRefusedRequest(FacesContext fc) {
+        if (fc == null) {
+            return;
+        }
+        fc.getExternalContext().getRequestMap().put(REFUSED_REQUEST_KEY, Boolean.TRUE);
+        try {
+            PartialViewContext partial = fc.getPartialViewContext();
+            if (partial != null && partial.isAjaxRequest()) {
+                partial.setRenderAll(false);
+                partial.getRenderIds().clear();
+                partial.getRenderIds().add(MESSAGE_COMPONENT_CLIENT_ID);
+            }
+        } catch (UnsupportedOperationException e) {
+            // no partial view context: nothing to restrict
+        }
+    }
+
+    /** True while the current request was refused; the page shows the message once, in the template growl. */
+    public boolean isRefusedRequest() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        return fc != null && fc.getExternalContext().getRequestMap().get(REFUSED_REQUEST_KEY) != null;
+    }
+
+    /**
+     * preRenderView on the first load of a page: when the address names an admission other
+     * than the bean's, the page shows that admission (a second tab of the same login can
+     * have changed the bean). Acts only on a GET that carries admissionId; reload of the
+     * same address does nothing.
+     */
+    public void openRequestedAdmissionForInterim() {
+        openRequestedAdmissionFromRequest(RequestedPage.INTERIM);
+    }
+
+    public void openRequestedAdmissionForEstimate() {
+        openRequestedAdmissionFromRequest(RequestedPage.ESTIMATE);
+    }
+
+    public void openRequestedAdmissionForFinal() {
+        openRequestedAdmissionFromRequest(RequestedPage.FINAL);
+    }
+
+    enum RequestedPage {
+        INTERIM, ESTIMATE, FINAL
+    }
+
+    private void openRequestedAdmissionFromRequest(RequestedPage page) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.isPostback()) {
+            return;
+        }
+        openRequestedAdmission(requestParameterAsLong("admissionId"), page);
+    }
+
+    void openRequestedAdmission(Long requestedId, RequestedPage page) {
+        if (requestedId == null || requestedId.equals(getPageEncounterId())) {
+            return;
+        }
+        if (page == RequestedPage.FINAL) {
+            // The settle page is built only by its own actions; open the interim page of the admission instead.
+            redirectToInterimOf(requestedId);
+            return;
+        }
+        runUnderTablesLock(() -> {
+            PatientEncounter requested = getPatientEncounterFacade().findWithoutCache(requestedId);
+            if (requested == null) {
+                JsfUtil.addErrorMessage("No saved admission selected. Open the patient's admission from the admission list.");
+                return;
+            }
+            setPatientEncounterUnderLock(requested);
+            makeNull();
+            if (requested.getParentEncounter() != null) {
+                return;
+            }
+            childPatientEncouters = null;
+            if (page == RequestedPage.ESTIMATE) {
+                institution = sessionController.getInstitution();
+                createTablesWithEstimatedProfessionalFees();
+            } else {
+                createTables();
+            }
+        });
+    }
+
+    private void redirectToInterimOf(Long admissionId) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        try {
+            fc.getExternalContext().getFlash().setKeepMessages(true);
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+            fc.getExternalContext().redirect(fc.getExternalContext().getRequestContextPath()
+                    + "/faces/inward/inward_bill_intrim.xhtml?admissionId=" + admissionId);
+        } catch (java.io.IOException e) {
+            // redirect failed: the page keeps showing the admission the bean holds
+        }
+    }
+
+    /** Adds the admission id to a redirect address, so the page that opens shows the admission it was asked for. */
+    String withAdmissionId(String outcome) {
+        Long id = getPageEncounterId();
+        return id == null ? outcome : outcome + "&admissionId=" + id;
     }
 
     /**
@@ -8401,6 +8512,7 @@ public class BhtSummeryController implements Serializable {
     /** Fails the validation of the request and marks it; the page is rebuilt before it renders. */
     void refuseStalePost(FacesContext fc) {
         JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        keepPagePanelsOfRefusedRequest(fc);
         fc.validationFailed();
         fc.getExternalContext().getRequestMap().put(STALE_POST_REFUSED_KEY, Boolean.TRUE);
     }

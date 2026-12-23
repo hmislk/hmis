@@ -11,6 +11,7 @@ import javax.faces.component.UIViewRoot;
 import javax.faces.context.ExternalContext;
 import javax.faces.context.ExternalContextWrapper;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
 import javax.faces.context.ResponseStream;
 import javax.faces.context.ResponseWriter;
 import javax.faces.render.RenderKit;
@@ -43,6 +44,18 @@ public class RecordingFacesContext extends FacesContext {
     };
 
     public boolean validationFailed;
+    public boolean postback;
+    public PartialViewContext partialViewContext;
+
+    @Override
+    public boolean isPostback() {
+        return postback;
+    }
+
+    @Override
+    public PartialViewContext getPartialViewContext() {
+        return partialViewContext;
+    }
 
     @Override
     public void validationFailed() {

@@ -4,7 +4,13 @@ import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.dataStructure.ChargeItemTotal;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.facade.PatientEncounterFacade;
+import com.divudi.bean.common.SessionController;
 import java.lang.reflect.Field;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import javax.faces.context.PartialViewContext;
+import javax.faces.context.PartialResponseWriter;
+import javax.faces.event.PhaseId;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -316,5 +322,211 @@ class BhtSummeryControllerPageAdmissionTest {
         assertEquals(2.0, row.getChargeTypeDiscount(), 0.0001);
         assertEquals(4.0, room.getDiscountRoomCharge(), 0.0001);
         assertFalse(c.isChanged(), "changeIsMade did not mark the page as changed");
+    }
+
+    // ---- The address names the admission the page shows ----
+
+    /** Records the rebuilds a GET asks for; the real rebuild needs services a unit test has none of. */
+    private static class OpeningController extends BhtSummeryController {
+
+        int tables;
+        int estimatedTables;
+
+        @Override
+        public void createTables() {
+            tables++;
+        }
+
+        @Override
+        public void createTablesWithEstimatedProfessionalFees() {
+            estimatedTables++;
+        }
+    }
+
+    private static OpeningController openingController(int[] lookups) throws Exception {
+        OpeningController c = new OpeningController();
+        c.setPatientEncounter(encounter(7L));
+        inject(c, "sessionController", new SessionController());
+        inject(c, "patientEncounterFacade", new PatientEncounterFacade() {
+            @Override
+            public PatientEncounter findWithoutCache(Object id) {
+                lookups[0]++;
+                return encounter((Long) id);
+            }
+        });
+        return c;
+    }
+
+    @Test
+    void firstLoadWithAnotherAdmissionIdLoadsAndRebuildsThatAdmission() throws Exception {
+        int[] lookups = new int[1];
+        OpeningController c = openingController(lookups);
+        List<ChargeItemTotal> rows = sentinel();
+        c.setChargeItemTotals(rows);
+        faces.requestParameters.put("admissionId", "9");
+
+        c.openRequestedAdmissionForInterim();
+
+        assertEquals(Long.valueOf(9L), c.getPatientEncounter().getId(), "the address wins over the bean");
+        assertNotSame(rows, c.chargeItemTotalsForTest(), "rows of the other admission are dropped");
+        assertEquals(1, c.tables);
+        assertEquals(0, c.estimatedTables);
+    }
+
+    @Test
+    void estimateFirstLoadRebuildsTheEstimate() throws Exception {
+        OpeningController c = openingController(new int[1]);
+        faces.requestParameters.put("admissionId", "9");
+
+        c.openRequestedAdmissionForEstimate();
+
+        assertEquals(Long.valueOf(9L), c.getPatientEncounter().getId());
+        assertEquals(1, c.estimatedTables);
+        assertEquals(0, c.tables);
+    }
+
+    @Test
+    void firstLoadWithoutAdmissionIdOrWithTheSameIdKeepsTheBean() throws Exception {
+        int[] lookups = new int[1];
+        OpeningController c = openingController(lookups);
+        List<ChargeItemTotal> rows = sentinel();
+        c.setChargeItemTotals(rows);
+
+        c.openRequestedAdmissionForInterim();
+        faces.requestParameters.put("admissionId", "7");
+        c.openRequestedAdmissionForInterim();
+        faces.requestParameters.put("admissionId", "9");
+        faces.postback = true;
+        c.openRequestedAdmissionForInterim();
+
+        assertEquals(Long.valueOf(7L), c.getPatientEncounter().getId());
+        assertSame(rows, c.chargeItemTotalsForTest());
+        assertEquals(0, lookups[0], "nothing is read");
+        assertEquals(0, c.tables);
+    }
+
+    @Test
+    void navigationOutcomesCarryTheAdmissionId() throws Exception {
+        OpeningController c = openingController(new int[1]);
+        assertEquals("/inward/inward_bill_intrim?faces-redirect=true&admissionId=9",
+                c.navigateToIntrimBillFromPatientProfile(9L));
+        assertEquals("/inward/inward_bill_intrim_estimate?faces-redirect=true&admissionId=9",
+                c.navigateToIntrimBillEstimate(9L));
+        assertEquals("inward_bill_final?faces-redirect=true&admissionId=9",
+                c.withAdmissionId("inward_bill_final?faces-redirect=true"));
+        assertEquals("/inward/inward_bill_intrim?faces-redirect=true",
+                new BhtSummeryController().withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true"),
+                "no admission, no id");
+    }
+
+    // ---- A refused ajax request shows one message and repaints nothing else ----
+
+    private static class AjaxContext extends PartialViewContext {
+
+        boolean renderAll = true;
+        final Collection<String> renderIds = new LinkedHashSet<>();
+
+        @Override
+        public boolean isAjaxRequest() {
+            return true;
+        }
+
+        @Override
+        public boolean isPartialRequest() {
+            return true;
+        }
+
+        @Override
+        public boolean isExecuteAll() {
+            return false;
+        }
+
+        @Override
+        public boolean isRenderAll() {
+            return renderAll;
+        }
+
+        @Override
+        public void setRenderAll(boolean renderAll) {
+            this.renderAll = renderAll;
+        }
+
+        @Override
+        public void setPartialRequest(boolean isPartialRequest) {
+        }
+
+        @Override
+        public Collection<String> getRenderIds() {
+            return renderIds;
+        }
+
+        @Override
+        public Collection<String> getExecuteIds() {
+            return new LinkedHashSet<>();
+        }
+
+        @Override
+        public javax.faces.context.PartialResponseWriter getPartialResponseWriter() {
+            return null;
+        }
+
+        @Override
+        public void processPartial(PhaseId phaseId) {
+        }
+
+        @Override
+        public List<String> getEvalScripts() {
+            return new ArrayList<>();
+        }
+
+        @Override
+        public void release() {
+        }
+    }
+
+    @Test
+    void refusedAjaxPostShowsOneMessageAndRepaintsOnlyTheMessageComponent() throws Exception {
+        AjaxContext ajax = new AjaxContext();
+        ajax.renderIds.add("pageForm:totals");
+        ajax.renderIds.add("pageForm:header");
+        faces.partialViewContext = ajax;
+        BhtSummeryController c = controller(null, 7L, sentinel());
+
+        c.refuseStalePost(faces);
+
+        assertEquals(1, faces.messages.size(), "the message is added once");
+        assertFalse(ajax.renderAll, "update=@all is cancelled");
+        assertEquals(1, ajax.renderIds.size());
+        assertTrue(ajax.renderIds.contains("growl"), "only the message component is rendered; the old panels stay");
+        assertTrue(c.isRefusedRequest(), "the page hides its second message component");
+    }
+
+    @Test
+    void refusedAjaxActionGuardRepaintsOnlyTheMessageComponent() throws Exception {
+        AjaxContext ajax = new AjaxContext();
+        ajax.renderIds.add("pageForm:totals");
+        faces.partialViewContext = ajax;
+        List<ChargeItemTotal> rows = sentinel();
+        BhtSummeryController c = controller(8L, 7L, rows);
+
+        c.createTempBill();
+
+        assertEquals(1, faces.messages.size());
+        assertTrue(ajax.renderIds.contains("growl") && ajax.renderIds.size() == 1);
+        assertTrue(c.isRefusedRequest());
+    }
+
+    @Test
+    void acceptedRequestKeepsItsPanelsAndShowsNoRefusal() throws Exception {
+        AjaxContext ajax = new AjaxContext();
+        ajax.renderIds.add("pageForm:totals");
+        faces.partialViewContext = ajax;
+        BhtSummeryController c = controller(7L, 7L, sentinel());
+
+        assertFalse(c.refuseWhenPageAdmissionDiffers());
+
+        assertTrue(ajax.renderAll);
+        assertTrue(ajax.renderIds.contains("pageForm:totals"));
+        assertFalse(c.isRefusedRequest());
     }
 }

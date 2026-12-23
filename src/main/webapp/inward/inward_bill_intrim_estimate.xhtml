@@ -15,6 +15,7 @@
 
 
     <ui:define name="content">
+        <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForEstimate()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
         <h:panelGroup >
