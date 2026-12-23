@@ -57,11 +57,11 @@
 
                                         <div class="d-flex align-items-center w-100">
 
-                                            <p:commandButton value="Today" action="#{bookingControllerViewScope.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
-                                            <p:commandButton value="+1" action="#{bookingControllerViewScope.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
-                                            <p:commandButton value="+2" action="#{bookingControllerViewScope.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
-                                            <p:commandButton value="+7" action="#{bookingControllerViewScope.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
-                                            <p:commandButton value="+1 Month" action="#{bookingControllerViewScope.addMonthNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-day" value="Today" action="#{bookingControllerViewScope.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+1" action="#{bookingControllerViewScope.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+2" action="#{bookingControllerViewScope.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-week" value="+7" action="#{bookingControllerViewScope.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar" value="+1 Month" action="#{bookingControllerViewScope.addMonthNew()}" ajax="false" class="mx-1 ui-button-info"></p:commandButton>
 
                                         </div>
                                     </div>
@@ -543,18 +543,18 @@
                                                 </p:panel>
                                                 <p:panel>
                                                     <h:panelGroup id="gpLocalForeign"  class="col-md-6" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Mark Foreigner and Mark Local Buttons in Billing', true)}">
-                                                        <p:commandButton 
+                                                        <p:commandButton icon="fa fa-globe" 
                                                             value="Mark Foreigner" 
-                                                            class="mx-2 my-2"
+                                                            class="mx-2 my-2 ui-button-secondary"
                                                             action="#{bookingControllerViewScope.markAsForeigner}" 
                                                             rendered="#{!bookingControllerViewScope.foriegn}" 
                                                             process="@this" 
                                                             update="gpLocalForeign totalsPanel panelBookingDetails lstAddedItems paymentDetails" 
                                                             >
                                                         </p:commandButton>
-                                                        <p:commandButton 
+                                                        <p:commandButton icon="fa fa-home" 
                                                             value="Mark Local" 
-                                                            class="mx-2"
+                                                            class="mx-2 ui-button-secondary"
                                                             action="#{bookingControllerViewScope.markAsLocal}" 
                                                             rendered="#{bookingControllerViewScope.foriegn}" 
                                                             process="@this" 
@@ -1118,12 +1118,12 @@
                                             <p:outputLabel id="lblQuaD" value="Qualification" ></p:outputLabel>
                                             <p:inputText autocomplete="off" id="txtQuaD" value="#{doctorController.current.qualification}"  ></p:inputText>   
 
-                                            <p:commandButton 
+                                            <p:commandButton icon="fa fa-save" 
                                                 id="btnDocSave" 
                                                 value="Add New" 
                                                 ajax="false"
                                                 process="btnDocSave panDoc" 
-                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="ui-button-success" oncomplete="dlg.hide();">
                                             </p:commandButton>
                                         </h:panelGrid>  
                                     </p:dialog> 
