@@ -353,6 +353,20 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * Multiple Payment Methods needs a net total above zero, because the split
+     * tolerance would accept a small part against a free booking.
+     *
+     * @param netTotal the net total the bill saves (after discount)
+     * @return the error message, or null when the net total is not zero
+     */
+    public static String zeroNetError(double netTotal) {
+        if (Math.abs(netTotal) < 0.01) {
+            return "A booking with a net total of zero cannot use Multiple Payment Methods. Use a single payment method.";
+        }
+        return null;
+    }
+
+    /**
      * True when the parts add up to the net total of the booking, within the tolerance.
      *
      * @param netTotal the net total the bill saves (after discount)

@@ -591,6 +591,13 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void zeroNetIsRefusedForMultiplePaymentMethods() {
+        assertNotNull(MultiplePaymentSplitService.zeroNetError(0));
+        assertNotNull(MultiplePaymentSplitService.zeroNetError(0.005));
+        assertNull(MultiplePaymentSplitService.zeroNetError(900));
+    }
+
+    @Test
     void chequePartKeepsBank() {
         ComponentDetail cd = part(PaymentMethod.Cheque, 500);
         com.divudi.core.entity.Institution bank = new com.divudi.core.entity.Institution();
