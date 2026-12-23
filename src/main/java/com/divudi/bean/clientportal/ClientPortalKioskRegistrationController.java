@@ -1,5 +1,6 @@
 package com.divudi.bean.clientportal;
 
+import com.divudi.service.otp.OtpSendDecision;
 import com.divudi.bean.common.ApplicationController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SecurityController;
@@ -202,6 +203,8 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         otpSentTime = new Date();
         if (Boolean.TRUE.equals(sent)) {
             JsfUtil.addSuccessMessage("OTP sent successfully.");
+        } else if (sms.isDeliveryNotKnown()) {
+            JsfUtil.addWarningMessage(OtpSendDecision.notConfirmedMessage(null));
         } else {
             JsfUtil.addErrorMessage("OTP SMS failed to send.");
         }
