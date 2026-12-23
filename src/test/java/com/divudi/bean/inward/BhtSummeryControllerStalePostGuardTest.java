@@ -148,16 +148,14 @@ class BhtSummeryControllerStalePostGuardTest {
     }
 
     @Test
-    void roomUpdateWithoutPostedAdmissionAndWithoutRefusedMarkIsNotRefused() {
-        // As from the room details page: it posts no admission id. No facade is set, so
-        // reaching the update throws; a refusal would return with a message and a rebuild.
+    void roomUpdateWithoutPostedAdmissionIsRefusedNow() {
+        // The room details page posts the page admission id; a request without it is refused.
         CountingController c = controller(null);
-        assertThrows(NullPointerException.class, () -> c.updatePatientRoom(new PatientRoom()));
-        assertTrue(faces.messages.isEmpty());
-        assertEquals(0, c.rebuilds);
-        assertThrows(NullPointerException.class, () -> c.checkBeforeUpdatePatientRoom(new PatientRoom()));
-        assertTrue(faces.messages.isEmpty());
-        assertEquals(0, c.rebuilds);
+        c.updatePatientRoom(new PatientRoom());
+        assertEquals(1, faces.messages.size());
+        faces.messages.clear();
+        c.checkBeforeUpdatePatientRoom(new PatientRoom());
+        assertEquals(1, faces.messages.size());
     }
 
     @Test
@@ -286,6 +284,69 @@ class BhtSummeryControllerStalePostGuardTest {
     }
 
     @Test
+    void refusedNormalPostDoesNotRebuildOrSaveAnything() {
+        CountingController c = controller(7L);
+        faces.postback = true;
+        c.refuseStalePost(faces);
+        c.finishRefusedPost();
+        assertEquals(0, c.rebuilds, "a refused post writes nothing: no rebuild");
+        assertTrue(c.getView().isBlocked());
+    }
+
+    private static void injectRoomChange(RoomChangeController rc, BhtSummeryController bht) {
+        rc.bhtSummeryController = bht;
+    }
+
+    /** Tab 1 shows room details of admission 8; tab 2 made the bean hold admission 7. */
+    @Test
+    void roomDetailsActionsOfAStalePageWriteNothing() {
+        CountingController c = controller(8L);
+        PatientRoom room = new PatientRoom();
+        // No facade is set: any action that passes its guard throws on a write.
+        c.checkBeforeUpdatePatientRoom(room);
+        assertEquals(1, faces.messages.size(), "refused with the message");
+        faces.messages.clear();
+        c.updatePatientRoom(room);
+        c.confirmUpdatePatientRoomWithOverlap();
+        c.updateChargesForRoom(room);
+        faces.messages.clear();
+        RoomChangeController rc = new RoomChangeController();
+        injectRoomChange(rc, c);
+        rc.dischargeWithCurrentTime(room);
+        rc.dischargeCancel(room);
+        rc.removeRoom(room);
+        assertEquals("", rc.navigateToRoomDischargeReceipt(room));
+        assertNull(rc.getRoomForReceipt(), "the receipt page is not opened for a stale page");
+        assertFalse(faces.messages.isEmpty(), "each refusal says why");
+    }
+
+    @Test
+    void roomDetailsActionsRunWhenThePageMatchesTheAdmission() {
+        CountingController c = controller(7L);
+        PatientRoom room = new PatientRoom();
+        assertFalse(c.refuseStaleRequest());
+        RoomChangeController rc = new RoomChangeController();
+        injectRoomChange(rc, c);
+        assertEquals("/inward/inward_room_discharge_receipt?faces-redirect=true", rc.navigateToRoomDischargeReceipt(room));
+    }
+
+    @Test
+    void roomDetailsActionsOfARefusedPostWriteNothing() {
+        CountingController c = controller(7L);
+        c.refuseStalePost(faces);
+        faces.messages.clear();
+        PatientRoom room = new PatientRoom();
+        c.checkBeforeUpdatePatientRoom(room);
+        c.updatePatientRoom(room);
+        c.confirmUpdatePatientRoomWithOverlap();
+        c.updateChargesForRoom(room);
+        RoomChangeController rc = new RoomChangeController();
+        injectRoomChange(rc, c);
+        rc.removeRoom(room);
+        assertEquals(0, c.rebuilds);
+    }
+
+    @Test
     void refusedAjaxPostKeepsThePageUnblocked() {
         CountingController c = controller(7L);
         faces.postback = true;
@@ -307,5 +368,6 @@ class BhtSummeryControllerStalePostGuardTest {
         c.refuseStalePost(faces);
         c.finishRefusedPost();
         assertFalse(c.getView().isBlocked(), "an ajax refusal renders only the growl");
+        assertEquals(0, c.rebuilds, "an ajax refusal rebuilds and saves nothing either");
     }
 }

@@ -256,9 +256,9 @@ class BhtSummeryControllerPageAdmissionTest {
         assertEquals(0, rebuilds(c), "nothing is rebuilt before the render step");
 
         c.finishRefusedPost();
-        assertEquals(1, rebuilds(c), "the render step rebuilds for the bean's admission");
+        assertEquals(0, rebuilds(c), "the render step of a refused post rebuilds and saves nothing");
         c.finishRefusedPost();
-        assertEquals(1, rebuilds(c), "and only once");
+        assertEquals(0, rebuilds(c), "also on a second call");
     }
 
     @Test

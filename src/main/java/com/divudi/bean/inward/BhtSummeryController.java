@@ -422,7 +422,7 @@ public class BhtSummeryController implements Serializable {
             return "";
         }
         createTables();
-        return "/inward/inward_patient_room_details?faces-redirect=true";
+        return withAdmissionId("/inward/inward_patient_room_details?faces-redirect=true");
     }
 
     public List<RoomGanttBar> getRoomGanttBars() {
@@ -3089,6 +3089,9 @@ public class BhtSummeryController implements Serializable {
      * instead of saving immediately.
      */
     public void checkBeforeUpdatePatientRoom(PatientRoom patientRoom) {
+        if (refuseStaleRequest()) {
+            return;
+        }
         if (hasOverlap(patientRoom)) {
             pendingOverlapRoom = patientRoom;
             PrimeFaces.current().executeScript("PF('dlgRoomOverlapConfirm').show();");
@@ -3098,6 +3101,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void confirmUpdatePatientRoomWithOverlap() {
+        if (refuseStaleRequest()) {
+            return;
+        }
         runUnderTablesLock(() -> confirmUpdatePatientRoomWithOverlapUnderLock());
     }
 
@@ -3390,8 +3396,9 @@ public class BhtSummeryController implements Serializable {
         updatePatientRoom(patientRoom);
     }
 
+    /** Full guard: every page that calls this posts the page admission id (room details, estimate). */
     public void updatePatientRoom(PatientRoom patientRoom) {
-        if (stalePostWasRefused()) {
+        if (refuseStaleRequest()) {
             return;
         }
         runUnderTablesLock(() -> updatePatientRoomUnderLock(patientRoom));
@@ -3439,6 +3446,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (refuseStaleRequest()) {
+            return;
+        }
         runUnderTablesLock(() -> updateChargesForRoomUnderLock(pr));
     }
 
@@ -8526,8 +8536,12 @@ public class BhtSummeryController implements Serializable {
         openRequestedAdmissionFromRequest(RequestedPage.FINAL);
     }
 
+    public void openRequestedAdmissionForRoomDetails() {
+        openRequestedAdmissionFromRequest(RequestedPage.ROOM_DETAILS);
+    }
+
     enum RequestedPage {
-        INTERIM, ESTIMATE, FINAL
+        INTERIM, ESTIMATE, FINAL, ROOM_DETAILS
     }
 
     private void openRequestedAdmissionFromRequest(RequestedPage page) {
@@ -9152,14 +9166,17 @@ public class BhtSummeryController implements Serializable {
 
     /**
      * preRenderView step after a refused post: drops the typed values of the refused
-     * request and rebuilds the rows for the admission the bean holds.
+     * request from the view and, for a normal post, draws the blocked page. Nothing is
+     * rebuilt or saved.
      */
     public void finishRefusedPost() {
         FacesContext fc = FacesContext.getCurrentInstance();
         if (fc == null || fc.getExternalContext().getRequestMap().remove(STALE_POST_REFUSED_KEY) == null) {
             return;
         }
-        rebuildForCurrentAdmission();
+        // A refused post writes nothing: no rebuild (it saves rooms). Update Model did not run,
+        // so the bean holds no value of the refused request.
+        blockPageAfterRefusedPost(fc);
         UIViewRoot root = fc.getViewRoot();
         if (root != null) {
             root.visitTree(VisitContext.createVisitContext(fc), (context, component) -> {
@@ -9169,7 +9186,6 @@ public class BhtSummeryController implements Serializable {
                 return VisitResult.ACCEPT;
             });
         }
-        blockPageAfterRefusedPost(fc);
     }
 
     /**

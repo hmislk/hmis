@@ -14,7 +14,14 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForRoomDetails()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot('roomDetails')}"/>
                 <h:form id="roomDetailsForm">
+                    <h:inputHidden id="pageAdmissionId" rendered="#{!bhtSummeryController.view.blocked}" value="#{bhtSummeryController.renderedPageEncounterId}">
+                        <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
+                    </h:inputHidden>
                     <p:messages id="pageMessages"/>
 
                     <p:confirmDialog
@@ -37,6 +44,7 @@
                             icon="fa fa-times"/>
                     </p:confirmDialog>
 
+                    <h:panelGroup id="pageRoomPanels" layout="block" rendered="#{!bhtSummeryController.view.blocked}">
                     <p:dialog id="dlgRoomOverlapConfirm" widgetVar="dlgRoomOverlapConfirm" header="&#9888; Room Time Overlap Warning"
                               modal="true" resizable="false" closable="true" style="width:560px">
                         <div style="padding:12px">
@@ -262,7 +270,7 @@
                                                 </p:commandButton>
 
                                                 <p:commandButton
-                                                    process="@this"
+                                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     update="@form"
                                                     icon="fa fa-check-square"
                                                     title="Discharge from Room"
@@ -276,7 +284,7 @@
                                                 </p:commandButton>
 
                                                 <p:commandButton
-                                                    process="@this"
+                                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     update="@form"
                                                     icon="fa fa-times-circle"
                                                     title="Cancel Room Discharge"
@@ -299,7 +307,7 @@
                                                 </p:commandButton>
 
                                                 <p:commandButton
-                                                    process="@this"
+                                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     update="@form"
                                                     icon="fa fa-trash"
                                                     title="Remove Room"
@@ -750,6 +758,12 @@
                         </h:panelGroup>
                     </p:panel>
 
+                    </h:panelGroup>
+                    <h:panelGroup id="pageBlockedNotice" layout="block" rendered="#{bhtSummeryController.view.blocked}" styleClass="alert alert-warning m-3">
+                        <h:outputText value="#{bhtSummeryController.blockedPageMessage}"/>
+                        <h:outputText value=" "/>
+                        <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
+                    </h:panelGroup>
                 </h:form>
             </ui:define>
         </ui:composition>
