@@ -599,6 +599,22 @@ public class MultiplePaymentSplitService {
     }
 
     /**
+     * The total of the parts: the sum of lineAmount of each part, so a part
+     * counts one amount: the amount of its own method, the same amount that is
+     * saved as a payment.
+     */
+    public static double partsTotal(List<ComponentDetail> parts) {
+        double total = 0;
+        if (parts == null) {
+            return total;
+        }
+        for (ComponentDetail cd : parts) {
+            total += lineAmount(cd);
+        }
+        return total;
+    }
+
+    /**
      * The part of a bill that was paid by the given payment methods, as a
      * share from 0 to 1. Example: Cash 400 and Patient Deposit 600 with
      * included = Cash gives 0.4.

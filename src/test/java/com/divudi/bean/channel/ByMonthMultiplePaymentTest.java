@@ -7,6 +7,8 @@ import com.divudi.service.MultiplePaymentSplitService;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,5 +50,34 @@ class ByMonthMultiplePaymentTest {
         List<ComponentDetail> parts = new ArrayList<>();
         parts.add(zero);
         assertNotNull(MultiplePaymentSplitService.partAmountError(parts));
+    }
+
+    /** Each part counts the amount of its own method only. */
+    @Test
+    void partsTotalUsesSavedAmountOfEachPart() {
+        ComponentDetail cd = part(PaymentMethod.Cash);
+        cd.getPaymentMethodData().getCash().setTotalValue(400);
+        cd.setPaymentMethod(PaymentMethod.Card);
+        cd.getPaymentMethodData().getCreditCard().setTotalValue(600);
+        List<ComponentDetail> parts = new ArrayList<>();
+        parts.add(cd);
+        double total = MultiplePaymentSplitService.partsTotal(parts);
+        assertEquals(600, total, 0.001);
+        assertFalse(MultiplePaymentSplitService.splitMatchesNet(1000, total));
+        assertEquals(400, 1000 - total, 0.001);
+    }
+
+    @Test
+    void partsThatAddToTheNetPass() {
+        ComponentDetail cash = part(PaymentMethod.Cash);
+        cash.getPaymentMethodData().getCash().setTotalValue(400);
+        ComponentDetail card = part(PaymentMethod.Card);
+        card.getPaymentMethodData().getCreditCard().setTotalValue(600);
+        List<ComponentDetail> parts = new ArrayList<>();
+        parts.add(cash);
+        parts.add(card);
+        double total = MultiplePaymentSplitService.partsTotal(parts);
+        assertEquals(1000, total, 0.001);
+        assertTrue(MultiplePaymentSplitService.splitMatchesNet(1000, total));
     }
 }
