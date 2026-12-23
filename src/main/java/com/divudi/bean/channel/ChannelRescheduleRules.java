@@ -6,6 +6,7 @@ import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.ServiceSession;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -191,6 +192,7 @@ public final class ChannelRescheduleRules {
     }
 
     /**
+<<<<<<< HEAD
      * Copies the additional items (every bill item that is not the session item) and their
      * fees from the moved bill to the reschedule bill, as the By Date page does. The copies
      * carry the old fee values and make no payment. The new fees are returned; the new items
@@ -247,5 +249,33 @@ public final class ChannelRescheduleRules {
             copies.put(originalItem, newItem);
         }
         return newItem;
+    }
+
+    /**
+     * Links the moved {@link BillSession} back onto the bill and its {@link BillItem}s
+     * so shared L2 cache readers (e.g. receipt reprint/cancel) see the new session and
+     * serial number immediately without a server restart (#27095).
+     */
+    public static List<BillItem> linkRescheduledBillSession(Bill bill, BillItem fallbackItem, BillSession newBillSession) {
+        if (newBillSession == null) {
+            return Collections.emptyList();
+        }
+        List<BillItem> updatedItems = new ArrayList<>();
+        if (bill != null) {
+            bill.setSingleBillSession(newBillSession);
+            if (bill.getBillItems() != null) {
+                for (BillItem bi : bill.getBillItems()) {
+                    if (bi != null) {
+                        bi.setBillSession(newBillSession);
+                        updatedItems.add(bi);
+                    }
+                }
+            }
+        }
+        if (fallbackItem != null && !updatedItems.contains(fallbackItem)) {
+            fallbackItem.setBillSession(newBillSession);
+            updatedItems.add(fallbackItem);
+        }
+        return updatedItems;
     }
 }

@@ -911,6 +911,12 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setReferenceBillSession(newBillSession);
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
+        for (BillItem bi : ChannelRescheduleRules.linkRescheduledBillSession(bs.getBill(), bs.getBillItem(), newBillSession)) {
+            getBillItemFacade().edit(bi);
+        }
+        if (bs.getBill() != null) {
+            getBillFacade().edit(bs.getBill());
+        }
         recheduledBillSession = newBillSession;
         return true;
     }

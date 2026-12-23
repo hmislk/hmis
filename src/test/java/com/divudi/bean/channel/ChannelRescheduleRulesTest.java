@@ -264,4 +264,45 @@ class ChannelRescheduleRulesTest {
         assertNull(BillSession.onlineBookingOfBill(patientBill("0711111111")));
         assertNull(BillSession.onlineBookingOfBill(null));
     }
+
+    @Test
+    void linkRescheduledBillSessionUpdatesBillItemsAndSingleBillSession() {
+        BillSession oldBs = new BillSession();
+        BillSession newBs = new BillSession();
+
+        Bill bill = new Bill();
+        bill.setSingleBillSession(oldBs);
+        com.divudi.core.entity.BillItem item1 = new com.divudi.core.entity.BillItem();
+        item1.setBillSession(oldBs);
+        com.divudi.core.entity.BillItem item2 = new com.divudi.core.entity.BillItem();
+        item2.setBillSession(oldBs);
+        bill.setBillItems(java.util.Arrays.asList(item1, item2));
+
+        java.util.List<com.divudi.core.entity.BillItem> updated =
+                ChannelRescheduleRules.linkRescheduledBillSession(bill, item1, newBs);
+
+        assertEquals(2, updated.size());
+        assertEquals(newBs, bill.getSingleBillSession());
+        assertEquals(newBs, item1.getBillSession());
+        assertEquals(newBs, item2.getBillSession());
+
+        // Fallback item is also linked when billItems is empty or null
+        com.divudi.core.entity.BillItem fallback = new com.divudi.core.entity.BillItem();
+        fallback.setBillSession(oldBs);
+        Bill emptyBill = new Bill();
+        java.util.List<com.divudi.core.entity.BillItem> fallbackUpdated =
+                ChannelRescheduleRules.linkRescheduledBillSession(emptyBill, fallback, newBs);
+        assertEquals(1, fallbackUpdated.size());
+        assertEquals(newBs, emptyBill.getSingleBillSession());
+        assertEquals(newBs, fallback.getBillSession());
+    }
+
+    @Test
+    void byDatesAndLegacyRescheduleControllersLinkRescheduledBillSession() throws Exception {
+        for (String f : new String[]{"BookingControllerViewScope.java", "BookingController.java"}) {
+            String src = new String(Files.readAllBytes(Paths.get("src/main/java/com/divudi/bean/channel/" + f)), StandardCharsets.UTF_8);
+            assertTrue(src.contains("ChannelRescheduleRules.linkRescheduledBillSession("),
+                    f + " must call ChannelRescheduleRules.linkRescheduledBillSession");
+        }
+    }
 }
