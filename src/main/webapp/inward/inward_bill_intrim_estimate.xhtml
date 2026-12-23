@@ -18,6 +18,7 @@
         <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
         <h:panelGroup >
             <h:form id="frmIntrimEstimate">
+                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
                 <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" >
 
                     <f:facet name="header">

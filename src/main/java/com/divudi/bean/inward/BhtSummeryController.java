@@ -190,6 +190,12 @@ public class BhtSummeryController implements Serializable {
     static final String TABLES_BUSY_MESSAGE = "This bill is being recalculated in another tab. Please wait and try again.";
     /** True when a user typed into a published display copy of a row (the busy fallback); see updateTotal(). */
     private volatile transient boolean editedOnPublishedRows;
+    /** The admission the current rows and totals were built for; cleared by makeNull(), set when a rebuild finishes. */
+    private volatile transient Long builtForEncounterId;
+    /** The admission id the page posted; used only when no Faces request is running (tests). */
+    private transient Long postedPageEncounterIdFallback;
+    private static final String POSTED_PAGE_ENCOUNTER_KEY = BhtSummeryController.class.getName() + ".postedPageEncounterId";
+    static final String ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE = "Admission changed in another tab. Reload.";
     private static final String TABLES_BUSY_REQUEST_KEY = BhtSummeryController.class.getName() + ".tablesBusy";
     /** The last totals a finished rebuild published; a render that cannot wait shows these. */
     private transient volatile PublishedTotals publishedTotals;
@@ -367,7 +373,16 @@ public class BhtSummeryController implements Serializable {
     private boolean estimatedBillView = false;
 
     public String navigateToIntrimBillEstimate() {
-        return underTablesLock(() -> navigateToIntrimBillEstimateUnderLock());
+        return navigateToIntrimBillEstimate(requestParameterAsLong("admissionId"));
+    }
+
+    String navigateToIntrimBillEstimate(Long admissionId) {
+        return underTablesLock(() -> {
+            if (!selectPassedAdmission(admissionId)) {
+                return "";
+            }
+            return navigateToIntrimBillEstimateUnderLock();
+        });
     }
 
     private String navigateToIntrimBillEstimateUnderLock() {
@@ -996,6 +1011,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerUnderLock(ChargeItemTotal cit) {
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3484,6 +3502,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void settleOriginalBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (refuseEditedFallbackRows()) {
             return;
         }
@@ -3534,6 +3555,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void createTempBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (refuseEditedFallbackRows()) {
             return;
         }
@@ -3552,6 +3576,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void saveProvisionalBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (refuseEditedFallbackRows()) {
             return;
         }
@@ -3604,6 +3631,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void settleUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (refuseEditedFallbackRows()) {
             return;
         }
@@ -5207,6 +5237,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private String toPrintItrimUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return null;
+        }
         if (reloadIfChangedElsewhere()) {
             return null;
         }
@@ -5393,6 +5426,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private String toSettleUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return null;
+        }
         if (refuseEditedFallbackRows()) {
             return null;
         }
@@ -6246,6 +6282,7 @@ public class BhtSummeryController implements Serializable {
         } else {
             date = null;
         }
+        builtForEncounterId = startedEncounterId;
         return true;
     }
 
@@ -6305,7 +6342,7 @@ public class BhtSummeryController implements Serializable {
         } else {
             date = null;
         }
-
+        builtForEncounterId = startedEncounterId;
     }
 
     private List<PatientItem> createPatientItems() {
@@ -6391,6 +6428,7 @@ public class BhtSummeryController implements Serializable {
 
     private void makeNullUnderLock() {
         editedOnPublishedRows = false;
+        builtForEncounterId = null;
         changed = false;
         chargeItemTotals = null;
         packageAllocationsOfRows = null;
@@ -6718,7 +6756,36 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String navigateToIntrimBillFromPatientProfile() {
-        return underTablesLock(() -> navigateToIntrimBillFromPatientProfileUnderLock());
+        return navigateToIntrimBillFromPatientProfile(requestParameterAsLong("admissionId"));
+    }
+
+    /**
+     * Opens the Interim Bill for the admission the clicked page passed in the request
+     * (the id the page rendered); the bean's own admission is not trusted, because
+     * another tab of the same login can have changed it.
+     */
+    String navigateToIntrimBillFromPatientProfile(Long admissionId) {
+        return underTablesLock(() -> {
+            if (!selectPassedAdmission(admissionId)) {
+                return "";
+            }
+            return navigateToIntrimBillFromPatientProfileUnderLock();
+        });
+    }
+
+    /** Sets the bean's admission from the passed id and drops rows built for another admission. */
+    private boolean selectPassedAdmission(Long admissionId) {
+        if (admissionId == null) {
+            return true;
+        }
+        PatientEncounter passed = getPatientEncounterFacade().findWithoutCache(admissionId);
+        if (passed == null) {
+            JsfUtil.addErrorMessage("No saved admission selected. Open the patient's admission from the admission list.");
+            return false;
+        }
+        setPatientEncounterUnderLock(passed);
+        makeNull();
+        return true;
     }
 
     private String navigateToIntrimBillFromPatientProfileUnderLock() {
@@ -8187,6 +8254,67 @@ public class BhtSummeryController implements Serializable {
         runUnderTablesLock(() -> updateTotalUnderLock());
     }
 
+    /** The admission id this page renders; the page posts it back with every money action. */
+    public Long getPageEncounterId() {
+        return patientEncounter == null ? null : patientEncounter.getId();
+    }
+
+    /** Keeps the posted id for this request only, so a request of another tab cannot overwrite it. */
+    public void setPageEncounterId(Long id) {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc != null) {
+            fc.getExternalContext().getRequestMap().put(POSTED_PAGE_ENCOUNTER_KEY, id == null ? "" : id);
+        } else {
+            postedPageEncounterIdFallback = id;
+        }
+    }
+
+    private Long postedPageEncounterId() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc != null) {
+            Object v = fc.getExternalContext().getRequestMap().get(POSTED_PAGE_ENCOUNTER_KEY);
+            return v instanceof Long ? (Long) v : null;
+        }
+        return postedPageEncounterIdFallback;
+    }
+
+    private static Long requestParameterAsLong(String name) {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        String v = fc.getExternalContext().getRequestParameterMap().get(name);
+        if (v == null || v.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(v.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * A money action runs only on the admission the page shows and the rows were built for.
+     * Refuses when the page's admission differs from the bean's, or the rows were built
+     * for another admission. Nothing is saved on a refusal. Package-private for tests.
+     *
+     * @return true when the action must stop
+     */
+    boolean refuseWhenPageAdmissionDiffers() {
+        Long beanId = getPageEncounterId();
+        if (beanId == null) {
+            return false;
+        }
+        Long pageId = postedPageEncounterId();
+        Long builtFor = builtForEncounterId;
+        if (beanId.equals(pageId) && (builtFor == null || beanId.equals(builtFor))) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        return true;
+    }
+
     /**
      * A value typed into the read-only fallback rows (shown while another tab rebuilt the
      * bill) is not in the live rows. Refuse the action with the busy message, never drop
@@ -8374,6 +8502,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void saveInterimDiscountUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (!isInterimDiscountEntryAllowed()) {
             JsfUtil.addErrorMessage("A discount cannot be saved at the Interim Bill for this admission.");
             return;

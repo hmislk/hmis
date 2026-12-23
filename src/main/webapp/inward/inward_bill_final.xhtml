@@ -36,6 +36,7 @@
 
         <h:panelGroup>
             <h:form>
+                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
                 <p:panel rendered="#{!bhtSummeryController.printPreview}">
                     <f:facet name="header">
                         <div class="d-flex justify-content-between align-items-center w-100">
@@ -79,7 +80,7 @@
                                     styleClass="ui-button-warning"
                                     icon="fas fa-cogs"
                                     value="Process Bill"
-                                    process="@this"
+                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     update="dList tot settle @all printTempBill"
                                     action="#{bhtSummeryController.createTempBill()}"
                                     rendered="#{configOptionApplicationController.getBooleanValueByKey('Show an Intermediate Bill on Final Bill Edit',false)}" >

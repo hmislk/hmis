@@ -94,6 +94,7 @@
                                         action="#{bhtSummeryController.navigateToIntrimBillFromPatientProfile()}"
                                         icon="fa fa-file-invoice-dollar"
                                         class="ui-button-info">
+                                        <f:param name="admissionId" value="#{bhtSummeryController.patientEncounter.id}"/>
                                     </p:commandButton>
                                 </div>
                             </div>

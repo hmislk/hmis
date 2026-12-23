@@ -21,6 +21,7 @@
             <ui:define name="content">
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
                 <h:form id="pageForm" >
+                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
 
                     <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" styleClass="shadow-sm">
                         <f:facet name="header">

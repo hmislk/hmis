@@ -23,6 +23,7 @@ public class RecordingFacesContext extends FacesContext {
 
     public final List<String> messages = new ArrayList<>();
     public final Map<String, String> requestParameters = new HashMap<>();
+    public final Map<String, Object> requestMap = new HashMap<>();
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -33,6 +34,11 @@ public class RecordingFacesContext extends FacesContext {
         @Override
         public Map<String, String> getRequestParameterMap() {
             return requestParameters;
+        }
+
+        @Override
+        public Map<String, Object> getRequestMap() {
+            return requestMap;
         }
     };
 
