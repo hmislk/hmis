@@ -168,7 +168,7 @@
                                                         filter="true"
                                                         filterMatchMode="contains">
                                                         <f:selectItem itemLabel="Select Institution" />
-                                                        <f:selectItems value="#{institutionController.companies}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}" />
+                                                        <f:selectItems value="#{institutionController.institutionsForUsers}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}" />
                                                         <p:ajax process="@this" update="userSite userDept" />
                                                     </p:selectOneMenu>
                                                 </div>

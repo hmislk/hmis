@@ -1445,7 +1445,7 @@ public class PastBookingController implements Serializable, ControllerWithPatien
                 }
 
                 // Check if the bill session is paid
-                if (bs.getPaidBillSession() != null) {
+                if (ChannelBookingCountRules.isPaid(bs)) {
                     paidPatientCount++;
                 }
             }
