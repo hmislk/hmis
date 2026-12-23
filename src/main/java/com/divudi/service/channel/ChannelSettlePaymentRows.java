@@ -110,6 +110,38 @@ public final class ChannelSettlePaymentRows {
         return rows;
     }
 
+    /**
+     * The one row of the By Date and By Month pages. It differs from {@link #singleRow}: only Agent
+     * takes another institution (the agency), and Slip has its bank and date. The settle service sets
+     * the amount.
+     */
+    public static List<Payment> pageSingleRow(PaymentMethod method, PaymentMethodData data, Institution agency,
+            Institution institution, Department department, WebUser user) {
+        Payment p = newRow(method, institution, department, user);
+        switch (method) {
+            case Card:
+                p.setBank(data.getCreditCard().getInstitution());
+                p.setCreditCardRefNo(data.getCreditCard().getNo());
+                break;
+            case Cheque:
+                p.setChequeDate(data.getCheque().getDate());
+                p.setChequeRefNo(data.getCheque().getNo());
+                break;
+            case Agent:
+                p.setInstitution(agency);
+                break;
+            case Slip:
+                p.setBank(data.getSlip().getInstitution());
+                p.setRealizedAt(data.getSlip().getDate());
+                break;
+            default:
+                break;
+        }
+        List<Payment> rows = new ArrayList<>();
+        rows.add(p);
+        return rows;
+    }
+
     private static Payment newRow(PaymentMethod method, Institution institution, Department department, WebUser user) {
         Payment p = new Payment();
         p.setInstitution(institution);

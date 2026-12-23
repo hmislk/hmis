@@ -741,7 +741,7 @@
                                                     layout="block"
                                                     id="multiplePaymentMethods"  rendered="#{bookingControllerViewScope.settlePaymentMethod eq 'MultiplePaymentMethods'}"
                                                     >
-                                                    <pa:multiple_payment_methods controller="#{bookingControllerViewScope}" paymentMethods="#{enumController.paymentMethodsForChanneling}" class="w-100"/>
+                                                    <pa:multiple_payment_methods controller="#{bookingControllerViewScope.settleSplitPanel}" paymentMethods="#{bookingControllerViewScope.settleSplitPaymentMethods}" class="w-100"/>
 
                                                 </h:panelGroup>
                                                 <!-- Agent Payment Method -->

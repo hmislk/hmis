@@ -600,7 +600,7 @@
                                                         layout="block"
                                                         id="multiplePaymentMethods"  rendered="#{bookingControllerViewScopeMonth.settlePaymentMethod eq 'MultiplePaymentMethods'}"
                                                         >
-                                                        <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" class="w-100"/>
+                                                        <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth.settleSplitPanel}" paymentMethods="#{bookingControllerViewScopeMonth.settleSplitPaymentMethods}" class="w-100"/>
 
                                                     </h:panelGroup>
                                                     <!-- Agent Payment Method -->

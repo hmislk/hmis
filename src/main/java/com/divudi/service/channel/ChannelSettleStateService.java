@@ -3,7 +3,6 @@ package com.divudi.service.channel;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
-import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.ItemFee;
 import com.divudi.core.entity.PriceMatrix;
@@ -11,7 +10,6 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
-import com.divudi.core.facade.BillSessionFacade;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -37,8 +35,6 @@ public class ChannelSettleStateService {
     BillItemFacade billItemFacade;
     @EJB
     BillFeeFacade billFeeFacade;
-    @EJB
-    BillSessionFacade billSessionFacade;
 
     /**
      * Copies the fees of the booking to the paid bill. A discount is also saved on the fee of the
@@ -111,43 +107,6 @@ public class ChannelSettleStateService {
         saved.setDiscount(item.getDiscount());
         saved.setHospitalFee(item.getHospitalFee());
         saved.setStaffFee(item.getStaffFee());
-    }
-
-    /** Saves the totals of the booking, which the payment scheme can change, and its fee shares. */
-    public void saveBookingValues(Bill booking) {
-        Bill saved = savedBill(booking.getId());
-        saveTotals(saved, booking.getTotal(), booking.getDiscount(), booking.getNetTotal());
-        saved.setHospitalFee(booking.getHospitalFee());
-        saved.setStaffFee(booking.getStaffFee());
-    }
-
-    /** Links the booking and its session to the paid bill and records the booking as paid. */
-    public void saveBookingPaid(BillSession bookingSession, Bill paidBill, BillSession paidSession) {
-        BillSession savedSession = billSessionFacade.find(bookingSession.getId());
-        if (savedSession == null) {
-            throw new IllegalStateException("The session of the booking is not found.");
-        }
-        savedSession.setPaidBillSession(billSessionFacade.find(paidSession.getId()));
-        Bill saved = savedBill(bookingSession.getBill().getId());
-        saved.setPaidAmount(paidBill.getPaidAmount());
-        saved.setBalance(0.0);
-        saved.setPaidBill(savedBill(paidBill.getId()));
-    }
-
-    /** Saves the values of the paid bill that are known only after its item and session are saved. */
-    public void savePaidBillValues(Bill paidBill) {
-        Bill saved = savedBill(paidBill.getId());
-        saved.setHospitalFee(paidBill.getHospitalFee());
-        saved.setStaffFee(paidBill.getStaffFee());
-        saved.setSingleBillItem(billItemFacade.find(paidBill.getSingleBillItem().getId()));
-        saved.setSingleBillSession(billSessionFacade.find(paidBill.getSingleBillSession().getId()));
-    }
-
-    public void savePrinted(Bill bill) {
-        Bill saved = savedBill(bill.getId());
-        saved.setPrinted(bill.isPrinted());
-        saved.setPrintedAt(bill.getPrintedAt());
-        saved.setPrintedUser(bill.getPrintedUser());
     }
 
     public void saveReprinted(Bill bill) {

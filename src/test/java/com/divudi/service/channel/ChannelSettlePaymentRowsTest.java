@@ -7,6 +7,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.WebUser;
+import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -106,5 +107,21 @@ class ChannelSettlePaymentRowsTest {
         assertSame(company, credit.getInstitution());
         Payment cash = ChannelSettlePaymentRows.singleRow(PaymentMethod.Cash, data, company, institution, department, user).get(0);
         assertSame(institution, cash.getInstitution());
+    }
+
+    @Test
+    void pageSingleRowTakesTheAgencyForAgentOnlyAndTheSlipDetails() {
+        PaymentMethodData data = new PaymentMethodData();
+        Date slipDate = new Date();
+        data.getSlip().setInstitution(bank);
+        data.getSlip().setDate(slipDate);
+        for (PaymentMethod method : PaymentMethod.values()) {
+            Payment p = ChannelSettlePaymentRows.pageSingleRow(method, data, company, institution, department, user).get(0);
+            assertEquals(method, p.getPaymentMethod());
+            assertSame(method == PaymentMethod.Agent ? company : institution, p.getInstitution());
+        }
+        Payment slip = ChannelSettlePaymentRows.pageSingleRow(PaymentMethod.Slip, data, company, institution, department, user).get(0);
+        assertSame(bank, slip.getBank());
+        assertEquals(slipDate, slip.getRealizedAt());
     }
 }

@@ -4,6 +4,7 @@ import com.divudi.bean.RecordingFacesContext;
 import com.divudi.bean.cashTransaction.DrawerController;
 import com.divudi.bean.common.BillBeanController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillClassType;
@@ -37,8 +38,10 @@ import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PaymentFacade;
+import com.divudi.core.facade.StaffFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.service.StaffService;
+import com.divudi.service.channel.ChannelPageSettleService;
 import com.divudi.service.channel.ChannelSettleStateService;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -77,6 +80,15 @@ public class ChannelSettlePagesTest {
     private int drawerRows;
     private double staffCredit;
     private double staffWelfare;
+    /** The saved staff member, as the settle locks it. */
+    private double staffCreditLimit = 100000;
+    private double staffWelfareLimit = 100000;
+    private boolean additionalInformation;
+    private boolean failPaidSession;
+    private boolean failDrawer;
+    private boolean failDisplay;
+    /** The page list is read only after the new fees are saved, so it already holds them. */
+    private boolean pageListReadsNewFees;
     private long nextId = 1;
 
     private final ServiceSession service = item(new ServiceSession());
@@ -100,18 +112,6 @@ public class ChannelSettlePagesTest {
     // ---- fakes ----
     private final BillFacade billFacade = new BillFacade() {
         @Override
-        public void create(Bill b) {
-            b.setId(nextId++);
-            Bill saved = new BilledBill();
-            saved.setId(b.getId());
-            saved.copy(b);
-            saved.copyValue(b);
-            savedBills.put(b.getId(), saved);
-            newBills.add(b);
-            steps.add("paid bill");
-        }
-
-        @Override
         public void edit(Bill b) {
             fail("Settle saves bills with ChannelSettleStateService");
         }
@@ -119,6 +119,23 @@ public class ChannelSettlePagesTest {
         @Override
         public void editAndCommit(Bill b) {
             fail("Settle saves bills with ChannelSettleStateService");
+        }
+
+        @Override
+        public void createAndFlush(Bill b) {
+            b.setId(nextId++);
+            savedBills.put(b.getId(), b);
+            newBills.add(b);
+            steps.add("paid bill");
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public Bill findWithLock(Object id) {
+            return savedBills.get(id);
         }
 
         @Override
@@ -134,6 +151,9 @@ public class ChannelSettlePagesTest {
         @Override
         public void evictFromSharedCache(Object id) {
             assertTrue(savedBills.containsKey(id));
+            if (failDisplay) {
+                throw new IllegalStateException("The bill is not read again.");
+            }
         }
     };
     private final BillItemFacade billItemFacade = new BillItemFacade() {
@@ -158,6 +178,14 @@ public class ChannelSettlePagesTest {
             assertTrue(savedFees.values().stream().noneMatch(f -> bi.getId().equals(f.getBillItem().getId())));
             savedItems.remove(bi.getId());
             steps.add("item removed");
+        }
+
+        @Override
+        public void createAndFlush(BillItem bi) {
+            bi.setId(nextId++);
+            savedItems.put(bi.getId(), bi);
+            newItems.add(bi);
+            steps.add("item");
         }
 
         @Override
@@ -200,13 +228,38 @@ public class ChannelSettlePagesTest {
         }
 
         @Override
+        public List<BillFee> findByJpqlWithoutCache(String jpql, Map<String, Object> parameters) {
+            return feesOf((Long) parameters.get("id"));
+        }
+
+        @Override
+        public List<?> findLightsByJpqlStrict(String jpql, Map<String, Object> parameters) {
+            Object of = parameters.get("of");
+            double sum = savedFees.values().stream()
+                    .filter(f -> f.getFee().getFeeType() == parameters.get("ftp"))
+                    .filter(f -> of instanceof Bill ? ((Bill) of).getId().equals(f.getBill().getId())
+                            : ((BillItem) of).getId().equals(f.getBillItem().getId()))
+                    .mapToDouble(BillFee::getFeeValue).sum();
+            return Collections.singletonList(sum);
+        }
+
+        @Override
         public BillFee find(Object id) {
             return savedFees.get(id);
         }
     };
     private final BillSessionFacade billSessionFacade = new BillSessionFacade() {
         @Override
-        public void create(BillSession bs) {
+        public void edit(BillSession bs) {
+            fail("Settle saves sessions with ChannelSettleStateService");
+        }
+
+        @Override
+        public void createAndFlush(BillSession bs) {
+            if (failPaidSession) {
+                failPaidSession = false;
+                throw new IllegalStateException("The paid session is not saved.");
+            }
             bs.setId(nextId++);
             savedSessions.put(bs.getId(), bs);
             newSessions.add(bs);
@@ -214,8 +267,8 @@ public class ChannelSettlePagesTest {
         }
 
         @Override
-        public void edit(BillSession bs) {
-            fail("Settle saves sessions with ChannelSettleStateService");
+        public BillSession findWithLock(Object id) {
+            return savedSessions.get(id);
         }
 
         @Override
@@ -272,6 +325,10 @@ public class ChannelSettlePagesTest {
                 PaymentSchemeDiscount scheme, PriceMatrix matrix, Boolean foreigner) {
             List<BillFee> fees = new ArrayList<>();
             fees.add(bookingFeeRow(bi.getBill(), bi, itemFees.get(0)));
+            if (pageListReadsNewFees) {
+                bi.getBill().getBillFees().addAll(fees);
+                bi.getBill().getBillItems().add(bi);
+            }
             return fees;
         }
     };
@@ -291,6 +348,28 @@ public class ChannelSettlePagesTest {
         public void edit(Patient p) {
             steps.add("patient");
         }
+
+        @Override
+        public Patient findWithLock(Object id) {
+            return savedBills.values().stream().map(Bill::getPatient).filter(p -> p != null && id.equals(p.getId()))
+                    .findFirst().orElse(null);
+        }
+    };
+    private final StaffFacade staffFacade = new StaffFacade() {
+        @Override
+        public Staff findWithLock(Object id) {
+            Staff staff = new Staff();
+            staff.setId((Long) id);
+            staff.setCreditLimitQualified(staffCreditLimit);
+            staff.setAnnualWelfareQualified(staffWelfareLimit);
+            return staff;
+        }
+    };
+    private final PaymentSchemeController paymentSchemes = new PaymentSchemeController() {
+        @Override
+        public boolean checkPaymentMethodError(PaymentMethod method, PaymentMethodData data) {
+            return false;
+        }
     };
     private final PriceMatrixController discounts = new PriceMatrixController() {
         @Override
@@ -306,7 +385,7 @@ public class ChannelSettlePagesTest {
     private final ConfigOptionApplicationController options = new ConfigOptionApplicationController() {
         @Override
         public Boolean getBooleanValueByKey(String key) {
-            return false;
+            return additionalInformation && "Channel Credit Booking Settle Requires Additional Information".equals(key);
         }
 
         @Override
@@ -317,6 +396,9 @@ public class ChannelSettlePagesTest {
     private final DrawerController drawer = new DrawerController() {
         @Override
         public void updateDrawerForIns(List<Payment> payments) {
+            if (failDrawer) {
+                throw new IllegalStateException("The drawer is not saved.");
+            }
             drawerRows += payments.size();
         }
     };
@@ -342,10 +424,12 @@ public class ChannelSettlePagesTest {
     };
     private final ChannelSettleStateService settleState = new ChannelSettleStateService() {
     };
+    private final ChannelPageSettleService pageSettle = new ChannelPageSettleService() {
+    };
 
     private void wire(Object target, Class<?> type) throws Exception {
         Object[] fakes = {billFacade, billItemFacade, billFeeFacade, billSessionFacade, paymentFacade, numbers, billBean,
-            discounts, options, drawer, login, settleState, staffService, patientFacade};
+            discounts, options, drawer, login, settleState, staffService, patientFacade, staffFacade, pageSettle, paymentSchemes};
         for (Field f : type.getDeclaredFields()) {
             for (Object fake : fakes) {
                 if (f.getType() != Object.class && f.getType() == fake.getClass().getSuperclass()) {
@@ -365,6 +449,7 @@ public class ChannelSettlePagesTest {
     private Object page(boolean byMonth, BillSession booking, PaymentMethod method, PaymentMethodData data) throws Exception {
         faces.messages.clear();
         wire(settleState, ChannelSettleStateService.class);
+        wire(pageSettle, ChannelPageSettleService.class);
         Object page = byMonth ? new BookingControllerViewScopeMonth() : new BookingControllerViewScope();
         wire(page, page.getClass());
         set(page, "selectedBillSession", booking);
@@ -449,7 +534,8 @@ public class ChannelSettlePagesTest {
         bi.setItem(service);
         BillItem saved = new BillItem();
         saved.setId(bi.getId());
-        saved.setBill(page);
+        saved.setBill(savedBills.getOrDefault(page.getId(), page));
+        saved.setItem(service);
         savedItems.put(bi.getId(), saved);
         return bi;
     }
@@ -465,8 +551,9 @@ public class ChannelSettlePagesTest {
         for (int i = 0; i < 2; i++) {
             BillFee bf = new BillFee();
             bf.setId(id);
-            bf.setBill(page);
-            bf.setBillItem(bi);
+            // The first copy is the saved record, the second one is on the page.
+            bf.setBill(i == 0 ? savedBills.getOrDefault(page.getId(), page) : page);
+            bf.setBillItem(i == 0 ? savedItems.getOrDefault(bi.getId(), bi) : bi);
             bf.setFee(fee);
             bf.setFeeValue(fee.getFee());
             bf.setFeeGrossValue(fee.getFee());
@@ -523,6 +610,9 @@ public class ChannelSettlePagesTest {
         bs.setSessionInstance(session);
         BillSession savedSession = new BillSession();
         savedSession.setId(bs.getId());
+        savedSession.setBill(saved);
+        savedSession.setBillItem(savedItems.get(bi.getId()));
+        savedSession.setSessionInstance(session);
         savedSessions.put(bs.getId(), savedSession);
         return bs;
     }
@@ -576,6 +666,13 @@ public class ChannelSettlePagesTest {
         discountPercent = 0;
         staffCredit = 0;
         staffWelfare = 0;
+        staffCreditLimit = 100000;
+        staffWelfareLimit = 100000;
+        additionalInformation = false;
+        failPaidSession = false;
+        failDrawer = false;
+        failDisplay = false;
+        pageListReadsNewFees = false;
     }
 
     private interface Case {
@@ -676,6 +773,8 @@ public class ChannelSettlePagesTest {
                 part.setPaymentMethodData(new PaymentMethodData());
                 part.getPaymentMethodData().getCash().setTotalValue(500);
                 part.getPaymentMethodData().getCreditCard().setTotalValue(1000);
+                part.getPaymentMethodData().getCreditCard().setNo("1234");
+                part.getPaymentMethodData().getCreditCard().setInstitution(new Institution());
                 parts.add(part);
             }
             settle(byMonth, bs, PaymentMethod.MultiplePaymentMethods, data);
@@ -775,6 +874,17 @@ public class ChannelSettlePagesTest {
     }
 
     @Test
+    public void settle_isRefusedForAMovedBooking() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession moved = booking();
+            savedSessions.get(moved.getId()).setRescheduledToBillSession(new BillSession());
+            settle(byMonth, moved, PaymentMethod.Cash, new PaymentMethodData());
+            assertEquals("[This session has already been rescheduled. Please pay to the active session.]", faces.messages.toString());
+            assertEquals("[]", steps.toString());
+        });
+    }
+
+    @Test
     public void addAndRemoveItem_thenSettle() throws Exception {
         onBothPages(byMonth -> {
             BillSession bs = booking();
@@ -857,7 +967,9 @@ public class ChannelSettlePagesTest {
                 bs.getBill().setPatient(patient);
                 savedBills.get(bs.getBill().getId()).setPatient(patient);
                 Object page = page(byMonth, bs, method, new PaymentMethodData());
-                set(page, "toStaff", new Staff());
+                Staff staff = new Staff();
+                staff.setId(nextId++);
+                set(page, "toStaff", staff);
                 Institution agent = new Institution();
                 set(page, "institution", agent);
                 settle(page);
@@ -873,5 +985,274 @@ public class ChannelSettlePagesTest {
                 }
             }
         });
+    }
+
+    /** A Staff, Staff Welfare or deposit settle of a new booking. The page copy of the staff member has this limit. */
+    private BillSession settleOnAccount(boolean byMonth, PaymentMethod method, double pageLimit, boolean withStaff) throws Exception {
+        BillSession bs = booking();
+        Patient patient = new Patient();
+        patient.setId(nextId++);
+        patient.setRunningBalance(pageLimit);
+        patient.setHasAnAccount(true);
+        patient.setCreditLimit(0.0);
+        bs.getBill().setPatient(patient);
+        savedBills.get(bs.getBill().getId()).setPatient(patient);
+        Object page = page(byMonth, bs, method, new PaymentMethodData());
+        // The booking panel of the page holds the same method as the Settle panel.
+        set(page, "paymentMethod", method);
+        if (withStaff) {
+            Staff staff = new Staff();
+            staff.setId(nextId++);
+            staff.setCreditLimitQualified(pageLimit);
+            staff.setAnnualWelfareQualified(pageLimit);
+            set(page, "toStaff", staff);
+        }
+        settle(page);
+        assertEquals(!newBills.isEmpty(), isPrintPreview(page));
+        return bs;
+    }
+
+    private void assertNothingSettled(BillSession booking, String message) {
+        assertEquals("[" + message + "]", faces.messages.toString());
+        assertEquals("[]", steps.toString());
+        assertTrue(newBills.isEmpty());
+        assertTrue(newPayments.isEmpty());
+        assertEquals(0, drawerRows);
+        assertEquals(0, staffCredit, 0.001);
+        assertEquals(0, staffWelfare, 0.001);
+        assertNull(booking.getBill().getPaidBill());
+        assertEquals(5000, booking.getBill().getPatient().getRunningBalance(), 0.001);
+    }
+
+    @Test
+    public void staffSettle_overTheLimit_savesNothing() throws Exception {
+        onBothPages(byMonth -> {
+            for (boolean option : new boolean[]{false, true}) {
+                for (PaymentMethod method : new PaymentMethod[]{PaymentMethod.Staff, PaymentMethod.Staff_Welfare}) {
+                    reset();
+                    additionalInformation = option;
+                    staffCreditLimit = 1499;
+                    staffWelfareLimit = 1499;
+                    // The limit of the saved staff member decides.
+                    BillSession bs = settleOnAccount(byMonth, method, 5000, true);
+                    assertNothingSettled(bs, method == PaymentMethod.Staff
+                            ? "Staff credit limit exceeded. The booking was not settled." : "No enough credit.");
+                }
+            }
+        });
+    }
+
+    @Test
+    public void staffSettle_withoutAStaffMember_savesNothing() throws Exception {
+        onBothPages(byMonth -> {
+            for (PaymentMethod method : new PaymentMethod[]{PaymentMethod.Staff, PaymentMethod.Staff_Welfare}) {
+                reset();
+                assertNothingSettled(settleOnAccount(byMonth, method, 5000, false), "Please select the staff member.");
+            }
+        });
+    }
+
+    @Test
+    public void discountedSettle_chargesTheNetTotal_alsoAtTheLimit() throws Exception {
+        onBothPages(byMonth -> {
+            for (boolean option : new boolean[]{false, true}) {
+                for (PaymentMethod method : new PaymentMethod[]{PaymentMethod.Staff, PaymentMethod.Staff_Welfare, PaymentMethod.PatientDeposit}) {
+                    reset();
+                    additionalInformation = option;
+                    discountPercent = 10;
+                    staffCreditLimit = 1350;
+                    staffWelfareLimit = 1350;
+                    BillSession bs = settleOnAccount(byMonth, method, 1350, method != PaymentMethod.PatientDeposit);
+                    assertEquals(SETTLED, faces.messages.get(faces.messages.size() - 1));
+                    faces.messages.retainAll(Collections.singletonList(SETTLED));
+                    assertSettled(bs, 1350, 2, 1);
+                    assertEquals(method == PaymentMethod.Staff ? 1350 : 0, staffCredit, 0.001);
+                    assertEquals(method == PaymentMethod.Staff_Welfare ? 1350 : 0, staffWelfare, 0.001);
+                    assertEquals(method == PaymentMethod.PatientDeposit ? 0 : 1350, bs.getBill().getPatient().getRunningBalance(), 0.001);
+                }
+            }
+        });
+    }
+
+    @Test
+    public void failedSettle_leavesThePage_andARetryGivesTheDiscountOnce() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Object page = cashPage(byMonth, bs);
+            discountPercent = 10;
+            failPaidSession = true;
+            settle(page);
+            assertEquals("[The settle did not finish. Open the booking again and check it before you try again.]", faces.messages.toString());
+            assertFalse(isPrintPreview(page));
+            assertEquals(0, drawerRows);
+            assertNull(bs.getBill().getPaidBill());
+            assertNull(bs.getPaidBillSession());
+            for (BillFee shown : bs.getBill().getBillFees()) {
+                assertEquals(shown.getFeeGrossValue(), shown.getFeeValue(), 0.001);
+                assertEquals(0, shown.getFeeDiscount(), 0.001);
+            }
+            assertEquals(0, bs.getBillItem().getNetValue(), 0.001);
+
+            reset();
+            discountPercent = 10;
+            faces.messages.clear();
+            settle(page);
+            assertSettled(bs, 1350, 2, 1);
+        });
+    }
+
+    @Test
+    public void drawerFailure_stillShowsTheSavedBill() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Object page = cashPage(byMonth, bs);
+            failDrawer = true;
+            settle(page);
+            assertEquals("[Bill saved, but the cash drawer could not be updated, " + SETTLED + "]", faces.messages.toString());
+            assertTrue(isPrintPreview(page));
+            assertSame(newBills.get(0), bs.getBill().getPaidBill());
+        });
+    }
+
+    @Test
+    public void displayFailure_stillUpdatesTheDrawer() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Object page = cashPage(byMonth, bs);
+            failDisplay = true;
+            settle(page);
+            assertEquals("[The booking is settled. Open the booking again to print.]", faces.messages.toString());
+            assertFalse(isPrintPreview(page));
+            assertEquals(1, drawerRows);
+            assertEquals(1, newPayments.size());
+        });
+    }
+
+    @Test
+    public void addItem_putsEachFeeOnThePageOnce() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Object page = cashPage(byMonth, bs);
+            pageListReadsNewFees = true;
+            addItem(page);
+            assertEquals(3, bs.getBill().getBillFees().size());
+            assertEquals(2, bs.getBill().getBillItems().size());
+            assertEquals(1700, savedBills.get(bs.getBill().getId()).getNetTotal(), 0.001);
+        });
+    }
+
+    @Test
+    public void settle_countsEachSavedFeeOnce() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            bs.getBill().getBillFees().addAll(new ArrayList<>(bs.getBill().getBillFees()));
+            settle(byMonth, bs, PaymentMethod.Cash, new PaymentMethodData());
+            assertSettled(bs, 1500, 2, 1);
+        });
+    }
+
+    @Test
+    public void settle_isRefused_whenAFeeWasAddedElsewhere() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Object page = cashPage(byMonth, bs);
+            bookingFeeRow(bs.getBill(), bs.getBillItem(), extraFee);
+            settle(page);
+            assertEquals("[The booking fees were changed. Open the booking again.]", faces.messages.toString());
+            assertEquals(Collections.emptyList(), steps);
+            assertEquals(0, drawerRows);
+        });
+    }
+
+    /** Settle saves the method of the Settle panel. By Month keeps another one for a new booking. */
+    @Test
+    public void cashSettle_savesOneCashRow_whenTheDepartmentDefaultIsMultiple() throws Exception {
+        BillSession bs = booking();
+        Object page = cashPage(true, bs);
+        ((BookingControllerViewScopeMonth) page).setPaymentMethod(PaymentMethod.MultiplePaymentMethods);
+        settle(page);
+        assertSettled(bs, 1500, 2, 1);
+        assertEquals(PaymentMethod.Cash, newPayments.get(0).getPaymentMethod());
+    }
+
+    private Object splitPage(boolean byMonth, BillSession booking, ComponentDetail... entered) throws Exception {
+        PaymentMethodData data = new PaymentMethodData();
+        List<ComponentDetail> parts = data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails();
+        parts.clear();
+        Collections.addAll(parts, entered);
+        Object page = page(byMonth, booking, PaymentMethod.MultiplePaymentMethods, data);
+        if (byMonth) {
+            // The method for a new booking. Settle uses the Settle panel.
+            ((BookingControllerViewScopeMonth) page).setPaymentMethod(PaymentMethod.Cash);
+        }
+        return page;
+    }
+
+    private static ComponentDetail cashPart(double value) {
+        ComponentDetail cd = new ComponentDetail();
+        cd.setPaymentMethod(PaymentMethod.Cash);
+        cd.getPaymentMethodData().getCash().setTotalValue(value);
+        return cd;
+    }
+
+    @Test
+    public void splitSettle_withAStaffCreditPart_isRefused() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            Staff staff = new Staff();
+            staff.setId(nextId++);
+            ComponentDetail staffPart = new ComponentDetail();
+            staffPart.setPaymentMethod(PaymentMethod.Staff);
+            staffPart.getPaymentMethodData().getStaffCredit().setTotalValue(1000);
+            staffPart.getPaymentMethodData().getStaffCredit().setToStaff(staff);
+            settle(splitPage(byMonth, bs, cashPart(500), staffPart));
+            assertEquals("[Staff Credit cannot be a part of a split payment here.]", faces.messages.toString());
+            assertEquals(Collections.emptyList(), steps);
+            assertEquals(0, drawerRows);
+            assertEquals(0, staffCredit, 0.001);
+            assertNull(bs.getBill().getPaidBill());
+        });
+    }
+
+    @Test
+    public void splitWithoutAmounts_isRefused() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            settle(splitPage(byMonth, bs));
+            assertEquals("[No Details on multiple payment methods given]", faces.messages.toString());
+            settle(splitPage(byMonth, bs, cashPart(0)));
+            assertEquals("[Enter an amount above zero for every payment part.]", faces.messages.toString());
+            assertEquals(Collections.emptyList(), steps);
+            assertEquals(0, drawerRows);
+        });
+    }
+
+    @Test
+    public void settlePanel_showsAndFillsWhatIsLeftOfTheNetTotal() throws Exception {
+        onBothPages(byMonth -> {
+            BillSession bs = booking();
+            discountPercent = 10;
+            Object page = splitPage(byMonth, bs);
+            ChannelSettleSplitPanel panel;
+            if (byMonth) {
+                ((BookingControllerViewScopeMonth) page).calculateSelectedBillSessionTotalForSettlingByBillFees();
+                panel = ((BookingControllerViewScopeMonth) page).getSettleSplitPanel();
+            } else {
+                ((BookingControllerViewScope) page).calculateSelectedBillSessionTotalForSettlingByBillFees();
+                panel = ((BookingControllerViewScope) page).getSettleSplitPanel();
+            }
+            assertEquals(1350, panel.calculatRemainForMultiplePaymentTotal(), 0.001);
+            ComponentDetail cash = cashPart(0);
+            panel.getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().add(cash);
+            panel.recieveRemainAmountAutomatically();
+            assertEquals(1350, cash.getPaymentMethodData().getCash().getTotalValue(), 0.001);
+            assertEquals(0, panel.calculatRemainForMultiplePaymentTotal(), 0.001);
+        });
+    }
+
+    private boolean isPrintPreview(Object page) {
+        return page instanceof BookingControllerViewScopeMonth
+                ? ((BookingControllerViewScopeMonth) page).isPrintPreview()
+                : ((BookingControllerViewScope) page).isPrintPreview();
     }
 }
