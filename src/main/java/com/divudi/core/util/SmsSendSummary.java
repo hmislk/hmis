@@ -9,6 +9,7 @@ public class SmsSendSummary {
     private int sent;
     private int failed;
     private int noPhone;
+    private final java.util.List<String> notPrepared = new java.util.ArrayList<>();
 
     /** True for null, empty and spaces-only numbers. */
     public static boolean isBlank(String number) {
@@ -29,6 +30,26 @@ public class SmsSendSummary {
         noPhone++;
     }
 
+    /**
+     * Counts a booking whose SMS could not be made or saved. No SMS row exists for it, so the
+     * Failed SMS report cannot show it. The label names the booking for manual follow-up.
+     */
+    public void addNotPrepared(String bookingLabel) {
+        notPrepared.add(bookingLabel);
+    }
+
+    /** Names a booking for staff: the bill number when it has one, else the serial number. */
+    public static String bookingLabel(String billNumber, int serialNo) {
+        if (!isBlank(billNumber)) {
+            return billNumber.trim();
+        }
+        return "serial " + serialNo;
+    }
+
+    public int getNotPrepared() {
+        return notPrepared.size();
+    }
+
     public int getSent() {
         return sent;
     }
@@ -44,8 +65,13 @@ public class SmsSendSummary {
     /** The text for the page. The label names the group, for example "SMS to all Patients". */
     public String getMessage(String label) {
         if (sent == 0 && failed == 0) {
-            if (noPhone > 0) {
-                return label + ": no SMS was sent. " + noPhone + " with no phone number.";
+            if (noPhone > 0 || !notPrepared.isEmpty()) {
+                StringBuilder none = new StringBuilder(label).append(": no SMS was sent.");
+                if (noPhone > 0) {
+                    none.append(' ').append(noPhone).append(" with no phone number.");
+                }
+                appendNotPrepared(none);
+                return none.toString();
             }
             return label + ": no SMS was sent. No booking needed an SMS.";
         }
@@ -56,12 +82,23 @@ public class SmsSendSummary {
         if (noPhone > 0) {
             sb.append(", ").append(noPhone).append(" with no phone number");
         }
+        if (!notPrepared.isEmpty()) {
+            sb.append(", ").append(notPrepared.size()).append(" not prepared: ")
+                    .append(String.join(", ", notPrepared)).append(". Inform these patients another way");
+        }
         return sb.append('.').toString();
+    }
+
+    private void appendNotPrepared(StringBuilder sb) {
+        if (!notPrepared.isEmpty()) {
+            sb.append(' ').append(notPrepared.size()).append(" not prepared: ")
+                    .append(String.join(", ", notPrepared)).append(". Inform these patients another way.");
+        }
     }
 
     /** True when the page shows the text as an error: an SMS failed, or none was sent. */
     public boolean isError() {
-        return failed > 0 || sent == 0;
+        return failed > 0 || !notPrepared.isEmpty() || sent == 0;
     }
 
     /** True when the page shows the text as a warning: all SMS were sent, but some bookings had no number. */
@@ -70,7 +107,23 @@ public class SmsSendSummary {
     }
 
     public void report(String label) {
+        show(getMessage(label));
+    }
+
+    /** Same as report, and tells staff where to send the failed SMS again. */
+    public void reportWithResendHint(String label) {
+        show(getMessageWithResendHint(label));
+    }
+
+    public String getMessageWithResendHint(String label) {
         String message = getMessage(label);
+        if (failed > 0) {
+            message += " Send the failed SMS again from the Failed SMS report.";
+        }
+        return message;
+    }
+
+    private void show(String message) {
         if (isError()) {
             JsfUtil.addErrorMessage(message);
         } else if (isWarning()) {

@@ -59,6 +59,7 @@ import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.service.channel.ChannelPatientChangeException;
 import com.divudi.service.channel.ChannelPatientChangeService;
+import com.divudi.service.channel.ChannelSettleStateService;
 import com.divudi.core.facade.OnlineBookingFacade;
 import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.data.OnlineBookingStatus;
@@ -75,6 +76,7 @@ import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.SmsSendSummary;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.core.data.BillFinanceType;
@@ -155,6 +157,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private BillFacade billFacade;
     @EJB
     private ChannelPatientChangeService channelPatientChangeService;
+    @EJB
+    private ChannelSettleStateService channelSettleStateService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -337,6 +341,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private String strTenderedValue;
     private double cashPaid;
     private double cashBalance = 0.0;
+    private static final String MANAGE_BOOKING_VIEW_ID = "/channel/manage_booking_by_month.xhtml";
+    private static final String NEW_BOOKING_VIEW_ID = "/channel/channel_booking_by_month.xhtml";
     private List<BillItem> additionalBillItems;
 
     private Institution referredByInstitution;
@@ -836,7 +842,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             selectedBillSession.getBillItem().getBill().setPrinted(true);
             selectedBillSession.getBillItem().getBill().setPrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().setPrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill());
+            channelSettleStateService.savePrinted(selectedBillSession.getBillItem().getBill());
         } else {
         }
         if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null
@@ -844,9 +850,6 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             selectedBillSession.getBillItem().getBill().getPaidBill().setPrinted(true);
             selectedBillSession.getBillItem().getBill().getPaidBill().setPrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().getPaidBill().setPrintedUser(sessionController.getLoggedUser());
-            // billFacade.edit(selectedBillSession.getBillItem().getBill().getPaidBill());
-            Bill manageBill = billFacade.find(selectedBillSession.getBillItem().getBill().getPaidBill().getId());
-            billFacade.edit(manageBill);
         } else {
         }
     }
@@ -856,7 +859,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             selectedBillSession.getBillItem().getBill().setDuplicatePrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().setDuplicatedPrinted(true);
             selectedBillSession.getBillItem().getBill().setDuplicatePrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill());
+            channelSettleStateService.saveReprinted(selectedBillSession.getBillItem().getBill());
         } else {
         }
         if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null
@@ -864,7 +867,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatedPrinted(true);
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatePrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatePrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill().getPaidBill());
+            channelSettleStateService.saveReprinted(selectedBillSession.getBillItem().getBill().getPaidBill());
         } else {
         }
     }
@@ -1041,6 +1044,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         SmsSendSummary smsSummary = new SmsSendSummary();
+        List<Sms> prepared = new ArrayList<>();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -1054,24 +1058,28 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 smsSummary.addNoPhone();
                 continue;
             }
-            Sms e = new Sms();
-            e.setCreatedAt(new Date());
-            e.setCreater(sessionController.getLoggedUser());
-            e.setBill(bs.getBill());
-            e.setReceipientNumber(smsTo);
-            e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
-            e.setDepartment(getSessionController().getLoggedUser().getDepartment());
-            e.setInstitution(getSessionController().getLoggedUser().getInstitution());
-            e.setPending(false);
-            e.setSmsType(MessageType.ChannelTimeDateChange);
-            getSmsFacade().create(e);
-            Boolean sent = smsManager.sendSms(e);
-            smsSummary.add(sent);
-            e.setSentSuccessfully(sent);
-            getSmsFacade().edit(e);
-
+            try {
+                Sms e = new Sms();
+                e.setCreatedAt(new Date());
+                e.setCreater(sessionController.getLoggedUser());
+                e.setBill(bs.getBill());
+                e.setReceipientNumber(smsTo);
+                e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
+                e.setDepartment(getSessionController().getLoggedUser().getDepartment());
+                e.setInstitution(getSessionController().getLoggedUser().getInstitution());
+                e.setPending(false);
+                e.setSmsType(MessageType.ChannelTimeDateChange);
+                SmsBatchSender.markQueued(e);
+                getSmsFacade().create(e);
+                prepared.add(e);
+            } catch (RuntimeException ex) {
+                // One booking must not stop the SMS to the others
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE, "Time-change SMS row not saved", ex);
+                smsSummary.addNotPrepared(SmsSendSummary.bookingLabel(bs.getBill().getDeptId(), bs.getSerialNo()));
+            }
         }
-        smsSummary.report("SMS to all Patients");
+        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendClaimedSms, smsManager::writeBatchResult, smsSummary);
+        smsSummary.reportWithResendHint("SMS to all Patients");
     }
 
     public void reopenSession() {
@@ -1758,6 +1766,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         selectedSessionInstance = viewScopeDataTransferController.getSelectedSessionInstance();
+        // The list above calculates the totals of its first session. They are not the totals of this session.
+        feeDiscountForSelectedBill = null;
+        feeNetTotalForSelectedBill = null;
         needToFillSessionInstanceDetails = viewScopeDataTransferController.getNeedToFillSessionInstanceDetails();
         if (needToFillSessionInstanceDetails == null || needToFillSessionInstanceDetails != false) {
             fillSessionInstanceDetails();
@@ -1784,8 +1795,13 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             paymentScheme = viewScopeDataTransferController.getPaymentScheme();
         }
 
-        if (viewScopeDataTransferController.isNeedToFillFeeTotalsByBillFeesForMonth()) {
-            viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(false);
+        // After the membership scheme is set: the discount depends on it.
+        if (NEW_BOOKING_VIEW_ID.equals(currentViewId())) {
+            calculateNewBookingTotals();
+        }
+
+        // Runs each time the manage page opens, so a browser refresh shows the settle totals again.
+        if (isSettleTotalsNeeded()) {
             // Set the default method first: the totals below depend on it.
             settlePaymentMethod = getSettlePaymentMethod();
             calculateSelectedBillSessionTotalForSettlingByBillFees();
@@ -1916,10 +1932,6 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         viewScopeDataTransferController.setNeedToFillMembershipDetails(false);
         viewScopeDataTransferController.setNeedToPrepareForNewBooking(false);
         printPreviewC = false;
-
-        // The page opens with a new bean, so its init() calculates the settle totals of an unpaid credit booking.
-        viewScopeDataTransferController.setNeedToFillFeeTotalsByBillFeesForMonth(isUnpaidCreditBooking(selectedBillSession.getBill()));
-
         if (configOptionApplicationController.getBooleanValueByKey("Automatically Load and Display the Refund Amount Upon Page Load")) {
             if (configOptionApplicationController.getBooleanValueByKey("Disable Hospital Fee Refunds")) {
                 for (BillFee bf : bs.getBill().getBillFeesWIthoutZeroValue()) {
@@ -2164,6 +2176,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         if (refuseRescheduledAwaySession()) {
             return;
         }
+        cancelSelectedBooking();
+        if (selectedBillSession != null && selectedBillSession.getBill() != null && selectedBillSession.getBill().isCancelled()) {
+            // Nothing is left to settle, so the page shows no net total and no balance.
+            feeDiscountForSelectedBill = null;
+            feeNetTotalForSelectedBill = null;
+        }
+    }
+
+    private void cancelSelectedBooking() {
         if (selectedBillSession != null && com.divudi.core.util.CancellationBillCheck.refuse(selectedBillSession.getBill())) {
             return;
         }
@@ -2953,19 +2974,39 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     public void removeAddedAditionalItem() {
         if (selectedBillItem == null) {
             JsfUtil.addErrorMessage("Pleace Select A Bill Item !");
+            return;
         }
-        List<ItemFee> itemFeesofTheRemovingItem = billBeanController.fillFees(selectedBillItem.getItem());
+        synchronized (BookingControllerViewScope.settleLock(selectedBillSession.getBill().getId())) {
+            if (isBookingChangeRefused()) {
+                return;
+            }
+            removeItemUnderLock();
+        }
+    }
+
+    private void removeItemUnderLock() {
         List<BillFee> billFeesToRemove = selectedBillItem.getBillFees();
         if (billFeesToRemove == null || billFeesToRemove.isEmpty()) {
             billFeesToRemove = billBeanController.fillBillItemFees(selectedBillItem);
         }
         if (billFeesToRemove != null) {
-            selectedBillSession.getBillItem().getBill().getBillFees().removeAll(billFeesToRemove);
+            shownFees().removeAll(billFeesToRemove);
         }
-        selectedBillSession.getBillItem().getBill().getBillItems().remove(selectedBillItem);
+        selectedBillSession.getBill().getBillItems().remove(selectedBillItem);
         // calculateBillTotalsFromBillFees(selectedBillSession.getBillItem().getBill());
-        calculateSelectedBillSessionTotalForSettlingByBillFees();
-        getBillFacade().edit(selectedBillSession.getBillItem().getBill());
+        calculateSettleTotals(selectedBillSession.getBill().getBillFees());
+        channelSettleStateService.removeItem(selectedBillSession.getBill(), selectedBillItem);
+        channelSettleStateService.readAgain(selectedBillSession.getBill(), selectedBillItem);
+    }
+
+    /** The checks of Settle, for a change of the booking amount. Call it under the settle lock. */
+    private boolean isBookingChangeRefused() {
+        String error = BookingControllerViewScope.bookingChangeError(getBillFacade().findWithoutCache(selectedBillSession.getBill().getId()),
+                getBillSessionFacade().findWithoutCache(selectedBillSession.getId()), selectedBillSession.getBill());
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
+        }
+        return error != null;
     }
 
     public void addItemToBookingAtSettling() {
@@ -2989,8 +3030,18 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             JsfUtil.addErrorMessage("No Bill Items");
             return;
         }
+        synchronized (BookingControllerViewScope.settleLock(selectedBillSession.getBill().getId())) {
+            if (isBookingChangeRefused()) {
+                return;
+            }
+            addItemUnderLock();
+        }
+    }
+
+    private void addItemUnderLock() {
+        List<BillFee> shownFees = shownFees();
         BillItem newBillItem = new BillItem();
-        newBillItem.setBill(selectedBillSession.getBillItem().getBill());
+        newBillItem.setBill(selectedBillSession.getBill());
         newBillItem.setBillSession(selectedBillSession);
         newBillItem.setCreatedAt(new Date());
         newBillItem.setCreater(sessionController.getLoggedUser());
@@ -3025,15 +3076,16 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             billFeesToAdd = billBeanController.createNewBillFeesAndReturnThem(newBillItem, itemFeesofTheAddingItem, sessionController.getLoggedUser(), null, null, foriegn);
         }
 
-        selectedBillSession.getBillItem().getBill().getBillItems().add(newBillItem);
+        selectedBillSession.getBill().getBillItems().add(newBillItem);
         if (billFeesToAdd != null) {
-            selectedBillSession.getBillItem().getBill().getBillFees().addAll(billFeesToAdd);
+            shownFees.addAll(billFeesToAdd);
             newBillItem.setBillFees(billFeesToAdd);
         }
 
         // calculateBillTotalsFromBillFees(selectedBillSession.getBillItem().getBill());
         calculateSelectedBillSessionTotalForSettlingByBillFees();
-        getBillFacade().edit(selectedBillSession.getBillItem().getBill());
+        channelSettleStateService.saveShownAmounts(selectedBillSession.getBill());
+        channelSettleStateService.readAgain(selectedBillSession.getBill(), newBillItem);
         itemToAddToBooking = null;
 //        fillFees();
     }
@@ -3366,6 +3418,13 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         if (patient.isBlacklisted()) {
             JsfUtil.addErrorMessage("This patient is blacklisted from the system. Can't Bill.");
+            settleSucessFully = false;
+            return;
+        }
+
+        // Before the payment checks: they and the save use the totals.
+        if (paymentMethod != null && feeNetTotalForSelectedBill == null && !calculateNewBookingTotals()) {
+            JsfUtil.addErrorMessage("The booking amount is not known. Please select the session again.");
             settleSucessFully = false;
             return;
         }
@@ -5830,49 +5889,19 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         getBillFacade().edit(billToCaclculate);
     }
 
-    private void calculateBillTotalsFromBillFees(Bill billToCaclculate) {
-        double calculatingGrossBillTotal = 0.0;
-        double calculatingNetBillTotal = 0.0;
-        List<BillFee> billfeesAvailable = billToCaclculate.getBillFees();
-        if (billfeesAvailable == null || billfeesAvailable.isEmpty()) {
-            billfeesAvailable = billBeanController.getBillFee(billToCaclculate);
-        }
-        if (billfeesAvailable == null || billfeesAvailable.isEmpty()) {
-            billToCaclculate.setDiscount(0.0);
-            billToCaclculate.setNetTotal(0.0);
-            billToCaclculate.setTotal(0.0);
-            getBillFacade().edit(billToCaclculate);
-            return;
-        }
-
-        for (BillFee iteratingBillFee : billfeesAvailable) {
-            if (iteratingBillFee.getFee() == null) {
-                continue;
-            }
-            calculatingGrossBillTotal += iteratingBillFee.getFeeGrossValue();
-            calculatingNetBillTotal += iteratingBillFee.getFeeValue();
-        }
-        billToCaclculate.setDiscount(calculatingGrossBillTotal - calculatingNetBillTotal);
-        billToCaclculate.setNetTotal(calculatingNetBillTotal);
-        billToCaclculate.setTotal(calculatingGrossBillTotal);
-        getBillFacade().edit(billToCaclculate);
-        feeTotalForSelectedBill = calculatingGrossBillTotal;
-        feeNetTotalForSelectedBill = calculatingNetBillTotal;
-    }
-
     public void calculateSelectedBillSessionTotalForSettlingByBillFees() {
         if (getBillSession() == null || getBillSession().getBill() == null) {
             return;
         }
+        calculateSettleTotals(shownFees());
+    }
+
+    private void calculateSettleTotals(List<BillFee> billFees) {
         PaymentSchemeDiscount paymentSchemeDiscount = priceMatrixController.fetchChannellingMemberShipDiscount(settlePaymentMethod, paymentScheme, getBillSession().getSessionInstance().getOriginatingSession().getCategory());
         feeTotalForSelectedBill = 0.0;
         feeDiscountForSelectedBill = 0.0;
         feeNetTotalForSelectedBill = 0.0;
 
-        List<BillFee> billFees = getBillSession().getBill().getBillFees();
-        if (billFees == null) {
-            billFees = billBeanController.getBillFee(getBillSession().getBill());
-        }
         if (paymentSchemeDiscount != null) {
             for (BillFee bf : billFees) {
                 feeTotalForSelectedBill += bf.getFeeValue();
@@ -6814,13 +6843,20 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         // Shares BookingControllerViewScope's locks, so a By Date and a By Month
         // settle of the same booking also serialize.
         Long bookingBillId = getBillSession().getBill().getId();
+        Double shownNetTotal = feeNetTotalForSelectedBill;
         synchronized (BookingControllerViewScope.SETTLE_LOCKS[(int) Math.floorMod(bookingBillId, (long) BookingControllerViewScope.SETTLE_LOCKS.length)]) {
-            settleCreditUnderLock();
+            settleCreditUnderLock(shownNetTotal);
         }
     }
 
-    private void settleCreditUnderLock() {
+    private void settleCreditUnderLock(Double shownNetTotal) {
         if (errorCheckForSettle()) {
+            return;
+        }
+
+        String shownError = shownNetTotalError(shownNetTotal, getBillSession().getBill().getNetTotal());
+        if (shownError != null) {
+            JsfUtil.addErrorMessage(shownError);
             return;
         }
 
@@ -6859,41 +6895,32 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
          Bill b = savePaidBill();
          BillItem billItemForPaidSession = savePaidBillItem(b);
         
-        // savePaidBillFee(b, bi);
         PriceMatrix priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(settlePaymentMethod, paymentScheme, selectedSessionInstance.getOriginatingSession().getCategory());
 
-        if (selectedBillSession.getBill().getBillItems() != null && !selectedBillSession.getBill().getBillItems().isEmpty()) {
-            for (BillItem abi : selectedBillSession.getBill().getBillItems()) {
-                createBillFeesForPaidBill(b, abi, priceMatrix, billItemForPaidSession);
-            }
-        }
+        copyFeesToPaidBill(b, billItemForPaidSession, priceMatrix);
 
         BillItem bi = selectedBillSession.getBillItem();
         Bill creditBill = getBillSession().getBill();
         bi.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, bi));
         bi.setStaffFee(billBeanController.calFeeValue(FeeType.Staff, bi));
-        getBillItemFacade().edit(bi);
+        channelSettleStateService.saveItemValues(bi);
         billItemForPaidSession.setHospitalFee(bi.getHospitalFee());
         billItemForPaidSession.setStaffFee(bi.getStaffFee());
-        getBillItemFacade().edit(billItemForPaidSession);
+        channelSettleStateService.saveItemValues(billItemForPaidSession);
 
         creditBill.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, creditBill));
         creditBill.setStaffFee(billBeanController.calFeeValue(FeeType.Staff, creditBill));
-        getBillFacade().edit(creditBill);
+        channelSettleStateService.saveBookingValues(creditBill);
         b.setHospitalFee(creditBill.getHospitalFee());
         b.setStaffFee(creditBill.getStaffFee());
 
         BillSession bs = savePaidBillSession(b, billItemForPaidSession);
 
+        channelSettleStateService.saveBookingPaid(getBillSession(), b, bs);
         getBillSession().setPaidBillSession(bs);
-        getBillSessionFacade().edit(bs);
-        getBillSessionFacade().edit(getBillSession());
-
         getBillSession().getBill().setPaidAmount(b.getPaidAmount());
         getBillSession().getBill().setBalance(0.0);
         getBillSession().getBill().setPaidBill(b);
-
-        getBillFacade().edit(getBillSession().getBill());
 
         if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null) {
             selectedBillSession.getBillItem().getBill().setPaidAmount(b.getPaidAmount());
@@ -6903,9 +6930,12 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         b.setSingleBillItem(billItemForPaidSession);
         b.setSingleBillSession(bs);
-        getBillFacade().editAndCommit(b);
+        channelSettleStateService.savePaidBillValues(b);
+        channelSettleStateService.readAgain(b, billItemForPaidSession);
 
         List<Payment> p = createPayment(b, settlePaymentMethod);
+        b.getPayments().addAll(p);
+        channelSettleStateService.readAgain(b, billItemForPaidSession);
         drawerController.updateDrawerForIns(p);
 
         if (toStaff != null && settlePaymentMethod == PaymentMethod.Staff_Welfare) {
@@ -6935,59 +6965,21 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         JsfUtil.addSuccessMessage("On Call Channel Booking Settled");
     }
 
-    private void createBillFeesForPaidBill(Bill b, BillItem billItem, PriceMatrix priceMatrix, BillItem paidBillItem) {
-        if (selectedBillSession.getBill() == null || selectedBillSession.getBill().getBillFees() == null || selectedBillSession.getBill().getBillFees().isEmpty()) {
-            return;
+    /** The fees on the page copy of the booking. The page copy takes them from the database when it has none. */
+    private List<BillFee> shownFees() {
+        List<BillFee> fees = selectedBillSession.getBill().getBillFees();
+        if (fees.isEmpty()) {
+            fees.addAll(channelSettleStateService.findFees(selectedBillSession.getBill()));
         }
-        double tmpTotal = 0;
-        double tmpDiscount = 0;
-        double tmpGrossTotal = 0.0;
-    
-        for (BillFee bf : selectedBillSession.getBill().getBillFees()) {
-            ItemFee f = (ItemFee) bf.getFee();
+        return fees;
+    }
 
-            if (f.getItem().equals(billItem.getItem())) {
-                BillFee newBillFee = new BillFee();
-                newBillFee.copy(bf);
-                newBillFee.setCreatedAt(Calendar.getInstance().getTime());
-                newBillFee.setCreater(getSessionController().getLoggedUser());
-                newBillFee.setBill(b);
-                newBillFee.setBillItem(paidBillItem);
-                getBillFeeFacade().create(newBillFee);
-
-                double d = 0;
-
-                if (priceMatrix != null) {
-                    if (f.isDiscountAllowed()) {
-                        d = bf.getFeeValue() * (priceMatrix.getDiscountPercent() / 100);
-                        bf.setFeeDiscount(d);
-                        bf.setFeeGrossValue(bf.getFeeValue());
-                        newBillFee.setFeeGrossValue(bf.getFeeGrossValue());
-                        newBillFee.setFeeDiscount(d);
-                    }
-
-                    bf.setFeeValue(bf.getFeeGrossValue() - bf.getFeeDiscount());
-                    newBillFee.setFeeValue(bf.getFeeValue());
-                    tmpDiscount += d;
-                }
-                tmpGrossTotal += bf.getFeeGrossValue();
-                tmpTotal += bf.getFeeValue();
-                // BillFees of both bills are updated
-                getBillFeeFacade().edit(bf);
-                getBillFeeFacade().edit(newBillFee);
-            }
-        }
-        billItem.setGrossValue(tmpGrossTotal);
-        billItem.setNetValue(tmpTotal);
-        billItem.setDiscount(tmpDiscount);
-        getBillItemFacade().edit(billItem);
-
-        if (paidBillItem.getItem().equals(billItem.getItem())) {
-            paidBillItem.setGrossValue(tmpGrossTotal);
-            paidBillItem.setNetValue(tmpTotal);
-            paidBillItem.setDiscount(tmpDiscount);
-            getBillItemFacade().edit(paidBillItem);
-        }
+    /** Copies the fees of the booking to the paid bill. */
+    private void copyFeesToPaidBill(Bill b, BillItem paidBillItem, PriceMatrix priceMatrix) {
+        Bill booking = selectedBillSession.getBill();
+        List<BillItem> bookingItems = new ArrayList<>(booking.getBillItems());
+        bookingItems.add(selectedBillSession.getBillItem());
+        channelSettleStateService.copyFeesToPaidBill(shownFees(), bookingItems, priceMatrix, b, paidBillItem, getSessionController().getLoggedUser());
     }
 
     private BillSession savePaidBillSession(Bill bill, BillItem billItem) {
@@ -7053,22 +7045,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         bi.setCreater(getSessionController().getLoggedUser());
         bi.setBill(b);
         getBillItemFacade().create(bi);
+        b.getBillItems().add(bi);
 
         return bi;
-    }
-
-    private void savePaidBillFee(Bill b, BillItem bi) {
-
-        for (BillFee f : selectedBillSession.getBill().getBillFees()) {
-
-            BillFee bf = new BillFee();
-            bf.copy(f);
-            bf.setCreatedAt(Calendar.getInstance().getTime());
-            bf.setCreater(getSessionController().getLoggedUser());
-            bf.setBill(b);
-            bf.setBillItem(bi);
-            getBillFeeFacade().create(bf);
-        }
     }
 
     private boolean errorChecksettle() {
@@ -8124,6 +8103,70 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         return listed.contains(PaymentMethod.Cash) ? PaymentMethod.Cash : listed.get(0);
     }
 
+    String currentViewId() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        return fc == null || fc.getViewRoot() == null ? null : fc.getViewRoot().getViewId();
+    }
+
+    /**
+     * Reads the fees of the selected session and the added items, and calculates
+     * the totals of a new booking with the method and scheme on the page.
+     *
+     * @return false when there is no session, so the net total is not known
+     */
+    private boolean calculateNewBookingTotals() {
+        if (selectedSessionInstance == null || selectedSessionInstance.getOriginatingSession() == null) {
+            return false;
+        }
+        fillFees();
+        calculateSelectedBillSessionTotal();
+        return feeNetTotalForSelectedBill != null;
+    }
+
+    /**
+     * Two tabs of one login can hold the same bill, and one tab can change its
+     * amount. Settle saves the amount of the bill, so it must be the amount
+     * that this page shows.
+     *
+     * @param shownNetTotal the net total on this page, null when none is shown
+     * @param netTotalToSave the net total that Settle saves as paid
+     * @return the error message to show, or null when the amounts are the same
+     */
+    static String shownNetTotalError(Double shownNetTotal, double netTotalToSave) {
+        if (shownNetTotal != null && Math.abs(shownNetTotal - netTotalToSave) <= 0.01) {
+            return null;
+        }
+        return "The booking amount was changed. Open the booking again.";
+    }
+
+    private boolean isSettleTotalsNeeded() {
+        String viewId = currentViewId();
+        Bill bill = selectedBillSession == null ? null : selectedBillSession.getBill();
+        if (!needsSettleTotals(viewId, bill) || bill.getId() == null) {
+            return false;
+        }
+        // The transferred bill can be old: another page or user may have settled or cancelled the booking.
+        // Same check as Settle, so no totals show for a booking that Settle refuses.
+        Bill freshBill = getBillFacade().findWithoutCache(bill.getId());
+        return BookingControllerViewScope.freshBookingSettleError(freshBill, bill) == null;
+    }
+
+    /**
+     * This bean also opens on the booking pages and on By Date. The settle totals
+     * are only for an unpaid credit booking on the By Month manage page.
+     */
+    static boolean needsSettleTotals(String viewId, Bill bill) {
+        return MANAGE_BOOKING_VIEW_ID.equals(viewId) && isUnpaidCreditBooking(bill);
+    }
+
+    /**
+     * Net total less the tendered amount, or 0 while the net total is not known,
+     * so the tendered amount is never shown as change.
+     */
+    static double cashBalanceOf(Double netTotal, double tendered) {
+        return netTotal == null ? 0.0 : netTotal - tendered;
+    }
+
     static boolean isUnpaidCreditBooking(Bill bill) {
         return bill != null
                 && bill.getBillType() != null
@@ -8370,12 +8413,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     public double getCashBalance() {
-        if (feeTotalForSelectedBill != null) {
-            if (feeNetTotalForSelectedBill == null) {
-                feeNetTotalForSelectedBill = 0.0;
-            }
-            cashBalance = feeNetTotalForSelectedBill - cashPaid;
-        }
+        cashBalance = cashBalanceOf(feeNetTotalForSelectedBill, cashPaid);
         return cashBalance;
     }
 
