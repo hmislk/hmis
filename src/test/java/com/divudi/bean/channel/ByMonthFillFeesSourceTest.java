@@ -19,8 +19,8 @@ public class ByMonthFillFeesSourceTest {
     private static String methodBody(String src, String header) {
         int start = src.indexOf(header);
         assertTrue(start >= 0, header);
-        int next = src.indexOf("@PostConstruct", start);
-        return src.substring(start, next > 0 ? next : start + 3000);
+        int end = src.indexOf("\n    }\n", start);
+        return src.substring(start, end > 0 ? end : start + 3000);
     }
 
     @Test
@@ -29,8 +29,10 @@ public class ByMonthFillFeesSourceTest {
         String fill = methodBody(src, "public void fillFees() {");
         assertTrue(fill.contains("sessionFees = findServiceSessionFees(selectedSessionInstance.getOriginatingSession());"));
         assertFalse(fill.contains("f.serviceSession=:ses"));
-        assertTrue(src.contains("and (f.serviceSession=:ses \"\n                + \" or f.item=:ses )\"")
-                || src.contains("or f.item=:ses )"));
-        assertTrue(src.contains("sessionsFees = findServiceSessionFees((ServiceSession) billItem.getItem());"));
+        String query = methodBody(src, "public List<ItemFee> findServiceSessionFees(");
+        assertTrue(query.contains("f.serviceSession=:ses") && query.contains("f.item=:ses"));
+        String writer = src.substring(src.indexOf("private List<BillFee> createBillFeeForSessions(Bill bill, BillItem billItem, boolean thisIsAnAdditionalFee, PriceMatrix priceMatrix, PaymentMethod"),
+                src.indexOf("private List<BillFee> createBillFeeForSessionsForPatientPortal("));
+        assertTrue(writer.contains("sessionsFees = findServiceSessionFees((ServiceSession) billItem.getItem());"));
     }
 }

@@ -591,10 +591,12 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
-    void zeroNetIsRefusedForMultiplePaymentMethods() {
-        assertNotNull(MultiplePaymentSplitService.zeroNetError(0));
-        assertNotNull(MultiplePaymentSplitService.zeroNetError(0.005));
-        assertNull(MultiplePaymentSplitService.zeroNetError(900));
+    void netBelowOneCentIsRefusedForMultiplePaymentMethods() {
+        assertNotNull(MultiplePaymentSplitService.netTooSmallError(-0.05));
+        assertNotNull(MultiplePaymentSplitService.netTooSmallError(0));
+        assertNotNull(MultiplePaymentSplitService.netTooSmallError(0.005));
+        assertNull(MultiplePaymentSplitService.netTooSmallError(0.01));
+        assertNull(MultiplePaymentSplitService.netTooSmallError(900));
     }
 
     @Test

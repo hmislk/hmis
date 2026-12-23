@@ -3367,9 +3367,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 JsfUtil.addErrorMessage("No Details on multiple payment methods given");
                 return true;
             }
-            String zeroNetError = MultiplePaymentSplitService.zeroNetError(netTotalOfNewBooking());
-            if (zeroNetError != null) {
-                JsfUtil.addErrorMessage(zeroNetError);
+            String netTooSmallError = MultiplePaymentSplitService.netTooSmallError(netTotalOfNewBooking());
+            if (netTooSmallError != null) {
+                JsfUtil.addErrorMessage(netTooSmallError);
                 return true;
             }
             String noPartsError = MultiplePaymentSplitService.noPartsError(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
