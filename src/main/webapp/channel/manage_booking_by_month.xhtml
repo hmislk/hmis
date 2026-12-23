@@ -399,13 +399,14 @@
                                             <div class="row my-1"  >
                                                 <div class="col-5" >
 
-                                                    <p:selectOneMenu   
+                                                    <p:outputLabel for="pay" value="Payment Method" />
+                                                    <p:selectOneMenu
                                                         id="pay"
                                                         class="w-100"
                                                         value="#{bookingControllerViewScopeMonth.settlePaymentMethod}"
                                                         >     
                                                         <f:selectItems 
-                                                            value="#{enumController.paymentMethodsForChanneling}"  
+                                                            value="#{enumController.paymentMethodsForChannelSettling}"
                                                             var="pm"
                                                             itemLabel="#{pm.label}"
                                                             itemValue="#{pm}"/>
@@ -638,7 +639,7 @@
                                                         </p:row>
                                                         <p:row>
                                                             <p:column colspan="2">
-                                                                <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                                <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                              value="#{bookingControllerViewScopeMonth.institution.agentReferenceBooks}" var="a">
                                                                     <f:facet name="header">
                                                                         <p:outputLabel value="Agent Reference Number Details" />
@@ -960,7 +961,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1039,7 +1040,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
                                                         <p:outputLabel value="Session Date" style="font-weight: bold"/>
@@ -1103,7 +1104,7 @@
                                                         <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.serialNo}"/>
 
                                                         <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
+                                                        <h:outputText value="#{bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.startingTime : bookingControllerViewScopeMonth.selectedBillSession.referenceBillSession.sessionInstance.originatingSession.startingTime}">
                                                             <f:convertDateTime pattern="HH:mm a"/>
                                                         </h:outputText>
 

@@ -14,6 +14,7 @@ import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.BillNumberGenerator;
@@ -63,6 +64,8 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmacyBean pharmacyBean;
     @EJB
@@ -539,7 +542,6 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
             billFacade.create(receivedBill);
             receivedBill.setBillItems(items);
 
-            boolean totalsAdjusted = false;
             for (BillItem bi : itemsToAccept) {
                 PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItem();
                 double qty = Math.abs(pbi.getQty());
@@ -551,11 +553,21 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                 bi.setBill(receivedBill);
                 bi.setCreatedAt(new Date());
                 bi.setCreater(sessionController.getLoggedUser());
+                // Saved with no finance details: a line gets its stock values only after
+                // both stock movements succeed, so a stop in between leaves no receipt value
+                // for the F15 reports (#26965).
                 billItemFacade.create(bi);
 
                 if (pharmacyBean.deductFromStock(pbi, qty, porter)) {
                     Stock addedStock = pharmacyBean.addToStock(pbi, qty, sessionController.getDepartment());
                     pbi.setStock(addedStock);
+                    // Stock values of the accepted quantity, positive (stock back in) (#26965).
+                    // create() the new finance details row, then edit() the line below to write
+                    // the link; a merge alone would insert a second row on a later save.
+                    billService.populateSignedStockLineFinanceDetails(bi, qty);
+                    bi.getBillItemFinanceDetails().setLineGrossTotal(java.math.BigDecimal.valueOf(bi.getGrossValue()));
+                    bi.getBillItemFinanceDetails().setLineNetTotal(java.math.BigDecimal.valueOf(bi.getNetValue()));
+                    billItemFinanceDetailsFacade.create(bi.getBillItemFinanceDetails());
                 } else {
                     JsfUtil.addErrorMessage("Insufficient in-transit (porter) stock for " + bi.getItem().getName() + " - received as zero.");
                     // Back the line's credit out of the bill totals (rare race after the
@@ -566,19 +578,20 @@ public class PharmacyReturnFromWardReceiveController implements Serializable {
                     bi.setGrossValue(0.0);
                     bi.setNetValue(0.0);
                     bi.setMarginValue(0.0);
-                    totalsAdjusted = true;
                     pbi.setQty(0);
                     bi.setQty(0.0);
+                    // Nothing was received: the line gets no finance details (#26965)
                 }
 
                 billItemFacade.edit(bi);
             }
-            if (totalsAdjusted) {
-                List<BillItem> persistedItems = receivedBill.getBillItems();
-                receivedBill.setBillItems(new ArrayList<>());
-                billFacade.edit(receivedBill);
-                receivedBill.setBillItems(persistedItems);
-            }
+            // The stock moved above, so the accept bill carries the stock values and
+            // quantity for the F15 reports (#26965).
+            billService.applyWardReturnAcceptFinanceDetails(receivedBill, itemsToAccept);
+            // Carry the saved accepted lines into the merge. A null or empty collection
+            // would let orphanRemoval delete them (#26965).
+            receivedBill.setBillItems(new ArrayList<>(itemsToAccept));
+            billFacade.edit(receivedBill);
         }
 
         // Update remainingQty on the original return items using DB-derived accepted total (#21510)
