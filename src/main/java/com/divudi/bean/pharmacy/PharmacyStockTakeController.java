@@ -4571,7 +4571,7 @@ public class PharmacyStockTakeController implements Serializable {
         Department dept = countBill.getDepartment();
         // Local for the whole posting: another request of this session can clear the shared field.
         final Bill adjustmentBill = new Bill();
-        this.adjustmentBill.setBillType(BillType.PharmacyStockAdjustmentBill);
+        adjustmentBill.setBillType(BillType.PharmacyStockAdjustmentBill);
         adjustmentBill.setBillClassType(BillClassType.BilledBill);
         adjustmentBill.setComments(comments);
         adjustmentBill.setDepartment(dept);
