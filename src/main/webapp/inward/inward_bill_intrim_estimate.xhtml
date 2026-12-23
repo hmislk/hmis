@@ -341,11 +341,11 @@
                                         </h:outputLabel>
                                     </p:column>
                                     <p:column >
-                                        <h:outputLabel value="#{ti.creater.webUserPerson.name}"/>
+                                        <h:outputLabel value="#{pt.creater.webUserPerson.name}"/>
                                         <br/>
-                                        <h:panelGroup rendered="#{ti.retired}" >
+                                        <h:panelGroup rendered="#{pt.retired}" >
                                             <h:outputLabel style="color: red;" value="Deleted By " />
-                                            <h:outputLabel style="color: red;"  value="#{ti.retirer.webUserPerson.name}" >
+                                            <h:outputLabel style="color: red;"  value="#{pt.retirer.webUserPerson.name}" >
                                             </h:outputLabel>
                                         </h:panelGroup>
                                     </p:column>
@@ -354,11 +354,11 @@
                                     </p:column>
                                     <p:column >
                                         <p:commandButton ajax="false" value="Update"
-                                                         action="#{bhtSummeryController.updatePatientItem(pt, true)}" />
+                                                         action="#{bhtSummeryController.updatePatientItem(pt)}" />
                                     </p:column>
                                     <p:column>
                                         <p:commandButton ajax="false" value="Remove "
-                                                         action="#{inwardTimedItemController.removePatientItem(ti)}" />
+                                                         action="#{bhtSummeryController.deleteTimedService(pt)}" />
                                     </p:column>
                                 </p:dataTable>
                             </p:tab>
