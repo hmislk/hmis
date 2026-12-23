@@ -75,7 +75,7 @@ public class ChannelCreditSettleService {
         }
         BillSession bookingSession = lockSession(request.getBookingBillSessionId(), booking);
         if (Math.abs(booking.getNetTotal() - request.getExpectedNetTotal()) > AMOUNT_TOLERANCE) {
-            throw new ChannelCreditSettleException("The booking amount was changed. Reload.");
+            throw new ChannelCreditSettleException("The booking amount was changed. Open the booking again.");
         }
 
         // These reads refresh the objects, so they must come before the first change.
@@ -162,31 +162,22 @@ public class ChannelCreditSettleService {
         if (method != PaymentMethod.Staff && method != PaymentMethod.Staff_Welfare) {
             return null;
         }
-        // A staff settle without the staff member would save a payment that is charged to nobody.
+        // A staff settle needs the staff member.
         Staff staff = request.getStaffId() == null ? null : staffFacade.findWithLock(request.getStaffId());
         if (staff == null) {
-            throw new ChannelCreditSettleException("Please select the staff member.");
+            throw new ChannelCreditSettleException(ChannelSettleRules.STAFF_MISSING_MESSAGE);
         }
         return staff;
     }
 
-    /**
-     * StaffService.updateStaffCredit only shows a message when the limit is passed, so the settle
-     * must refuse here, before the first write. The test is the same as the one in StaffService.
-     */
     private void refuseOverStaffCreditLimit(PaymentMethod method, Staff staff, double amount) {
-        if (method == PaymentMethod.Staff && staff != null
-                && staff.getCreditLimitQualified() < staff.getCurrentCreditValue() + amount) {
-            throw new ChannelCreditSettleException("Staff credit limit exceeded. The booking was not settled.");
+        String error = method == PaymentMethod.Staff && staff != null
+                ? ChannelSettleRules.staffCreditLimitError(staff, amount) : null;
+        if (error != null) {
+            throw new ChannelCreditSettleException(error);
         }
     }
 
-    /**
-     * The same rule as the check of the page, on the locked patient row: the patient has an account,
-     * and the running balance plus the absolute credit limit covers the amount.
-     *
-     * @param patient the locked patient of a Patient Deposit settle, or null for other methods
-     */
     private void refuseShortPatientDeposit(Patient patient, double amount) {
         if (patient == null) {
             return;
