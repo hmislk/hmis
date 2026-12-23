@@ -356,6 +356,11 @@ public class SmsManagerEjb {
         return sessionDateTimeCal.getTime();
     }
 
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void createDoctorReminderSmsRecord(Sms sms) {
+        getSmsFacade().create(sms);
+    }
+
     private void sendSmsToDoctors(SessionInstance session) {
         if (doNotSendAnySms) {
             return;
@@ -370,8 +375,10 @@ public class SmsManagerEjb {
         e.setSendingMessage(createDoctorRemiderSms(session));
         e.setPending(false);
         e.setSmsType(MessageType.ChannelDoctorReminder);
-        getSmsFacade().create(e);
-        Boolean sent = sendSms(e);
+        // Commit the reminder row before calling the gateway so a later edit failure
+        // cannot roll back the audit/deduplication record for an already-sent SMS.
+        getDoctorReminderExecutor().createDoctorReminderSmsRecord(e);
+        boolean sent = sendSms(e);
         e.setSentSuccessfully(sent);
         getSmsFacade().edit(e);
     }
