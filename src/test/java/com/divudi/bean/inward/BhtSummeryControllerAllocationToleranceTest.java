@@ -14,7 +14,7 @@ class BhtSummeryControllerAllocationToleranceTest {
 
     private static boolean blocked(double allocated, double due) {
         return BhtSummeryController.isAllocationOutsideTolerance(
-                Math.round(allocated * 100), BhtSummeryController.toCents(due));
+                BhtSummeryController.toCents(allocated), BhtSummeryController.toCents(due));
     }
 
     private static List<CreditCompanyAllocation> rows(double... amounts) {
@@ -88,6 +88,14 @@ class BhtSummeryControllerAllocationToleranceTest {
         long sum = BhtSummeryController.sumAllocationCents(rows(30.00, 30.00, 40.01));
         assertEquals(10001L, sum);
         assertFalse(BhtSummeryController.isAllocationOutsideTolerance(sum, BhtSummeryController.toCents(99.995)));
+    }
+
+    @Test
+    void halfCentRoundsUpWithTheSameRuleAsTheNetDue() {
+        assertEquals(101L, BhtSummeryController.toCents(1.005));
+        assertEquals(101L, BhtSummeryController.sumAllocationCents(rows(1.005)));
+        assertFalse(BhtSummeryController.isAllocationOutsideTolerance(
+                BhtSummeryController.sumAllocationCents(rows(1.005)), BhtSummeryController.toCents(2.00)));
     }
 
     @Test

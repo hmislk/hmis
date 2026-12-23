@@ -4471,11 +4471,11 @@ public class BhtSummeryController implements Serializable {
         return BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).longValue();
     }
 
-    /** Adds the allocation rows in whole cents; each row is rounded on its own (Math.round). */
+    /** Adds the allocation rows in whole cents; each row is rounded on its own with the same HALF_UP rule as the net due. */
     static long sumAllocationCents(List<CreditCompanyAllocation> rows) {
         long cents = 0L;
         for (CreditCompanyAllocation alloc : rows) {
-            cents += Math.round(alloc.getAllocatedAmount() * 100);
+            cents += toCents(alloc.getAllocatedAmount());
         }
         return cents;
     }
