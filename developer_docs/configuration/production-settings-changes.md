@@ -43,6 +43,8 @@ The application can hold a value for the whole application and a separate value 
 
 If a change is not only a setting, stop and ask the user.
 
+A setting that switches OFF a money, stock, clinical or security check also needs the user's order, a named watcher, an end date and a daily count of affected records while it is off. See [autonomy tiers](../process/autonomy-tiers.md).
+
 ## How to undo
 
 Return the setting to the same state as before. Restore the saved old value at the same scope, and remove any department-level value that you created. Use the same route as step 3 (admin page or configuration API). For a secret setting, the owner of the secret supplies the old value. Read it back and verify the output again. Then report the undo on the team hub.
