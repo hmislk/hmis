@@ -85,6 +85,27 @@ class ChannelBookingSaveAmountsTest {
         }
     }
 
+    /** #27205: the By Month booking has paid the net total, not the session total, for every paid method. */
+    @Test
+    void byMonthPaidAmountIsTheNetTotalForEveryPaidMethod() throws Exception {
+        for (PaymentMethod m : new PaymentMethod[]{PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque,
+            PaymentMethod.Slip, PaymentMethod.MultiplePaymentMethods, PaymentMethod.Staff,
+            PaymentMethod.Credit, PaymentMethod.Agent}) {
+            Class<?> page = BookingControllerViewScopeMonth.class;
+            String where = m.name();
+            assertEquals(1980, save(page, new Booking(m, false, true, false)).getPaidAmount(), 0.001, where + " discount");
+            assertEquals(2700 * 0.9, save(page, new Booking(m, false, true, true)).getPaidAmount(), 0.001, where + " item and discount");
+            assertEquals(2200, save(page, new Booking(m, false, false, false)).getPaidAmount(), 0.001, where + " no discount");
+        }
+    }
+
+    @Test
+    void byMonthOnCallPaidAmountStaysZero() throws Exception {
+        Class<?> page = BookingControllerViewScopeMonth.class;
+        assertEquals(0, save(page, new Booking(PaymentMethod.OnCall, false, true, false)).getPaidAmount(), 0.001);
+        assertEquals(0, save(page, new Booking(PaymentMethod.OnCall, false, true, true)).getPaidAmount(), 0.001);
+    }
+
     @Test
     void agentIsDebitedAsBefore() throws Exception {
         for (Class<?> page : PAGES) {
