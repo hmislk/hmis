@@ -23,7 +23,7 @@
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
-                <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot('interim')}"/>
                 <h:form id="pageForm" >
                     <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.renderedPageEncounterId}">
                         <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
@@ -1152,7 +1152,7 @@
                                              PreBill/RefundBill pair this table used to require. -->
                                         <p:dataTable
                                             id="medIssueFlat"
-                                            value="#{bhtSummeryController.pharmacyIssues}"
+                                            value="#{bhtSummeryController.view.pharmacyIssues}"
                                             var="iss"
                                             scrollable="true"
                                             scrollHeight="300"
@@ -1333,12 +1333,12 @@
                                         </style>
                                         <div class="d-flex justify-content-end mb-2">
                                             <h:outputLabel value="Total Medicine Issue : " style="font-weight: bold;"/>
-                                            <h:outputLabel value="#{bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.etuMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.pharmacyMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.inwardMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.theatreMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.storeMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.inventryMedicineIssues)}"
+                                            <h:outputLabel value="#{bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.etuMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.pharmacyMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.inwardMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.theatreMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.storeMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.inventryMedicineIssues)}"
                                                            style="font-weight: bold;">
                                                 <f:convertNumber pattern="#,##0.00"/>
                                             </h:outputLabel>
@@ -1350,11 +1350,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - ETU', '#e74c3c')}">
                                                             <span class="med-tab-label"><i class="fa fa-ambulance"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - ETU', 'ETU')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.etuMedicineIssues ? 0 : bhtSummeryController.etuMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.etuMedicineIssues ? 0 : bhtSummeryController.view.etuMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.etuMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.etuMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueEtu"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1363,11 +1363,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Pharmacy', '#3498db')}">
                                                             <span class="med-tab-label"><i class="fa fa-medkit"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Pharmacy', 'Pharmacy')}</span>
-                                                            <p:badge class="mx-2" value="#{empty bhtSummeryController.pharmacyMedicineIssues ? 0 : bhtSummeryController.pharmacyMedicineIssues.size()}"/>
+                                                            <p:badge class="mx-2" value="#{empty bhtSummeryController.view.pharmacyMedicineIssues ? 0 : bhtSummeryController.view.pharmacyMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.pharmacyMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.pharmacyMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssuePharmacy"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1376,11 +1376,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Inward', '#9b59b6')}">
                                                             <span class="med-tab-label"><i class="fa fa-bed"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Inward', 'Inward')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.inwardMedicineIssues ? 0 : bhtSummeryController.inwardMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.inwardMedicineIssues ? 0 : bhtSummeryController.view.inwardMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.inwardMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.inwardMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueInward"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1389,11 +1389,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Theatre', '#e67e22')}">
                                                             <span class="med-tab-label"><i class="fa fa-heartbeat"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Theatre', 'Theatre')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.theatreMedicineIssues ? 0 : bhtSummeryController.theatreMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.theatreMedicineIssues ? 0 : bhtSummeryController.view.theatreMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.theatreMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.theatreMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueTheatre"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1402,11 +1402,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Store', '#16a085')}">
                                                             <span class="med-tab-label"><i class="fa fa-archive"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Store', 'Store')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.storeMedicineIssues ? 0 : bhtSummeryController.storeMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.storeMedicineIssues ? 0 : bhtSummeryController.view.storeMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.storeMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.storeMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueStore"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1415,11 +1415,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Inventory', '#2ecc71')}">
                                                             <span class="med-tab-label"><i class="fa fa-cubes"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Inventory', 'Inventory')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.inventryMedicineIssues ? 0 : bhtSummeryController.inventryMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.inventryMedicineIssues ? 0 : bhtSummeryController.view.inventryMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.inventryMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.inventryMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueInventory"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1455,7 +1455,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.additionalChargeBill}"
+                                        value="#{bhtSummeryController.view.additionalChargeBill}"
                                         var="bil"
                                         rowStyleClass="#{((bil.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or
@@ -1555,7 +1555,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.allStaffFees}"
+                                        value="#{bhtSummeryController.view.allStaffFees}"
                                         var="pf"
                                         rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
 
@@ -1668,7 +1668,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.doctorAndNurseFee}"
+                                        value="#{bhtSummeryController.view.doctorAndNurseFee}"
                                         var="pf"
                                         rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
 
@@ -1777,7 +1777,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.paymentBill}"
+                                        value="#{bhtSummeryController.view.paymentBill}"
                                         var="p"
                                         rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or
@@ -1874,7 +1874,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.postFinalPaymentBill}"
+                                        value="#{bhtSummeryController.view.postFinalPaymentBill}"
                                         var="p"
                                         rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or

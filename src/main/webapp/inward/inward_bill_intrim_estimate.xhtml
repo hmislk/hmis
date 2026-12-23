@@ -19,7 +19,7 @@
         <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
         <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
-        <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot()}"/>
+        <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot('estimate')}"/>
         <h:panelGroup >
             <h:form id="frmIntrimEstimate">
                 <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.renderedPageEncounterId}">
@@ -427,7 +427,7 @@
                             </p:tab>
 
                             <p:tab title="Medicine Issue">
-                                <p:dataTable value="#{bhtSummeryController.pharmacyIssues}" var="iss" scrollable="true"
+                                <p:dataTable value="#{bhtSummeryController.view.pharmacyIssues}" var="iss" scrollable="true"
                                              scrollHeight="300"
                                              rowStyleClass="#{((iss.billClass eq 'class com.divudi.core.entity.PreBill')
                                                               or
@@ -501,7 +501,7 @@
                             </p:tab>
 
                             <p:tab title="Store Issue">
-                                <p:dataTable value="#{bhtSummeryController.storeIssues}" var="iss" scrollable="true"
+                                <p:dataTable value="#{bhtSummeryController.view.storeIssues}" var="iss" scrollable="true"
                                              scrollHeight="300"
                                              rowStyleClass="#{((iss.billClass eq 'class com.divudi.core.entity.PreBill')
                                                               or
@@ -576,7 +576,7 @@
 
                             <p:tab id="tabAdd" title="Out Side Charge Details"  >
                                 <p:dataTable    scrollable="true" scrollHeight="300"
-                                                value="#{bhtSummeryController.additionalChargeBill}" var="bil"
+                                                value="#{bhtSummeryController.view.additionalChargeBill}" var="bil"
                                                 rowStyleClass="#{((bil.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                                  or
                                                                  (bil.billedBill eq null
@@ -653,7 +653,7 @@
 
                             <p:tab id="tabPro" title="Professional Fee"  >
                                 <p:dataTable  scrollable="true" scrollHeight="300"
-                                              value="#{bhtSummeryController.allStaffFees}" var="pf"
+                                              value="#{bhtSummeryController.view.allStaffFees}" var="pf"
                                               rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
                                     <p:column headerText="Name">
                                         #{pf.staff.person.nameWithTitle}
@@ -712,7 +712,7 @@
 
 
                             <p:tab id="tabDoc" title="Assisting Fee" rendered="#{not configOptionApplicationController.professionalAndAssistingFeesMerged}" >
-                                <p:dataTable  scrollable="true" scrollHeight="300"  value="#{bhtSummeryController.doctorAndNurseFee}" var="pf"
+                                <p:dataTable  scrollable="true" scrollHeight="300"  value="#{bhtSummeryController.view.doctorAndNurseFee}" var="pf"
                                               rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
                                     <p:column headerText="Name">
                                         #{pf.staff.person.nameWithTitle}
@@ -768,7 +768,7 @@
 
                             <p:tab id="tabP" title="Payments"  >
                                 <p:dataTable  scrollable="true" scrollHeight="300"
-                                              value="#{bhtSummeryController.paymentBill}"
+                                              value="#{bhtSummeryController.view.paymentBill}"
                                               var="p"
                                               rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                                or

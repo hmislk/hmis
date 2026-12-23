@@ -8672,17 +8672,30 @@ public class BhtSummeryController implements Serializable {
      * cannot change what this response shows. Does nothing on a post.
      */
     public void takePageSnapshot() {
+        takePageSnapshot(null);
+    }
+
+    /**
+     * Same as {@link #takePageSnapshot()}, and also captures what that page renders outside the
+     * common tables: "final", "interim" or "estimate". A null page captures all of it.
+     */
+    public void takePageSnapshot(String page) {
         FacesContext fc = FacesContext.getCurrentInstance();
         if (fc == null || fc.isPostback() || fc.getResponseComplete() || fc.getExternalContext() == null) {
             return;
         }
         Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
-        requestMap.put(PAGE_VIEW_KEY, underTablesLock(() -> snapshotOfPage(isPageRenderBlocked())));
+        requestMap.put(PAGE_VIEW_KEY, underTablesLock(() -> snapshotOfPage(isPageRenderBlocked(), page)));
     }
 
     /** Package-private for tests: builds the snapshot under tablesLock. */
     PageView snapshotOfPage(boolean blocked) {
-        return underTablesLock(() -> PageView.snapshot(this, blocked));
+        return snapshotOfPage(blocked, null);
+    }
+
+    /** Package-private for tests: builds the snapshot of one page kind under tablesLock. */
+    PageView snapshotOfPage(boolean blocked, String page) {
+        return underTablesLock(() -> PageView.snapshot(this, blocked, page));
     }
 
     /**
@@ -8737,6 +8750,30 @@ public class BhtSummeryController implements Serializable {
         private double grantTotal;
         private double paid;
         private double due;
+        // Page-specific lists. A null list (or an uncaptured group) reads the live bean.
+        private List<CreditCompanyAllocation> creditCompanyAllocations;
+        private Bill tempBill;
+        private List<DoctorFeeGroup> groupedProfessionalFees;
+        private List<Bill> pharmacyIssues;
+        private List<Bill> storeIssues;
+        private List<Bill> etuMedicineIssues;
+        private List<Bill> pharmacyMedicineIssues;
+        private List<Bill> inwardMedicineIssues;
+        private List<Bill> theatreMedicineIssues;
+        private List<Bill> storeMedicineIssues;
+        private List<Bill> inventryMedicineIssues;
+        private List<Bill> additionalChargeBill;
+        private List<BillFee> allStaffFees;
+        private List<BillFee> doctorAndNurseFee;
+        private List<Bill> paymentBill;
+        private List<Bill> postFinalPaymentBill;
+        private boolean finalTotalsTaken;
+        private double paidByPatient;
+        private double paidByCompany;
+        private double adjustedTotal;
+        private double creditDueToAllocate;
+        private double unattributedProfessionalChargeTotal;
+        private String duration;
 
         private PageView(BhtSummeryController owner, boolean snapshot) {
             this.owner = owner;
@@ -8748,10 +8785,27 @@ public class BhtSummeryController implements Serializable {
         }
 
         /** Call with tablesLock held. A blocked snapshot holds no admission, no rows and no money. */
-        static PageView snapshot(BhtSummeryController owner, boolean blocked) {
+        static PageView snapshot(BhtSummeryController owner, boolean blocked, String page) {
             PageView v = new PageView(owner, true);
             v.blocked = blocked;
             if (blocked) {
+                v.creditCompanyAllocations = new ArrayList<>();
+                v.tempBill = new BilledBill();
+                v.groupedProfessionalFees = new ArrayList<>();
+                v.pharmacyIssues = new ArrayList<>();
+                v.storeIssues = new ArrayList<>();
+                v.etuMedicineIssues = new ArrayList<>();
+                v.pharmacyMedicineIssues = new ArrayList<>();
+                v.inwardMedicineIssues = new ArrayList<>();
+                v.theatreMedicineIssues = new ArrayList<>();
+                v.storeMedicineIssues = new ArrayList<>();
+                v.inventryMedicineIssues = new ArrayList<>();
+                v.additionalChargeBill = new ArrayList<>();
+                v.allStaffFees = new ArrayList<>();
+                v.doctorAndNurseFee = new ArrayList<>();
+                v.paymentBill = new ArrayList<>();
+                v.postFinalPaymentBill = new ArrayList<>();
+                v.finalTotalsTaken = true;
                 return v;
             }
             v.patientEncounter = owner.getPatientEncounter();
@@ -8773,6 +8827,39 @@ public class BhtSummeryController implements Serializable {
             v.grantTotal = owner.getGrantTotal();
             v.paid = owner.getPaid();
             v.due = owner.getDue();
+            boolean all = page == null;
+            if (all || "final".equals(page)) {
+                v.creditCompanyAllocations = copyOf(owner.getCreditCompanyAllocations());
+                v.tempBill = owner.getTempBill();
+                v.groupedProfessionalFees = copyOf(owner.getGroupedProfessionalFees());
+                v.paidByPatient = owner.getPaidByPatient();
+                v.paidByCompany = owner.getPaidByCompany();
+                v.adjustedTotal = owner.getAdjustedTotal();
+                v.creditDueToAllocate = owner.getCreditDueToAllocate();
+                v.unattributedProfessionalChargeTotal = owner.getUnattributedProfessionalChargeTotal();
+                v.duration = owner.getDuration();
+                v.finalTotalsTaken = true;
+            }
+            if (all || "estimate".equals(page)) {
+                v.pharmacyIssues = copyOf(owner.getPharmacyIssues());
+                v.storeIssues = copyOf(owner.getStoreIssues());
+            }
+            if (all || "interim".equals(page)) {
+                v.pharmacyIssues = copyOf(owner.getPharmacyIssues());
+                v.etuMedicineIssues = copyOf(owner.getEtuMedicineIssues());
+                v.pharmacyMedicineIssues = copyOf(owner.getPharmacyMedicineIssues());
+                v.inwardMedicineIssues = copyOf(owner.getInwardMedicineIssues());
+                v.theatreMedicineIssues = copyOf(owner.getTheatreMedicineIssues());
+                v.storeMedicineIssues = copyOf(owner.getStoreMedicineIssues());
+                v.inventryMedicineIssues = copyOf(owner.getInventryMedicineIssues());
+                v.postFinalPaymentBill = copyOf(owner.getPostFinalPaymentBill());
+            }
+            if (all || "interim".equals(page) || "estimate".equals(page)) {
+                v.additionalChargeBill = copyOf(owner.getAdditionalChargeBill());
+                v.allStaffFees = copyOf(owner.getAllStaffFees());
+                v.doctorAndNurseFee = copyOf(owner.getDoctorAndNurseFee());
+                v.paymentBill = copyOf(owner.getPaymentBill());
+            }
             return v;
         }
 
@@ -8859,6 +8946,94 @@ public class BhtSummeryController implements Serializable {
 
         public double getDue() {
             return snapshot ? due : owner.getDue();
+        }
+
+        public List<CreditCompanyAllocation> getCreditCompanyAllocations() {
+            return snapshot && creditCompanyAllocations != null ? creditCompanyAllocations : owner.getCreditCompanyAllocations();
+        }
+
+        public List<Bill> getPharmacyIssues() {
+            return snapshot && pharmacyIssues != null ? pharmacyIssues : owner.getPharmacyIssues();
+        }
+
+        public List<Bill> getStoreIssues() {
+            return snapshot && storeIssues != null ? storeIssues : owner.getStoreIssues();
+        }
+
+        public List<Bill> getEtuMedicineIssues() {
+            return snapshot && etuMedicineIssues != null ? etuMedicineIssues : owner.getEtuMedicineIssues();
+        }
+
+        public List<Bill> getPharmacyMedicineIssues() {
+            return snapshot && pharmacyMedicineIssues != null ? pharmacyMedicineIssues : owner.getPharmacyMedicineIssues();
+        }
+
+        public List<Bill> getInwardMedicineIssues() {
+            return snapshot && inwardMedicineIssues != null ? inwardMedicineIssues : owner.getInwardMedicineIssues();
+        }
+
+        public List<Bill> getTheatreMedicineIssues() {
+            return snapshot && theatreMedicineIssues != null ? theatreMedicineIssues : owner.getTheatreMedicineIssues();
+        }
+
+        public List<Bill> getStoreMedicineIssues() {
+            return snapshot && storeMedicineIssues != null ? storeMedicineIssues : owner.getStoreMedicineIssues();
+        }
+
+        public List<Bill> getInventryMedicineIssues() {
+            return snapshot && inventryMedicineIssues != null ? inventryMedicineIssues : owner.getInventryMedicineIssues();
+        }
+
+        public List<Bill> getAdditionalChargeBill() {
+            return snapshot && additionalChargeBill != null ? additionalChargeBill : owner.getAdditionalChargeBill();
+        }
+
+        public List<BillFee> getAllStaffFees() {
+            return snapshot && allStaffFees != null ? allStaffFees : owner.getAllStaffFees();
+        }
+
+        public List<BillFee> getDoctorAndNurseFee() {
+            return snapshot && doctorAndNurseFee != null ? doctorAndNurseFee : owner.getDoctorAndNurseFee();
+        }
+
+        public List<Bill> getPaymentBill() {
+            return snapshot && paymentBill != null ? paymentBill : owner.getPaymentBill();
+        }
+
+        public List<Bill> getPostFinalPaymentBill() {
+            return snapshot && postFinalPaymentBill != null ? postFinalPaymentBill : owner.getPostFinalPaymentBill();
+        }
+
+        public List<DoctorFeeGroup> getGroupedProfessionalFees() {
+            return snapshot && groupedProfessionalFees != null ? groupedProfessionalFees : owner.getGroupedProfessionalFees();
+        }
+
+        public Bill getTempBill() {
+            return snapshot && tempBill != null ? tempBill : owner.getTempBill();
+        }
+
+        public double getPaidByPatient() {
+            return snapshot && finalTotalsTaken ? paidByPatient : owner.getPaidByPatient();
+        }
+
+        public double getPaidByCompany() {
+            return snapshot && finalTotalsTaken ? paidByCompany : owner.getPaidByCompany();
+        }
+
+        public double getAdjustedTotal() {
+            return snapshot && finalTotalsTaken ? adjustedTotal : owner.getAdjustedTotal();
+        }
+
+        public double getCreditDueToAllocate() {
+            return snapshot && finalTotalsTaken ? creditDueToAllocate : owner.getCreditDueToAllocate();
+        }
+
+        public double getUnattributedProfessionalChargeTotal() {
+            return snapshot && finalTotalsTaken ? unattributedProfessionalChargeTotal : owner.getUnattributedProfessionalChargeTotal();
+        }
+
+        public String getDuration() {
+            return snapshot && finalTotalsTaken ? duration : owner.getDuration();
         }
     }
 
