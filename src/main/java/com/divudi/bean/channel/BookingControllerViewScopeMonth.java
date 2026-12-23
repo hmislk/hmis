@@ -512,9 +512,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
             return false;
         }
-        BillItem savingBillItem = createSessionItemForReshedule(printingBill);
+        // The session item was created with the bill; it is reused so the bill holds one session item.
+        BillItem savingBillItem = printingBill.getBillItems().get(0);
         if (printingBill.getBillType() == BillType.ChannelResheduleWithPayment) {
-            createPayment(printingBill, paymentMethod);
+            printingBill.getPayments().addAll(createPayment(printingBill, paymentMethod));
         }
 
         newBillSession.copy(bs);
@@ -552,6 +553,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
         if (savingBillFeesFromSession != null) {
             savingBillFees.addAll(savingBillFeesFromSession);
+            savingBillItem.getBillFees().addAll(savingBillFeesFromSession);
         }
 
         savingBillItem.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, savingBillItem));

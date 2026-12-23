@@ -1261,9 +1261,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
             return false;
         }
-        BillItem savingBillItem = createSessionItemForReshedule(printingBill);
+        // The session item was created with the bill; it is reused so the bill holds one session item.
+        BillItem savingBillItem = printingBill.getBillItems().get(0);
         if (printingBill.getBillType() == BillType.ChannelResheduleWithPayment) {
             List<Payment> p = createPayment(printingBill, paymentMethod);
+            printingBill.getPayments().addAll(p);
             drawerController.updateDrawerForIns(p);
         }
 
@@ -1302,6 +1304,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         if (savingBillFeesFromSession != null) {
             savingBillFees.addAll(savingBillFeesFromSession);
+            savingBillItem.getBillFees().addAll(savingBillFeesFromSession);
         }
 
         Map<Long, BillItem> billItemsByItem = new HashMap<>();
