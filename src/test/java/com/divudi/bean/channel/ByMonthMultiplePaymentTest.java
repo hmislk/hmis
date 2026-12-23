@@ -39,4 +39,14 @@ class ByMonthMultiplePaymentTest {
         parts.set(2, part(PaymentMethod.Credit));
         assertNotNull(MultiplePaymentSplitService.creditPartError(parts));
     }
+
+    /** A free booking cannot be saved with Multiple Payment Methods: a part of 0 is refused. */
+    @Test
+    void zeroPartIsRefused() {
+        ComponentDetail zero = part(PaymentMethod.Cash);
+        zero.getPaymentMethodData().getCash().setTotalValue(0);
+        List<ComponentDetail> parts = new ArrayList<>();
+        parts.add(zero);
+        assertNotNull(MultiplePaymentSplitService.partAmountError(parts));
+    }
 }
