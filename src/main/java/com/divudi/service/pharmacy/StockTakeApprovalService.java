@@ -99,6 +99,14 @@ public class StockTakeApprovalService {
     }
 
     /**
+     * A stock row counted on more than one line is refused when any of its lines
+     * has a variance; several lines that all have zero variance post nothing (#26990).
+     */
+    static boolean isDuplicateCountedStock(int totalLines, int varianceLines) {
+        return totalLines > 1 && varianceLines > 0;
+    }
+
+    /**
      * Adds the moved count lines to the list.
      */
     private void collectMovedLines(List<BillItem> items, List<String> moved) {
@@ -107,6 +115,7 @@ public class StockTakeApprovalService {
         }
         Map<Long, List<BillItem>> linesByStockId = new java.util.LinkedHashMap<>();
         Map<Long, Integer> countedLinesByStockId = new java.util.LinkedHashMap<>();
+        Map<Long, Integer> varianceLinesByStockId = new java.util.HashMap<>();
         for (BillItem bi : items) {
             if (bi == null || bi.getQty() == null) {
                 continue;
@@ -115,15 +124,16 @@ public class StockTakeApprovalService {
             if (stockId == null) {
                 continue;
             }
-            if (round4(bi.getAdjustedValue()) == 0) {
-                continue; // zero variance posts nothing, so it is not counted for duplicates
-            }
             countedLinesByStockId.merge(stockId, 1, Integer::sum);
+            if (round4(bi.getAdjustedValue()) == 0) {
+                continue;
+            }
+            varianceLinesByStockId.merge(stockId, 1, Integer::sum);
             linesByStockId.computeIfAbsent(stockId, k -> new ArrayList<>()).add(bi);
         }
         List<Long> duplicateIds = new ArrayList<>();
         for (Map.Entry<Long, Integer> e : countedLinesByStockId.entrySet()) {
-            if (e.getValue() > 1) {
+            if (isDuplicateCountedStock(e.getValue(), varianceLinesByStockId.getOrDefault(e.getKey(), 0))) {
                 duplicateIds.add(e.getKey());
             }
         }

@@ -1658,6 +1658,11 @@ public class PharmacyStockTakeController implements Serializable {
             return null;
         }
 
+        // Refuse before any bill number is used or anything is saved.
+        if (!isStillShownCount(countBill)) {
+            return null;
+        }
+
         // Assign bill number and persist
         Department dept = countBill.getDepartment();
         String deptId = billNumberBean.departmentBillNumberGenerator(dept,
@@ -1692,9 +1697,6 @@ public class PharmacyStockTakeController implements Serializable {
 
         billFacade.create(countBill);
 
-        if (!isStillShownCount(countBill)) {
-            return null;
-        }
         if (doApprovalLogic(countBill) != ApprovalResult.APPROVED) {
             if (lastApprovalResult == ApprovalResult.STOCK_MOVED) {
                 // The count is saved but refused for moved stock; block a second Confirm on this page (#26990).
@@ -1702,7 +1704,7 @@ public class PharmacyStockTakeController implements Serializable {
             }
             return null;
         }
-        return afterUploadApproval();
+        return afterUploadApproval(countBill);
     }
 
     /**
@@ -1724,11 +1726,11 @@ public class PharmacyStockTakeController implements Serializable {
         if (doApprovalLogic(fresh) != ApprovalResult.APPROVED) {
             return null;
         }
-        return afterUploadApproval();
+        return afterUploadApproval(fresh);
     }
 
-    private String afterUploadApproval() {
-        if (showSnapshotOfApprovedCount()) {
+    private String afterUploadApproval(Bill approvedBill) {
+        if (showSnapshotOfApprovedCount(approvedBill)) {
             FacesContext fc = FacesContext.getCurrentInstance();
             if (fc != null) {
                 fc.getExternalContext().getFlash().setKeepMessages(true);
@@ -1762,9 +1764,9 @@ public class PharmacyStockTakeController implements Serializable {
      *
      * @return false if the count has no reference snapshot (the caller keeps the old display)
      */
-    private boolean showSnapshotOfApprovedCount() {
-        Long snapshotId = physicalCountBill != null && physicalCountBill.getReferenceBill() != null
-                ? physicalCountBill.getReferenceBill().getId() : null;
+    private boolean showSnapshotOfApprovedCount(Bill approvedBill) {
+        Long snapshotId = approvedBill != null && approvedBill.getReferenceBill() != null
+                ? approvedBill.getReferenceBill().getId() : null;
         if (snapshotId == null) {
             return false;
         }
