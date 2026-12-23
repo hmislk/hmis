@@ -1773,10 +1773,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return;
         }
         String sql;
-        Map<String, Object> m = new HashMap<>();
-        sql = "Select f from ItemFee f where f.retired=false and f.serviceSession=:ses order by f.id";
-        m.put("ses", selectedSessionInstance.getOriginatingSession());
-        sessionFees = itemFeeFacade.findByJpql(sql, m);
+        Map<String, Object> m;
+        // Same list the bill is made from, so the checked total and the saved total agree.
+        sessionFees = findServiceSessionFees(selectedSessionInstance.getOriginatingSession());
 
         List<Item> itemsAddedToBooking = getItemsAddedToBooking();
         if (itemsAddedToBooking != null && !itemsAddedToBooking.isEmpty()) {
