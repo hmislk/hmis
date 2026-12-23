@@ -2,6 +2,7 @@ package com.divudi.bean.channel;
 
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Patient;
 import org.junit.jupiter.api.Test;
@@ -45,5 +46,18 @@ class PastBookingChangePatientRulesTest {
     void normalBookingWithPatientIsAllowed() {
         assertNull(PastBookingController.changePatientBlockedReason(
                 saved(new Patient(), BillTypeAtomic.CHANNEL_BOOKING_WITHOUT_PAYMENT)));
+    }
+
+    @Test
+    void stalePageIsRefused() {
+        BillSession selected = new BillSession();
+        selected.setId(55L);
+        org.junit.jupiter.api.Assertions.assertTrue(PastBookingController.isShownBookingCurrent("55", selected));
+        org.junit.jupiter.api.Assertions.assertTrue(PastBookingController.isShownBookingCurrent(" 55 ", selected));
+        org.junit.jupiter.api.Assertions.assertFalse(PastBookingController.isShownBookingCurrent("56", selected));
+        org.junit.jupiter.api.Assertions.assertFalse(PastBookingController.isShownBookingCurrent(null, selected));
+        org.junit.jupiter.api.Assertions.assertFalse(PastBookingController.isShownBookingCurrent("", selected));
+        org.junit.jupiter.api.Assertions.assertFalse(PastBookingController.isShownBookingCurrent("55", null));
+        org.junit.jupiter.api.Assertions.assertFalse(PastBookingController.isShownBookingCurrent("55", new BillSession()));
     }
 }

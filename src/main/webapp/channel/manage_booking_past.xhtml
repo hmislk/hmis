@@ -629,6 +629,7 @@
                         <p:panelGrid columns="2" class="w-100">
                             <f:facet name="header" >
                                 <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
+                                <h:inputHidden id="shownBillSessionId" value="#{pastBookingController.shownBillSessionId}" />
                                 <p:commandButton ajax="false" value="Change Patient" icon="fa fa-user-edit" styleClass="ui-button-warning" title="Replace the patient of this booking" action="#{pastBookingController.changePatient()}" ></p:commandButton>
                             </f:facet>
                             <p:panel header="Current Patient for Booking" >
