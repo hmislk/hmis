@@ -541,7 +541,8 @@
                                                     <h:panelGroup id="gpLocalForeign"  class="col-md-6" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Mark Foreigner and Mark Local Buttons in Billing', true)}">
                                                         <p:commandButton
                                                             value="Mark Foreigner"
-                                                            class="mx-2 my-2"
+                                                            icon="fa fa-globe"
+                                                            class="ui-button-secondary mx-2 my-2"
                                                             disabled="#{bookingControllerViewScope.selectedSessionInstance.originatingSession.category ne 'Scanning'}"
                                                             action="#{bookingControllerViewScope.markAsForeignerWithBillUpdate()}"
                                                             rendered="#{!bookingControllerViewScope.foriegn}"
@@ -551,7 +552,8 @@
                                                         </p:commandButton>
                                                         <p:commandButton
                                                             value="Mark Local"
-                                                            class="mx-2"
+                                                            icon="fa fa-home"
+                                                            class="ui-button-secondary mx-2"
                                                             disabled="#{bookingControllerViewScope.selectedSessionInstance.originatingSession.category ne 'Scanning'}"
                                                             action="#{bookingControllerViewScope.markAsLocalWithBillUpdate()}"
                                                             rendered="#{bookingControllerViewScope.foriegn}"
@@ -840,6 +842,7 @@
                                                 <p:column >
                                                     <p:commandButton 
                                                         id="btnRemove"
+                                                        title="Remove #{bi.item.name}"
                                                         icon="fas fa-trash"
                                                         disabled="#{bookingControllerViewScope.checkItemIsSessionInstance(bi)}"
                                                         class="ui-button-danger"
@@ -1241,15 +1244,17 @@
                                 <div class="col" >
                                     <p:commandButton 
                                         value="To Print as Original"
+                                        icon="fa fa-print"
                                         ajax="false"
                                         immediate="true"
-                                        class="ui-button-danger m-1"
+                                        class="ui-button-warning m-1"
                                         disabled="#{!webUserController.hasPrivilege('ChannellingReprintOriginalBill')}"
                                         action="#{bookingControllerViewScope.toReprintAsOriginal()}"
                                         >
                                     </p:commandButton>
                                     <p:commandButton
                                         value="To Print Online Booking"
+                                        icon="fa fa-print"
                                         ajax="false"
                                         immediate="true"
                                         class="ui-button-warning m-1"
@@ -1259,6 +1264,7 @@
                                     </p:commandButton>
                                     <p:commandButton 
                                         value="To Print as Duplicate"
+                                        icon="fa fa-print"
                                         ajax="false"
                                         class="ui-button-warning m-1"
                                         action="#{bookingControllerViewScope.toReprintAsDuplicate()}"
@@ -1282,7 +1288,7 @@
                                     <h:panelGroup class="mt-5" rendered="#{!webUserController.hasPrivilege('ChannellingReprintOriginalBill')}">
                                         <div class="text-center">
                                             <i class="fa-solid fa-triangle-exclamation" style="font-size: 72pt"></i>
-                                            <h3>You Do Not Have Permission to Access The Requested Page</h3>
+                                            <h:outputText styleClass="d-block fs-4 fw-bold" value="You Do Not Have Permission to Access The Requested Page" />
                                         </div>
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{webUserController.hasPrivilege('ChannellingReprintOriginalBill')}">
@@ -1564,6 +1570,7 @@
                                         </p:inputText>
                                         <p:commandButton class="ui-button-warning mx-2"
                                                          icon="fas fa-copy"
+                                                         title="Copy refund value for #{bi.fee.name}"
                                                          action="#{bookingControllerViewScope.copyValueAndRecalculate(bi)}"
                                                          ajax="false"
                                                          disabled="#{bi.fee.feeType eq 'OwnInstitution' and configOptionApplicationController.getBooleanValueByKey('Disable Hospital Fee Refunds')}"
@@ -1672,7 +1679,7 @@
                                 </p:inputText>
                             </h:panelGrid>
                             <h:panelGrid columns="6" class="my-2">
-                                <p:commandButton ajax="false" value="Update Patient" action="#{bookingControllerViewScope.updatePatient}"
+                                <p:commandButton ajax="false" value="Update Patient" class="ui-button-success" icon="fa fa-save" action="#{bookingControllerViewScope.updatePatient}"
                                                  disabled="#{bookingControllerViewScope.selectedBillSession.bill.cancelled==true
                                                              or bookingControllerViewScope.selectedBillSession.bill.refunded==true}" onclick="onSubmitButton();"/>
 
@@ -1844,17 +1851,19 @@
                                 <div class="col-2">
                                     <p:panel header="Selected Session">
                                         <div class="d-flex flex-column gap-2">
-                                            <p:commandButton value="Nurse View " 
+                                            <p:commandButton value="Nurse View "
+                                                            class="ui-button-info ui-button-outlined"
+                                                            icon="fa fa-eye" 
                                                             action="#{bookingControllerViewScope.navigateToNurseView}" 
                                                             onclick="onSubmitButton();" >                                       
                                             </p:commandButton>
-                                            <p:commandButton value="Doctor View " action="#{bookingControllerViewScope.navigateToDoctorView}" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="Doctor View " class="ui-button-info ui-button-outlined" icon="fa fa-eye" action="#{bookingControllerViewScope.navigateToDoctorView}" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
-                                            <p:commandButton value="Session View " action="#{bookingControllerViewScope.navigateToSessionView}" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="Session View " class="ui-button-info ui-button-outlined" icon="fa fa-eye" action="#{bookingControllerViewScope.navigateToSessionView}" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
-                                            <p:commandButton value="Phone View " action="#{bookingControllerViewScope.navigateToPhoneView}" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="Phone View " class="ui-button-info ui-button-outlined" icon="fa fa-eye" action="#{bookingControllerViewScope.navigateToPhoneView}" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
-                                            <p:commandButton value="User View " action="#{bookingControllerViewScope.navigateToUserView}" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="User View " class="ui-button-info ui-button-outlined" icon="fa fa-eye" action="#{bookingControllerViewScope.navigateToUserView}" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
                                         </div>
                                     </p:panel>
@@ -1862,9 +1871,9 @@
                                 <div class="col-2">
                                     <p:panel header="Today's">
                                         <div class="d-flex flex-column gap-2">
-                                            <p:commandButton value="All Patient" action="channel_patient_view_today" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="All Patient" class="ui-button-info ui-button-outlined" icon="fa fa-list" action="channel_patient_view_today" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
-                                            <p:commandButton value="All Doctor" action="channel_doctor_view_today" ajax="false" onclick="onSubmitButton();">                                        
+                                            <p:commandButton value="All Doctor" class="ui-button-info ui-button-outlined" icon="fa fa-list" action="channel_doctor_view_today" ajax="false" onclick="onSubmitButton();">                                        
                                             </p:commandButton>
                                         </div>
                                     </p:panel>
@@ -1875,7 +1884,7 @@
                         <p:tab title="Doctor Payment">
                             <p:panel header="Selected Session">
                                 <h:panelGrid columns="1">
-                                    <p:commandButton value="Pay Selected Doctor" action="#{bookingControllerViewScope.paySelectedDoctor}" 
+                                    <p:commandButton value="Pay Selected Doctor" class="ui-button-info ui-button-outlined" icon="fa fa-money-bill" action="#{bookingControllerViewScope.paySelectedDoctor}" 
                                                      ajax="false" onclick="onSubmitButton();" />                                        
                                 </h:panelGrid>
                             </p:panel>
