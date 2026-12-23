@@ -1672,7 +1672,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillFee.setStaff(originalBillFee.getStaff());
             newBillFee.setReferenceBillFee(originalBillFee);
             newBillFee.setBill(cancellationBill);
-            newBillFee.setBillItem(originalBillItem);
+            newBillFee.setBillItem(cancellationBillItem);
             newBillFee.setFeeValue(0 - originalBillFee.getFeeValue());
             newBillFee.setFeeGrossValue(0 - originalBillFee.getFeeGrossValue());
             newBillFee.setFeeDiscount(0 - originalBillFee.getFeeDiscount());
