@@ -574,6 +574,20 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             savingBillItem.getBillFees().addAll(savingBillFeesFromSession);
         }
 
+        // Additional items of the old booking move with it, as on the By Date page. No new payment is made for them.
+        savingBillFees.addAll(ChannelRescheduleRules.copyAdditionalItems(lockedBill, printingBill, newBillSession, si.getSessionAt(),
+                bi -> {
+                    bi.setCreatedAt(new Date());
+                    bi.setCreater(getSessionController().getLoggedUser());
+                    getBillItemFacade().create(bi);
+                },
+                bf -> {
+                    bf.setCreatedAt(new Date());
+                    bf.setCreater(getSessionController().getLoggedUser());
+                    getBillFeeFacade().create(bf);
+                },
+                bi -> getBillItemFacade().edit(bi)));
+
         savingBillItem.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, savingBillItem));
         savingBillItem.setStaffFee(billBeanController.calFeeValue(FeeType.Staff, savingBillItem));
         savingBillItem.setBillSession(newBillSession);
