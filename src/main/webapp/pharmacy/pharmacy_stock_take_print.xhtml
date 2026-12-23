@@ -42,14 +42,15 @@
                                                                      action="#{pharmacyStockTakeController.completeStockTaking}"
                                                                      ajax="false"
                                                                      onclick="return confirm('Are you sure you want to complete this stock taking session? Once completed, no further uploads will be allowed.');"
-                                                                     rendered="#{not pharmacyStockTakeController.snapshotBillDisplay.completed}"/>
+                                                                     style="#{pharmacyStockTakeController.snapshotBillDisplay.completed ? 'display:none;' : ''}"/>
                                                     <p:commandButton value="Reverse Completion"
                                                                      icon="fa fa-undo"
                                                                      styleClass="ui-button-warning mx-2"
                                                                      action="#{pharmacyStockTakeController.reverseStockTakingCompletion}"
                                                                      ajax="false"
                                                                      onclick="return confirm('Are you sure you want to reverse the completion of this stock taking session? This will allow further uploads again.');"
-                                                                     rendered="#{pharmacyStockTakeController.snapshotBillDisplay.completed and webUserController.hasPrivilege('Developers')}"/>
+                                                                     style="#{pharmacyStockTakeController.snapshotBillDisplay.completed ? '' : 'display:none;'}"
+                                                                     rendered="#{webUserController.hasPrivilege('Developers')}"/>
                                                 </div>
                                             </div>
                                         </div>

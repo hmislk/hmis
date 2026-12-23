@@ -1614,7 +1614,7 @@ public class PharmacyStockTakeController implements Serializable {
      */
     public String confirmUploadAndApprove() {
         if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
-            submittedCountToken = null;
+            requestMap().remove(SUBMITTED_COUNT_TOKEN);
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
             return null;
         }
@@ -4233,8 +4233,15 @@ public class PharmacyStockTakeController implements Serializable {
     // Ids the page rendered, sent back by hidden fields. An action acts only when they
     // still match the bean state, so a second tab of the same session cannot redirect
     // an approve, Complete or Reverse to another count or snapshot (#26990).
-    private String submittedCountToken;
-    private String submittedSnapshotToken;
+    // The submitted token lives in the request map, not in a bean field: this bean is
+    // session scoped, and two overlapping requests of one session must not overwrite
+    // each other's token.
+    private static final String SUBMITTED_COUNT_TOKEN = "stockTakeSubmittedCountToken";
+    private static final String SUBMITTED_SNAPSHOT_TOKEN = "stockTakeSubmittedSnapshotToken";
+
+    private static Map<String, Object> requestMap() {
+        return FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
+    }
 
     public String getRenderedCountToken() {
         if (physicalCountBill == null) {
@@ -4246,7 +4253,7 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     public void setRenderedCountToken(String token) {
-        this.submittedCountToken = token;
+        requestMap().put(SUBMITTED_COUNT_TOKEN, token == null ? "" : token);
     }
 
     public String getRenderedSnapshotToken() {
@@ -4255,29 +4262,37 @@ public class PharmacyStockTakeController implements Serializable {
     }
 
     public void setRenderedSnapshotToken(String token) {
-        this.submittedSnapshotToken = token;
+        requestMap().put(SUBMITTED_SNAPSHOT_TOKEN, token == null ? "" : token);
     }
 
     /** True when the count the page showed is the count held now; the token is used once. */
     private boolean renderedCountStillShown() {
-        String submitted = submittedCountToken;
-        submittedCountToken = null;
+        Object submitted = requestMap().remove(SUBMITTED_COUNT_TOKEN);
         if (submitted == null || !submitted.equals(getRenderedCountToken())) {
-            JsfUtil.addErrorMessage("The count on this page is not the count now open. Nothing was changed. Open the count again.");
+            JsfUtil.addErrorMessage("The count on this page is not the count now open. Nothing was changed. Reload the page and open the count again.");
             return false;
         }
         return true;
     }
 
-    /** True when the snapshot the page showed is the snapshot held now; the token is used once. */
-    private boolean renderedSnapshotStillShown() {
-        String submitted = submittedSnapshotToken;
-        submittedSnapshotToken = null;
+    /**
+     * Returns the snapshot id the page showed when it is still the snapshot held
+     * now; the token is used once. The caller acts on this id, not on the shared
+     * bean field. Returns null, with an error message, when it is not.
+     */
+    private Long renderedSnapshotIdStillShown() {
+        Object submitted = requestMap().remove(SUBMITTED_SNAPSHOT_TOKEN);
         if (submitted == null || !submitted.equals(getRenderedSnapshotToken())) {
-            JsfUtil.addErrorMessage("The stock taking session on this page is not the session now open. Nothing was changed. Open the page again.");
-            return false;
+            JsfUtil.addErrorMessage("The stock taking snapshot changed since this page was loaded. Nothing was changed. Reload the page.");
+            return null;
         }
-        return true;
+        String token = (String) submitted;
+        try {
+            return Long.valueOf(token.substring(1));
+        } catch (NumberFormatException e) {
+            JsfUtil.addErrorMessage("The stock taking snapshot changed since this page was loaded. Nothing was changed. Reload the page.");
+            return null;
+        }
     }
 
     /**
@@ -4286,13 +4301,11 @@ public class PharmacyStockTakeController implements Serializable {
      * of the large billItems collection.
      */
     public void completeStockTaking() {
-        if (!renderedSnapshotStillShown()) {
+        // Act on the snapshot id this page showed, checked against the snapshot held now.
+        Long billId = renderedSnapshotIdStillShown();
+        if (billId == null) {
             return;
         }
-        // The print page shows snapshotBillDisplay, so complete that one.
-        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
-                ? snapshotBillDisplay.getId()
-                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] completeStockTaking() called. billId={0}", billId);
 
         if (billId == null) {
@@ -4318,7 +4331,7 @@ public class PharmacyStockTakeController implements Serializable {
                 + " where b.id=:id and b.billType=:bt and b.retired=false and (b.completed is null or b.completed=false)",
                 params);
         if (completedRows != 1) {
-            JsfUtil.addErrorMessage("This stock taking session is already completed or is not open. Open the page again.");
+            JsfUtil.addErrorMessage("The snapshot state changed. This stock taking session is already completed or is not open. Nothing was changed. Reload the page.");
             return;
         }
 
@@ -4340,13 +4353,11 @@ public class PharmacyStockTakeController implements Serializable {
      * Uses a targeted JPQL UPDATE — no entity load, no flush of billItems.
      */
     public void reverseStockTakingCompletion() {
-        if (!renderedSnapshotStillShown()) {
+        // Act on the snapshot id this page showed, checked against the snapshot held now.
+        Long billId = renderedSnapshotIdStillShown();
+        if (billId == null) {
             return;
         }
-        // The print page shows snapshotBillDisplay, so reverse that one.
-        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
-                ? snapshotBillDisplay.getId()
-                : snapshotBill != null ? snapshotBill.getId() : null;
         LOGGER.log(Level.INFO, "[StockTake] reverseStockTakingCompletion() called. billId={0}", billId);
 
         if (!webUserController.hasPrivilege(Privileges.Developers.toString())) {
@@ -4370,7 +4381,7 @@ public class PharmacyStockTakeController implements Serializable {
                 + " where b.id=:id and b.billType=:bt and b.retired=false and b.completed=true",
                 params);
         if (reopenedRows != 1) {
-            JsfUtil.addErrorMessage("This stock taking session is not completed. Open the page again.");
+            JsfUtil.addErrorMessage("The snapshot state changed. This stock taking session is not completed. Nothing was changed. Reload the page.");
             return;
         }
 

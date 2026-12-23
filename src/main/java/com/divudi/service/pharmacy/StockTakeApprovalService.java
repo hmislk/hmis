@@ -260,10 +260,13 @@ public class StockTakeApprovalService {
             params.put("bt", BillType.PharmacyStockAdjustmentBill);
             params.put("since", count.getCreatedAt());
             params.put("ids", ids.subList(from, Math.min(ids.size(), from + 500)));
-            Long n = billFacade.countByJpql("select count(pbi) from PharmaceuticalBillItem pbi"
-                    + " where pbi.billItem.bill.billType=:bt and pbi.billItem.bill.retired=false"
-                    + " and pbi.billItem.bill.cancelled=false and pbi.billItem.bill.createdAt>:since"
-                    + " and pbi.stock.id in :ids", params, javax.persistence.TemporalType.TIMESTAMP);
+            // Order by when the stock was posted (the stock history row), not by when
+            // the adjustment header was created: a header can predate its stock posting.
+            Long n = billFacade.countByJpql("select count(sh) from StockHistory sh"
+                    + " where sh.retired=false and sh.createdAt>:since"
+                    + " and sh.pbItem.billItem.bill.billType=:bt and sh.pbItem.billItem.bill.retired=false"
+                    + " and sh.pbItem.billItem.bill.cancelled=false"
+                    + " and sh.pbItem.stock.id in :ids", params, javax.persistence.TemporalType.TIMESTAMP);
             superseded += n == null ? 0 : n;
         }
         if (superseded == 0) {
