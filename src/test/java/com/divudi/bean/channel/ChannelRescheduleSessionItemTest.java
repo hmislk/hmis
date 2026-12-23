@@ -598,4 +598,38 @@ class ChannelRescheduleSessionItemTest {
         wire(page, PaymentMethod.Cash);
         assertMoveWritesOnTheLockedBooking(page);
     }
+
+    private void wireOldPage(BookingController page) throws Exception {
+        set(page, "sessionController", sessionController);
+        set(page, "serviceSessionBean", serviceSessionBean);
+        set(page, "channelService", channelService);
+        set(page, "channelMoveService", moveService);
+        set(page, "billSessionFacade", billSessionFacade);
+        set(page, "selectedSessionInstance", fromSession);
+        set(page, "selectedSessionInstanceForRechedule", toSession);
+    }
+
+    @Test
+    void secondMoveOfSameBookingIsRefusedOnManageBookingPage() throws Exception {
+        BookingController page = new BookingController();
+        wireOldPage(page);
+        assertSecondMoveIsRefused(page);
+    }
+
+    @Test
+    void moveWritesOnTheLockedBookingOnManageBookingPage() throws Exception {
+        BookingController page = new BookingController();
+        wireOldPage(page);
+        BillSession pageCopy = booking(PaymentMethod.Cash, false);
+        set(page, "selectedBillSession", pageCopy);
+        storedBooking = booking(PaymentMethod.Cash, false);
+        assertTrue(moveUnderLock(page, pageCopy));
+        assertEquals(1, lockReads);
+        assertTrue(storedBooking.isRecheduledSession());
+        assertNotNull(storedBooking.getRescheduledToBillSession());
+        assertSame(storedBooking, storedBooking.getRescheduledToBillSession().getRescheduledFromBillSession());
+        assertEquals(1, created.stream().filter(o -> o instanceof BillSession).count());
+        assertFalse(edited.contains(pageCopy), "the page copy is never saved");
+        assertTrue(pageCopy.isRecheduledSession());
+    }
 }
