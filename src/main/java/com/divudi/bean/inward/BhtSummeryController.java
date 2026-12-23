@@ -8663,6 +8663,205 @@ public class BhtSummeryController implements Serializable {
         return true;
     }
 
+    private static final String PAGE_VIEW_KEY = BhtSummeryController.class.getName() + ".pageView";
+
+    /**
+     * Last preRenderView step of a first load. Takes one snapshot of what the page renders
+     * (admission, rows, totals, hidden id) and decides once whether the page is blocked. The
+     * page renders only from this snapshot, so a later request of another tab of this login
+     * cannot change what this response shows. Does nothing on a post.
+     */
+    public void takePageSnapshot() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.isPostback() || fc.getResponseComplete() || fc.getExternalContext() == null) {
+            return;
+        }
+        Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
+        requestMap.put(PAGE_VIEW_KEY, underTablesLock(() -> snapshotOfPage(isPageRenderBlocked())));
+    }
+
+    /** Package-private for tests: builds the snapshot under tablesLock. */
+    PageView snapshotOfPage(boolean blocked) {
+        return underTablesLock(() -> PageView.snapshot(this, blocked));
+    }
+
+    /**
+     * What the page renders: the snapshot of this request when preRenderView took one,
+     * otherwise a live view of this bean (posts).
+     */
+    public PageView getView() {
+        FacesContext fc = facesContextOrNull();
+        if (fc != null && fc.getExternalContext() != null) {
+            Object taken = fc.getExternalContext().getRequestMap().get(PAGE_VIEW_KEY);
+            if (taken instanceof PageView) {
+                return (PageView) taken;
+            }
+        }
+        return PageView.live(this);
+    }
+
+    /** The hidden admission field: the id of the snapshot on a first load, the bean's id on a post. */
+    public Long getRenderedPageEncounterId() {
+        return getView().getPageEncounterId();
+    }
+
+    public void setRenderedPageEncounterId(Long id) {
+        setPageEncounterId(id);
+    }
+
+    /**
+     * Everything a page renders for identity and money. Snapshot mode holds the values taken
+     * at the end of preRenderView; live mode reads the bean (posts rebuild the tables first).
+     */
+    public static final class PageView {
+
+        private final BhtSummeryController owner;
+        private final boolean snapshot;
+        private boolean blocked;
+        private PatientEncounter patientEncounter;
+        private Long pageEncounterId;
+        private List<PatientRoom> patientRooms = new ArrayList<>();
+        private List<PatientRoom> wardPatientRooms = new ArrayList<>();
+        private List<PatientRoom> theatrePatientRooms = new ArrayList<>();
+        private List<PatientItem> patientItems = new ArrayList<>();
+        private List<ChargeItemTotal> chargeItemTotals = new ArrayList<>();
+        private List<ChargeItemTotal> displayOrderedChargeItemTotals = new ArrayList<>();
+        private List<DepartmentBillItems> departmentBillItems = new ArrayList<>();
+        private double grossTotal;
+        private double marginTotal;
+        private double itemDiscountTotal;
+        private double chargeTypeDiscountTotal;
+        private double billLevelDiscount;
+        private double discount;
+        private double vatTotal;
+        private double grantTotal;
+        private double paid;
+        private double due;
+
+        private PageView(BhtSummeryController owner, boolean snapshot) {
+            this.owner = owner;
+            this.snapshot = snapshot;
+        }
+
+        static PageView live(BhtSummeryController owner) {
+            return new PageView(owner, false);
+        }
+
+        /** Call with tablesLock held. A blocked snapshot holds no admission, no rows and no money. */
+        static PageView snapshot(BhtSummeryController owner, boolean blocked) {
+            PageView v = new PageView(owner, true);
+            v.blocked = blocked;
+            if (blocked) {
+                return v;
+            }
+            v.patientEncounter = owner.getPatientEncounter();
+            v.pageEncounterId = owner.getPageEncounterId();
+            v.patientRooms = new ArrayList<>(owner.getPatientRooms());
+            v.wardPatientRooms = new ArrayList<>(owner.getWardPatientRooms());
+            v.theatrePatientRooms = new ArrayList<>(owner.getTheatrePatientRooms());
+            v.patientItems = copyOf(owner.getPatientItems());
+            v.chargeItemTotals = owner.getChargeItemTotals();
+            v.displayOrderedChargeItemTotals = owner.getDisplayOrderedChargeItemTotals();
+            v.departmentBillItems = copyOf(owner.getDepartmentBillItems());
+            v.grossTotal = owner.getGrossTotal();
+            v.marginTotal = owner.getMarginTotal();
+            v.itemDiscountTotal = owner.getItemDiscountTotal();
+            v.chargeTypeDiscountTotal = owner.getChargeTypeDiscountTotal();
+            v.billLevelDiscount = owner.getBillLevelDiscount();
+            v.discount = owner.getDiscount();
+            v.vatTotal = owner.getVatTotal();
+            v.grantTotal = owner.getGrantTotal();
+            v.paid = owner.getPaid();
+            v.due = owner.getDue();
+            return v;
+        }
+
+        private static <T> List<T> copyOf(List<T> source) {
+            return source == null ? new ArrayList<>() : new ArrayList<>(source);
+        }
+
+        /** Decided once at the end of preRenderView; a live view reads the request flag only. */
+        public boolean isBlocked() {
+            return snapshot ? blocked : owner.isPageRenderBlocked();
+        }
+
+        public PatientEncounter getPatientEncounter() {
+            return snapshot ? patientEncounter : owner.getPatientEncounter();
+        }
+
+        public Long getPageEncounterId() {
+            return snapshot ? pageEncounterId : owner.getPageEncounterId();
+        }
+
+        public List<PatientRoom> getPatientRooms() {
+            return snapshot ? patientRooms : owner.getPatientRooms();
+        }
+
+        public List<PatientRoom> getWardPatientRooms() {
+            return snapshot ? wardPatientRooms : owner.getWardPatientRooms();
+        }
+
+        public List<PatientRoom> getTheatrePatientRooms() {
+            return snapshot ? theatrePatientRooms : owner.getTheatrePatientRooms();
+        }
+
+        public List<PatientItem> getPatientItems() {
+            return snapshot ? patientItems : owner.getPatientItems();
+        }
+
+        public List<ChargeItemTotal> getChargeItemTotals() {
+            return snapshot ? chargeItemTotals : owner.getChargeItemTotals();
+        }
+
+        public List<ChargeItemTotal> getDisplayOrderedChargeItemTotals() {
+            return snapshot ? displayOrderedChargeItemTotals : owner.getDisplayOrderedChargeItemTotals();
+        }
+
+        public List<DepartmentBillItems> getDepartmentBillItems() {
+            return snapshot ? departmentBillItems : owner.getDepartmentBillItems();
+        }
+
+        public double getGrossTotal() {
+            return snapshot ? grossTotal : owner.getGrossTotal();
+        }
+
+        public double getMarginTotal() {
+            return snapshot ? marginTotal : owner.getMarginTotal();
+        }
+
+        public double getItemDiscountTotal() {
+            return snapshot ? itemDiscountTotal : owner.getItemDiscountTotal();
+        }
+
+        public double getChargeTypeDiscountTotal() {
+            return snapshot ? chargeTypeDiscountTotal : owner.getChargeTypeDiscountTotal();
+        }
+
+        public double getBillLevelDiscount() {
+            return snapshot ? billLevelDiscount : owner.getBillLevelDiscount();
+        }
+
+        public double getDiscount() {
+            return snapshot ? discount : owner.getDiscount();
+        }
+
+        public double getVatTotal() {
+            return snapshot ? vatTotal : owner.getVatTotal();
+        }
+
+        public double getGrantTotal() {
+            return snapshot ? grantTotal : owner.getGrantTotal();
+        }
+
+        public double getPaid() {
+            return snapshot ? paid : owner.getPaid();
+        }
+
+        public double getDue() {
+            return snapshot ? due : owner.getDue();
+        }
+    }
+
     private void redirectToInterimOf(Long admissionId) {
         FacesContext fc = FacesContext.getCurrentInstance();
         try {

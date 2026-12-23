@@ -23,13 +23,14 @@
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot()}"/>
                 <h:form id="pageForm" >
-                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
+                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.renderedPageEncounterId}">
                         <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                     </h:inputHidden>
-                    <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.pageRenderBlocked}">
+                    <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.view.blocked}">
 
-                    <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" styleClass="shadow-sm">
+                    <p:panel rendered="#{bhtSummeryController.view.patientEncounter eq null}" styleClass="shadow-sm">
                         <f:facet name="header">
                             <div class="d-flex align-items-center">
                                 <i class="fa-solid fa-file-invoice-dollar fa-lg text-primary me-3"></i>
@@ -196,7 +197,7 @@
                     </p:panel>
 
 
-                    <p:panel rendered="#{bhtSummeryController.patientEncounter ne null}">
+                    <p:panel rendered="#{bhtSummeryController.view.patientEncounter ne null}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100">
 
@@ -226,7 +227,7 @@
                                         action="#{patientController.navigateToOpdPatientProfile()}" >
 
                                         <f:setPropertyActionListener
-                                            value="#{bhtSummeryController.patientEncounter.patient}"
+                                            value="#{bhtSummeryController.view.patientEncounter.patient}"
                                             target="#{patientController.current}" ></f:setPropertyActionListener>
                                     </p:commandButton>
 
@@ -240,7 +241,7 @@
                                         action="#{bhtSummeryController.navigateToInpatientProfile()}"
                                         >
                                         <f:setPropertyActionListener
-                                            value="#{bhtSummeryController.patientEncounter}"
+                                            value="#{bhtSummeryController.view.patientEncounter}"
                                             target="#{admissionController.current}" ></f:setPropertyActionListener>
                                     </p:commandButton>
                                 </div>
@@ -278,7 +279,7 @@
 
                         </f:facet>
 
-                        <h:panelGrid columns="1" rendered="#{bhtSummeryController.patientEncounter eq null}">
+                        <h:panelGrid columns="1" rendered="#{bhtSummeryController.view.patientEncounter eq null}">
                             Please select a BHT and Click Display Details
                         </h:panelGrid>
 
@@ -290,7 +291,7 @@
                                         <p:outputLabel class="mx-2" value="Patient Details"/>
                                     </f:facet>
 
-                                    <in:bhtDetail admission="#{bhtSummeryController.patientEncounter}" class="w-100"/>
+                                    <in:bhtDetail admission="#{bhtSummeryController.view.patientEncounter}" class="w-100"/>
                                 </p:panel>
                             </div>
                             <div class="col-md-4" >
@@ -301,7 +302,7 @@
                                             <p:outputLabel value="Summary" class="mx-2"/>
                                         </f:facet>
 
-                                        <h:panelGroup id="crd" layout="block" class="w-100" rendered="#{bhtSummeryController.patientEncounter.paymentMethod eq 'Credit'}">
+                                        <h:panelGroup id="crd" layout="block" class="w-100" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod eq 'Credit'}">
                                             <credit:creditCompanyListViewOnly controller="#{bhtSummeryController}"/>
                                         </h:panelGroup>
 
@@ -335,43 +336,43 @@
                                                          rendered="#{webUserController.hasPrivilege('ShowServiceCharges')}" style="font-size: 16px;">
                                                 <h:outputLabel value="Gross Total"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.grossTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.grossTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Service Charge (Margin)"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.marginTotal}" styleClass="text-success fw-semibold">
+                                                <h:outputLabel value="#{bhtSummeryController.view.marginTotal}" styleClass="text-success fw-semibold">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Item Discounts"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.itemDiscountTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.itemDiscountTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Charge Type Discounts"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.chargeTypeDiscountTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.chargeTypeDiscountTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Bill Level Discount"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.billLevelDiscount}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.billLevelDiscount}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Total Discount"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.discount}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.discount}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="VAT"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.vatTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.vatTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
                                             </h:panelGrid>
@@ -382,20 +383,20 @@
                                                          style="font-weight: bold; font-size: 22px;">
                                                 <h:outputLabel  value="Total Charges"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.grantTotal}" styleClass="text-primary">
+                                                <h:outputLabel value="#{bhtSummeryController.view.grantTotal}" styleClass="text-primary">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Paid By Patient" />
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.paid}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.paid}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
-                                                <h:outputLabel value="Due" rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }" />
-                                                <h:outputLabel value=":" rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }"/>
-                                                <h:outputLabel value="#{bhtSummeryController.due}" styleClass="text-danger"
-                                                                rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }">
+                                                <h:outputLabel value="Due" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }" />
+                                                <h:outputLabel value=":" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }"/>
+                                                <h:outputLabel value="#{bhtSummeryController.view.due}" styleClass="text-danger"
+                                                                rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
                                             </h:panelGrid>
@@ -470,7 +471,7 @@
 
                                     <p:dataTable
                                         id="sum"
-                                        value="#{bhtSummeryController.displayOrderedChargeItemTotals}"
+                                        value="#{bhtSummeryController.view.displayOrderedChargeItemTotals}"
                                         var="c"
                                         style="height: 510px"
                                         scrollHeight="410"
@@ -522,7 +523,7 @@
                                 <h:outputText styleClass="fas fa-info-circle" />
                                 <p:outputLabel value="Fees and Details" class="mx-2"/>
                             </f:facet>
-                            <p:tabView  id="tvPt"  rendered="#{bhtSummeryController.patientEncounter ne null}" >
+                            <p:tabView  id="tvPt"  rendered="#{bhtSummeryController.view.patientEncounter ne null}" >
                                 <p:tab id="tabNewPt" title="Room Charges" >
                                     <div class="d-flex justify-content-end mb-2">
                                         <p:commandButton
@@ -548,15 +549,15 @@
                                                             fileName="Room_Charges" />
                                         </p:commandButton>
                                     </div>
-                                    <h:panelGroup rendered="#{!bhtSummeryController.patientEncounter.roomAdmitted}">
+                                    <h:panelGroup rendered="#{!bhtSummeryController.view.patientEncounter.roomAdmitted}">
                                         <div class="d-flex justify-content-center text-muted py-2">
                                             <i class="fa-solid fa-info-circle me-2"/>
                                             <h:outputLabel value="Patient not admitted to any room."/>
                                         </div>
                                     </h:panelGroup>
-                                    <h:panelGroup rendered="#{bhtSummeryController.patientEncounter.roomAdmitted}">
+                                    <h:panelGroup rendered="#{bhtSummeryController.view.patientEncounter.roomAdmitted}">
                                         <h:outputText value="Room Stays" styleClass="fw-bold" rendered="#{inwardBeanController.billTheatreTimeAsOt()}"/>
-                                        <p:dataTable id="roomCharges" value="#{inwardBeanController.billTheatreTimeAsOt() ? bhtSummeryController.wardPatientRooms : bhtSummeryController.patientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
+                                        <p:dataTable id="roomCharges" value="#{inwardBeanController.billTheatreTimeAsOt() ? bhtSummeryController.view.wardPatientRooms : bhtSummeryController.view.patientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
                                             <p:column headerText="Room" styleClass="text-start">
                                                 <div class="d-flex align-items-center gap-2">
                                                     <h:outputLabel value="#{rm.roomFacilityCharge.name}" style="display: inline;"/>
@@ -639,7 +640,7 @@
                                         </p:dataTable>
                                         <h:panelGroup rendered="#{inwardBeanController.billTheatreTimeAsOt()}">
                                           <h:outputText value="Theatre Stays (billed under Operation Theatre Charges)" styleClass="fw-bold d-block mt-3"/>
-                                          <p:dataTable id="theatreRoomCharges" value="#{bhtSummeryController.theatrePatientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
+                                          <p:dataTable id="theatreRoomCharges" value="#{bhtSummeryController.view.theatrePatientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
                                               <p:column headerText="Room" styleClass="text-start">
                                                   <div class="d-flex align-items-center gap-2">
                                                       <h:outputLabel value="#{rm.roomFacilityCharge.name}" style="display: inline;"/>
@@ -743,7 +744,7 @@
                                                             fileName="Timed_Service_Charges" />
                                         </p:commandButton>
                                     </div>
-                                    <p:dataTable id="timedServiceCharges" value="#{bhtSummeryController.patientItems}" var="pt" styleClass="p-datatable-sm">
+                                    <p:dataTable id="timedServiceCharges" value="#{bhtSummeryController.view.patientItems}" var="pt" styleClass="p-datatable-sm">
                                         <p:column headerText="Service Name" styleClass="text-start">
                                             <h:outputLabel value="#{pt.item.name}"/>
                                         </p:column>
@@ -919,7 +920,7 @@
                                     </div>
                                     <p:dataTable id="service" scrollable="true" scrollHeight="300"
                                                  styleClass="p-datatable-sm"
-                                                 value="#{bhtSummeryController.departmentBillItems}" var="dep">
+                                                 value="#{bhtSummeryController.view.departmentBillItems}" var="dep">
                                         <p:columnGroup type="header">
                                             <p:row>
                                                 <p:column >
