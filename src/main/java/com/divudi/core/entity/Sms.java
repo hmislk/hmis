@@ -76,6 +76,10 @@ public class Sms implements Serializable {
     
     private Boolean sendingFailed;
 
+    /** When a sender claimed this row to send it (#27066); null if never claimed in a batch run. */
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    private Date sendingStartedAt;
+
     /** Session of a doctor reminder SMS; null for every other SMS. */
     @ManyToOne
     private SessionInstance sessionInstance;
@@ -312,4 +316,12 @@ public class Sms implements Serializable {
 
 
 
+
+    public Date getSendingStartedAt() {
+        return sendingStartedAt;
+    }
+
+    public void setSendingStartedAt(Date sendingStartedAt) {
+        this.sendingStartedAt = sendingStartedAt;
+    }
 }

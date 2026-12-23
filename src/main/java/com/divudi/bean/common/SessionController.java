@@ -420,8 +420,7 @@ public class SessionController implements Serializable, HttpSessionListener {
     private HttpRequestInfo populateRequestInfo() {
         FacesContext context = FacesContext.getCurrentInstance();
         HttpServletRequest request = (HttpServletRequest) context.getExternalContext().getRequest();
-        String ipAddr = request.getHeader("X-FORWARDED-FOR");
-        String ipAddress = (ipAddr == null) ? request.getRemoteAddr() : ipAddr;
+        String ipAddress = ApiUserAuthenticationService.clientIpOf(request);
         String host = request.getRemoteHost();
         String url = request.getRequestURL().toString();
 
