@@ -465,15 +465,22 @@ public class SmsManagerEjb {
         final String body;
         /** True when the body was cut at MAX_BODY_LENGTH. */
         final boolean truncated;
+        /** True when the call got no answer in time (a timeout or a broken connection). Delivery is then not known (#27097). */
+        final boolean noAnswer;
 
         GatewayReply(int code, String body) {
             this(code, body, false);
         }
 
         GatewayReply(int code, String body, boolean truncated) {
+            this(code, body, truncated, false);
+        }
+
+        GatewayReply(int code, String body, boolean truncated, boolean noAnswer) {
             this.code = code;
             this.body = body == null ? "" : body;
             this.truncated = truncated;
+            this.noAnswer = noAnswer;
         }
 
         boolean isOk() {
@@ -543,7 +550,25 @@ public class SmsManagerEjb {
     }
 
     static GatewayReply noAnswer(Exception e) {
-        return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")");
+        return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")", false,
+                isNoAnswerException(e));
+    }
+
+    /**
+     * True when the error means the gateway may have taken the SMS but did not answer in time
+     * (a timeout, or a connection cut after the request). False when the request cannot have
+     * reached the gateway (no route, connection refused, unknown host): that SMS was not sent (#27097).
+     */
+    static boolean isNoAnswerException(Exception e) {
+        if (e instanceof java.net.ConnectException || e instanceof java.net.UnknownHostException
+                || e instanceof java.net.NoRouteToHostException || e instanceof java.net.MalformedURLException) {
+            return false;
+        }
+        if (e instanceof java.net.SocketTimeoutException) {
+            String m = e.getMessage();
+            return m == null || !m.toLowerCase().contains("connect timed out");
+        }
+        return e instanceof IOException;
     }
 
     /** The forms in which a secret can come back in an answer, longest first. */
@@ -985,6 +1010,9 @@ public class SmsManagerEjb {
     }
 
     public boolean sendSms(Sms sms) {
+        if (sms != null) {
+            sms.setDeliveryNotKnown(false);
+        }
         if (doNotSendAnySms) {
             return false;
         }
@@ -1020,6 +1048,15 @@ public class SmsManagerEjb {
 
     /** Records the result of a gateway call in the SMS and returns true when it was sent. */
     private boolean recordResult(Sms sms, boolean sent, String text) {
+        return recordResult(sms, sent, text, false);
+    }
+
+    /**
+     * As above. When noAnswer is true and the SMS is not sent, the SMS is marked "delivery not
+     * known" in memory (not saved), so the caller can tell it from a refusal (#27097).
+     */
+    private boolean recordResult(Sms sms, boolean sent, String text, boolean noAnswer) {
+        sms.setDeliveryNotKnown(!sent && noAnswer);
         sms.setSentSuccessfully(sent);
         sms.setReceivedMessage(text);
         try {
@@ -1053,7 +1090,7 @@ public class SmsManagerEjb {
         GatewayReply reply = postJsonForReply(smsUrl, payload);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, sms, password));
+            return recordResult(sms, false, cleanReply(reply, true, sms, password), reply.noAnswer);
         }
         return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, sms, password));
     }
@@ -1096,13 +1133,14 @@ public class SmsManagerEjb {
             }
 
             if (!reply.isOk()) {
-                return recordResult(sms, false, cleanReply(reply, true, sms, password));
+                return recordResult(sms, false, cleanReply(reply, true, sms, password), reply.noAnswer);
             }
             boolean sent = reply.code == 200 && reply.body.toUpperCase().contains("200");
             return recordResult(sms, sent, cleanReply(reply, false, sms, password));
 
         } catch (IOException e) {
-            return recordResult(sms, false, cleanGatewayText(noAnswer(e).failureText(), false, sms, password));
+            GatewayReply noReply = noAnswer(e);
+            return recordResult(sms, false, cleanGatewayText(noReply.failureText(), false, sms, password), noReply.noAnswer);
         } catch (Exception e) {
             return recordResult(sms, false, cleanGatewayText("Exception: " + e.getMessage(), false, sms, password));
         }
@@ -1143,7 +1181,7 @@ public class SmsManagerEjb {
         GatewayReply reply = getForReply(smsUrl, m);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, sms, smsPassword));
+            return recordResult(sms, false, cleanReply(reply, true, sms, smsPassword), reply.noAnswer);
         }
         return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, sms, smsPassword));
     }
@@ -1184,7 +1222,7 @@ public class SmsManagerEjb {
 
             GatewayReply reply = postBearerForReply(url.toString(), jsonPayload, accessToken);
             // A refused request (HTTP error) is a failure, with the gateway's error text kept (#27089)
-            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), sms, accessToken, password));
+            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), sms, accessToken, password), reply.noAnswer);
         } catch (Exception e) {
             return recordResult(sms, false, cleanGatewayText("Exception: " + e.getMessage(), false, sms, accessToken, password));
         }

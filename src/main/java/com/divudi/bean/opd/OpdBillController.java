@@ -2853,7 +2853,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             LoyaltyRedeemCodeResult r = loyaltyRedeemCodeService.sendCode(getPatient(), sessionController.getLoggedUser(),
                     LoyaltyPointService.pointsForAmount(patientPointsPayable().doubleValue()),
                     securityController.obtainHmacSigningKey(sessionController), requestIpForLoyaltyCode(), userAgentForLoyaltyCode());
-            if (r.isSent()) {
+            if (r.getStatus() == LoyaltyRedeemCodeResult.Status.SENT_NOT_CONFIRMED) {
+                JsfUtil.addWarningMessage(r.getMessage());
+            } else if (r.isSent()) {
                 JsfUtil.addSuccessMessage(r.getMessage());
             } else {
                 JsfUtil.addErrorMessage(r.getMessage());

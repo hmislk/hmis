@@ -618,4 +618,14 @@ class SmsManagerEjbGatewayTest {
             assertFalse(s.getReceivedMessage().contains("Alice"), s.getReceivedMessage());
         }
     }
+
+    @Test
+    void timeoutAndBrokenConnectionAreNoAnswerButARefusedConnectionIsNot() {
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.net.SocketTimeoutException("Read timed out")));
+        assertTrue(SmsManagerEjb.isNoAnswerException(new java.io.EOFException()));
+        assertTrue(SmsManagerEjb.noAnswer(new java.net.SocketTimeoutException("Read timed out")).noAnswer);
+        assertFalse(SmsManagerEjb.isNoAnswerException(new java.net.SocketTimeoutException("connect timed out")));
+        assertFalse(SmsManagerEjb.isNoAnswerException(new java.net.ConnectException("refused")));
+        assertFalse(SmsManagerEjb.isNoAnswerException(new java.net.UnknownHostException("host")));
+    }
 }
