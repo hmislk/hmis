@@ -85,6 +85,9 @@ public class ChannelCreditSettleService {
                 "select bf from BillFee bf where bf.bill.id=:id order by bf.id", params);
         Patient depositPatient = lockDepositPatient(request, booking);
         Staff staff = lockStaff(request);
+        // Patient Deposit, Staff Credit and Staff Welfare take the amount after the discount.
+        double balanceAmount = booking.getNetTotal();
+        refuseOverStaffCreditLimit(request.getSettlePaymentMethod(), staff, balanceAmount);
 
         Bill paidBill = savePaidBill(request, booking);
         BillItem paidItem = savePaidItem(request, bookingSession, paidBill);
@@ -106,8 +109,8 @@ public class ChannelCreditSettleService {
         }
 
         List<Payment> payments = savePayments(request, paidBill);
-        addToStaffBalance(request.getSettlePaymentMethod(), staff, booking.getTotal());
-        Double runningBalance = takeFromPatientBalance(depositPatient, booking.getTotal());
+        addToStaffBalance(request.getSettlePaymentMethod(), staff, balanceAmount);
+        Double runningBalance = takeFromPatientBalance(depositPatient, balanceAmount);
 
         billFacade.flush();
         return new ChannelCreditSettleResult(paidBill, paidItem, paidSession, payments, runningBalance);
@@ -163,6 +166,17 @@ public class ChannelCreditSettleService {
             throw new ChannelCreditSettleException("The staff member is not found. Select the staff member again.");
         }
         return staff;
+    }
+
+    /**
+     * StaffService.updateStaffCredit only shows a message when the limit is passed, so the settle
+     * must refuse here, before the first write. The test is the same as the one in StaffService.
+     */
+    private void refuseOverStaffCreditLimit(PaymentMethod method, Staff staff, double amount) {
+        if (method == PaymentMethod.Staff && staff != null
+                && staff.getCreditLimitQualified() < staff.getCurrentCreditValue() + amount) {
+            throw new ChannelCreditSettleException("Staff credit limit exceeded. The booking was not settled.");
+        }
     }
 
     private Bill savePaidBill(ChannelCreditSettleRequest request, Bill booking) {
@@ -241,25 +255,25 @@ public class ChannelCreditSettleService {
     }
 
     /**
-     * The one place for the staff balance rule. StaffService decides what happens at the credit limit.
+     * The one place for the staff balance rule. The credit limit is checked before the first write.
      */
-    private void addToStaffBalance(PaymentMethod method, Staff staff, double total) {
+    private void addToStaffBalance(PaymentMethod method, Staff staff, double amount) {
         if (staff == null) {
             return;
         }
         if (method == PaymentMethod.Staff_Welfare) {
-            staffService.updateStaffWelfare(staff, total);
+            staffService.updateStaffWelfare(staff, amount);
         } else {
-            staffService.updateStaffCredit(staff, total);
+            staffService.updateStaffCredit(staff, amount);
         }
     }
 
-    private Double takeFromPatientBalance(Patient patient, double total) {
+    private Double takeFromPatientBalance(Patient patient, double amount) {
         if (patient == null) {
             return null;
         }
         double balance = patient.getRunningBalance() == null ? 0.0 : patient.getRunningBalance();
-        patient.setRunningBalance(balance - total);
+        patient.setRunningBalance(balance - amount);
         return patient.getRunningBalance();
     }
 }

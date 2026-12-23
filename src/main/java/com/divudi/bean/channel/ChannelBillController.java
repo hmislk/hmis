@@ -393,7 +393,7 @@ public class ChannelBillController implements Serializable {
             }
             double availableForPurchase = runningBalance + creditLimitAbsolute;
 
-            if (getBillSession().getBill().getTotal() > availableForPurchase) {
+            if (getBillSession().getBill().getNetTotal() > availableForPurchase) {
                 JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
                 return true;
             }
@@ -412,7 +412,7 @@ public class ChannelBillController implements Serializable {
                 JsfUtil.addErrorMessage("Please select Staff Member.");
                 return true;
             }
-            if (toStaff.getCurrentCreditValue() + getBillSession().getBill().getTotal() > toStaff.getCreditLimitQualified()) {
+            if (toStaff.getCurrentCreditValue() + getBillSession().getBill().getNetTotal() > toStaff.getCreditLimitQualified()) {
                 JsfUtil.addErrorMessage("No enough Credit.");
                 return true;
             }
@@ -423,7 +423,7 @@ public class ChannelBillController implements Serializable {
                 JsfUtil.addErrorMessage("Please select Staff Member under welfare.");
                 return true;
             }
-            if (Math.abs(toStaff.getAnnualWelfareUtilized()) + getBillSession().getBill().getTotal() > toStaff.getAnnualWelfareQualified()) {
+            if (Math.abs(toStaff.getAnnualWelfareUtilized()) + getBillSession().getBill().getNetTotal() > toStaff.getAnnualWelfareQualified()) {
                 JsfUtil.addErrorMessage("No enough credit.");
                 return true;
             }

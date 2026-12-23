@@ -68,6 +68,7 @@ class ChannelCreditSettleServiceTest {
         patient.setRunningBalance(3000.0);
         staff = new Staff();
         staff.setId(9L);
+        staff.setCreditLimitQualified(5000.0);
 
         booking = new BilledBill();
         booking.setId(1L);
@@ -449,7 +450,7 @@ class ChannelCreditSettleServiceTest {
         staffRequest.setStaffId(9L);
         assertThrows(IllegalStateException.class, () -> service.settle(staffRequest));
         assertEquals("flush", log.get(log.size() - 1));
-        assertFalse(log.contains("staff credit " + GROSS));
+        assertFalse(log.contains("staff credit " + NET));
     }
 
     @Test
@@ -460,32 +461,71 @@ class ChannelCreditSettleServiceTest {
     }
 
     @Test
-    void depositSettleTakesTheTotalFromTheLockedPatient() {
-        assertEquals(3000.0 - GROSS, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
-        assertEquals(3000.0 - GROSS, patient.getRunningBalance());
+    void depositSettleTakesTheAmountAfterDiscountFromTheLockedPatient() {
+        assertEquals(3000.0 - NET, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
+        assertEquals(3000.0 - NET, patient.getRunningBalance());
     }
 
     @Test
     void depositSettleOfAPatientWithoutABalanceStartsFromZero() {
         patient.setRunningBalance(null);
-        assertEquals(-GROSS, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
+        assertEquals(-NET, service.settle(request(PaymentMethod.PatientDeposit)).getPatientRunningBalance());
     }
 
     @Test
-    void staffSettleUsesTheLockedStaffAndTheTotal() {
+    void staffSettleUsesTheLockedStaffAndTheAmountAfterDiscount() {
         ChannelCreditSettleRequest credit = request(PaymentMethod.Staff);
         credit.setStaffId(9L);
         service.settle(credit);
         assertTrue(log.contains("lock staff 9"));
-        assertTrue(log.contains("staff credit " + GROSS));
+        assertTrue(log.contains("staff credit " + NET));
     }
 
     @Test
-    void welfareSettleUsesTheLockedStaffAndTheTotal() {
+    void staffSettleExactlyAtTheLimitIsAccepted() {
+        // Over the limit with the gross total, exactly at it with the amount after discount.
+        staff.setCurrentCreditValue(5000.0 - NET);
+        ChannelCreditSettleRequest r = request(PaymentMethod.Staff);
+        r.setStaffId(9L);
+        service.settle(r);
+        assertTrue(log.contains("staff credit " + NET));
+    }
+
+    @Test
+    void staffSettleUnderTheLimitIsAccepted() {
+        staff.setCurrentCreditValue(5000.0 - NET - 0.01);
+        ChannelCreditSettleRequest r = request(PaymentMethod.Staff);
+        r.setStaffId(9L);
+        service.settle(r);
+        assertTrue(log.contains("staff credit " + NET));
+    }
+
+    @Test
+    void staffSettleOverTheLimitIsRefusedWithoutAnyWrite() {
+        staff.setCurrentCreditValue(5000.0 - NET + 0.01);
+        ChannelCreditSettleRequest r = request(PaymentMethod.Staff);
+        r.setStaffId(9L);
+        assertRefused("Staff credit limit exceeded. The booking was not settled.", r);
+        assertNull(booking.getPaidBill());
+        assertEquals(0.0, booking.getPaidAmount());
+        assertEquals(5000.0 - NET + 0.01, staff.getCurrentCreditValue());
+    }
+
+    @Test
+    void theStaffCreditLimitDoesNotStopAStaffWelfareSettle() {
+        staff.setCurrentCreditValue(5000.0);
+        ChannelCreditSettleRequest r = request(PaymentMethod.Staff_Welfare);
+        r.setStaffId(9L);
+        service.settle(r);
+        assertTrue(log.contains("staff welfare " + NET));
+    }
+
+    @Test
+    void welfareSettleUsesTheLockedStaffAndTheAmountAfterDiscount() {
         ChannelCreditSettleRequest welfare = request(PaymentMethod.Staff_Welfare);
         welfare.setStaffId(9L);
         service.settle(welfare);
-        assertTrue(log.contains("staff welfare " + GROSS));
+        assertTrue(log.contains("staff welfare " + NET));
     }
 
     @Test
