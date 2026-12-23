@@ -3536,6 +3536,8 @@ public class ChannelReportTemplateController implements Serializable {
                 + " WHERE bf.retired = false "
                 + " and bf.bill.cancelled=false "
                 + " and bf.bill.refunded=false "
+                // Booking bills only: the original of a cancel or refund bill is not in the list, so its negative fee is left out too (#27158)
+                + " and type(bf.bill)=:class "
                 + " and bf.staff=:st "
                 + " and bf.bill.billType in :bts "
                 + " and bf.paidValue=0 "
@@ -3544,6 +3546,7 @@ public class ChannelReportTemplateController implements Serializable {
         hm.put("fd", fd);
         hm.put("td", td);
         hm.put("bts", bts);
+        hm.put("class", BilledBill.class);
         hm.put("st", stf);
 
         return billFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
@@ -3821,6 +3824,8 @@ public class ChannelReportTemplateController implements Serializable {
                 + " WHERE bf.retired = false "
                 + " and bf.bill.cancelled=false "
                 + " and bf.bill.refunded=false "
+                // Booking bills only: the original of a cancel or refund bill is not in the list, so its negative fee is left out too (#27158)
+                + " and type(bf.bill)=:class "
                 + " and bf.staff is not null "
                 //+ " and type(bi.bill)=:class "
                 + " and bf.bill.billType in :bts "
@@ -3831,6 +3836,7 @@ public class ChannelReportTemplateController implements Serializable {
         hm.put("fromDate", fd);
         hm.put("toDate", td);
         hm.put("bts", bts);
+        hm.put("class", BilledBill.class);
 
         return staffFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
