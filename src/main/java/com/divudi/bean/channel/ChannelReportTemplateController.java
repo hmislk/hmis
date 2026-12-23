@@ -783,11 +783,7 @@ public class ChannelReportTemplateController implements Serializable {
                 completedPatientCount++;
             }
 
-            // An API booking is counted by its completed bill, which has no paidBillSession of its own (#24927)
-            boolean apiCompleted = bs.getBill() != null
-                    && bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
-
-            if (bs.getPaidBillSession() != null || apiCompleted) {
+            if (ChannelBookingCountRules.isPaid(bs)) {
                 paidPatientCount++;
             }
 
@@ -800,7 +796,7 @@ public class ChannelReportTemplateController implements Serializable {
                     refundedPatientCount++;
                 }
 
-                if (bs.getPaidBillSession() == null && !Boolean.TRUE.equals(bs.getBill().isCancelled()) && !apiCompleted) {
+                if (ChannelBookingCountRules.isOnCall(bs)) {
                     onCallPatientCount++;
                 }
             }
