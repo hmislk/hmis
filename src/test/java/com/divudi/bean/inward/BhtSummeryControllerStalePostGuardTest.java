@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -262,5 +263,49 @@ class BhtSummeryControllerStalePostGuardTest {
         c.recheckRequestedAdmission();
         assertTrue(faces.redirects.isEmpty());
         assertFalse(c.isPageRenderBlocked());
+    }
+
+    @Test
+    void refusedNormalPostDrawsABlockedPageWithNoAdmissionOrMoney() {
+        CountingController c = controller(7L);
+        faces.postback = true;
+        c.refuseStalePost(faces);
+        c.finishRefusedPost();
+
+        BhtSummeryController.PageView view = c.getView();
+        assertTrue(view.isBlocked(), "the page is blocked");
+        assertTrue(c.isPageRenderBlocked());
+        assertNull(view.getPatientEncounter(), "no admission is drawn");
+        assertNull(view.getPageEncounterId(), "no page admission id of another admission");
+        assertNull(c.getRenderedPageEncounterId());
+        assertTrue(view.getChargeItemTotals().isEmpty());
+        assertTrue(view.getPatientRooms().isEmpty());
+        assertEquals(0.0, view.getGrantTotal(), 0.0);
+        assertEquals(0.0, view.getDue(), 0.0);
+        assertFalse(c.getBlockedPageMessage().isEmpty(), "a message stays on the page");
+    }
+
+    @Test
+    void refusedAjaxPostKeepsThePageUnblocked() {
+        CountingController c = controller(7L);
+        faces.postback = true;
+        faces.partialViewContext = new javax.faces.context.PartialViewContext() {
+            private final java.util.List<String> ids = new java.util.ArrayList<>();
+            public java.util.Collection<String> getExecuteIds() { return new java.util.ArrayList<>(); }
+            public java.util.Collection<String> getRenderIds() { return ids; }
+            public javax.faces.context.PartialResponseWriter getPartialResponseWriter() { return null; }
+            public java.util.List<String> getEvalScripts() { return new java.util.ArrayList<>(); }
+            public boolean isAjaxRequest() { return true; }
+            public boolean isPartialRequest() { return true; }
+            public boolean isExecuteAll() { return false; }
+            public boolean isRenderAll() { return false; }
+            public void setRenderAll(boolean renderAll) { }
+            public void setPartialRequest(boolean isPartialRequest) { }
+            public void processPartial(javax.faces.event.PhaseId phaseId) { }
+            public void release() { }
+        };
+        c.refuseStalePost(faces);
+        c.finishRefusedPost();
+        assertFalse(c.getView().isBlocked(), "an ajax refusal renders only the growl");
     }
 }

@@ -9169,6 +9169,32 @@ public class BhtSummeryController implements Serializable {
                 return VisitResult.ACCEPT;
             });
         }
+        blockPageAfterRefusedPost(fc);
+    }
+
+    /**
+     * A normal (non ajax) refused post draws the page again. It must never draw the
+     * admission the bean holds now: the page is blocked, holds no admission, rows, money
+     * or page admission id, and shows a lasting message with a link to the admission list.
+     * An ajax refusal renders only the message component, so it is left as it is.
+     */
+    private void blockPageAfterRefusedPost(FacesContext fc) {
+        try {
+            PartialViewContext partial = fc.getPartialViewContext();
+            if (partial != null && partial.isAjaxRequest()) {
+                return;
+            }
+        } catch (UnsupportedOperationException e) {
+            // no partial view context: treat as a normal post
+        }
+        Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
+        requestMap.put(PAGE_BLOCKED_KEY, Boolean.TRUE);
+        requestMap.put(PAGE_VIEW_KEY, snapshotOfPage(true));
+    }
+
+    /** The text the blocked page keeps on screen (the growl vanishes). */
+    public String getBlockedPageMessage() {
+        return ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE;
     }
 
     /** Drops every typed or built value and builds the rows again for the admission the bean holds. */

@@ -40,7 +40,7 @@
 
         <h:panelGroup>
             <h:form>
-                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.renderedPageEncounterId}">
+                <h:inputHidden id="pageAdmissionId" rendered="#{!bhtSummeryController.view.blocked}" value="#{bhtSummeryController.renderedPageEncounterId}">
                     <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                 </h:inputHidden>
                 <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.view.blocked}">
@@ -1445,6 +1445,11 @@
                 </p:dialog>
 
             </h:panelGroup>
+                <h:panelGroup id="pageBlockedNotice" layout="block" rendered="#{bhtSummeryController.view.blocked}" styleClass="alert alert-warning m-3">
+                    <h:outputText value="#{bhtSummeryController.blockedPageMessage}"/>
+                    <h:outputText value=" "/>
+                    <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
+                </h:panelGroup>
             </h:form>
 
         </h:panelGroup>

@@ -25,7 +25,7 @@
                 <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot('interim')}"/>
                 <h:form id="pageForm" >
-                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.renderedPageEncounterId}">
+                    <h:inputHidden id="pageAdmissionId" rendered="#{!bhtSummeryController.view.blocked}" value="#{bhtSummeryController.renderedPageEncounterId}">
                         <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
                     </h:inputHidden>
                     <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.view.blocked}">
@@ -1971,6 +1971,11 @@
                         <p:commandButton value="No" type="button" styleClass="ui-confirmdialog-no ui-button-secondary" icon="pi pi-times" />
                     </p:confirmDialog>
 
+                </h:panelGroup>
+                <h:panelGroup id="pageBlockedNotice" layout="block" rendered="#{bhtSummeryController.view.blocked}" styleClass="alert alert-warning m-3">
+                    <h:outputText value="#{bhtSummeryController.blockedPageMessage}"/>
+                    <h:outputText value=" "/>
+                    <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
                 </h:panelGroup>
                 </h:form>
             </ui:define>
