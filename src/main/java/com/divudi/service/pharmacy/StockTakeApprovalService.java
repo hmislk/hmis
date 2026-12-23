@@ -115,10 +115,10 @@ public class StockTakeApprovalService {
             if (stockId == null) {
                 continue;
             }
-            countedLinesByStockId.merge(stockId, 1, Integer::sum);
             if (round4(bi.getAdjustedValue()) == 0) {
-                continue;
+                continue; // zero variance posts nothing, so it is not counted for duplicates
             }
+            countedLinesByStockId.merge(stockId, 1, Integer::sum);
             linesByStockId.computeIfAbsent(stockId, k -> new ArrayList<>()).add(bi);
         }
         List<Long> duplicateIds = new ArrayList<>();
