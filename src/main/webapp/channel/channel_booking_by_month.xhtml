@@ -123,7 +123,7 @@
                             <div class="row" >
                                 <div class="col-7" >
                                     <h:panelGroup id="groupFilteredSessions" >
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             value="#{bookingControllerViewScopeMonth.sessionInstancesFiltered}"
                                             var="s"
                                             selectionMode="single"
@@ -232,15 +232,15 @@
                                                         <span class="mx-4">
                                                             <div class="d-flex align-items-center">
                                                                 <span class="text-center mx-1">
-                                                                    <h:outputText value="P" style="font-weight: bolder"/><br/>
+                                                                    <h:outputText value="P" style="font-weight: bolder" title="Paid bookings"/><br/>
                                                                     <p:badge value="#{s.paidPatientCount != null ? s.paidPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1"> 
-                                                                    <h:outputText style="font-weight: bolder" value="B"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="B" title="All bookings (booked)"/><br/>
                                                                     <p:badge value="#{s.bookedPatientCount != null ? s.bookedPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
-                                                                    <h:outputText style="font-weight: bolder" value="C"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="C" title="Completed bookings (consultation done)"/><br/>
                                                                     <p:badge value="#{s.completedPatientCount != null ? s.completedPatientCount : ' '}" severity="success" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
@@ -349,7 +349,7 @@
 
                                             <h:panelGroup id="selectPatient" >
                                                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.quickSearchPatientList ne null and not empty bookingControllerViewScopeMonth.quickSearchPatientList}">
-                                                    <p:dataTable id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
+                                                    <p:dataTable styleClass="p-datatable-sm" id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
                                                         <p:column headerText="Name">
                                                             #{ps.person.name}
                                                         </p:column>
@@ -896,7 +896,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScopeMonth.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -1199,7 +1199,7 @@
 
                                                     <p:outputLabel value="Time" />
 
-                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
+                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedSessionInstance.startingTime : bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
                                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                                     </p:outputLabel>
 
@@ -1225,7 +1225,7 @@
                                                         </p:outputLabel>
                                                     </h:panelGroup>
                                             </p:panelGrid>
-                                                <p:dataTable value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.item.name}"/> 
                                                         <h:outputLabel class="mr-4" value="("/> 

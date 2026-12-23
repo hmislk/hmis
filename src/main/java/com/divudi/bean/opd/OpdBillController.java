@@ -2906,8 +2906,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (req == null) {
             return null;
         }
-        String forwarded = req.getHeader("X-FORWARDED-FOR");
-        return forwarded == null ? req.getRemoteAddr() : forwarded;
+        return com.divudi.service.ApiUserAuthenticationService.clientIpOf(req);
     }
 
     private static String userAgentForLoyaltyCode() {
@@ -4703,9 +4702,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         getCashBalance();
     }
 
-    // Works out the gross of the bill without a discount and returns the flat rate range of that total.
+    // Works out the gross values without a discount and returns the flat rate range of the range total.
     private PaymentSchemeDiscount flatRateOfBillEntries() {
-        double gross = 0.0;
+        boolean discountableOnly = flatRateDiscountService.isRangeByDiscountableTotal();
+        double rangeTotal = 0.0;
         for (BillEntry be : getLstBillEntries()) {
             for (BillFee bf : be.getLstBillFees()) {
                 if (!billFeeIsThereAsSelectedInBillFeeBundle(bf)) {
@@ -4715,10 +4715,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 if (bf.isCollectedByDoctorAtBilling()) {
                     continue;
                 }
-                gross += bf.getFeeGrossValue();
+                if (discountableOnly && !bf.getBillItem().getItem().isDiscountAllowed()) {
+                    continue;
+                }
+                rangeTotal += bf.getFeeGrossValue();
             }
         }
-        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, gross);
+        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, rangeTotal);
     }
 
     private boolean billFeeIsThereAsSelectedInBillFeeBundle(BillFee bf) {

@@ -16,76 +16,130 @@
 
         <ui:composition template="/admin/lims/index.xhtml">
 
-
-
             <ui:define name="subcontent">
 
                 <h:form >
+                    <p:growl id="growl" />
+                    <!-- Enter keeps firing List Analyzer Tests, as before -->
+                    <p:defaultCommand target="btnList" />
 
-                    <p:panel header="Manage Analyzer Test" >
-                        <h:panelGrid columns="5" >
-                            <p:outputLabel value="Analyzer" ></p:outputLabel>
-                            <p:selectOneMenu value="#{itemController.machine}" >
-                                <f:selectItem itemLabel="Select" ></f:selectItem>
-                                <f:selectItems value="#{machineController.items}" ></f:selectItems>
-                            </p:selectOneMenu>
-                            <p:commandButton ajax="false" action="#{itemController.fillMachineTests()}" value="List Analyzer Tests" ></p:commandButton>
-                        </h:panelGrid>
-                        <p:dialog id="dlg" modal="true" widgetVar="dlg" >
-                            <p:panel id="test" header="Test" >
-                                <p:commandButton id="btnSave" value="Save" process="@this test" update="tbl" 
-                                                 action="#{itemController.createOrUpdateTest()}" 
-                                                 oncomplete="PF('dlg').hide();" />
-                                <h:panelGrid columns="2" >
-                                    <p:outputLabel value="Code" ></p:outputLabel>
-                                    <p:inputText value="#{itemController.current.code}" ></p:inputText>
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-vials" />
+                                    <h:outputText value="Manage Analyzer Tests" />
+                                </div>
+                                <h:panelGroup id="actions" layout="block" styleClass="d-flex align-items-center gap-2">
+                                    <p:commandButton id="btnRemove"
+                                                     value="Remove"
+                                                     icon="fa fa-trash"
+                                                     title="Remove the selected test"
+                                                     styleClass="ui-button-danger"
+                                                     disabled="#{itemController.current == null}"
+                                                     action="#{itemController.removeTest}"
+                                                     process="@this"
+                                                     update="dlg growl"
+                                                     oncomplete="PF('dlg').show()" />
+                                    <p:commandButton id="btnEdit"
+                                                     value="Edit"
+                                                     icon="fa fa-pencil"
+                                                     title="Edit the selected test"
+                                                     styleClass="ui-button-warning"
+                                                     disabled="#{itemController.current == null}"
+                                                     process="@this"
+                                                     update="dlg"
+                                                     oncomplete="PF('dlg').show()" />
+                                    <p:commandButton id="btnAdd"
+                                                     value="Add New"
+                                                     icon="fa fa-plus"
+                                                     title="Add a new test to the selected analyzer"
+                                                     styleClass="ui-button-success"
+                                                     action="#{itemController.toCreateNewTest()}"
+                                                     process="@this"
+                                                     update="dlg growl"
+                                                     oncomplete="PF('dlg').show()" />
+                                </h:panelGroup>
+                            </div>
+                        </f:facet>
 
-                                    <p:outputLabel value="Code System" ></p:outputLabel>
-                                    <p:inputText value="#{itemController.current.codeSystem}" ></p:inputText>
+                        <div class="d-flex align-items-end gap-2 mb-2">
+                            <div>
+                                <p:outputLabel for="cmbMachine" value="Analyzer" styleClass="d-block mb-1" />
+                                <p:selectOneMenu id="cmbMachine"
+                                                 value="#{itemController.machine}"
+                                                 filter="true"
+                                                 filterMatchMode="contains"
+                                                 style="min-width: 250px">
+                                    <f:selectItem itemLabel="Select" />
+                                    <f:selectItems value="#{machineController.items}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <p:commandButton id="btnList"
+                                             ajax="false"
+                                             value="List Analyzer Tests"
+                                             icon="fa fa-list"
+                                             title="List the tests of the selected analyzer"
+                                             styleClass="ui-button-info"
+                                             action="#{itemController.fillMachineTests()}" />
+                        </div>
 
-                                    <p:outputLabel value="Name" ></p:outputLabel>
-                                    <p:inputText value="#{itemController.current.name}" ></p:inputText>
-                                    <p:outputLabel value="Description" ></p:outputLabel>
-                                    <p:inputTextarea value="#{itemController.current.descreption}" ></p:inputTextarea>
-                                </h:panelGrid>
-                            </p:panel>
+                        <p:dataTable id="tbl"
+                                     value="#{itemController.machineTests}"
+                                     var="t"
+                                     selection="#{itemController.current}"
+                                     selectionMode="single"
+                                     rowKey="#{t.id}"
+                                     styleClass="p-datatable-sm"
+                                     emptyMessage="No tests. Select an analyzer and click List Analyzer Tests.">
+                            <p:ajax event="rowSelect" process="@this" update=":#{p:resolveFirstComponentWithId('actions',view).clientId}" ></p:ajax>
+                            <p:ajax event="rowUnselect" process="@this" update=":#{p:resolveFirstComponentWithId('actions',view).clientId}" ></p:ajax>
+
+                            <p:column headerText="Code" filterBy="#{t.code}" sortBy="#{t.code}" filterMatchMode="contains" style="width: 20%">
+                                <h:outputText value="#{t.code}" />
+                            </p:column>
+                            <p:column headerText="Name" filterBy="#{t.name}" sortBy="#{t.name}" filterMatchMode="contains" style="width: 35%">
+                                <h:outputText value="#{t.name}" />
+                            </p:column>
+                            <p:column headerText="Description" filterBy="#{t.descreption}" sortBy="#{t.descreption}" filterMatchMode="contains">
+                                <h:outputText value="#{t.descreption}" />
+                            </p:column>
+                        </p:dataTable>
+
+                        <p:dialog id="dlg" header="Analyzer Test" modal="true" widgetVar="dlg" width="500" resizable="false">
+                            <h:panelGroup id="test" layout="block">
+                                <p:panelGrid columns="2" layout="tabular"
+                                             columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+                                    <p:outputLabel for="txtCode" value="Code" />
+                                    <p:inputText id="txtCode" autocomplete="off" value="#{itemController.current.code}" styleClass="w-100" />
+
+                                    <p:outputLabel for="txtCodeSystem" value="Code System" />
+                                    <p:inputText id="txtCodeSystem" autocomplete="off" value="#{itemController.current.codeSystem}" styleClass="w-100" />
+
+                                    <p:outputLabel for="txtName" value="Name" />
+                                    <p:inputText id="txtName" autocomplete="off" value="#{itemController.current.name}" styleClass="w-100" />
+
+                                    <p:outputLabel for="txtDescription" value="Description" />
+                                    <p:inputTextarea id="txtDescription" value="#{itemController.current.descreption}" rows="3" styleClass="w-100" />
+                                </p:panelGrid>
+                                <div class="d-flex justify-content-end mt-2">
+                                    <p:commandButton id="btnSave"
+                                                     value="Save"
+                                                     icon="fa fa-save"
+                                                     title="Save the test"
+                                                     styleClass="ui-button-warning"
+                                                     style="min-width:120px"
+                                                     process="@this test"
+                                                     update="tbl growl"
+                                                     action="#{itemController.createOrUpdateTest()}"
+                                                     oncomplete="PF('dlg').hide();" />
+                                </div>
+                            </h:panelGroup>
                         </p:dialog>
-                        <h:panelGrid columns="2" class="alignTop">
-                            <h:panelGrid columns="1" id="actions" >
-                                <p:commandButton  
-                                    styleClass="linkButton" 
-                                    value="Add" action="#{itemController.toCreateNewTest()}" process="@this" update="dlg" oncomplete="PF('dlg').show()" />
-                                <p:commandButton disabled="#{itemController.current == null}" 
-                                                 styleClass="linkButton" 
-                                                 value="Edit" process="@this" update="dlg" oncomplete="PF('dlg').show()" />
-
-                                <p:commandButton disabled="#{itemController.current == null}" 
-                                                 styleClass="linkButton" action="#{itemController.removeTest}" 
-                                                 value="Remove" process="@this" update="dlg" oncomplete="PF('dlg').show()" />
-
-                            </h:panelGrid>
-                            <p:dataTable id="tbl" value="#{itemController.machineTests}" var="t" selection="#{itemController.current}" 
-                                         selectionMode="single" rowKey="#{t.id}">
-                                <p:ajax event="rowSelect" process="@this" update=":#{p:resolveFirstComponentWithId('actions',view).clientId}" ></p:ajax>
-                                <p:ajax event="rowUnselect" process="@this" update=":#{p:resolveFirstComponentWithId('actions',view).clientId}" ></p:ajax>
-
-                                <p:column headerText="Code" filterBy="#{t.code}" sortBy="#{t.code}" >
-                                    <p:outputLabel value="#{t.code}" ></p:outputLabel>
-                                </p:column>
-                                <p:column headerText="Name" filterBy="#{t.name}" sortBy="#{t.name}" >
-                                    <p:outputLabel value="#{t.name}" ></p:outputLabel>
-                                </p:column>
-                                <p:column headerText="Description" filterBy="#{t.descreption}" sortBy="#{t.descreption}" >
-                                    <p:outputLabel value="#{t.descreption}" ></p:outputLabel>
-                                </p:column>
-                            </p:dataTable>
-                        </h:panelGrid>
                     </p:panel>
 
                 </h:form>
             </ui:define>
-
-
 
         </ui:composition>
 

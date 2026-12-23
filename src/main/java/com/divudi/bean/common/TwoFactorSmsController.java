@@ -17,6 +17,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
 import javax.inject.Inject;
 import javax.inject.Named;
+import com.divudi.service.ApiUserAuthenticationService;
 import javax.servlet.http.HttpServletRequest;
 
 /**
@@ -684,8 +685,7 @@ public class TwoFactorSmsController implements Serializable {
         if (req == null) {
             return null;
         }
-        String forwarded = req.getHeader("X-FORWARDED-FOR");
-        return forwarded == null ? req.getRemoteAddr() : forwarded;
+        return ApiUserAuthenticationService.clientIpOf(req);
     }
 
     private static String userAgent() {
