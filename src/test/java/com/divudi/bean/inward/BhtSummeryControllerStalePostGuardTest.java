@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -95,6 +96,7 @@ class BhtSummeryControllerStalePostGuardTest {
         c.markTimedServiceAsChecked(null);
         c.markTimedServiceAsUnChecked(null);
         c.updatePatientRoom(null);
+        c.updatePatientRoomFromEstimate(null);
         c.processFinalBill();
         c.prepareNewCreditCompany();
         c.prepareNewBill();
@@ -142,6 +144,35 @@ class BhtSummeryControllerStalePostGuardTest {
         new RoomChangeController().dischargeCancel(new PatientRoom());
         new InwardTimedItemController().removePatientItem(null);
         new PatientRoomController().edit(new PatientRoom());
+    }
+
+    @Test
+    void roomUpdateWithoutPostedAdmissionAndWithoutRefusedMarkIsNotRefused() {
+        // As from the room details page: it posts no admission id. No facade is set, so
+        // reaching the update throws; a refusal would return with a message and a rebuild.
+        CountingController c = controller(null);
+        assertThrows(NullPointerException.class, () -> c.updatePatientRoom(new PatientRoom()));
+        assertTrue(faces.messages.isEmpty());
+        assertEquals(0, c.rebuilds);
+        assertThrows(NullPointerException.class, () -> c.checkBeforeUpdatePatientRoom(new PatientRoom()));
+        assertTrue(faces.messages.isEmpty());
+        assertEquals(0, c.rebuilds);
+    }
+
+    @Test
+    void roomUpdateFromEstimateRefusesWhenThePageAdmissionDiffers() {
+        CountingController c = controller(8L);
+        c.updatePatientRoomFromEstimate(new PatientRoom());
+        assertEquals(1, faces.messages.size());
+        assertEquals(1, c.rebuilds);
+    }
+
+    @Test
+    void roomUpdateFromEstimateRefusesWhenThePageDidNotPostAnAdmission() {
+        CountingController c = controller(null);
+        c.updatePatientRoomFromEstimate(new PatientRoom());
+        assertEquals(1, faces.messages.size());
+        assertEquals(1, c.rebuilds);
     }
 
     @Test

@@ -3382,8 +3382,16 @@ public class BhtSummeryController implements Serializable {
         return false;
     }
 
-    public void updatePatientRoom(PatientRoom patientRoom) {
+    /** Entry for the estimate page, which posts the page admission id: full guard, then the update. */
+    public void updatePatientRoomFromEstimate(PatientRoom patientRoom) {
         if (refuseStaleRequest()) {
+            return;
+        }
+        updatePatientRoom(patientRoom);
+    }
+
+    public void updatePatientRoom(PatientRoom patientRoom) {
+        if (stalePostWasRefused()) {
             return;
         }
         runUnderTablesLock(() -> updatePatientRoomUnderLock(patientRoom));
