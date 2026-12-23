@@ -20,8 +20,11 @@
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
                 <h:form id="pageForm" >
-                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
+                    <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
+                        <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
+                    </h:inputHidden>
 
                     <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" styleClass="shadow-sm">
                         <f:facet name="header">

@@ -42,6 +42,18 @@ public class RecordingFacesContext extends FacesContext {
         }
     };
 
+    public boolean validationFailed;
+
+    @Override
+    public void validationFailed() {
+        validationFailed = true;
+    }
+
+    @Override
+    public boolean isValidationFailed() {
+        return validationFailed;
+    }
+
     public void install() {
         setCurrentInstance(this);
     }

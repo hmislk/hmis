@@ -16,9 +16,12 @@
 
     <ui:define name="content">
         <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
+        <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
         <h:panelGroup >
             <h:form id="frmIntrimEstimate">
-                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
+                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
+                    <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
+                </h:inputHidden>
                 <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" >
 
                     <f:facet name="header">

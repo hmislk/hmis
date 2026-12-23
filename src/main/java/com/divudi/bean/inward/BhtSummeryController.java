@@ -119,7 +119,12 @@ import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.component.EditableValueHolder;
+import javax.faces.component.UIViewRoot;
+import javax.faces.component.visit.VisitContext;
+import javax.faces.component.visit.VisitResult;
 import javax.faces.context.FacesContext;
+import javax.faces.event.ComponentSystemEvent;
 import javax.faces.event.PhaseId;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -192,10 +197,12 @@ public class BhtSummeryController implements Serializable {
     private volatile transient boolean editedOnPublishedRows;
     /** The admission the current rows and totals were built for; cleared by makeNull(), set when a rebuild finishes. */
     private volatile transient Long builtForEncounterId;
+    private volatile transient boolean builtWithEstimatedFees;
     /** The admission id the page posted; used only when no Faces request is running (tests). */
     private transient Long postedPageEncounterIdFallback;
+    private static final String STALE_POST_REFUSED_KEY = BhtSummeryController.class.getName() + ".stalePostRefused";
     private static final String POSTED_PAGE_ENCOUNTER_KEY = BhtSummeryController.class.getName() + ".postedPageEncounterId";
-    static final String ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE = "Admission changed in another tab. Reload.";
+    static final String ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE = "Another tab opened a different admission. Open this admission again from the admission list.";
     private static final String TABLES_BUSY_REQUEST_KEY = BhtSummeryController.class.getName() + ".tablesBusy";
     /** The last totals a finished rebuild published; a render that cannot wait shows these. */
     private transient volatile PublishedTotals publishedTotals;
@@ -1011,6 +1018,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerUnderLock(ChargeItemTotal cit) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (refuseEditedFallbackRows()) {
             return;
         }
@@ -1049,6 +1059,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomRoomChargeUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1073,6 +1086,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomMaintainUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1097,6 +1113,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomLinenUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1121,6 +1140,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomMedicalCareUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1145,6 +1167,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomAdministrationUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1168,6 +1193,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomNursingUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1192,6 +1220,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void changeDiscountListenerPatientRoomMoUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1297,6 +1328,9 @@ public class BhtSummeryController implements Serializable {
      * &#64;OrderBy("orderNo, feeAdjusted").
      */
     public void onGroupedProfessionalFeeReorder(ReorderEvent event) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         List<DoctorFeeGroup> groups = getGroupedProfessionalFees();
         int from = event.getFromIndex();
         int to = event.getToIndex();
@@ -4538,6 +4572,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void addNewCreditCompanyUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         boolean added = false;
         try {
             added = addNewCreditCompanyInternal();
@@ -4627,7 +4664,7 @@ public class BhtSummeryController implements Serializable {
         double allocatable = Math.max(0.0, Math.min(remainingDue, cap));
         creditCompanyAllocations.add(new CreditCompanyAllocation(newEncounterCreditCompany, allocatable));
         moveCompanyRowsAbovePatientRow();
-        recalculatePatientPortion();
+        recalculatePatientPortionUnderLock();
 
         JsfUtil.addSuccessMessage(newEncounterCreditCompany.getInstitution().getName() + " added");
         newEncounterCreditCompany = new EncounterCreditCompany();
@@ -4682,6 +4719,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void recalculatePatientPortionUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (creditCompanyAllocations == null || creditCompanyAllocations.isEmpty()) {
             return;
         }
@@ -6283,6 +6323,7 @@ public class BhtSummeryController implements Serializable {
             date = null;
         }
         builtForEncounterId = startedEncounterId;
+        builtWithEstimatedFees = false;
         return true;
     }
 
@@ -6343,6 +6384,7 @@ public class BhtSummeryController implements Serializable {
             date = null;
         }
         builtForEncounterId = startedEncounterId;
+        builtWithEstimatedFees = true;
     }
 
     private List<PatientItem> createPatientItems() {
@@ -8243,7 +8285,7 @@ public class BhtSummeryController implements Serializable {
      */
     public void updateTotal() {
         runUnderTablesLock(() -> {
-            if (!refuseEditedFallbackRows()) {
+            if (!refuseWhenPageAdmissionDiffers() && !refuseEditedFallbackRows()) {
                 updateTotalUnderLock();
             }
         });
@@ -8262,7 +8304,7 @@ public class BhtSummeryController implements Serializable {
     /** Keeps the posted id for this request only, so a request of another tab cannot overwrite it. */
     public void setPageEncounterId(Long id) {
         javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
-        if (fc != null) {
+        if (fc != null && fc.getExternalContext() != null) {
             fc.getExternalContext().getRequestMap().put(POSTED_PAGE_ENCOUNTER_KEY, id == null ? "" : id);
         } else {
             postedPageEncounterIdFallback = id;
@@ -8271,7 +8313,7 @@ public class BhtSummeryController implements Serializable {
 
     private Long postedPageEncounterId() {
         javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
-        if (fc != null) {
+        if (fc != null && fc.getExternalContext() != null) {
             Object v = fc.getExternalContext().getRequestMap().get(POSTED_PAGE_ENCOUNTER_KEY);
             return v instanceof Long ? (Long) v : null;
         }
@@ -8312,7 +8354,92 @@ public class BhtSummeryController implements Serializable {
             return false;
         }
         JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        rebuildForCurrentAdmission();
         return true;
+    }
+
+    /**
+     * Process Validations check of the hidden page admission field, wired with a
+     * postValidate event on that field. A post of another admission fails the
+     * validation of the whole request, so Update Model and the action never run.
+     */
+    public void validatePageAdmission(ComponentSystemEvent event) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return;
+        }
+        String clientId = event.getComponent().getClientId(fc);
+        String posted = fc.getExternalContext().getRequestParameterMap().get(clientId);
+        if (pageAdmissionPostIsStale(posted)) {
+            refuseStalePost(fc);
+        }
+    }
+
+    /**
+     * @param posted the posted field value; null when the field was not posted
+     * @return true when the post does not belong to the admission the bean holds. An empty
+     * value is the selection page, which shows no admission.
+     */
+    boolean pageAdmissionPostIsStale(String posted) {
+        Long beanId = getPageEncounterId();
+        if (beanId == null) {
+            return false;
+        }
+        if (posted != null && posted.trim().isEmpty()) {
+            return false;
+        }
+        if (posted == null) {
+            return true;
+        }
+        try {
+            return !beanId.equals(Long.valueOf(posted.trim()));
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    /** Fails the validation of the request and marks it; the page is rebuilt before it renders. */
+    void refuseStalePost(FacesContext fc) {
+        JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        fc.validationFailed();
+        fc.getExternalContext().getRequestMap().put(STALE_POST_REFUSED_KEY, Boolean.TRUE);
+    }
+
+    /**
+     * preRenderView step after a refused post: drops the typed values of the refused
+     * request and rebuilds the rows for the admission the bean holds.
+     */
+    public void finishRefusedPost() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.getExternalContext().getRequestMap().remove(STALE_POST_REFUSED_KEY) == null) {
+            return;
+        }
+        rebuildForCurrentAdmission();
+        UIViewRoot root = fc.getViewRoot();
+        if (root != null) {
+            root.visitTree(VisitContext.createVisitContext(fc), (context, component) -> {
+                if (component instanceof EditableValueHolder) {
+                    ((EditableValueHolder) component).resetValue();
+                }
+                return VisitResult.ACCEPT;
+            });
+        }
+    }
+
+    /** Drops every typed or built value and builds the rows again for the admission the bean holds. */
+    void rebuildForCurrentAdmission() {
+        runUnderTablesLock(() -> {
+            boolean estimated = builtWithEstimatedFees;
+            makeNullUnderLock();
+            if (patientEncounter == null || patientEncounter.getId() == null) {
+                return;
+            }
+            if (estimated) {
+                createTablesWithEstimatedProfessionalFeesUnderLock();
+            } else if (!reloadIfChangedElsewhere()) {
+                recalculateTables();
+            }
+        });
     }
 
     /**
@@ -8395,6 +8522,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeIsMade() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         changed = true;
     }
 
@@ -8595,6 +8725,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void listnerDiscountPercentChangedUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (billLevelDiscountPercent < 0 || billLevelDiscountPercent > 100) {
             billLevelDiscountPercent = 0;
             billLevelDiscount = 0;
@@ -8612,6 +8745,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void listnerDiscountAmountTypedUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         billLevelDiscountPercent = 0;
         listnerDiscontAmmountChanged();
     }

@@ -12,6 +12,7 @@
 
 
     <ui:define name="content">
+        <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
 
         <h:head>
             <h:outputScript library="js" name="custom4-paged-print.js" target="head"/>
@@ -36,7 +37,9 @@
 
         <h:panelGroup>
             <h:form>
-                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}"/>
+                <h:inputHidden id="pageAdmissionId" value="#{bhtSummeryController.pageEncounterId}">
+                    <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
+                </h:inputHidden>
                 <p:panel rendered="#{!bhtSummeryController.printPreview}">
                     <f:facet name="header">
                         <div class="d-flex justify-content-between align-items-center w-100">
@@ -69,7 +72,7 @@
                                     update="dList tot @all settle"
                                     value="Process"
                                     actionListener="#{bhtSummeryController.processFinalBill()}"
-                                    process="@this"
+                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     styleClass="ui-button-warning"
                                     icon="fas fa-cog"
                                     style="width: 150px; padding: 1px; margin: auto;"
@@ -168,13 +171,13 @@
                                         <h:outputLabel value=" :     "/>
                                         <p:inputText id="billLevelDiscountInput" value="#{bhtSummeryController.billLevelDiscount}"
                                                      title="Discount amount. It falls only on charge types that allow discount.">
-                                            <p:ajax process="@this" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountAmountTyped()}"/>
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountAmountTyped()}"/>
                                         </p:inputText>
                                         <h:outputLabel value="Bill Level Discount %" for="billLevelDiscountPercentInput"/>
                                         <h:outputLabel value=" :     "/>
                                         <p:inputText id="billLevelDiscountPercentInput" value="#{bhtSummeryController.billLevelDiscountPercent}"
                                                      title="Percentage of the charges that allow discount, after item and charge type discounts. It becomes the discount amount.">
-                                            <p:ajax process="@this" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountPercentChanged()}"/>
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="@all" event="change" listener="#{bhtSummeryController.listnerDiscountPercentChanged()}"/>
                                         </p:inputText>
                                         <h:outputLabel value="Discount Comment        " for="discountCommentInput"/>
                                         <h:outputLabel value=" :     "/>
@@ -182,7 +185,7 @@
                                                          title="Reason for the discount or who approved it"
                                                          placeholder="Reason / approved by"
                                                          value="#{bhtSummeryController.discountComment}">
-                                            <p:ajax process="@this" event="change"/>
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="change"/>
                                         </p:inputTextarea>
                                     </h:panelGrid>
                                 </p:panel>
@@ -295,7 +298,7 @@
                                             itemValue="#{rf}">
                                             <p:ajax 
                                                 event="itemSelect" 
-                                                process="@this"
+                                                process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                 listener="#{patientRoomController.edit(b)}"/>
                                         </p:autoComplete>
                                     </p:column>
@@ -307,7 +310,7 @@
                                             pattern="#{sessionController.applicationPreference.longDateTimeFormat}">
                                             <p:ajax 
                                                 event="change" 
-                                                process="@this"
+                                                process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                 listener="#{patientRoomController.edit(b)}"/>
                                         </p:calendar>
                                     </p:column>
@@ -319,7 +322,7 @@
                                             pattern="#{sessionController.applicationPreference.longDateTimeFormat}">
                                             <p:ajax 
                                                 event="change" 
-                                                process="@this"
+                                                process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                 listener="#{patientRoomController.edit(b)}"/>
                                         </p:calendar>
 
@@ -341,9 +344,9 @@
                                     <p:column headerText="Discount">
                                         <p:inputText autocomplete="off" value="#{b.discountRoomCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this" update="chargeNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="chargeNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomRoomCharge(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -357,9 +360,9 @@
                                     <p:column headerText="Adjusted">
                                         <p:inputText autocomplete="off" id="chargeAdj" value="#{b.adjustedRoomCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueRoomCharge(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -380,9 +383,9 @@
                                     <p:column headerText="Discount">
                                         <p:inputText autocomplete="off" value="#{b.discountMaintainCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this" update="mainNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="mainNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomMaintain(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -396,9 +399,9 @@
                                     <p:column headerText="Adjusted">
                                         <p:inputText autocomplete="off" id="mainAdj" value="#{b.adjustedMaintainCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueMaintain(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -420,9 +423,9 @@
                                     <p:column headerText="Discount">
                                         <p:inputText autocomplete="off" value="#{b.discountMoCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this" update="moNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="moNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomMo(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -436,9 +439,9 @@
                                         <p:inputText autocomplete="off" id="moAdj" value="#{b.adjustedMoCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueMo(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -462,9 +465,9 @@
                                         <p:inputText autocomplete="off" value="#{b.discountNursingCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this" update="nurNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="nurNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomNursing(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -479,9 +482,9 @@
                                         <p:inputText autocomplete="off" id="nurAdj" value="#{b.ajdustedNursingCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueNursing(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -504,9 +507,9 @@
                                         <p:inputText autocomplete="off" value="#{b.discountAdministrationCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this" update="admNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="admNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomAdministration(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -522,9 +525,9 @@
                                                      value="#{b.ajdustedAdministrationCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueAdministration(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -546,9 +549,9 @@
                                         <p:inputText autocomplete="off" value="#{b.discountMedicalCareCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this" update="medNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="medNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomMedicalCare(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -563,9 +566,9 @@
                                         <p:inputText autocomplete="off" id="medAdj" value="#{b.ajdustedMedicalCareCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueMedicalCare(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -588,9 +591,9 @@
                                         <p:inputText autocomplete="off" value="#{b.discountLinenCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
 
-                                            <p:ajax event="blur" process="@this" update="linNet"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="linNet"
                                                     listener="#{bhtSummeryController.changeDiscountListenerPatientRoomLinen(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -603,9 +606,9 @@
                                     <p:column headerText="Adjusted">
                                         <p:inputText autocomplete="off" id="linAdj" value="#{b.ajdustedLinenCharge}">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     listener="#{bhtSummeryController.changeAdjustedValueLinen(b)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -655,11 +658,11 @@
                                     value="#{c.chargeTypeDiscount}"
                                     disabled="#{c.total eq 0 or c.inwardChargeType eq 'ComputedVAT'}">
                                     <f:convertNumber pattern="#,##0.00"/>
-                                    <p:ajax process="@this"
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                             update="@this catNetTotal :#{p:resolveFirstComponentWithId('tot',view).clientId} :#{p:resolveFirstComponentWithId('dList',view).clientId}"
                                             event="blur"
                                             listener="#{bhtSummeryController.changeDiscountListener(c)}"/>
-                                    <p:ajax process="@this" event="keyup"
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                             update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                             listener="#{bhtSummeryController.changeIsMade()}"/>
                                 </p:inputText>
@@ -688,10 +691,10 @@
                                                 or c.inwardChargeType eq 'AdministrationCharge'
                                                 or c.inwardChargeType eq 'ProfessionalCharge'))}">
                                     <f:convertNumber pattern="#,##0.00"/>
-                                    <p:ajax process="@this" update=":#{p:resolveFirstComponentWithId('tot',view).clientId} "
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update=":#{p:resolveFirstComponentWithId('tot',view).clientId} "
                                             event="blur"
                                             listener="#{bhtSummeryController.updateTotal()}"/>
-                                    <p:ajax process="@this" event="keyup"
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                             update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                             listener="#{bhtSummeryController.changeIsMade()}"/>
                                 </p:inputText>
@@ -703,7 +706,7 @@
                                     id="catComment"
                                     class="w-100"
                                     value="#{c.comments}">
-                                    <p:ajax process="@this" event="blur"
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="blur"
                                             update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                             listener="#{bhtSummeryController.changeIsMade()}"/>
                                 </p:inputText>
@@ -730,7 +733,7 @@
                                     value="Add Credit Company"
                                     icon="fa fa-plus"
                                     class="ui-button-success"
-                                    process="@this"
+                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     actionListener="#{bhtSummeryController.prepareNewCreditCompany()}"
                                     update=":#{p:resolveFirstComponentWithId('addCreditCompanyContent',view).clientId}"
                                     oncomplete="PF('addCreditCompanyDlgWv').show()"/>
@@ -752,7 +755,7 @@
                                                  title="Allocated amount for #{alloc.companyName}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                         <p:ajax event="change"
-                                                process="@this :#{p:resolveFirstComponentWithId('creditAllocationPanel',view).clientId}"
+                                                process="@this :#{p:resolveFirstComponentWithId('creditAllocationPanel',view).clientId} :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                 update=":#{p:resolveFirstComponentWithId('creditAllocationPanel',view).clientId} :#{p:resolveFirstComponentWithId('creditSplitSummary',view).clientId}"
                                                 listener="#{bhtSummeryController.recalculatePatientPortion()}"/>
                                     </p:inputText>
@@ -765,7 +768,7 @@
                                                  title="Patient co-payment portion">
                                         <f:convertNumber pattern="#,##0.00"/>
                                         <p:ajax event="change"
-                                                process="@this"
+                                                process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                 update=":#{p:resolveFirstComponentWithId('creditAllocationPanel',view).clientId} :#{p:resolveFirstComponentWithId('creditSplitSummary',view).clientId}"/>
                                     </p:inputText>
                                     <h:outputLabel value=" (patient co-payment)"
@@ -842,14 +845,14 @@
                                     value="Cancel"
                                     icon="fa fa-times"
                                     class="ui-button-secondary ui-button-outlined"
-                                    process="@this"
+                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     onclick="PF('addCreditCompanyDlgWv').hide(); return false;"/>
                                 <p:commandButton
                                     id="btnAddCreditCompany"
                                     value="Add"
                                     icon="fa fa-plus"
                                     class="ui-button-success"
-                                    process="addCreditCompanyContent"
+                                    process="addCreditCompanyContent :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     actionListener="#{bhtSummeryController.addNewCreditCompany()}"
                                     update="addCreditCompanyContent
                                     :#{p:resolveFirstComponentWithId('addCreditCompanyGrowl',view).clientId}
@@ -873,7 +876,7 @@
 
                             <p:ajax event="rowReorder"
                                     listener="#{bhtSummeryController.onGroupedProfessionalFeeReorder}"
-                                    process="@this"
+                                    process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                     update="@this"/>
 
                             <p:column headerText="#" style="padding: 7px; width: 2em;">
@@ -893,10 +896,10 @@
                             <p:column headerText="Adjusted Value" style="text-align: right; padding: 7px;">
                                 <p:inputText autocomplete="off" value="#{g.totalAdjusted}" style="text-align: right;">
                                     <f:convertNumber pattern="#,##0.00"/>
-                                    <p:ajax event="blur" process="@this"
+                                    <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                             update=":#{p:resolveFirstComponentWithId('professionalFeeTable',view).clientId} :#{p:resolveFirstComponentWithId('dList',view).clientId} :#{p:resolveFirstComponentWithId('tot',view).clientId} :#{p:resolveFirstComponentWithId('unattributedProfessionalNoteWrap',view).clientId}"
                                             listener="#{bhtSummeryController.changeGroupedAdjustedValue(g)}"/>
-                                    <p:ajax process="@this" event="keyup"
+                                    <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                             update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                             listener="#{bhtSummeryController.changeIsMade()}"/>
                                 </p:inputText>
@@ -907,7 +910,7 @@
                                                  id="viewDoctorFeeBreakdown"
                                                  icon="fa fa-list-ul"
                                                  class="ui-button-info ui-button-outlined"
-                                                 process="@this"
+                                                 process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                  actionListener="#{bhtSummeryController.viewDoctorFeeBreakdown(g)}"
                                                  update=":#{p:resolveFirstComponentWithId('docFeeBreakdownContent',view).clientId}"
                                                  oncomplete="PF('docFeeBreakdownDlgWv').show()"/>
@@ -967,10 +970,10 @@
                                     <p:column headerText="Adjusted Value" style="text-align: right; padding: 6px;">
                                         <p:inputText autocomplete="off" value="#{fb.feeAdjusted}" style="text-align: right;">
                                             <f:convertNumber pattern="#,##0.00"/>
-                                            <p:ajax event="blur" process="@this"
+                                            <p:ajax event="blur" process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                     update=":#{p:resolveFirstComponentWithId('breakdownTable',view).clientId} :#{p:resolveFirstComponentWithId('professionalFeeTable',view).clientId} :#{p:resolveFirstComponentWithId('dList',view).clientId} :#{p:resolveFirstComponentWithId('tot',view).clientId} :#{p:resolveFirstComponentWithId('unattributedProfessionalNoteWrap',view).clientId}"
                                                     listener="#{bhtSummeryController.changeFeeAdjustedInBreakdown(fb)}"/>
-                                            <p:ajax process="@this" event="keyup"
+                                            <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
                                                     update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"
                                                     listener="#{bhtSummeryController.changeIsMade()}"/>
                                         </p:inputText>
@@ -1071,7 +1074,7 @@
                                 <div class="d-flex flex-wrap justify-content-end align-items-center gap-2">
                                     <p:selectBooleanCheckbox value="#{bhtSummeryController.showOrginalBill}"
                                                              label="Show Original Bill" itemLabel="Show Original Bill">
-                                        <p:ajax process="@this" update="@all"/>
+                                        <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" update="@all"/>
                                     </p:selectBooleanCheckbox>
 
                                     <p:commandButton value="Final Bill" ajax="false"
