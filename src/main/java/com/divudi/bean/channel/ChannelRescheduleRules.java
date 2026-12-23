@@ -199,36 +199,53 @@ public final class ChannelRescheduleRules {
     public static List<BillFee> copyAdditionalItems(Bill from, Bill to, BillSession newBillSession, Date sessionAt,
             Consumer<BillItem> createItem, Consumer<BillFee> createFee, Consumer<BillItem> editItem) {
         List<BillFee> newFees = new ArrayList<>();
-        if (from == null || to == null || from.getBillFees() == null) {
+        if (from == null || to == null) {
             return newFees;
         }
         Map<BillItem, BillItem> copies = new LinkedHashMap<>();
-        for (BillFee originalFee : from.getBillFees()) {
-            BillItem originalItem = originalFee.getBillItem();
-            if (originalItem == null || originalItem.getItem() instanceof ServiceSession) {
-                continue;
+        if (from.getBillFees() != null) {
+            for (BillFee originalFee : from.getBillFees()) {
+                BillItem originalItem = originalFee.getBillItem();
+                if (originalItem == null || originalItem.getItem() instanceof ServiceSession) {
+                    continue;
+                }
+                BillItem newItem = copyItem(originalItem, to, newBillSession, sessionAt, createItem, copies);
+                BillFee newFee = new BillFee();
+                newFee.copy(originalFee);
+                newFee.setBillItem(newItem);
+                newFee.setBill(to);
+                createFee.accept(newFee);
+                newFees.add(newFee);
+                newItem.getBillFees().add(newFee);
+                editItem.accept(newItem);
             }
-            BillItem newItem = copies.get(originalItem);
-            if (newItem == null) {
-                newItem = new BillItem();
-                newItem.copy(originalItem);
-                newItem.setBill(to);
-                newItem.setSessionDate(sessionAt);
-                newItem.setBillSession(newBillSession);
-                newItem.setBillFees(new ArrayList<>());
-                createItem.accept(newItem);
-                copies.put(originalItem, newItem);
+        }
+        // An additional item saved without any fee row has no fee to visit above; copy it too.
+        if (from.getBillItems() != null) {
+            for (BillItem originalItem : from.getBillItems()) {
+                if (originalItem == null || originalItem.getItem() instanceof ServiceSession) {
+                    continue;
+                }
+                copyItem(originalItem, to, newBillSession, sessionAt, createItem, copies);
             }
-            BillFee newFee = new BillFee();
-            newFee.copy(originalFee);
-            newFee.setBillItem(newItem);
-            newFee.setBill(to);
-            createFee.accept(newFee);
-            newFees.add(newFee);
-            newItem.getBillFees().add(newFee);
-            editItem.accept(newItem);
         }
         to.getBillItems().addAll(copies.values());
         return newFees;
+    }
+
+    private static BillItem copyItem(BillItem originalItem, Bill to, BillSession newBillSession, Date sessionAt,
+            Consumer<BillItem> createItem, Map<BillItem, BillItem> copies) {
+        BillItem newItem = copies.get(originalItem);
+        if (newItem == null) {
+            newItem = new BillItem();
+            newItem.copy(originalItem);
+            newItem.setBill(to);
+            newItem.setSessionDate(sessionAt);
+            newItem.setBillSession(newBillSession);
+            newItem.setBillFees(new ArrayList<>());
+            createItem.accept(newItem);
+            copies.put(originalItem, newItem);
+        }
+        return newItem;
     }
 }
