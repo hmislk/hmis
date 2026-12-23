@@ -629,16 +629,16 @@
                     <p:tab
                         title="Change Patient"
                         id="change"
-                        rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                        rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and pastBookingController.selectedBillSession.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and pastBookingController.selectedBillSession.bill.patient ne null}">
                         <p:panelGrid columns="2" class="w-100">
                             <f:facet name="header" >
                                 <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
-                                <p:commandButton ajax="false" value="Change Patient" action="#{bookingController.changePatient()}" ></p:commandButton>
+                                <p:commandButton ajax="false" value="Change Patient" action="#{pastBookingController.changePatient()}" ></p:commandButton>
                             </f:facet>
                             <p:panel header="Current Patient for Booking" >
-                                <ezcommon:patient patient="#{bookingController.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                <ezcommon:patient patient="#{pastBookingController.selectedBillSession.bill.patient}" ></ezcommon:patient>
                             </p:panel>
-                            <ezcommon:patient_details controller="#{bookingController}" ></ezcommon:patient_details>
+                            <ezcommon:patient_details controller="#{pastBookingController}" ></ezcommon:patient_details>
                         </p:panelGrid>
                     </p:tab>
 

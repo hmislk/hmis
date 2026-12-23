@@ -10,6 +10,8 @@ import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.ConfigOptionController;
 import com.divudi.bean.common.ControllerWithPatient;
 import com.divudi.bean.common.DoctorSpecialityController;
+import com.divudi.service.channel.ChannelPatientChangeException;
+import com.divudi.service.channel.ChannelPatientChangeService;
 import com.divudi.bean.common.ItemForItemController;
 import com.divudi.bean.common.PatientController;
 import com.divudi.bean.common.PriceMatrixController;
@@ -118,6 +120,8 @@ public class PastBookingController implements Serializable, ControllerWithPatien
     private PersonFacade personFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    private ChannelPatientChangeService channelPatientChangeService;
     @EJB
     private BillFeeFacade billFeeFacade;
     @EJB
@@ -2338,6 +2342,66 @@ public class PastBookingController implements Serializable, ControllerWithPatien
     @Override
     public void setPatientDetailsEditable(boolean patientDetailsEditable) {
         this.patientDetailsEditable = patientDetailsEditable;
+    }
+
+    /**
+     * Change Patient on the booking this page shows (#27094). Same rules and
+     * service as the By Dates page: the booking is read again and only its
+     * patient changes. No bill is saved.
+     */
+    public String changePatient() {
+        if (selectedBillSession == null) {
+            JsfUtil.addErrorMessage("No Session Selected");
+            return null;
+        }
+        String blocked = changePatientBlockedReason(selectedBillSession.getBill());
+        if (blocked != null) {
+            JsfUtil.addErrorMessage(blocked);
+            return null;
+        }
+        if (patient == null || patient.getPerson() == null
+                || patient.getPerson().getName() == null || patient.getPerson().getName().trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Please Enter a Name");
+            return null;
+        }
+        String newPatientError = BookingControllerViewScope.newPatientErrorForChange(patient);
+        if (newPatientError != null) {
+            JsfUtil.addErrorMessage(newPatientError);
+            return null;
+        }
+        Long bookingBillId = selectedBillSession.getBill().getId();
+        Patient changed;
+        // Same lock as Settle.
+        synchronized (BookingControllerViewScope.settleLock(bookingBillId)) {
+            try {
+                changed = channelPatientChangeService.changePatient(bookingBillId, patient,
+                        getSessionController().getLoggedUser(), getSessionController().getInstitution());
+            } catch (ChannelPatientChangeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return null;
+            }
+        }
+        patient = changed;
+        selectedBillSession.getBill().setPatient(changed);
+        JsfUtil.addSuccessMessage("Patient Changed");
+        return navigateToManageBooking();
+    }
+
+    /**
+     * Returns why Change Patient is not allowed for this booking, or null.
+     * An online booking with no patient has no Change Patient, as on By Dates and By Month.
+     */
+    static String changePatientBlockedReason(Bill bookingBill) {
+        if (bookingBill == null || bookingBill.getId() == null) {
+            return "No Session Selected";
+        }
+        if (bookingBill.getPatient() == null) {
+            return "This booking has no patient. The patient can not be changed here.";
+        }
+        if (bookingBill.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+            return "The patient of a completed online payment booking can not be changed.";
+        }
+        return null;
     }
 
     @Override
