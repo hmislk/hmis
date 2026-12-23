@@ -159,12 +159,13 @@ public class ChannelCreditSettleService {
 
     private Staff lockStaff(ChannelCreditSettleRequest request) {
         PaymentMethod method = request.getSettlePaymentMethod();
-        if (request.getStaffId() == null || (method != PaymentMethod.Staff && method != PaymentMethod.Staff_Welfare)) {
+        if (method != PaymentMethod.Staff && method != PaymentMethod.Staff_Welfare) {
             return null;
         }
-        Staff staff = staffFacade.findWithLock(request.getStaffId());
+        // A staff settle without the staff member would save a payment that is charged to nobody.
+        Staff staff = request.getStaffId() == null ? null : staffFacade.findWithLock(request.getStaffId());
         if (staff == null) {
-            throw new ChannelCreditSettleException("The staff member is not found. Select the staff member again.");
+            throw new ChannelCreditSettleException("Please select the staff member.");
         }
         return staff;
     }

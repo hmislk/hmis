@@ -359,7 +359,7 @@ class ChannelCreditSettleServiceTest {
     void depositWithoutAPatientAndUnknownStaffAreRefused() {
         ChannelCreditSettleRequest unknownStaff = request(PaymentMethod.Staff);
         unknownStaff.setStaffId(88L);
-        assertRefused("The staff member is not found. Select the staff member again.", unknownStaff);
+        assertRefused("Please select the staff member.", unknownStaff);
 
         booking.setPatient(null);
         ChannelCreditSettleRequest deposit = request(PaymentMethod.PatientDeposit);
@@ -585,15 +585,38 @@ class ChannelCreditSettleServiceTest {
     }
 
     @Test
-    void staffIsNotTouchedForOtherMethodsOrWithoutAStaffMember() {
+    void staffIsNotTouchedForOtherMethods() {
         ChannelCreditSettleRequest cash = request(PaymentMethod.Cash);
         cash.setStaffId(9L);
         service.settle(cash);
         assertFalse(log.contains("lock staff 9"));
-        booking.setPaidBill(null);
-        booking.setPaidAmount(0.0);
-        service.settle(request(PaymentMethod.Staff));
+    }
+
+    @Test
+    void cashWithoutAStaffMemberIsSettled() {
+        service.settle(request(PaymentMethod.Cash));
+        assertTrue(log.contains("create payment"));
         assertTrue(log.stream().noneMatch(s -> s.contains("staff")));
+    }
+
+    @Test
+    void staffCreditWithoutAStaffMemberIsRefusedWithoutAnyWrite() {
+        assertRefused("Please select the staff member.", request(PaymentMethod.Staff));
+        assertNull(booking.getPaidBill());
+    }
+
+    @Test
+    void staffWelfareWithoutAStaffMemberIsRefusedWithoutAnyWrite() {
+        assertRefused("Please select the staff member.", request(PaymentMethod.Staff_Welfare));
+        assertNull(booking.getPaidBill());
+    }
+
+    @Test
+    void staffWelfareForAStaffMemberThatIsNotFoundIsRefused() {
+        ChannelCreditSettleRequest r = request(PaymentMethod.Staff_Welfare);
+        r.setStaffId(88L);
+        assertRefused("Please select the staff member.", r);
+        assertNull(booking.getPaidBill());
     }
 
     @Test
