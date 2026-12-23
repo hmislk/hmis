@@ -5439,6 +5439,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         calculateBillTotalsFromBillFees(savingBill, savingBillFees);
+        ChannelBookingAmountRules.applyFinalAmounts(savingBill);
 
         getBillFacade().edit(savingBill);
         getBillSessionFacade().edit(savingBillSession);
