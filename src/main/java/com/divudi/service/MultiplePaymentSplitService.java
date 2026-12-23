@@ -317,6 +317,20 @@ public class MultiplePaymentSplitService {
         return null;
     }
 
+    /**
+     * A Multiple Payment Methods payment needs at least one part. Without a part,
+     * a booking with a net total of zero would pass the sum check and save with
+     * no payment row.
+     *
+     * @return the error message, or null when there is at least one part
+     */
+    public static String noPartsError(List<ComponentDetail> parts) {
+        if (parts == null || parts.isEmpty()) {
+            return "Add at least one payment part.";
+        }
+        return null;
+    }
+
     /** A split may differ from the booking net total by this amount. */
     public static final double SPLIT_TOLERANCE = 1.0;
 

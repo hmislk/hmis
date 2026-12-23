@@ -322,6 +322,17 @@ class MultiplePaymentSplitServiceTest {
     }
 
     @Test
+    void noPartsIsRefusedWhateverTheNet() {
+        assertEquals("Add at least one payment part.", MultiplePaymentSplitService.noPartsError(new java.util.ArrayList<>()));
+        assertEquals("Add at least one payment part.", MultiplePaymentSplitService.noPartsError(null));
+    }
+
+    @Test
+    void oneValidPartPassesTheNoPartsCheck() {
+        assertNull(MultiplePaymentSplitService.noPartsError(Arrays.asList(line(PaymentMethod.Cash, 700))));
+    }
+
+    @Test
     void lineAmountReadsTheFieldOfTheLineMethod() {
         assertEquals(700, MultiplePaymentSplitService.lineAmount(line(PaymentMethod.Cash, 700)), EPS);
         assertEquals(0, MultiplePaymentSplitService.lineAmount(line(null, 5)), EPS);
