@@ -229,6 +229,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     StockDTO stockDto;
     private List<ClinicalFindingValue> allergyListOfPatient;
     private boolean billSettlingStarted;
+    // Set when a settle failed after the bill header was saved. Only clearBill() (New Bill) clears it,
+    // so other code that resets billSettlingStarted cannot let a second Settle take the stock again.
+    private boolean failedSettle;
     // True when the bill gross is below the scheme minimum bill value: the bill has no discount at all (#26449).
     private boolean schemeDiscountWithheld;
 
@@ -2552,6 +2555,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
             tbi.setInwardChargeType(InwardChargeType.Medicine);
             tbi.setBill(getPreBill());
+            // A prescription added on the sale page can hold a patient that is not saved yet; it would
+            // make the create below fail (new object found through a relationship).
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatient(tbi.peekPrescription());
             if (tbi.getId() == null) {
                 tbi.setCreatedAt(new Date());
                 tbi.setCreater(sessionController.getLoggedUser());
@@ -2721,6 +2727,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
                 if (patient != null && patient.getId() != null) {
                     newlyCreatedPrescreptionForSaleBillItem.setPatient(patient);
                 }
+                // The clone copies the patient of the pre item prescription; never keep one that is not saved.
+                PharmacyRetailSaleSettleGuard.dropUnsavedPatient(newlyCreatedPrescreptionForSaleBillItem);
                 newlyCreatedPrescreptionForSaleBillItem.setCreatedAt(new Date());
                 newlyCreatedPrescreptionForSaleBillItem.setCreater(sessionController.getWebUser());
                 newlyCreatedPrescreptionForSaleBillItem.setInstitution(sessionController.getInstitution());
@@ -3744,6 +3752,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     public void settleBillWithPay() {
         editingQty = null;
 
+        if (failedSettle) {
+            JsfUtil.addErrorMessage(PharmacyRetailSaleSettleGuard.failureMessage(getSaleBill(), getPreBill()));
+            return;
+        }
         if (billSettlingStarted) {
             return;
         }
@@ -3968,18 +3980,38 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
 
-        savePreBill(pt);
-        savePreBillItems(); // Stocks are Updated here
+        List<Payment> payments;
+        try {
+            // The first save of the pre bill cascades to the items and their prescriptions, so clean them first.
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatients(getPreBill().getBillItems());
+            savePreBill(pt);
+            savePreBillItems(); // Stocks are Updated here
 
-        saveSaleBill();
-        saveSaleBillItems();
+            saveSaleBill();
+            saveSaleBillItems();
 
-        List<Payment> payments = createPaymentsForBill(getSaleBill());
-        drawerController.updateDrawerForIns(payments);
+            payments = createPaymentsForBill(getSaleBill());
+            String incomplete = PharmacyRetailSaleSettleGuard.incompleteReason(getSaleBill(), getPreBill().getBillItems().size(), payments);
+            if (incomplete != null) {
+                throw new IllegalStateException(incomplete);
+            }
+            drawerController.updateDrawerForIns(payments);
 
-        updateRetailSaleFinanceDetails(getSaleBill());
+            updateRetailSaleFinanceDetails(getSaleBill());
 
-        updateAll(); // REQUIRED - finance detail entities may be detached
+            updateAll(); // REQUIRED - finance detail entities may be detached
+        } catch (RuntimeException e) {
+            // The steps above are separate transactions, so the saved part cannot be rolled back here.
+            // Stop the settle: no print bill, and the latch stays on so a second click cannot take the
+            // stock again. failedSettle keeps the block even if other code resets the latch.
+            LOGGER.log(Level.SEVERE, "Retail sale settle failed after the bill was started. Pre bill id "
+                    + (getPreBill() == null ? null : getPreBill().getId()) + ", sale bill id "
+                    + (getSaleBill() == null ? null : getSaleBill().getId()), e);
+            billPreview = false;
+            failedSettle = true;
+            JsfUtil.addErrorMessage(PharmacyRetailSaleSettleGuard.failureMessage(getSaleBill(), getPreBill()));
+            return;
+        }
 
         setPrintBill(getBillFacade().find(getSaleBill().getId()));
 
@@ -4746,6 +4778,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 //    }
 
     private void clearBill() {
+        failedSettle = false;
         preBill = null;
         saleBill = null;
         patient = null;
