@@ -1700,6 +1700,7 @@ public class ChannelService {
         bill.setInstitution(session.getInstitution());
 
         getBillFacade().create(bill);
+        newBooking.setBill(bill);
 
         if (bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent || bill.getBillType() == BillType.ChannelStaff) {
             bill.setPaidBill(bill);
@@ -1853,6 +1854,23 @@ public class ChannelService {
         return releasedNumberList;
     }
 
+    /**
+     * Recounts one session after staff moved a booking. Works on a fresh read of the session, so
+     * no stale copy is saved over its other fields. Returns the recounted session, or null when
+     * it cannot be read. The caller copies the counts to its own copy.
+     */
+    public SessionInstance recountSessionAfterMove(SessionInstance pageCopy) {
+        if (pageCopy == null || pageCopy.getId() == null) {
+            return null;
+        }
+        SessionInstance fresh = sessionInstanceFacade.findWithoutCache(pageCopy.getId());
+        if (fresh == null) {
+            return null;
+        }
+        fillBillSessionsAndUpdateBookingsCountInSessionInstance(fresh);
+        return fresh;
+    }
+
     public void fillBillSessionsAndUpdateBookingsCountInSessionInstance(SessionInstance session) {
 
         if (session == null) {
@@ -1870,10 +1888,16 @@ public class ChannelService {
 
         List<BillType> bts = Arrays.asList(billTypes);
         // One projection query instead of loading BillSession entities and lazily touching bill/paidBillSession per row (#24923)
-        String sql = "Select bs.serialNo, bs.reservedBooking, bs.completed, b.billTypeAtomic, b.cancelled, b.refunded, pbs.id "
+        // fb1..fb3 are the bills of the earlier bill sessions of a reschedule chain: an online origin shows there (#27090)
+        String sql = "Select bs.serialNo, bs.reservedBooking, bs.completed, b.billTypeAtomic, b.cancelled, b.refunded, pbs.id, "
+                + " rts.id, fb1.billTypeAtomic, fb2.billTypeAtomic, fb3.billTypeAtomic "
                 + " From BillSession bs "
                 + " join bs.bill b "
                 + " left join bs.paidBillSession pbs "
+                + " left join bs.rescheduledToBillSession rts "
+                + " left join bs.rescheduledFromBillSession f1 left join f1.bill fb1 "
+                + " left join f1.rescheduledFromBillSession f2 left join f2.bill fb2 "
+                + " left join f2.rescheduledFromBillSession f3 left join f3.bill fb3 "
                 + " where bs.retired=false"
                 + " and b.billType in :bts"
                 + " and type(b)=:class "
@@ -1932,6 +1956,10 @@ public class ChannelService {
             boolean cancelled = row[4] != null && (Boolean) row[4];
             boolean refunded = row[5] != null && (Boolean) row[5];
             boolean hasPaidBillSession = row[6] != null;
+            boolean rescheduledAway = row[7] != null;
+            boolean onlineOrigin = row[8] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
+                    || row[9] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
+                    || row[10] == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
 
             bookedPatientCount++;
             serialnumbersBySelectedSessionInstance.add(serialNo);
@@ -1941,10 +1969,7 @@ public class ChannelService {
             if (completed) {
                 completedPatientCount++;
             }
-            if (billTypeAtomic == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-                paidPatientCount++;
-            }
-            if (hasPaidBillSession) {
+            if (com.divudi.bean.channel.ChannelBookingCountRules.isPaid(hasPaidBillSession, billTypeAtomic, onlineOrigin, rescheduledAway)) {
                 paidPatientCount++;
             }
             if (cancelled) {
@@ -1953,7 +1978,7 @@ public class ChannelService {
             if (refunded) {
                 refundedPatientCount++;
             }
-            if (!hasPaidBillSession && !cancelled && billTypeAtomic != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+            if (com.divudi.bean.channel.ChannelBookingCountRules.isOnCall(hasPaidBillSession, cancelled, billTypeAtomic, onlineOrigin)) {
                 onCallPatientCount++;
             }
         }
@@ -2084,6 +2109,37 @@ public class ChannelService {
 
         return getBillFacade().findFirstByJpql(sql, params);
 
+    }
+
+    /**
+     * Loads the first non-retired bill of each booking in one query. The key
+     * is the booking id.
+     */
+    public Map<Long, Bill> findBillsByOnlineBookingIds(List<Long> bookingIds) {
+        Map<Long, Bill> billMap = new HashMap<>();
+        if (bookingIds == null || bookingIds.isEmpty()) {
+            return billMap;
+        }
+        String sql = "select b from Bill b"
+                + " where b.onlineBooking.id in :obIds"
+                + " and b.retired = false"
+                + " order by b.id";
+        // Large id lists make MySQL skip the index, so query in groups.
+        // A booking id is in one group only, so the first bill per booking is unchanged.
+        final int chunkSize = 500;
+        for (int from = 0; from < bookingIds.size(); from += chunkSize) {
+            List<Long> chunk = bookingIds.subList(from, Math.min(from + chunkSize, bookingIds.size()));
+            Map params = new HashMap();
+            params.put("obIds", chunk);
+            // This overload throws on a query error; the caller reports it.
+            List<Bill> bills = getBillFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
+            if (bills != null) {
+                for (Bill b : bills) {
+                    billMap.putIfAbsent(b.getOnlineBooking().getId(), b);
+                }
+            }
+        }
+        return billMap;
     }
 
     public OnlineBooking findOnlineBookingFromRefNo(String refNo, boolean retiredStatus, Institution agency) {
@@ -2760,7 +2816,7 @@ public class ChannelService {
             params.put("agency", agency);
         }
 
-        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.DATE);
+        return getOnlineBookingFacade().findByJpql(sql, params, TemporalType.TIMESTAMP);
 
     }
 
@@ -3482,8 +3538,8 @@ public class ChannelService {
         return new ArrayList<>(uniqueSessions.values());
     }
 
-    public WebUser checkUserCredentialForApi(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticate(temUserName, temPassword);
+    public WebUser checkUserCredentialForApi(String temUserName, String temPassword, String clientIp) {
+        return apiUserAuthenticationService.authenticate(temUserName, temPassword, clientIp);
     }
 
     @EJB

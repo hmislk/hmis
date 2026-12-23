@@ -35,6 +35,8 @@ public class ViewScopeDataTransferController  implements Serializable {
     private Boolean needToFillMembershipDetails;
     private Boolean needToPrepareForNewBooking;
     private Boolean needToFillFeeTotalsByBillFees;
+    // Separate from the By Date flag, so a flag left by one page cannot affect the other.
+    private boolean needToFillFeeTotalsByBillFeesForMonth;
     private Boolean needToOpenChangePatientTab;
 
 
@@ -216,6 +218,14 @@ public class ViewScopeDataTransferController  implements Serializable {
 
     public Boolean getNeedToFillFeeTotalsByBillFees() {
         return needToFillFeeTotalsByBillFees;
+    }
+
+    public boolean isNeedToFillFeeTotalsByBillFeesForMonth() {
+        return needToFillFeeTotalsByBillFeesForMonth;
+    }
+
+    public void setNeedToFillFeeTotalsByBillFeesForMonth(boolean needToFillFeeTotalsByBillFeesForMonth) {
+        this.needToFillFeeTotalsByBillFeesForMonth = needToFillFeeTotalsByBillFeesForMonth;
     }
 
     public Boolean getNeedToOpenChangePatientTab() {

@@ -291,7 +291,7 @@
                                     <p:outputLabel value="#{bookingController.selectedBillSession.rescheduledFromBillSession.serialNo}"/>
 
                                     <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
+                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime ne null ? bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.startingTime : bookingController.selectedBillSession.rescheduledFromBillSession.sessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="HH:mm a"/>
                                     </h:outputText>
 
@@ -353,7 +353,7 @@
                                     <p:outputLabel value="#{bookingController.selectedBillSession.rescheduledToBillSession.serialNo}"/>
 
                                     <p:outputLabel value="Start At" style="font-weight: bold"/>
-                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
+                                    <h:outputText value="#{bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime ne null ? bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.startingTime : bookingController.selectedBillSession.rescheduledToBillSession.sessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="HH:mm a"/>
                                     </h:outputText>
 
@@ -418,13 +418,15 @@
                                     <p:panel>
                                         <div class="row">
                                             <f:facet name="header">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <h:outputLabel value="Reprint" />
-                                                    <div>
-                                                        <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                                <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <h:outputText styleClass="fa fa-receipt" />
+                                                        <h:outputText value="Reprint" />
+                                                    </div>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <p:outputLabel value="Paper Type"></p:outputLabel>
                                                         <p:selectOneMenu
                                                             value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                            class="m-1"
                                                             style="width: 13em;">
                                                             <f:selectItem itemLabel="Please Select Paper Type" />
                                                             <f:selectItems value="#{enumController.paperTypes}" />
@@ -432,13 +434,13 @@
                                                         <p:commandButton
                                                             ajax="false"
                                                             icon="fa fa-sync-alt"
-                                                            class="ui-button-primary m-1"
+                                                            class="ui-button-secondary"
                                                             title="Redraw Bill">
                                                         </p:commandButton>
                                                         <p:commandButton
                                                             value="Print"
                                                             ajax="false"
-                                                            class="ui-button-info  m-1"
+                                                            class="ui-button-success"
                                                             icon="fa fa-print"
                                                             action="#"
                                                             disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
@@ -484,14 +486,15 @@
                                     <p:panel>
                                         <div class="row">
                                             <f:facet name="header">
-                                                <div class="d-flex justify-content-between align-items-center">
-                                                    <h:outputLabel value="Reprint(Original)" />
-
-                                                    <div>
-                                                        <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                                <div class="d-flex justify-content-between align-items-center flex-wrap w-100 gap-2">
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <h:outputText styleClass="fa fa-receipt" />
+                                                        <h:outputText value="Reprint(Original)" />
+                                                    </div>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <p:outputLabel value="Paper Type"></p:outputLabel>
                                                         <p:selectOneMenu
                                                             value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                            class="m-1"
                                                             style="width: 13em;">
                                                             <f:selectItem itemLabel="Please Select Paper Type" />
                                                             <f:selectItems value="#{enumController.paperTypes}" />
@@ -499,13 +502,13 @@
                                                         <p:commandButton
                                                             ajax="false"
                                                             icon="fa fa-sync-alt"
-                                                            class="ui-button-primary m-1"
+                                                            class="ui-button-secondary"
                                                             title="Redraw Bill">
                                                         </p:commandButton>
                                                         <p:commandButton
                                                             value="Print"
                                                             ajax="false"
-                                                            class="ui-button-info  m-1"
+                                                            class="ui-button-success"
                                                             icon="fa fa-print"
                                                             action="#"
                                                             disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
@@ -549,33 +552,29 @@
                             </h:panelGroup>
                             <h:panelGroup rendered="#{!webUserController.hasPrivilege('ChannellingReprintOriginalBill')}">
                                 <div class="row">
-                                    <div class="d-flex justify-content-between">
+                                    <div class="d-flex justify-content-end align-items-center flex-wrap gap-2">
+                                        <p:outputLabel value="Paper Type"></p:outputLabel>
+                                        <p:selectOneMenu
+                                            value="#{sessionController.departmentPreference.channelBillPaperType}"
+                                            style="width: 13em;">
+                                            <f:selectItem itemLabel="Please Select Paper Type" />
+                                            <f:selectItems value="#{enumController.paperTypes}" />
+                                        </p:selectOneMenu>
+                                        <p:commandButton
+                                            ajax="false"
+                                            icon="fa fa-sync-alt"
+                                            class="ui-button-secondary"
+                                            title="Redraw Bill">
+                                        </p:commandButton>
                                         <p:commandButton
                                             value="Print"
                                             ajax="false"
-                                            class="ui-button-info  m-1"
+                                            class="ui-button-success"
                                             icon="fa fa-print"
                                             action="#"
                                             disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
                                             <p:printer target="gpBillPreview" ></p:printer>
                                         </p:commandButton>
-
-                                        <div>
-                                            <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
-                                            <p:selectOneMenu
-                                                value="#{sessionController.departmentPreference.channelBillPaperType}"
-                                                class="m-1"
-                                                style="width: 13em;">
-                                                <f:selectItem itemLabel="Please Select Paper Type" />
-                                                <f:selectItems value="#{enumController.paperTypes}" />
-                                            </p:selectOneMenu>
-                                            <p:commandButton
-                                                ajax="false"
-                                                icon="fa fa-sync-alt"
-                                                class="ui-button-primary m-1"
-                                                title="Redraw Bill">
-                                            </p:commandButton>
-                                        </div>
                                     </div>
                                     <div class="col-md-12 mt-2">
                                         <div class="d-flex justify-content-center">
@@ -652,14 +651,14 @@
                                         process="@this"
                                         update="gpCancelBillPreview"
                                         icon="fa fa-sync-alt"
-                                        class="ui-button"
+                                        class="ui-button-secondary"
                                         title="Redraw Bill">
                                     </p:commandButton>
                                     <p:commandButton
                                         value="Print"
                                         ajax="false"
                                         action="#"
-                                        class="ui-button-info"
+                                        class="ui-button-success"
                                         icon="fa fa-print"
                                         disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
                                         <p:printer target="gpCancelBillPreview" ></p:printer>
@@ -790,14 +789,14 @@
                                         process="@this"
                                         update="gpRefundBillPreview"
                                         icon="fa fa-sync-alt"
-                                        class="ui-button"
+                                        class="ui-button-secondary"
                                         title="Redraw Bill">
                                     </p:commandButton>
                                     <p:commandButton
                                         value="Print"
                                         ajax="false"
                                         action="#"
-                                        class="ui-button-info"
+                                        class="ui-button-success"
                                         icon="fa fa-print"
                                         disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
                                         <p:printer target="gpRefundBillPreview" ></p:printer>
@@ -897,7 +896,8 @@
                             <h:outputLabel id="settleBallance2" value="#{channelBillController.institution.ballance}"  style="display: #{channelBillController.settlePaymentMethod eq 'Agent' ? 'block' : 'none'} ; " />
 
                             <p:commandButton 
-                                id="setBtn"  
+                                id="setBtn"
+                                title="Choose the payment method and settle this credit booking"
                                 class="ui-button-success mt-2"
                                 icon="fa-solid fa-check"
                                 value="Settle Credit Booking"
@@ -930,69 +930,63 @@
                                 width="900"
                                 height="200"
                                 modal="true">
-                                <div class="row">
-                                    <p:spacer height="40px" />
+                                <style>
+                                    .settle-method-button .fa-money-bill,
+                                    .settle-method-button .fa-credit-card,
+                                    .settle-method-button .fa-file-invoice-dollar {
+                                        font-size: 25px !important;
+                                    }
+                                </style>
+                                <div class="row mt-4">
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn1"  
-                                            class="ui-button-success mt-2 btn-lg" 
+                                            id="setBtn1"
+                                            title="Settle this credit booking with cash"
+                                            class="ui-button-success mt-2 settle-method-button" 
                                             icon="fa-solid fa-money-bill"
                                             value="Settle with Cash"
                                             style="height: 90px; width: 250px;"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn1"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCash}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                            <style>
-                                                .fa-money-bill {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn2"  
-                                            class="ui-button-warning mt-2 btn-lg" 
+                                            id="setBtn2"
+                                            title="Settle this credit booking with card"
+                                            class="ui-button-warning mt-2 settle-method-button" 
                                             icon="fa-solid fa-credit-card"
                                             value="Settle With Card"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn2"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCard}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                            <style>
-                                                .fa-credit-card {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn3"  
-                                            class="ui-button-danger mt-2 btn-lg"
+                                            id="setBtn3"
+                                            title="Settle this credit booking on credit"
+                                            class="ui-button-secondary mt-2 settle-method-button"
                                             icon="fa-solid fa-file-invoice-dollar"
                                             value="Settle With Credit"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn3"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCredit}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                            <style>
-                                                .fa-file-invoice-dollar {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                         </p:commandButton>
                                     </div>
                                 </div>
@@ -1012,8 +1006,9 @@
 
                                     <div class="d-flex justify-content-between">
                                         <p:commandButton
-                                            class="ui-button-secondary mx-2"
+                                            class="ui-button-info ui-button-outlined mx-2"
                                             icon="fa-solid fa-arrow-left"
+                                            title="Go back to channel booking"
                                             action="#{bookingController.navigateBackToBookingsLoagingBillSessions()}"
                                             value="Back to Channel Booking"
                                             process="@this"
@@ -1035,14 +1030,14 @@
                                                 process="@this"
                                                 update="gpSettleBillPreview"
                                                 icon="fa fa-sync-alt" 
-                                                class="ui-button" 
+                                                class="ui-button-secondary" 
                                                 title="Redraw Bill">
                                             </p:commandButton>
                                             <p:commandButton 
                                                 value="Print" 
                                                 ajax="false" 
                                                 action="#" 
-                                                class="ui-button-info"
+                                                class="ui-button-success"
                                                 icon="fa fa-print"
                                                 disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
                                                 <p:printer target="gpSettleBillPreview" ></p:printer>
@@ -1333,14 +1328,14 @@
                                             process="@this"
                                             update="gpADSettleBillPreview"
                                             icon="fa fa-sync-alt"
-                                            class="ui-button"
+                                            class="ui-button-secondary"
                                             title="Redraw Bill">
                                         </p:commandButton>
                                         <p:commandButton
                                             value="Print"
                                             ajax="false"
                                             action="#"
-                                            class="ui-button-info"
+                                            class="ui-button-success"
                                             icon="fa fa-print"
                                             disabled="#{channelBillController.billSession.billItem.bill.balance ne 0.0}">
                                             <p:printer target="gpADSettleBillPreview" ></p:printer>
