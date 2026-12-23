@@ -930,9 +930,25 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
 
             }
-            return feeTotalForSelectedBill - multiplePaymentMethodTotalValue;
+            return netTotalOfNewBooking() - multiplePaymentMethodTotalValue;
         }
-        return feeTotalForSelectedBill;
+        return netTotalOfNewBooking();
+    }
+
+    /**
+     * The net total that the new booking saves: the fees of the session and of
+     * the added items, less the discount. Calculated again, because the
+     * payment method, the scheme and the added items can change after the
+     * session was selected.
+     */
+    private double netTotalOfNewBooking() {
+        if (selectedSessionInstance != null && selectedSessionInstance.getOriginatingSession() != null) {
+            calculateSelectedBillSessionTotal();
+        }
+        if (feeNetTotalForSelectedBill != null) {
+            return feeNetTotalForSelectedBill;
+        }
+        return feeTotalForSelectedBill == null ? 0.0 : feeTotalForSelectedBill;
     }
 
     public void recieveRemainAmountAutomatically() {
@@ -3366,20 +3382,16 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             if (creditPartError != null) {
                 JsfUtil.addErrorMessage(creditPartError);
                 return true;
-            }            double multiplePaymentMethodTotalValue = 0.0;
+            }
+            String partAmountError = MultiplePaymentSplitService.partAmountError(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (partAmountError != null) {
+                JsfUtil.addErrorMessage(partAmountError);
+                return true;
+            }
+            double multiplePaymentMethodTotalValue = 0.0;
             for (ComponentDetail cd : paymentMethodData.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
                 if (paymentSchemeController.checkPaymentMethodError(cd.getPaymentMethod(), cd.getPaymentMethodData())) {
                     return true;
-                }
-                if (cd.getPaymentMethod().equals(PaymentMethod.Staff)) {
-                    if (cd.getPaymentMethodData().getStaffCredit().getTotalValue() == 0.0 || cd.getPaymentMethodData().getStaffCredit().getToStaff() == null) {
-                        JsfUtil.addErrorMessage("Please fill the Paying Amount and Staff Name");
-                        return true;
-                    }
-                    if (cd.getPaymentMethodData().getStaffCredit().getToStaff().getCurrentCreditValue() + cd.getPaymentMethodData().getStaffCredit().getTotalValue() > cd.getPaymentMethodData().getStaffCredit().getToStaff().getCreditLimitQualified()) {
-                        JsfUtil.addErrorMessage("No enough Credit.");
-                        return true;
-                    }
                 }
                 //TODO - filter only relavant value
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getCash().getTotalValue();
@@ -3391,9 +3403,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getOnlineSettlement().getTotalValue();
                 multiplePaymentMethodTotalValue += cd.getPaymentMethodData().getStaffCredit().getTotalValue();
             }
-            double differenceOfBillTotalAndPaymentValue = feeTotalForSelectedBill - multiplePaymentMethodTotalValue;
-            differenceOfBillTotalAndPaymentValue = Math.abs(differenceOfBillTotalAndPaymentValue);
-            if (differenceOfBillTotalAndPaymentValue > 1.0) {
+            if (!MultiplePaymentSplitService.splitMatchesNet(netTotalOfNewBooking(), multiplePaymentMethodTotalValue)) {
                 JsfUtil.addErrorMessage("Mismatch in differences of multiple payment method total and bill total");
                 return true;
             }
@@ -5573,6 +5583,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                         p.setChequeDate(cd.getPaymentMethodData().getCheque().getDate());
                         p.setChequeRefNo(cd.getPaymentMethodData().getCheque().getNo());
                         p.setPaidValue(cd.getPaymentMethodData().getCheque().getTotalValue());
+                        MultiplePaymentSplitService.copyPartDetails(p, cd);
                         break;
                     case Cash:
                         p.setPaidValue(cd.getPaymentMethodData().getCash().getTotalValue());
@@ -5581,6 +5592,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                     case OnlineSettlement:
                         // Each part keeps its own amount, so reports show it under its own method
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
+                        MultiplePaymentSplitService.copyPartDetails(p, cd);
                         break;
                     case Slip:
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));

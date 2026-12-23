@@ -538,4 +538,66 @@ class MultiplePaymentSplitServiceTest {
         assertEquals(20000000.0, amounts.get(0), 0.001);
         assertEquals(20000000.0, amounts.get(1), 0.001);
     }
+
+    private static ComponentDetail part(PaymentMethod pm, double amount) {
+        ComponentDetail cd = new ComponentDetail();
+        cd.setPaymentMethod(pm);
+        if (pm == PaymentMethod.Cash) {
+            cd.getPaymentMethodData().getCash().setTotalValue(amount);
+        } else if (pm == PaymentMethod.Cheque) {
+            cd.getPaymentMethodData().getCheque().setTotalValue(amount);
+        } else if (pm == PaymentMethod.ewallet) {
+            cd.getPaymentMethodData().getEwallet().setTotalValue(amount);
+        }
+        return cd;
+    }
+
+    @Test
+    void negativePartIsRefusedEvenWhenSumMatches() {
+        List<ComponentDetail> parts = Arrays.asList(part(PaymentMethod.Cash, 1200), part(PaymentMethod.Cheque, -200));
+        assertNotNull(MultiplePaymentSplitService.partAmountError(parts));
+    }
+
+    @Test
+    void zeroPartIsRefused() {
+        List<ComponentDetail> parts = Arrays.asList(part(PaymentMethod.Cash, 1000), part(PaymentMethod.Cheque, 0));
+        assertNotNull(MultiplePaymentSplitService.partAmountError(parts));
+    }
+
+    @Test
+    void positivePartsAreAccepted() {
+        List<ComponentDetail> parts = Arrays.asList(part(PaymentMethod.Cash, 600), part(PaymentMethod.Cheque, 400));
+        assertNull(MultiplePaymentSplitService.partAmountError(parts));
+    }
+
+    @Test
+    void splitIsCheckedAgainstNetNotGross() {
+        double gross = 1000;
+        double net = 900;
+        assertTrue(MultiplePaymentSplitService.splitMatchesNet(net, 900));
+        assertFalse(MultiplePaymentSplitService.splitMatchesNet(net, gross));
+        assertTrue(MultiplePaymentSplitService.splitMatchesNet(net, 900.5));
+    }
+
+    @Test
+    void chequePartKeepsBank() {
+        ComponentDetail cd = part(PaymentMethod.Cheque, 500);
+        com.divudi.core.entity.Institution bank = new com.divudi.core.entity.Institution();
+        cd.getPaymentMethodData().getCheque().setInstitution(bank);
+        Payment p = new Payment();
+        MultiplePaymentSplitService.copyPartDetails(p, cd);
+        assertEquals(bank, p.getBank());
+    }
+
+    @Test
+    void ewalletPartKeepsProviderAndReference() {
+        ComponentDetail cd = part(PaymentMethod.ewallet, 500);
+        com.divudi.core.entity.Institution provider = new com.divudi.core.entity.Institution();
+        cd.getPaymentMethodData().getEwallet().setInstitution(provider);
+        cd.getPaymentMethodData().getEwallet().setReferenceNo("REF-1");
+        Payment p = new Payment();
+        MultiplePaymentSplitService.copyPartDetails(p, cd);
+        assertEquals(provider, p.getBank());
+        assertEquals("REF-1", p.getReferenceNo());
+    }
 }

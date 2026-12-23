@@ -317,6 +317,60 @@ public class MultiplePaymentSplitService {
         return null;
     }
 
+    /** A split may differ from the booking net total by this amount. */
+    public static final double SPLIT_TOLERANCE = 1.0;
+
+    /**
+     * Every part of a Multiple Payment Methods payment must pay more than zero.
+     * A negative part (for example from autofill) must not hide behind the sum.
+     *
+     * @return the error message, or null when every part has an amount above zero
+     */
+    public static String partAmountError(List<ComponentDetail> parts) {
+        if (parts == null) {
+            return null;
+        }
+        for (ComponentDetail cd : parts) {
+            if (lineAmount(cd) <= 0) {
+                return "Every payment part must have an amount above zero.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * True when the parts add up to the net total of the booking, within the tolerance.
+     *
+     * @param netTotal the net total the bill saves (after discount)
+     * @param partsTotal the sum of the parts
+     */
+    public static boolean splitMatchesNet(double netTotal, double partsTotal) {
+        return Math.abs(netTotal - partsTotal) <= SPLIT_TOLERANCE;
+    }
+
+    /**
+     * Copies the details of a Cheque or eWallet part to its payment: the bank
+     * of a cheque, and the provider and reference number of an eWallet.
+     * Other methods are not changed.
+     */
+    public static void copyPartDetails(Payment p, ComponentDetail cd) {
+        if (p == null || cd == null || cd.getPaymentMethod() == null) {
+            return;
+        }
+        PaymentMethodData d = cd.getPaymentMethodData();
+        switch (cd.getPaymentMethod()) {
+            case Cheque:
+                p.setBank(d.getCheque().getInstitution());
+                break;
+            case ewallet:
+                p.setBank(d.getEwallet().getInstitution());
+                p.setReferenceNo(d.getEwallet().getReferenceNo());
+                break;
+            default:
+                break;
+        }
+    }
+
     /**
      * True for a booking made on credit: its own payment method is Staff Credit
      * or Credit, or it is an On Call booking nobody has paid yet. Such a booking
