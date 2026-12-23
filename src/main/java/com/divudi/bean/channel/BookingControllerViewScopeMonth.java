@@ -82,6 +82,8 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.OptionScope;
 import com.divudi.core.data.dataStructure.ComponentDetail;
 import com.divudi.service.ChannelService;
+import com.divudi.service.channel.ChannelMoveRefusedException;
+import com.divudi.service.channel.ChannelMoveService;
 import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.service.StaffService;
 import com.divudi.core.entity.Doctor;
@@ -141,6 +143,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private StaffFacade staffFacade;
     @EJB
     private ChannelService channelService;
+    @EJB
+    private ChannelMoveService channelMoveService;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
@@ -426,7 +430,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         if (selectedBillSession.getRescheduledFromBillSession() == null) {
-            if (!createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
+            if (!moveUnderLock(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
                 return;
             }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
@@ -497,7 +501,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             return false;
         }
 
-        Bill printingBill = createBillForChannelReshedule(selectedBillSession);
+        Bill printingBill = createBillForChannelReshedule(bs);
         if (printingBill == null) {
             JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
             return false;
@@ -601,7 +605,28 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             bi.setBillSession(newBillSession);
             billItemFacade.edit(bi);
         }
-        recountSessionsAfterMove(bs.getSessionInstance(), si);
+        return true;
+    }
+
+    /**
+     * Moves the booking in one transaction under a row lock on the old booking. It is read again
+     * under the lock and refused when it is already moved. The page copy is never saved; it only
+     * shows the result. The counts are recounted after the commit.
+     */
+    private boolean moveUnderLock(BillSession selected, SessionInstance si) {
+        boolean done;
+        try {
+            done = channelMoveService.moveOnce(selected.getId(), fresh -> createBillSessionForReschedule(fresh, si));
+        } catch (ChannelMoveRefusedException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (!done) {
+            return false;
+        }
+        selected.setRecheduledSession(true);
+        selected.setRescheduledToBillSession(newBillSessionForSMS);
+        recountSessionsAfterMove(selected.getSessionInstance(), si);
         return true;
     }
 
