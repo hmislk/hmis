@@ -33,7 +33,8 @@ Why:
 
 **Non-goals**
 
-- Control charts and control rules (Levey-Jennings, Westgard).
+- External quality assessment (proficiency testing) and comparison between laboratories.
+- Sigma-metric tools that select the control rules for a test.
 - Automatic stock deduction.
 - A change to the rules that match a result to a report item.
 - A change to the printed report.
@@ -227,7 +228,7 @@ An investigation such as a lipid profile has several analytes, and each has its 
 ### 8.2 Control and calibration runs [P]
 
 - A control, calibration, blank or dilution run is a `LabTestRun` with its run type and no patient. It never makes a patient value.
-- It arrives as an unmatched run. It is classified automatically by a sample number pattern for each department analyzer or by a flag from the middleware, or by hand on the unclassified runs page.
+- Identification, in this order: (1) the specimen role that the analyzer sends in the message; (2) the sample number, when it is the registered number of a control lot and level (section 8.6); (3) by hand on the unclassified runs page. The system does not guess from a sample number prefix.
 - The control level and the lot are kept as text when the analyzer sends them.
 
 ### 8.3 Rule levels, most specific first [P]
@@ -255,6 +256,42 @@ Limit of the fallback: with investigation rules only, a partial repeat counts as
 - **Cutover:** each department analyzer has a start date for run recording (the date of its first recorded run, or a setting). For dates before the start date, and for tests with no runs, the report uses the present count of patient investigations. For dates from the start date, it uses runs. A period that includes the start date is divided at that date, so that no test is counted two times.
 - Stock is not deducted automatically. A later report compares the expected usage with the reagent issued to the laboratory department.
 
+### 8.6 Quality control and calibration management [P]
+
+Control and calibration samples are not managed in the system now. The product owner decided to build this to best practice. The sources are in section 14.
+
+**Best practice, in short**
+
+- The analyzer tells the laboratory system that a specimen is a control or a calibrator. In HL7 (IHE laboratory profiles, message `OUL^R22`), the specimen role field `SPM-11` has the value `Q` for a control specimen. Vendors use a second value for a calibrator. The `INV` segment carries the material identifier and the lot. The older ASTM/LIS2-A2 messages have an equivalent mark for a control specimen; confirm it in the interface manual of each analyzer.
+- Each control material has lots, and each lot has levels. Each analyte on each analyzer has its own target mean and SD for each lot and level. Limits are not shared between analyzers.
+- The package insert values are the start only. The laboratory sets its own mean from its own results (CLSI C24 permits a mean from 10 results for a new lot) and moves to its own SD.
+- Each control result goes on a Levey-Jennings chart and is judged by multirules (Westgard: 1-2s warning; 1-3s, 2-2s, R-4s, 4-1s and 10x reject). Some rules apply inside one run and some across runs.
+- A rejected control needs a recorded corrective action. Patient results that depend on that control are not released until the control is acceptable.
+- Calibration is recorded for each analyte, analyzer and reagent lot. A change of reagent lot or calibrator lot is checked for a shift.
+- ISO 15189:2022 (clause 7.3.7.2) asks for a control plan that is based on the risk of a wrong patient result.
+
+**Model**
+
+- `LabControlMaterial`: name, manufacturer, type (CONTROL or CALIBRATOR).
+- `LabControlLot`: material, lot number, expiry date, level, registered sample number (the barcode that the analyzer reads), open date, active.
+- `LabControlTarget`: control lot, department analyzer, test code, unit, target mean, target SD, source (INSERT or LABORATORY), from date. A change makes a new row, so past results keep their limits.
+- `LabTestRun` gets a nullable link `controlLot`. `LabTestRunResult` of a QC run gets `zScore`, `qcStatus` (ACCEPTED, WARNING, REJECTED, NOT_EVALUATED), `qcRuleText`, and the target that was used.
+- `LabQcAction`: the review of a warning or a reject. User, time, decision, corrective action, comment. It goes to the general audit trail also.
+- `LabCalibration`: department analyzer, test code, reagent lot text, calibrator lot, run, time, status (PASSED, FAILED), user, comment. It is made from a calibration run, or by hand when the analyzer does not send calibration data.
+- Reagent lot: kept as text on the run result when the analyzer sends it. A change of lot is shown on the chart.
+
+**Behaviour**
+
+1. A control run arrives. The service finds the control lot and level, then the target for each result. It calculates the z-score and applies the rules for that analyzer, analyte and level, with the earlier results of the same lot.
+2. A result with no target is NOT_EVALUATED and is shown for setup.
+3. A Levey-Jennings chart shows each analyzer, analyte, lot and level, with marks for a calibration, a reagent lot change and a control lot change.
+4. A warning or a reject must be reviewed by a user with the privilege, with a corrective action.
+5. Patient results: at approval, the system checks the latest control status of each analyte on its analyzer. A setting for each department selects the action: none, a warning (the default), or a block. The check covers a missing control inside the set period also.
+6. Each patient run result can show the control run and the calibration that were in force, by analyzer, test code and time.
+7. Control and calibration runs count for reagent usage under their usage types (section 8.4).
+
+**Rollout of this part:** record and identify the runs first; then the master data and targets; then the evaluation and the chart; then the check at approval; then the calibration and lot records.
+
 ## 9. What users see, and the audit split [P]
 
 - **History icon** next to a report value that has more than one run result, or that has one or more corrections. It opens a list: time, source (analyzer name or Manual), value, unit, flag, first or repeat, user, reason, status. Corrections are listed below it, from the audit trail by value id.
@@ -280,6 +317,7 @@ Each phase can ship alone.
 | 3 | Manual baseline run, "Record repeat", audit of plain edits | #27240 |
 | 4 | Rules at analyzer level, counts from runs | #27241, #27242 |
 | 5 | Control and calibration runs, admin pages, stock comparison | #27243, #27244, #27245 |
+| 6 | Quality control and calibration management (section 8.6) | #27249, #27250, #27251, #27252 |
 
 ## 11. Volume [assumption]
 
@@ -287,7 +325,7 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 
 ## 12. Open decisions
 
-1. Do control and calibration samples have a known sample number pattern at each site?
+1. (Closed.) Control and calibration samples are not managed in the system now. Section 8.6 gives the model.
 2. How long are raw messages kept, and who can read them?
 3. Can the middleware always send the analyzer result time and a message id?
 4. Who can record or retire a manual repeat?
@@ -300,3 +338,17 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 - The migration version numbers.
 - The layout of the history list and the dialogs, in line with the UI guidelines.
 - The choice in section 7 between a synchronous audit write and a CORRECTED result row.
+
+## 14. Sources for section 8.6
+
+- IHE Pathology and Laboratory Medicine Technical Framework, volume 2b (specimen role `Q`, message `OUL^R22`): https://www.ihe.net/uploadedFiles/Documents/PaLM/IHE_PaLM_TF_Rev9-0_Vol2b_FT_2018-08-07.pdf
+- HL7 version 2.5, chapter 7 (`OUL^R22`, `INV` segment for control material and lot): https://www.hl7.eu/HL7v2x/v25/std25/ch07.html
+- HL7 version 2.5, `SPM` segment: https://www.hl7.eu/HL7v2x/v25/hl7v25segmSPM.htm
+- Westgard, Advanced QC Strategies (risk-based design, limits for each instrument): https://www.westgard.com/downloads/free-book-preview-chapters-downloads/92-advanced-qc-strategies-2022/file.html
+- Mean and SD for a new control lot, CLSI C24: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11788727/
+- Control strategy and risk, ISO 15189:2022 clause 7.3.7.2: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12523598/
+- Internal quality control and traceability under ISO 15189:2022: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11318874/
+- Reagent lot shift that internal control did not find: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6868421/
+- Bio-Rad, Basic Statistics in Laboratory Quality Control: https://www.bio-rad.com/sites/default/files/2025-02/Basic-Statistics-Lab-QC-Workbook-Q-1240.pdf
+
+The standards themselves (ISO 15189, CLSI C24, CLSI LIS2-A2) were not read directly. Confirm the exact clauses before a claim of compliance.
