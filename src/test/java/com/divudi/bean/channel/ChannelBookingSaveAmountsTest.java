@@ -56,6 +56,8 @@ class ChannelBookingSaveAmountsTest {
         boolean discount;
         boolean addedItem;
         double agentDebit;
+        double discountPercent = 10;
+        double sessionPrice = 2200;
 
         Booking(PaymentMethod method, boolean foreigner, boolean discount, boolean addedItem) {
             this.method = method;
@@ -83,6 +85,46 @@ class ChannelBookingSaveAmountsTest {
             assertPaidAtOnce(page, new Booking(PaymentMethod.Cash, false, true, false), 1980);
             assertPaidAtOnce(page, new Booking(PaymentMethod.Cash, false, false, true), 2700);
         }
+    }
+
+    /** #27205: the By Month booking has paid the net total, not the session total, for every paid method. */
+    @Test
+    void byMonthPaidAmountIsTheNetTotalForEveryPaidMethod() throws Exception {
+        for (PaymentMethod m : new PaymentMethod[]{PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque,
+            PaymentMethod.Slip, PaymentMethod.MultiplePaymentMethods, PaymentMethod.Staff,
+            PaymentMethod.Credit, PaymentMethod.Agent}) {
+            Class<?> page = BookingControllerViewScopeMonth.class;
+            String where = m.name();
+            assertEquals(1980, save(page, new Booking(m, false, true, false)).getPaidAmount(), 0.001, where + " discount");
+            assertEquals(2700 * 0.9, save(page, new Booking(m, false, true, true)).getPaidAmount(), 0.001, where + " item and discount");
+            assertEquals(2200, save(page, new Booking(m, false, false, false)).getPaidAmount(), 0.001, where + " no discount");
+        }
+    }
+
+    /** Credit is not paid at booking but paidAmount is already non-zero; it stays non-zero. */
+    @Test
+    void byMonthCreditKeepsNonZeroPaidAmount() throws Exception {
+        assertEquals(1980, save(BookingControllerViewScopeMonth.class, new Booking(PaymentMethod.Credit, false, true, false)).getPaidAmount(), 0.001);
+        assertEquals(2200, save(BookingControllerViewScopeMonth.class, new Booking(PaymentMethod.Credit, false, false, false)).getPaidAmount(), 0.001);
+    }
+
+    /** A free booking (100% discount) has paid nothing: paidAmount 0, as applyFinalAmounts already does for Cash. */
+    @Test
+    void byMonthFreeBookingPaidAmountIsZero() throws Exception {
+        for (PaymentMethod m : new PaymentMethod[]{PaymentMethod.Cash, PaymentMethod.Staff, PaymentMethod.Credit}) {
+            Booking b = new Booking(m, false, true, false);
+            b.discountPercent = 100;
+            Bill bill = save(BookingControllerViewScopeMonth.class, b);
+            assertEquals(0, bill.getNetTotal(), 0.001, m.name());
+            assertEquals(0, bill.getPaidAmount(), 0.001, m.name());
+        }
+    }
+
+    @Test
+    void byMonthOnCallPaidAmountStaysZero() throws Exception {
+        Class<?> page = BookingControllerViewScopeMonth.class;
+        assertEquals(0, save(page, new Booking(PaymentMethod.OnCall, false, true, false)).getPaidAmount(), 0.001);
+        assertEquals(0, save(page, new Booking(PaymentMethod.OnCall, false, true, true)).getPaidAmount(), 0.001);
     }
 
     @Test
@@ -120,7 +162,7 @@ class ChannelBookingSaveAmountsTest {
         WebUser user = new WebUser();
 
         ServiceSession session = new ServiceSession();
-        session.setTotal(2200.0);
+        session.setTotal(booking.sessionPrice);
         SessionInstance instance = new SessionInstance();
         instance.setOriginatingSession(session);
 
@@ -147,7 +189,7 @@ class ChannelBookingSaveAmountsTest {
         }
         // What the page shows before the save.
         double shown = (booking.foreigner ? 2900 : 2200) + (booking.addedItem ? (booking.foreigner ? 700 : 500) : 0);
-        set(controller, "feeNetTotalForSelectedBill", booking.discount ? shown * 0.9 : shown);
+        set(controller, "feeNetTotalForSelectedBill", booking.discount ? shown * (100 - booking.discountPercent) / 100 : shown);
 
         set(controller, "sessionController", new SessionController() {
             @Override
@@ -183,7 +225,7 @@ class ChannelBookingSaveAmountsTest {
                     return null;
                 }
                 PaymentSchemeDiscount d = new PaymentSchemeDiscount();
-                d.setDiscountPercent(10);
+                d.setDiscountPercent(booking.discountPercent);
                 return d;
             }
         });

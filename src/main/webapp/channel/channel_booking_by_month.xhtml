@@ -1048,7 +1048,7 @@
                                                 <p:panelGrid columns="1" rendered="#{bookingControllerViewScopeMonth.paymentMethod eq 'MultiplePaymentMethods'}">
                                                     <p:row>
                                                         <p:column>
-                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" class="w-100" />
+                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" paymentMethods="#{bookingControllerViewScopeMonth.settleSplitPaymentMethods}" class="w-100" />
                                                         </p:column>
                                                     </p:row>
                                                 </p:panelGrid>

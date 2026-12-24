@@ -47,4 +47,18 @@ class ChannelBookingAmountRulesTest {
             assertEquals(5, b.getBalance(), 0.001, method.name());
         }
     }
+
+    @Test
+    void byMonthPaidAmountFollowsTheNetTotalExceptOnCall() {
+        for (PaymentMethod method : new PaymentMethod[]{PaymentMethod.Cash, PaymentMethod.MultiplePaymentMethods,
+            PaymentMethod.Staff, PaymentMethod.Credit, PaymentMethod.ewallet}) {
+            Bill b = booking(method, 3000, 5);
+            ChannelBookingAmountRules.applyPaidAmountFromNetTotal(b);
+            assertEquals(2900, b.getPaidAmount(), 0.001, method.name());
+            assertEquals(5, b.getBalance(), 0.001, method.name());
+        }
+        Bill onCall = booking(PaymentMethod.OnCall, 0, 2900);
+        ChannelBookingAmountRules.applyPaidAmountFromNetTotal(onCall);
+        assertEquals(0, onCall.getPaidAmount(), 0.001);
+    }
 }

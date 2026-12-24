@@ -1,5 +1,6 @@
 package com.divudi.bean.channel;
 
+import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
 
 /**
@@ -35,5 +36,19 @@ public final class ChannelBookingAmountRules {
             default:
                 break;
         }
+    }
+
+    /**
+     * By Month page (#27205): a booking that is not On Call has paid its net
+     * total, whatever the paid method (also Multiple Payment Methods, Staff,
+     * Credit). Call after the totals are final. On Call stays unpaid and the
+     * balance is not changed.
+     */
+    public static void applyPaidAmountFromNetTotal(Bill bill) {
+        if (bill == null || bill.getPaymentMethod() == null
+                || bill.getPaymentMethod() == PaymentMethod.OnCall) {
+            return;
+        }
+        bill.setPaidAmount(bill.getNetTotal());
     }
 }
