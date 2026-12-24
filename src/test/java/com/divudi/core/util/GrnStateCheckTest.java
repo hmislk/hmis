@@ -99,6 +99,9 @@ class GrnStateCheckTest {
         assertNotNull(GrnStateCheck.closedProblem(saved, false));
         assertNotNull(GrnStateCheck.closedProblem(null, false));
         saved.setRetired(false);
+        saved.setChecked(true);
+        assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED, GrnStateCheck.closedProblem(saved, true));
+        assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED, GrnStateCheck.closedProblem(saved, false));
         saved.setBillTypeAtomic(BillTypeAtomic.PHARMACY_GRN);
         assertNull(GrnStateCheck.closedProblem(saved, false));
         assertNotNull(GrnStateCheck.closedProblem(saved, true));

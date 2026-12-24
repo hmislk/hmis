@@ -380,12 +380,6 @@ public class GrnCostingNativeSqlController implements Serializable {
         return "/pharmacy/pharmacy_grn_costing_native?faces-redirect=true";
     }
 
-    public String navigateToEditGrnCosting() {
-        Long billId = getCurrentGrnBillPre().getId();
-        // Before the lines: a Send back after this read makes a later save refused.
-        return navigateToEditGrnCosting(billId == null ? null : grnReviewService.findLatestSendBack(billId));
-    }
-
     /**
      * @param openedSendBack the newest Send back record, read before the bill
      * that the caller set was loaded, or null
@@ -470,6 +464,8 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Please save this GRN before switching to Legacy View");
             return "";
         }
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(currentGrnBillPre.getId());
         Bill reloaded = billFacade.findWithoutCache(currentGrnBillPre.getId());
         if (reloaded == null) {
             JsfUtil.addErrorMessage("Bill not found");
@@ -478,7 +474,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         // The native page of this GRN is left behind.
         newPageToken();
         grnCostingController.setCurrentGrnBillPre(reloaded);
-        return grnCostingController.navigateToEditGrnCosting();
+        return grnCostingController.navigateToEditGrnCosting(sendBack);
     }
 
     // ==================================================================

@@ -2939,12 +2939,6 @@ public class GrnCostingController implements Serializable {
         return "/pharmacy/pharmacy_grn_costing_with_save_approve?faces-redirect=true";
     }
 
-    public String navigateToEditGrnCosting() {
-        Long billId = getCurrentGrnBillPre().getId();
-        // Before the lines: a Send back after this read makes a later save refused.
-        return navigateToEditGrnCosting(billId == null ? null : grnReviewService.findLatestSendBack(billId));
-    }
-
     /**
      * @param openedSendBack the newest Send back record, read before the bill
      * that the caller set was loaded, or null

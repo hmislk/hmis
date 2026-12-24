@@ -111,6 +111,11 @@ public final class GrnStateCheck {
         if (saved == null || saved.isRetired()) {
             return "This GRN was rejected";
         }
+        // A claimed PRE bill is an approval that stopped part way. A save of an
+        // older copy would drop the claim, and stock could be added again.
+        if (saved.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_GRN_PRE && saved.isChecked()) {
+            return APPROVAL_NOT_FINISHED;
+        }
         if (mustBeUnapproved && saved.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
             return "This GRN is already approved";
         }
