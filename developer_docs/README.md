@@ -36,6 +36,7 @@ Use this index to jump to the most relevant guidance while working on HMIS. Cont
 - [GitHub CLI Usage](github/gh-cli-usage.md)
 - [Wiki Publishing Guide](github/wiki-publishing.md)
 - [Maven Commands](testing/maven-commands.md)
+- [Middleware Simulator](../tools/middleware-simulator/README.md) — run it before you merge a change to the receiving of lab analyzer results
 - [DTO Implementation Guidelines](dto/implementation-guidelines.md)
 - [Boolean Handling Fix Pattern](dto/boolean-handling-fix.md)
 
