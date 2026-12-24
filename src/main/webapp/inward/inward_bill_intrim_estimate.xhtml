@@ -75,41 +75,39 @@
 
                 <p:panel header="" rendered="#{bhtSummeryController.view.patientEncounter ne null}">
                     <f:facet name="header">
-                        <div class="d-flex justify-content-between align-items-center ">
-                            <h:outputText value="Inward Payment Bill - Estimated Professional Fees" />
-                            <div class="d-flex justify-content-end mx-4 my-2" >
-                                <p:commandButton ajax="false"  value="Process" class="ui-button-plain mx-1"
-                                                 icon="fa-solid fa-arrows-rotate"
-                                                 style="float:right; margin-right: 10px" action="#{bhtSummeryController.createTablesWithEstimatedProfessionalFees()}"  />
-                                <p:commandButton ajax="false" value="Settle" icon="fa fa-check"
-                                                 class="ui-button-success mx-1"
-                                                 action="#{bhtSummeryController.toSettle()}"  />
-                                <p:commandButton ajax="false"  value="Print Bill"
-                                                 icon="fas fa-print"
-                                                 class="ui-button-info"  action="#{bhtSummeryController.toPrintItrim()}"  />
+                        <div class="d-flex justify-content-between align-items-center w-100">
+
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-file-invoice" />
+                                <h:outputText value="Inward Payment Bill - Estimated Professional Fees" />
+                            </div>
+
+                            <div class="d-flex align-items-center gap-2">
                                 <p:commandButton
                                     ajax="false"
                                     icon="fa fa-search"
-                                    class="ui-button-warning mx-1"
+                                    value="Search Patients"
+                                    title="Search patients"
+                                    class="ui-button-info ui-button-outlined"
                                     action="#{patientController.navigateToSearchPatients()}"
                                     />
-
                                 <p:commandButton
                                     ajax="false"
                                     icon="fa fa-user"
-                                    class="ui-button-warning  mx-1"
+                                    value="Patient Profile"
+                                    title="Open the patient profile"
+                                    class="ui-button-info ui-button-outlined"
                                     action="#{patientController.navigateToOpdPatientProfile()}"
                                     >
                                     <f:setPropertyActionListener
                                         value="#{bhtSummeryController.view.patientEncounter.patient}"
                                         target="#{patientController.current}" ></f:setPropertyActionListener>
                                 </p:commandButton>
-
                                 <p:commandButton
                                     ajax="false"
                                     value="Inpatient Dashboard"
                                     icon="fas fa-id-card"
-                                    class="ui-button-secondary"
+                                    class="ui-button-info ui-button-outlined"
                                     action="#{bhtSummeryController.navigateToInpatientProfile()}"
                                     >
                                     <f:setPropertyActionListener
@@ -117,8 +115,22 @@
                                         target="#{admissionController.current}" ></f:setPropertyActionListener>
                                 </p:commandButton>
                             </div>
+
+                            <div class="d-flex align-items-center gap-2">
+                                <p:commandButton id="btnProcess" ajax="false" value="Process" class="ui-button-warning"
+                                                 icon="fa fa-refresh"
+                                                 action="#{bhtSummeryController.createTablesWithEstimatedProfessionalFees()}"  />
+                                <p:commandButton ajax="false" value="Print Bill"
+                                                 icon="fas fa-print"
+                                                 class="ui-button-secondary"  action="#{bhtSummeryController.toPrintItrim()}"  />
+                                <p:commandButton ajax="false" value="Settle" icon="fa fa-check"
+                                                 class="ui-button-success"
+                                                 style="min-width:120px"
+                                                 action="#{bhtSummeryController.toSettle()}"  />
+                            </div>
                         </div>
                     </f:facet>
+                    <p:defaultCommand target="btnProcess" />
 
                     <div class="row">
                         <div class="col-md-4">
@@ -210,7 +222,7 @@
                                     <p:outputLabel value="Charges" class="mx-2"/>
                                 </f:facet>
 
-                                <p:dataTable id="sum" value="#{bhtSummeryController.view.chargeItemTotals}"
+                                <p:dataTable id="sum" styleClass="p-datatable-sm" value="#{bhtSummeryController.view.chargeItemTotals}"
                                              var="c"
                                              style="height: 310px"
                                              class="ml-4"
@@ -236,7 +248,7 @@
                         <p:tabView  id="tvPt" style="min-height: 50%;"  >
                             <p:tab id="tabNewPt" title="Room Details" >
 
-                                <p:dataTable   value="#{bhtSummeryController.view.patientRooms}" var="rm">
+                                <p:dataTable styleClass="p-datatable-sm"   value="#{bhtSummeryController.view.patientRooms}" var="rm">
                                     <p:column headerText="Room Name">
                                         <h:outputLabel value="#{rm.roomFacilityCharge.name}"/><br/>
                                         <h:outputLabel value="GAURDIAN ROOM" style="color: #008000;"
@@ -317,7 +329,7 @@
 
 
                             <p:tab id="tabTimed" title="Timed Service Details"  >
-                                <p:dataTable  value="#{bhtSummeryController.view.patientItems}" var="pt">
+                                <p:dataTable styleClass="p-datatable-sm"  value="#{bhtSummeryController.view.patientItems}" var="pt">
                                     <p:column headerText="Service Name">
                                         <h:outputLabel value="#{pt.item.name}"/>
                                     </p:column>
@@ -326,6 +338,7 @@
                                                       timeInput="true"
                                                       id="serviceStartTimeStamp"
                                                       value="#{pt.fromTime}"
+                                                      disabled="#{pt.bill.checkedBy ne null}"
                                                       pattern="dd/MM/yyyy  hh:mm:ss a" />
                                     </p:column>
                                     <p:column headerText="Stopped Time">
@@ -333,6 +346,7 @@
                                                       timeInput="true"
                                                       id="serviceStoppedTimeStamp"
                                                       value="#{pt.toTime}"
+                                                      disabled="#{pt.bill.checkedBy ne null}"
                                                       pattern="dd/MM/yyyy  hh:mm:ss a" />
                                     </p:column>
                                     <p:column headerText="Total" style="text-align: right;">
@@ -341,11 +355,11 @@
                                         </h:outputLabel>
                                     </p:column>
                                     <p:column >
-                                        <h:outputLabel value="#{ti.creater.webUserPerson.name}"/>
+                                        <h:outputLabel value="#{pt.creater.webUserPerson.name}"/>
                                         <br/>
-                                        <h:panelGroup rendered="#{ti.retired}" >
+                                        <h:panelGroup rendered="#{pt.retired}" >
                                             <h:outputLabel style="color: red;" value="Deleted By " />
-                                            <h:outputLabel style="color: red;"  value="#{ti.retirer.webUserPerson.name}" >
+                                            <h:outputLabel style="color: red;"  value="#{pt.retirer.webUserPerson.name}" >
                                             </h:outputLabel>
                                         </h:panelGroup>
                                     </p:column>
@@ -354,17 +368,24 @@
                                     </p:column>
                                     <p:column >
                                         <p:commandButton ajax="false" value="Update"
-                                                         action="#{bhtSummeryController.updatePatientItem(pt, true)}" />
+                                                         disabled="#{pt.bill.checkedBy ne null}"
+                                                         action="#{bhtSummeryController.updatePatientItem(pt)}" />
                                     </p:column>
                                     <p:column>
-                                        <p:commandButton ajax="false" value="Remove "
-                                                         action="#{inwardTimedItemController.removePatientItem(ti)}" />
+                                        <p:commandButton ajax="false" value="Delete"
+                                                         disabled="#{pt.bill.checkedBy ne null}"
+                                                         title="Delete #{pt.item.name} entered by mistake. It and its charge leave the bill."
+                                                         action="#{bhtSummeryController.deleteTimedService(pt)}" >
+                                            <p:confirm header="Delete Timed Service"
+                                                       message="This deletes #{pt.item.name} and its charge from the bill. To end a running service, use Stop on the Interim Bill page."
+                                                       icon="pi pi-exclamation-triangle" />
+                                        </p:commandButton>
                                     </p:column>
                                 </p:dataTable>
                             </p:tab>
 
                             <p:tab id="tabSer" title="Service Details"  >
-                                <p:dataTable id="service" scrollable="true" scrollHeight="300"
+                                <p:dataTable styleClass="p-datatable-sm" id="service" scrollable="true" scrollHeight="300"
                                              value="#{bhtSummeryController.view.departmentBillItems}" var="dep">
                                     <p:columnGroup type="header">
                                         <p:row>
@@ -427,7 +448,7 @@
                             </p:tab>
 
                             <p:tab title="Medicine Issue">
-                                <p:dataTable value="#{bhtSummeryController.view.pharmacyIssues}" var="iss" scrollable="true"
+                                <p:dataTable styleClass="p-datatable-sm" value="#{bhtSummeryController.view.pharmacyIssues}" var="iss" scrollable="true"
                                              scrollHeight="300"
                                              rowStyleClass="#{((iss.billClass eq 'class com.divudi.core.entity.PreBill')
                                                               or
@@ -501,7 +522,7 @@
                             </p:tab>
 
                             <p:tab title="Store Issue">
-                                <p:dataTable value="#{bhtSummeryController.view.storeIssues}" var="iss" scrollable="true"
+                                <p:dataTable styleClass="p-datatable-sm" value="#{bhtSummeryController.view.storeIssues}" var="iss" scrollable="true"
                                              scrollHeight="300"
                                              rowStyleClass="#{((iss.billClass eq 'class com.divudi.core.entity.PreBill')
                                                               or
@@ -575,7 +596,7 @@
                             </p:tab>
 
                             <p:tab id="tabAdd" title="Out Side Charge Details"  >
-                                <p:dataTable    scrollable="true" scrollHeight="300"
+                                <p:dataTable styleClass="p-datatable-sm"    scrollable="true" scrollHeight="300"
                                                 value="#{bhtSummeryController.view.additionalChargeBill}" var="bil"
                                                 rowStyleClass="#{((bil.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                                  or
@@ -652,7 +673,7 @@
 
 
                             <p:tab id="tabPro" title="Professional Fee"  >
-                                <p:dataTable  scrollable="true" scrollHeight="300"
+                                <p:dataTable styleClass="p-datatable-sm"  scrollable="true" scrollHeight="300"
                                               value="#{bhtSummeryController.view.allStaffFees}" var="pf"
                                               rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
                                     <p:column headerText="Name">
@@ -712,7 +733,7 @@
 
 
                             <p:tab id="tabDoc" title="Assisting Fee" rendered="#{not configOptionApplicationController.professionalAndAssistingFeesMerged}" >
-                                <p:dataTable  scrollable="true" scrollHeight="300"  value="#{bhtSummeryController.view.doctorAndNurseFee}" var="pf"
+                                <p:dataTable styleClass="p-datatable-sm"  scrollable="true" scrollHeight="300"  value="#{bhtSummeryController.view.doctorAndNurseFee}" var="pf"
                                               rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
                                     <p:column headerText="Name">
                                         #{pf.staff.person.nameWithTitle}
@@ -767,7 +788,7 @@
                             </p:tab>
 
                             <p:tab id="tabP" title="Payments"  >
-                                <p:dataTable  scrollable="true" scrollHeight="300"
+                                <p:dataTable styleClass="p-datatable-sm"  scrollable="true" scrollHeight="300"
                                               value="#{bhtSummeryController.view.paymentBill}"
                                               var="p"
                                               rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
@@ -836,6 +857,11 @@
                     <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
                 </h:panelGroup>
             </h:form>
+
+            <p:confirmDialog global="true" showEffect="fade" hideEffect="fade">
+                <p:commandButton value="Yes" type="button" styleClass="ui-confirmdialog-yes ui-button-danger" icon="pi pi-check" />
+                <p:commandButton value="No" type="button" styleClass="ui-confirmdialog-no ui-button-secondary" icon="pi pi-times" />
+            </p:confirmDialog>
 
         </h:panelGroup>
 
