@@ -2106,12 +2106,11 @@ public class LaborataryReportController implements Serializable {
                 addBillItemValue(bi, row);
                 continue;
             }
-            if (!countedMultiplePaymentBillIds.add(bi.getBillId())) {
-                continue;
-            }
-            Bill paymentBill = findPaymentBill(billBean.fetchBill(bi.getBillId()));
-            if (paymentBill.getId().equals(bi.getBillId()) || countedMultiplePaymentBillIds.add(paymentBill.getId())) {
-                addPaymentValues(billService.fetchBillPayments(paymentBill), row);
+            //Payments carry no discount or service charge, so these come from the item
+            row.setDiscount(row.getDiscount() + bi.getDiscount());
+            row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+            if (!countedMultiplePaymentBillIds.contains(bi.getBillId())) {
+                processMultiplePaymentBill(billBean.fetchBill(bi.getBillId()), row, countedMultiplePaymentBillIds);
             }
         }
     }
@@ -2136,15 +2135,17 @@ public class LaborataryReportController implements Serializable {
         return bill;
     }
 
+    /**
+     * Adds the payments of a multiple payment bill to the row, once for each
+     * bill that holds payments, even when several bills share one batch bill.
+     */
     private void processMultiplePaymentBill(Bill bill, ReportTemplateRow row, Set<Long> countedMultiplePaymentBillIds) {
+        Bill paymentBill = findPaymentBill(bill);
+        boolean notCounted = countedMultiplePaymentBillIds.add(paymentBill.getId());
         countedMultiplePaymentBillIds.add(bill.getId());
-        if (getOpdAndPackageBillTypeAtomics().contains(bill.getBillTypeAtomic())) {
-            bill = bill.getBackwardReferenceBill();
+        if (notCounted) {
+            addPaymentValues(billService.fetchBillPayments(paymentBill), row);
         }
-        if (bill != null) {
-            countedMultiplePaymentBillIds.add(bill.getId());
-        }
-        addPaymentValues(billService.fetchBillPayments(bill), row);
     }
 
     private void addPaymentValues(List<Payment> payments, ReportTemplateRow row) {
