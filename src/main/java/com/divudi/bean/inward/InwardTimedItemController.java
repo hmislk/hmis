@@ -988,7 +988,21 @@ public class InwardTimedItemController implements Serializable {
         }
     }
 
+    /**
+     * A timed service cannot be priced or saved without a Start Time. A null
+     * Stopped Time is allowed: the service is still running.
+     */
+    static boolean isStartTimeMissing(PatientItem pic) {
+        return pic != null && pic.getFromTime() == null;
+    }
+
     public void finalizeService(PatientItem pic) {
+        if (isStartTimeMissing(pic)) {
+            JsfUtil.addErrorMessage("Enter the Start Time.");
+            // Reload so the row does not keep the cleared time on screen.
+            createPatientItems();
+            return;
+        }
         if (pic != null && isLockedForChanges(pic.getPatientEncounter())) {
             return;
         }
