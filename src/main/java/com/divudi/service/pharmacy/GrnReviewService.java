@@ -144,7 +144,7 @@ public class GrnReviewService {
      */
     public void claimForApproval(long billId) {
         Query q = em.createQuery("UPDATE Bill b SET b.checked = true" + OPEN_GRN + " AND b.completed = true");
-        requireOneRow(q, billId, "This GRN was approved, rejected or sent back by another user. Open it again.");
+        requireOneRow(q, billId, "This GRN was not approved. It was changed or its approval was already started. Open it again.");
     }
 
     /**

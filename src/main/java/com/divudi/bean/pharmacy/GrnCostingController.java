@@ -68,6 +68,7 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.BillService;
 import com.divudi.bean.common.SearchController;
 import com.divudi.core.entity.Request;
+import com.divudi.core.util.GrnApprovalProgress;
 import com.divudi.core.util.GrnStateCheck;
 import com.divudi.service.pharmacy.GrnApprovalException;
 import com.divudi.service.pharmacy.GrnReviewService;
@@ -3549,20 +3550,34 @@ public class GrnCostingController implements Serializable {
             return;
         }
         getCurrentGrnBillPre().setChecked(true);
+        GrnApprovalProgress progress = new GrnApprovalProgress();
         boolean approved = false;
         try {
-            approveClaimedGrn();
+            approveClaimedGrn(progress);
             approved = true;
+        } catch (RuntimeException ex) {
+            if (progress.mayReleaseClaim()) {
+                throw ex;
+            }
+            // Stock may be partly added. The claim stays, so that Approve, Reject
+            // and Send back are all refused.
+            LOGGER.log(Level.SEVERE, "GRN approval stopped part way. Bill id " + billId
+                    + ", lines done " + progress.getLinesDone(), ex);
+            Bill saved = billFacade.findWithoutCache(billId);
+            if (saved != null) {
+                // The session copy may already say PHARMACY_GRN.
+                getCurrentGrnBillPre().setBillTypeAtomic(saved.getBillTypeAtomic());
+            }
+            JsfUtil.addErrorMessage("The approval stopped part way. Do not make a new GRN for this purchase order. Contact support.");
         } finally {
-            if (!approved) {
-                // Changes nothing if the bill already became PHARMACY_GRN.
+            if (!approved && progress.mayReleaseClaim()) {
                 getCurrentGrnBillPre().setChecked(false);
                 grnReviewService.releaseApprovalClaim(billId);
             }
         }
     }
 
-    private void approveClaimedGrn() {
+    private void approveClaimedGrn(GrnApprovalProgress progress) {
         // Ensure bill discount distribution and calculate totals BEFORE processing items
         // This ensures totalCostRate includes bill-level expenses when ItemBatch is created
         ensureBillDiscountSynchronization();
@@ -3639,6 +3654,9 @@ public class GrnCostingController implements Serializable {
             // Use preserveDistributedCosts=true to keep costRate/valueAtCostRate that include bill-level costs
             applyFinanceDetailsToPharmaceutical(grnBillItem, true);
 
+            // From here on a failure can leave stock partly added (#23810).
+            progress.stockWriteStarting();
+
             // Create/update item batch for stock management with costing respect
             ItemBatch itemBatch;
             if (configOptionApplicationController.getBooleanValueByKey("Manage Costing", true)) {
@@ -3678,6 +3696,7 @@ public class GrnCostingController implements Serializable {
                     }
                 }
             }
+            progress.lineDone();
 
         }
 
@@ -4934,14 +4953,6 @@ public class GrnCostingController implements Serializable {
         return d == null ? "" : CommonFunctions.convertToWord(d);
     }
 
-    /**
-     * Authorization helper method to check GRN Costing privileges and audit
-     * denied access
-     *
-     * @param action The action being attempted (SAVE, FINALIZE, APPROVE)
-     * @param requiredPrivilege The specific privilege required
-     * @return true if authorized, false if not
-     */
     // ==================================================================
     // Reject / Send back / state checks (#23810)
     // ==================================================================
@@ -5065,6 +5076,14 @@ public class GrnCostingController implements Serializable {
         this.reviewReason = reviewReason;
     }
 
+    /**
+     * Authorization helper method to check GRN Costing privileges and audit
+     * denied access
+     *
+     * @param action The action being attempted (SAVE, FINALIZE, APPROVE)
+     * @param requiredPrivilege The specific privilege required
+     * @return true if authorized, false if not
+     */
     private boolean isAuthorized(String action, String requiredPrivilege) {
         if (webUserController == null || sessionController == null) {
             LOGGER.log(Level.SEVERE, "Authorization failed - missing controllers: action={0}, userId=null",

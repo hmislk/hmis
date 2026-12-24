@@ -65,6 +65,18 @@ class GrnStateCheckTest {
     }
 
     @Test
+    void claimedGrnThatIsNotApprovedIsRefused() {
+        Date finalizedAt = new Date(10_000L);
+        Bill claimed = grn(true, finalizedAt);
+        claimed.setChecked(true);
+        // An up to date page, and a page opened before the finalize.
+        assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED,
+                GrnStateCheck.changedSinceOpened(claimed, true, finalizedAt));
+        assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED,
+                GrnStateCheck.changedSinceOpened(claimed, false, null));
+    }
+
+    @Test
     void quantityOrFreeQuantityIsNeeded() {
         assertFalse(GrnStateCheck.hasReceivedQuantity(null));
         assertFalse(GrnStateCheck.hasReceivedQuantity(Collections.emptyList()));

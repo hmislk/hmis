@@ -14,6 +14,10 @@ public final class GrnStateCheck {
 
     public static final int MAX_REASON_LENGTH = 200;
 
+    /** A claimed GRN that did not reach PHARMACY_GRN. */
+    public static final String APPROVAL_NOT_FINISHED = "The approval of this GRN started and did not finish."
+            + " Do not make a new GRN for this purchase order. Contact support.";
+
     private GrnStateCheck() {
     }
 
@@ -34,6 +38,10 @@ public final class GrnStateCheck {
         }
         if (saved.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_GRN) {
             return "This GRN is already approved";
+        }
+        // Only an approval sets checked on a GRN that is not approved yet.
+        if (saved.isChecked()) {
+            return APPROVAL_NOT_FINISHED;
         }
         if (saved.isCompleted() != openedCompleted) {
             return saved.isCompleted()

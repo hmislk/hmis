@@ -876,7 +876,7 @@ public class GrnCostingNativeSqlController implements Serializable {
             // concurrent-session race.
             // Drop the approved state set on the session copy above.
             reloadCurrentGrnBillPreAfterApprove();
-            JsfUtil.addErrorMessage("This GRN was approved, rejected or sent back by another user. Open it again.");
+            JsfUtil.addErrorMessage("This GRN was not approved. It was changed or its approval was already started. Open it again.");
             return;
         }
 
