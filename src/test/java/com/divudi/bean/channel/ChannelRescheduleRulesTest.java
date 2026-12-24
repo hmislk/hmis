@@ -282,9 +282,9 @@ class ChannelRescheduleRulesTest {
                 ChannelRescheduleRules.linkRescheduledBillSession(bill, item1, newBs);
 
         assertEquals(2, updated.size());
-        assertEquals(newBs, bill.getSingleBillSession());
-        assertEquals(newBs, item1.getBillSession());
-        assertEquals(newBs, item2.getBillSession());
+        org.junit.jupiter.api.Assertions.assertSame(newBs, bill.getSingleBillSession());
+        org.junit.jupiter.api.Assertions.assertSame(newBs, item1.getBillSession());
+        org.junit.jupiter.api.Assertions.assertSame(newBs, item2.getBillSession());
 
         // Fallback item is also linked when billItems is empty or null
         com.divudi.core.entity.BillItem fallback = new com.divudi.core.entity.BillItem();
@@ -293,8 +293,8 @@ class ChannelRescheduleRulesTest {
         java.util.List<com.divudi.core.entity.BillItem> fallbackUpdated =
                 ChannelRescheduleRules.linkRescheduledBillSession(emptyBill, fallback, newBs);
         assertEquals(1, fallbackUpdated.size());
-        assertEquals(newBs, emptyBill.getSingleBillSession());
-        assertEquals(newBs, fallback.getBillSession());
+        org.junit.jupiter.api.Assertions.assertSame(newBs, emptyBill.getSingleBillSession());
+        org.junit.jupiter.api.Assertions.assertSame(newBs, fallback.getBillSession());
     }
 
     @Test

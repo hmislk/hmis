@@ -192,7 +192,6 @@ public final class ChannelRescheduleRules {
     }
 
     /**
-<<<<<<< HEAD
      * Copies the additional items (every bill item that is not the session item) and their
      * fees from the moved bill to the reschedule bill, as the By Date page does. The copies
      * carry the old fee values and make no payment. The new fees are returned; the new items
