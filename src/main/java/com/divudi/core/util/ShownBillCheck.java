@@ -15,6 +15,37 @@ public final class ShownBillCheck {
     private ShownBillCheck() {
     }
 
+    /**
+     * Reads the shown bill id that a page sends. Returns null when the value
+     * is missing, empty or not a number.
+     */
+    public static Long parseShownBillId(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(trimmed);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * After a refusal, puts back into the session bill the values that the
+     * old page wrote into it, from the stored copy. Keeps the same session
+     * bill object, so an action in progress in another tab keeps its bill.
+     */
+    public static void restoreStoredValues(Bill sessionBill, Bill stored) {
+        if (sessionBill == null || stored == null) {
+            return;
+        }
+        sessionBill.setComments(stored.getComments());
+    }
+
     public static boolean matches(Long shownBillId, Bill sessionBill) {
         return shownBillId != null
                 && sessionBill != null

@@ -3460,46 +3460,56 @@ public class PharmacyBillSearch implements Serializable {
      * parameter is missing or is not a number.
      */
     private Long shownBillIdFromRequest() {
-        try {
-            javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
-            if (facesContext == null) {
-                return null;
-            }
-            String shownParam = facesContext.getExternalContext().getRequestParameterMap().get("shownBillId");
-            if (shownParam == null) {
-                return null;
-            }
-            return Long.valueOf(shownParam.trim());
-        } catch (RuntimeException e) {
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext == null) {
             return null;
         }
+        return com.divudi.core.util.ShownBillCheck.parseShownBillId(
+                facesContext.getExternalContext().getRequestParameterMap().get("shownBillId"));
     }
+
+    /** Page that a refused retail sale cancel goes to (#27030). */
+    static final String RETAIL_CANCEL_REFUSED_OUTCOME
+            = "/pharmacy/pharmacy_search_sale_bill?faces-redirect=true";
+
+    /** Page that a refused inpatient issue cancel goes to (#27030). */
+    static final String BHT_ISSUE_CANCEL_REFUSED_OUTCOME
+            = "/inward/pharmacy_search_sale_bill_bht?faces-redirect=true";
 
     /**
      * Refuses the action when the submitting cancel page shows a bill that is
-     * not the session bill. On a refusal, reloads the session bill, so the
-     * values that the old page submitted into it are not kept.
+     * not the session bill. On a refusal, puts back the stored comment into
+     * the session bill (the old page wrote its own into it), keeps the same
+     * bill object, and sends the old page to a search page: if it rendered
+     * again, it would show the session bill and act on it (#27030).
      *
-     * @return true when the action must stop
+     * @return the outcome to return when the action must stop, else null
      */
-    private boolean refuseIfPageShowsOtherBill() {
+    private String refuseIfPageShowsOtherBill(String refusedOutcome) {
         if (!com.divudi.core.util.ShownBillCheck.refuse(shownBillIdFromRequest(), getBill())) {
-            return false;
+            return null;
         }
         if (bill != null && bill.getId() != null) {
-            Bill reloaded = billService.reloadBill(bill);
-            if (reloaded != null) {
-                bill = reloaded;
-            }
+            com.divudi.core.util.ShownBillCheck.restoreStoredValues(bill, getBillFacade().findWithoutCache(bill.getId()));
         }
-        return true;
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext != null) {
+            facesContext.getExternalContext().getFlash().setKeepMessages(true);
+        }
+        return refusedOutcome;
     }
 
-    public void pharmacyRetailCancelBillWithStock() throws ParseException {
-        if (refuseIfPageShowsOtherBill()) {
+    public String pharmacyRetailCancelBillWithStock() throws ParseException {
+        String refusedOutcome = refuseIfPageShowsOtherBill(RETAIL_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
             paymentMethod = bill == null ? null : bill.getPaymentMethod();
-            return;
+            return refusedOutcome;
         }
+        pharmacyRetailCancelBillWithStockChecked();
+        return null;
+    }
+
+    private void pharmacyRetailCancelBillWithStockChecked() throws ParseException {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
         }
@@ -3777,18 +3787,20 @@ public class PharmacyBillSearch implements Serializable {
         }
     }
 
-    public void cancelPharmacyDirectIssueToBht() {
+    public String cancelPharmacyDirectIssueToBht() {
         if (!webUserController.hasPrivilege(Privileges.PharmacySaleCancel.toString())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
-            return;
+            return null;
         }
-        if (refuseIfPageShowsOtherBill()) {
-            return;
+        String refusedOutcome = refuseIfPageShowsOtherBill(BHT_ISSUE_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            return refusedOutcome;
         }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
-            return;
+            return null;
         }
         cancelIssueToBhtOnce(this::cancelPharmacyDirectIssueToBhtUnderLock);
+        return null;
     }
 
     private void cancelPharmacyDirectIssueToBhtUnderLock() {
@@ -3950,18 +3962,20 @@ public class PharmacyBillSearch implements Serializable {
         printPreview = true;
     }
 
-    public void cancelPharmacyRequestIssueToBht() {
+    public String cancelPharmacyRequestIssueToBht() {
         if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
-            return;
+            return null;
         }
-        if (refuseIfPageShowsOtherBill()) {
-            return;
+        String refusedOutcome = refuseIfPageShowsOtherBill(BHT_ISSUE_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            return refusedOutcome;
         }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
-            return;
+            return null;
         }
         cancelIssueToBhtOnce(this::cancelPharmacyRequestIssueToBhtUnderLock);
+        return null;
     }
 
     private void cancelPharmacyRequestIssueToBhtUnderLock() {
