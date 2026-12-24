@@ -17,6 +17,16 @@ class ChannelApiForeignStatusTest {
     }
 
     @Test
+    void readsBooleanAndNumberValuesFromTheRequestMap() {
+        java.util.Map<String, Object> patient = new java.util.HashMap<>();
+        patient.put("foreign", Boolean.TRUE);
+        assertTrue(ChannelApi.validateForeignStatus(ChannelApi.readPatientValue(patient, "foreign")));
+        patient.put("foreign", 0);
+        assertFalse(ChannelApi.validateForeignStatus(ChannelApi.readPatientValue(patient, "foreign")));
+        org.junit.jupiter.api.Assertions.assertNull(ChannelApi.readPatientValue(patient, "absent"));
+    }
+
+    @Test
     void refusesOtherValuesWithAValidationError() {
         for (String value : new String[]{null, "", "2", "yes"}) {
             RuntimeException e = assertThrows(RuntimeException.class,

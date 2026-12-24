@@ -952,6 +952,12 @@ public class ChannelApi {
         }
     }
 
+    // The request map can hold a boolean or a number, not only a string.
+    static String readPatientValue(Map<?, ?> patient, String key) {
+        Object value = patient.get(key);
+        return value == null ? null : value.toString();
+    }
+
     static boolean validateForeignStatus(String status) {
         String value = status == null ? "" : status.trim();
         if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
@@ -1161,7 +1167,7 @@ public class ChannelApi {
         boolean isForeigner = false;
         String patientPhoneNo = patientDetails.get("teleNo");
         String patientName = patientDetails.get("patientName");
-        String patientType = patientDetails.get("foreign");
+        String patientType = readPatientValue(patientDetails, "foreign");
         String patientTitle = patientDetails.get("title");
         String nic = patientDetails.get("nid");
         String clientsReferanceNo = patientDetails.get("clientRefNumber");
