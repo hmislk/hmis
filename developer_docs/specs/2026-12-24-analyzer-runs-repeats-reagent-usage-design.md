@@ -2,6 +2,7 @@
 
 - Date: 2026-12-24
 - Status: direction approved by the product owner. Open decisions are in section 12.
+- Decided on 2026-12-24: a result that arrives after approval makes a new report, as now.
 - Master issue: #27234
 - Earlier work that this builds on: #26982 (reagent rules, analyzer events, Consumption Analysis report)
 - Code state: `development` at the date above. Paths are below `src/main/java/com/divudi/` unless stated.
@@ -155,9 +156,9 @@ Image and memo values: store a hash and a pointer, not the body.
 One new stateless service. All endpoints call it.
 
 1. **Save the raw message in its own transaction**, status RECEIVED. It stays when later steps fail.
-2. **Duplicate check.** The same `contentHash` from the same department analyzer: status DUPLICATE, give the usual success answer, stop.
+2. **Duplicate check.** The same `contentHash` from the same department analyzer, where the earlier message has the status PROCESSED: status DUPLICATE, give the usual success answer, stop. If the earlier message has the status RECEIVED, FAILED or PARTIAL, process the new message in full. The resend check of step 5 skips the results that were saved before, so only the remaining results are added.
 3. Parse with the existing parsers into a neutral list: sample id, test code, value, unit, flag, analyzer time.
-4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120).
+4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120). Do the repeat check first: if that run already has a result for the same test code, do not join it. Start a new run.
 5. For each result, in one transaction with a pessimistic lock on the patient investigation row (the pattern of `AnalyzerEventService`):
    1. Resend check (section 6.1). Skip a resend.
    2. Insert the `LabTestRunResult`.
@@ -179,7 +180,7 @@ Limit: with no analyzer time, a real repeat that gives the same value inside the
 
 ### 6.2 Special cases
 
-- **Approved report:** keep the present behaviour by default (a new report that is not approved gets the value). The run is always recorded. An option is the status HELD: record the run, do not change reports, and show it for review. This is an open decision.
+- **Approved report (decided by the product owner):** keep the present behaviour. A new report that is not approved gets the value. The run is always recorded. The status HELD is kept in the model for a possible later use, but the first release does not use it.
 - **Two analyzers on one report:** each run has its own analyzer. Each result points to its own report value. A repeat on analyzer B adds one run for B only.
 - **Unknown sample or test code:** the run and its results are saved with the status UNMATCHED and the run type UNCLASSIFIED.
 - **Calculated values and flags:** not runs. They are not recorded as run results.
@@ -201,7 +202,7 @@ A manual test is a `LabTestRun` with `source = MANUAL`, with the user, time and 
 1. A dialog lists the value items of the report with their values and a tick box. "Select all" is available for a full repeat.
 2. The user ticks the repeated items, types the new values and gives a reason. The reason is necessary. The same value is permitted.
 3. Confirm makes one run with one result for each ticked item, and updates the report values, in one transaction. A `LabTestHistory` row is added.
-4. A repeat that was recorded by mistake can be retired, with a reason and an audit event. The earlier value becomes current again.
+4. A repeat that was recorded by mistake can be retired, with a reason and an audit event. If the retired repeat holds the current value, the latest result that is not retired becomes current again. If the retired repeat is superseded already, the current value does not change.
 
 A plain edit is found from the loaded-value signatures that `PatientReportController` keeps.
 
@@ -251,11 +252,12 @@ Limit of the fallback: with investigation rules only, a partial repeat counts as
 ### 8.5 Report and stock [P]
 
 - The Consumption Analysis report fills the patient test, repeat, QC, dilution and calibration counts from runs. The hand-typed counts stay for sites with no analyzer interface.
+- **Cutover:** each department analyzer has a start date for run recording (the date of its first recorded run, or a setting). For dates before the start date, and for tests with no runs, the report uses the present count of patient investigations. For dates from the start date, it uses runs. A period that includes the start date is divided at that date, so that no test is counted two times.
 - Stock is not deducted automatically. A later report compares the expected usage with the reagent issued to the laboratory department.
 
 ## 9. What users see, and the audit split [P]
 
-- **History icon** next to a report value that has more than one run result. It opens a list: time, source (analyzer name or Manual), value, unit, flag, first or repeat, user, reason, status. Corrections are listed below it, from the audit trail by value id.
+- **History icon** next to a report value that has more than one run result, or that has one or more corrections. It opens a list: time, source (analyzer name or Manual), value, unit, flag, first or repeat, user, reason, status. Corrections are listed below it, from the audit trail by value id.
 - **"Runs" tab** for each patient investigation, next to the lab test history.
 - **Analyzer messages page** (admin privilege): the raw message, status, error and a link to its runs.
 - **Unmatched results and unclassified runs pages.**
@@ -285,13 +287,12 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 
 ## 12. Open decisions
 
-1. A result that arrives after approval: make a new report as now, or hold it for review?
-2. Do control and calibration samples have a known sample number pattern at each site?
-3. How long are raw messages kept, and who can read them?
-4. Can the middleware always send the analyzer result time and a message id?
-5. Who can record or retire a manual repeat?
-6. Are the four analyzer types of defect 1 in use at any site?
-7. Stock: a report only, or will expected usage make stock entries at a later date?
+1. Do control and calibration samples have a known sample number pattern at each site?
+2. How long are raw messages kept, and who can read them?
+3. Can the middleware always send the analyzer result time and a message id?
+4. Who can record or retire a manual repeat?
+5. Are the four analyzer types of defect 1 in use at any site?
+6. Stock: a report only, or will expected usage make stock entries at a later date?
 
 ## 13. Left to the builder
 
