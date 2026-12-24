@@ -3455,6 +3455,19 @@ public class PharmacyBillSearch implements Serializable {
     private boolean cancellationStarted;
 
     public void pharmacyRetailCancelBillWithStock() throws ParseException {
+        Long shownBillId = null;
+        try {
+            String shownParam = javax.faces.context.FacesContext.getCurrentInstance()
+                    .getExternalContext().getRequestParameterMap().get("shownBillId");
+            if (shownParam != null) {
+                shownBillId = Long.valueOf(shownParam.trim());
+            }
+        } catch (RuntimeException e) {
+            shownBillId = null;
+        }
+        if (com.divudi.core.util.ShownBillCheck.refuse(shownBillId, getBill())) {
+            return;
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
         }
