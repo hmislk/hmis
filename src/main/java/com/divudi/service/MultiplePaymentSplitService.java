@@ -288,7 +288,7 @@ public class MultiplePaymentSplitService {
             }
             sum += Math.abs(lineAmount(cd));
         }
-        if (Math.abs(Math.abs(refundTotal) - sum) > REFUND_TOLERANCE) {
+        if (Math.abs(toCents(Math.abs(refundTotal) - sum)) > REFUND_TOLERANCE) {
             return "The refund lines total " + String.format("%.2f", sum)
                     + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
         }
@@ -335,6 +335,14 @@ public class MultiplePaymentSplitService {
     public static final double SPLIT_TOLERANCE = 1.0;
 
     /**
+     * Rounds a money value to cents (half up), keeping its sign. A difference
+     * made by subtraction (1000.10 - 999.10) then compares as exactly 1.00.
+     */
+    static double toCents(double value) {
+        return java.math.BigDecimal.valueOf(value).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
      * Every part of a Multiple Payment Methods payment must pay more than zero.
      * A negative part (for example from autofill) must not hide behind the sum.
      *
@@ -345,7 +353,7 @@ public class MultiplePaymentSplitService {
             return null;
         }
         for (ComponentDetail cd : parts) {
-            if (lineAmount(cd) <= 0) {
+            if (toCents(lineAmount(cd)) <= 0) {
                 return "Every payment part must have an amount above zero.";
             }
         }
@@ -360,8 +368,7 @@ public class MultiplePaymentSplitService {
      * @return the error message, or null when the net total is at least 0.01
      */
     public static String netTooSmallError(double netTotal) {
-        double cents = java.math.BigDecimal.valueOf(netTotal).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
-        if (cents < 0.01) {
+        if (toCents(netTotal) < 0.01) {
             return "A booking with a net total below 0.01 cannot use Multiple Payment Methods. Use a single payment method.";
         }
         return null;
@@ -374,7 +381,7 @@ public class MultiplePaymentSplitService {
      * @param partsTotal the sum of the parts
      */
     public static boolean splitMatchesNet(double netTotal, double partsTotal) {
-        return Math.abs(netTotal - partsTotal) <= SPLIT_TOLERANCE;
+        return Math.abs(toCents(netTotal - partsTotal)) <= SPLIT_TOLERANCE;
     }
 
     /**
