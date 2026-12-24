@@ -246,7 +246,9 @@ Usage = the sum, over the runs in the period, of rule quantity multiplied by the
 
 Duplicate messages, IGNORED results, retired runs and plain edits never count.
 
-Manual methods: usage = baseline manual runs multiplied by the PATIENT_TEST quantity, plus "Record repeat" runs multiplied by the REPEAT quantity. If there is no REPEAT rule, use the PATIENT_TEST quantity. A partial manual repeat counts as one repeat of the investigation.
+A repeat uses all PATIENT_TEST rules in full, and adds all REPEAT rules. The REPEAT quantity is only what a repeat uses in addition. If there is no REPEAT rule, a repeat uses the PATIENT_TEST rules only. This is the same at levels 1, 2 and 3 and for manual methods. Example: PATIENT_TEST is 1 mL and REPEAT is 0.5 mL. One test and one repeat use 1 + (1 + 0.5) = 2.5 mL.
+
+Manual methods: a baseline manual run counts as a patient test. A "Record repeat" run counts as a repeat. A partial manual repeat counts as one repeat of the investigation.
 
 Example: a report has values from analyzer A (10 tests) and analyzer B (3 tests). B repeats. The result is one more run for B, with three results that have `repeatNo = 1`. Only the rules of B apply again.
 
