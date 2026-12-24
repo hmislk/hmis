@@ -445,6 +445,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         List<BillType> bts = Arrays.asList(billTypes);
         String sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -494,6 +495,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         HashMap m = new HashMap();
         sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -569,6 +571,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         String sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill) in :classes "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.fee.feeType=:ftp "
                 + " and b.bill.paymentMethod!=:pay"
@@ -598,6 +601,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -682,6 +686,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         String sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill) in :classes "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.fee.feeType=:ftp "
                 + " and b.bill.paymentMethod!=:pay"
@@ -702,6 +707,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
 
         String sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
