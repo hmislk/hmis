@@ -199,7 +199,7 @@ A manual test is a `LabTestRun` with `source = MANUAL`, with the user, time and 
 | Plain edit of an existing value | No run. The value is overwritten. The old and new values go to the general audit trail. The current result row of the run is updated, so the history shows the corrected value. | No |
 | **"Record repeat"** | New MANUAL run, type REPEAT, next `repeatNo`, with the user, time and reason. The earlier result becomes SUPERSEDED and stays visible. | Yes |
 
-**"Record repeat" action** (a button on `lab/patient_report.xhtml`, for reports that are not approved, with a new privilege):
+**"Record repeat" action** (a button on `lab/patient_report.xhtml`, for reports that are not approved, with its own privilege; the cancel of a repeat has a second, separate privilege):
 
 1. A dialog lists the value items of the report with their values and a tick box. "Select all" is available for a full repeat.
 2. The user ticks the repeated items, types the new values and gives a reason. The reason is necessary. The same value is permitted.
@@ -312,6 +312,7 @@ Each phase can ship alone.
 
 | Phase | Work | Issues |
 |---|---|---|
+| Before 0 | Middleware simulator and baseline tests; analyzer simulators (section 15) | #27254, #27255 |
 | 0 | Fix the defects in result receiving | #27235 |
 | 1 | Raw message log, duplicate check | #27236 |
 | 2 | Runs and run results, common receiving service, history view | #27237, #27238, #27239 |
@@ -329,7 +330,7 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 1. (Closed.) Control and calibration samples are not managed in the system now. Section 8.6 gives the model.
 2. (Closed for retention.) Retention of raw messages is a setting for each site, with 12 months as the default. After that period the message body is emptied, and the header and the hash stay. Still open: who can read raw messages.
 3. Can the middleware always send the analyzer result time and a message id?
-4. Who can record or retire a manual repeat?
+4. (Closed.) Two separate privileges: one to record a manual repeat and one to cancel a manual repeat. Neither is higher than the other. A site gives each privilege to the users it selects.
 5. Are the four analyzer types of defect 1 in use at any site?
 6. Stock: a report only, or will expected usage make stock entries at a later date?
 
@@ -339,6 +340,28 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 - The migration version numbers.
 - The layout of the history list and the dialogs, in line with the UI guidelines.
 - The choice in section 7 between a synchronous audit write and a CORRECTED result row.
+
+## 15. Simulators and backward compatibility [P]
+
+Many middleware programs, in different versions, are installed at several sites. A change that is not backward compatible is difficult to correct at each site. So the simulators and a baseline come before the development.
+
+There are two interfaces, and each needs its own simulator:
+
+| Simulator | Acts as | Tests | Use |
+|---|---|---|---|
+| Middleware simulator (#27254) | The middleware: it sends the HTTP requests to the result endpoints | The system | Baseline before the development, and a comparison after each phase |
+| Analyzer simulator (#27255) | The analyzer: it sends ASTM, HL7 or maker protocol messages on TCP or a serial port | A middleware | End-to-end tests, and tests by other open source developers |
+
+**State now [V]:** the analyzer list has 18 analyzer types. The core repository has no simulator and one test for the middleware login. Three analyzer simulators exist in separate repositories of the organization (HumaCount, BA 400, and an older general simulator). The middleware programs and the middleware library are in separate repositories.
+
+**Rules**
+
+- The address, the request fields and the response of each endpoint that exists do not change.
+- New data from the middleware (result time, specimen role, lot) is optional. An old middleware version that does not send it continues to work; the time window rule of section 6.1 covers it.
+- The baseline records, for each case, the HTTP status, the response body and the report values that result.
+- A deliberate change of behaviour needs an entry in a list of approved changes. Example: defect 1 of section 3.5. An error answer in place of "processed successfully" can make an installed middleware send the message again without end, so that correction must be checked against each installed middleware version first.
+- Sample data is synthetic. No real patient data and no hospital names go into the repository.
+- The simulators live in a tools folder and are not part of the application package.
 
 ## 14. Sources for section 8.6
 
