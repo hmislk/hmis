@@ -564,6 +564,10 @@ there. **Never merge.**
 **Retrospective.** List what cost extra steps or went wrong. Grep the docs for
 each; drop any already documented and say so in one line. For each remaining
 one, give what happened, why it will recur, the file, and the exact text to
-add, under a `Retrospective proposals` heading for the user to approve on
-return. Never open the doc PR unattended. If none: "No retrospective
-findings."
+add. Then find who decides, per step 3 of
+[Retrospective](../../../developer_docs/process/continuous-improvement-retrospective.md).
+If the team decides, a dev-hub team session opens the doc PR and lists its
+link; the merge gate applies. If the user decides, or it is not clear, or the
+session is outside the team, list the finding under a `Retrospective proposals`
+heading for the user to approve on return, and do not open the PR. If none:
+"No retrospective findings."
