@@ -502,12 +502,12 @@
                                             value="Settle with Cash"
                                             style="height: 90px; width: 250px;"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn1"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCash}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                             <style>
                                                 .fa-money-bill {
                                                     font-size: 25px !important;
@@ -523,12 +523,12 @@
                                             value="Settle With Card"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn2"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCard}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                          <style>
                                                 .fa-credit-card {
                                                     font-size: 25px !important;
@@ -544,12 +544,12 @@
                                             value="Settle With Credit"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn3"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCredit}" 
                                             disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
                                                         or channelBillController.billSession.bill.cancelled==true
                                                         or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); }">
                                          <style>
                                                 .fa-file-invoice-dollar {
                                                     font-size: 25px !important;
