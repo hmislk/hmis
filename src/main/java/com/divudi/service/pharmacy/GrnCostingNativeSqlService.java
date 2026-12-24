@@ -488,6 +488,11 @@ public class GrnCostingNativeSqlService {
                     .setParameter(1, bfd.getId())
                     .setParameter(2, billId)
                     .executeUpdate();
+            // Approve now runs in one transaction with this: the later
+            // updateTotalBillValue() must find the row on the same bill (#23810).
+            if (billRef != null) {
+                billRef.setBillFinanceDetails(bfd);
+            }
         } else {
             em.merge(bfd);
         }

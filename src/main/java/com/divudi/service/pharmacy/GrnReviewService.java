@@ -5,20 +5,32 @@ import com.divudi.core.data.RequestStatus;
 import com.divudi.core.data.RequestType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFee;
+import com.divudi.core.entity.BillFinanceDetails;
 import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.BillItemFinanceDetails;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.Request;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.pharmacy.ItemBatch;
+import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
+import com.divudi.core.entity.pharmacy.Stock;
+import com.divudi.core.entity.pharmacy.StockHistory;
 import com.divudi.core.util.ChildRows;
 import com.divudi.core.util.GrnStateCheck;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import javax.annotation.Resource;
 import javax.ejb.EJB;
+import javax.ejb.SessionContext;
 import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
+import javax.persistence.Cache;
 import javax.persistence.CacheRetrieveMode;
 import javax.persistence.CacheStoreMode;
 import javax.persistence.EntityManager;
@@ -35,6 +47,10 @@ import javax.persistence.TemporalType;
  * row, then compares the saved GRN with what the page opened, so another action
  * at the same moment waits and then fails. A refused method throws and nothing
  * is changed.
+ * <p>
+ * A transaction here holds the bill as it was before native or bulk updates, and
+ * its commit can put that copy back in the shared cache. So each public method
+ * that changes a GRN evicts after its transaction has ended (#24671 pattern).
  */
 @Stateless
 public class GrnReviewService {
@@ -52,8 +68,18 @@ public class GrnReviewService {
     @PersistenceContext(unitName = "hmisPU")
     private EntityManager em;
 
+    @Resource
+    private SessionContext context;
+
     @EJB
     private GrnCostingNativeSqlService grnCostingNativeSqlService;
+
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void reject(long billId, long userId, String reason, boolean finalized, Date openedCompletedAt,
+            long openedSendBackId) {
+        thenEvict(service -> service.rejectInTransaction(billId, userId, reason, finalized, openedCompletedAt,
+                openedSendBackId));
+    }
 
     /**
      * Closes the GRN with a reason. This frees the purchase order.
@@ -62,7 +88,7 @@ public class GrnReviewService {
      * @param openedCompletedAt the finalize time the user saw
      * @param openedSendBackId the newest Send back record the user saw, or 0
      */
-    public void reject(long billId, long userId, String reason, boolean finalized, Date openedCompletedAt,
+    public void rejectInTransaction(long billId, long userId, String reason, boolean finalized, Date openedCompletedAt,
             long openedSendBackId) {
         lockOpenGrn(billId, finalized, openedCompletedAt, openedSendBackId);
         Query q = em.createQuery("UPDATE Bill b SET b.retired = true, b.retirer = :user,"
@@ -74,10 +100,17 @@ public class GrnReviewService {
         requireOneRow(q, billId, "Cannot reject. The GRN was approved, rejected or changed by another user. Open it again.");
     }
 
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId,
+            Date openedCompletedAt, long openedSendBackId) {
+        thenEvict(service -> service.sendBackInTransaction(billId, userId, reason, institutionId, departmentId,
+                openedCompletedAt, openedSendBackId));
+    }
+
     /**
      * Reopens a finalized GRN for correction and records the reason.
      */
-    public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId,
+    public void sendBackInTransaction(long billId, long userId, String reason, Long institutionId, Long departmentId,
             Date openedCompletedAt, long openedSendBackId) {
         lockOpenGrn(billId, true, openedCompletedAt, openedSendBackId);
         WebUser user = em.getReference(WebUser.class, userId);
@@ -124,10 +157,15 @@ public class GrnReviewService {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void removeLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+        thenEvict(service -> service.removeLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
+    }
+
     /**
      * Retires saved lines of a GRN that is still not finalized (native page).
      */
-    public void removeLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+    public void removeLinesInTransaction(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
         lockOpenGrn(billId, false, null, openedSendBackId);
         lockUnfinalized(billId, userId);
         for (Long billItemId : billItemIds) {
@@ -135,10 +173,15 @@ public class GrnReviewService {
         }
     }
 
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+        thenEvict(service -> service.removeAndDetachLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
+    }
+
     /**
      * The same for the legacy page, which also takes the line off the bill.
      */
-    public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+    public void removeAndDetachLinesInTransaction(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
         lockOpenGrn(billId, false, null, openedSendBackId);
         lockUnfinalized(billId, userId);
         WebUser user = em.getReference(WebUser.class, userId);
@@ -154,25 +197,42 @@ public class GrnReviewService {
         }
     }
 
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void claimForApproval(long billId, Date openedCompletedAt, long openedSendBackId) {
+        thenEvict(service -> service.claimForApprovalInTransaction(billId, openedCompletedAt, openedSendBackId));
+    }
+
     /**
      * Claims a finalized GRN for the legacy approval, which is not one
      * transaction. Reject, Send back and a second approval are refused while the
      * claim is held.
      */
-    public void claimForApproval(long billId, Date openedCompletedAt, long openedSendBackId) {
+    public void claimForApprovalInTransaction(long billId, Date openedCompletedAt, long openedSendBackId) {
         lockOpenGrn(billId, true, openedCompletedAt, openedSendBackId);
         Query q = em.createQuery("UPDATE Bill b SET b.checked = true" + OPEN_GRN + " AND b.completed = true");
         requireOneRow(q, billId, "This GRN was not approved. It was changed or its approval was already started. Open it again.");
     }
 
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void releaseApprovalClaim(long billId) {
+        thenEvict(service -> service.releaseApprovalClaimInTransaction(billId));
+    }
+
     /**
      * Gives the claim back after a legacy approval that did not finish.
      */
-    public void releaseApprovalClaim(long billId) {
+    public void releaseApprovalClaimInTransaction(long billId) {
         em.createQuery("UPDATE Bill b SET b.checked = false WHERE b.id = :id AND b.billTypeAtomic = :pre")
                 .setParameter("id", billId)
                 .setParameter("pre", BillTypeAtomic.PHARMACY_GRN_PRE)
                 .executeUpdate();
+    }
+
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void writeOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId,
+            Runnable writes) {
+        thenEvict(service -> service.writeOpenGrnInTransaction(billId, openedCompleted, openedCompletedAt,
+                openedSendBackId, writes));
     }
 
     /**
@@ -180,7 +240,7 @@ public class GrnReviewService {
      * one transaction, on a locked GRN that is still as the page opened it. The
      * facades that the writes call join this transaction.
      */
-    public void writeOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId,
+    public void writeOpenGrnInTransaction(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId,
             Runnable writes) {
         lockOpenGrn(billId, openedCompleted, openedCompletedAt, openedSendBackId);
         writes.run();
@@ -217,6 +277,28 @@ public class GrnReviewService {
     public long latestSendBackId(long billId) {
         Request latest = findLatestSendBack(billId);
         return latest == null ? 0L : latest.getId();
+    }
+
+    /**
+     * Runs one transaction of this service, then drops from the shared cache what
+     * it can leave stale there, also when it fails.
+     */
+    private void thenEvict(Consumer<GrnReviewService> transaction) {
+        try {
+            transaction.accept(context.getBusinessObject(GrnReviewService.class));
+        } finally {
+            Cache cache = em.getEntityManagerFactory().getCache();
+            // By class: the purchase order and other GRNs of it change too.
+            cache.evict(Bill.class);
+            cache.evict(BillItem.class);
+            cache.evict(PharmaceuticalBillItem.class);
+            cache.evict(BillFinanceDetails.class);
+            cache.evict(BillItemFinanceDetails.class);
+            cache.evict(ItemBatch.class);
+            cache.evict(Stock.class);
+            cache.evict(StockHistory.class);
+            cache.evict(Payment.class);
+        }
     }
 
     private void lockOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId) {

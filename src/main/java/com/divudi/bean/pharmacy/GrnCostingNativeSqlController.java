@@ -909,7 +909,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         if (billId == null) {
             return;
         }
-        Bill reloaded = billFacade.find(billId);
+        Bill reloaded = billFacade.findWithoutCache(billId);
         if (reloaded == null) {
             return;
         }
