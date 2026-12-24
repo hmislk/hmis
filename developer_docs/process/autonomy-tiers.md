@@ -88,10 +88,10 @@ No member writes or widens its own permission setup. This includes a PR that ano
 
 The aim is as much autonomy as is safe. Members decide by default. These rules set the limits.
 
-1. A change that gives members more authority, or removes or weakens a check, needs the user's OK before the merge. This covers the root CLAUDE.md, this document, the merge rules, the skills and the hooks.
+1. A change that gives members more authority, or removes or weakens a check, needs the user's OK before the merge. This covers the root CLAUDE.md, this document, the merge rules, all other rule documents, the skills, the agents and the hooks.
 2. The team decides all other process changes. This includes a change that adds a check.
 3. If it is not clear which one applies, ask the user.
-4. The PR names the ask id, or the window where the user gave the OK. A REV OK or a team vote does not replace it.
+4. The hub task names the ask id, or the window where the user gave the OK. The public PR says only that the user approved it, and the date. A REV OK or a team vote does not replace the user's OK.
 5. Members propose more autonomy when the logs support it. The proposal names the action, the evidence, the undo and the check that stays. Good candidates are reads, QA, tests and settings that are easy to undo.
 
 Related: [database access](../rules/database-access.md), [working rules](../rules/working.md), [merge rules](../git/merge-rules.md).
