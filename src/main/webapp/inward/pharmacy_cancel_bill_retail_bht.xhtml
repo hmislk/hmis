@@ -21,19 +21,32 @@
                     <h:panelGroup rendered="#{!pharmacyBillSearch.printPreview}" >
                         <p:panel class="m-1">
                             <f:facet name="header">
-                                <div class="d-flex justify-content-between">
-                                    <div><h:outputText value="Pharmacy Direct Issue to BHT Cancellation" class="mt-2"/></div>
-                                    <div class="d-flex gap-2">
-                                        <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.comments}" style=" width: 400px;"/> 
-                                        <p:commandButton 
+                                <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+
+                                    <!-- LEFT: title -->
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fas fa-ban" />
+                                        <h:outputText value="Pharmacy Direct Issue to BHT Cancellation" />
+                                    </div>
+
+                                    <!-- CENTER: cancel comment -->
+                                    <div class="flex-grow-1">
+                                        <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.comments}" class="w-100" />
+                                    </div>
+
+                                    <!-- RIGHT: action -->
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <p:commandButton
                                             ajax="false"
-                                            value="Cancel Bill" 
+                                            value="Cancel Bill"
                                             icon="fa fa-cancel"
+                                            style="min-width:120px"
                                             onclick="return confirm('Are you sure you want to cancel the bill?');"
-                                            class="ui-button-danger" action="#{pharmacyBillSearch.cancelPharmacyDirectIssueToBht()}"
-                                disabled="#{pharmacyBillSearch.billACancellationBill}" >
+                                            class="ui-button-danger"
+                                            action="#{pharmacyBillSearch.cancelPharmacyDirectIssueToBht()}"
+                                            disabled="#{pharmacyBillSearch.billACancellationBill}" >
                                             <f:param name="shownBillId" value="#{pharmacyBillSearch.bill.id}"/>
-                                        </p:commandButton> 
+                                        </p:commandButton>
                                     </div>
                                 </div>
                             </f:facet>
