@@ -38,6 +38,7 @@ Use this index to jump to the most relevant guidance while working on HMIS. Cont
 - [Maven Commands](testing/maven-commands.md)
 - [DTO Implementation Guidelines](dto/implementation-guidelines.md)
 - [Boolean Handling Fix Pattern](dto/boolean-handling-fix.md)
+- [Analyzer Simulator](../tools/analyzer-simulator/README.md) — acts as a lab analyzer (ASTM or HL7 on TCP) to test a middleware
 
 ## Domain Guides
 - [Navigation References](navigation/) *(OPD, Pharmacy, Lab, etc.)*
