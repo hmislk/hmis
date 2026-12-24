@@ -952,14 +952,15 @@ public class ChannelApi {
         }
     }
 
-    private boolean validateForeignStatus(String status) {
-        if (Integer.parseInt(status) == 1) {
+    static boolean validateForeignStatus(String status) {
+        String value = status == null ? "" : status.trim();
+        if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
             return true;
-        } else if (Integer.parseInt(status) == 0) {
-            return false;
-        } else {
-            throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
         }
+        if ("0".equals(value) || "false".equalsIgnoreCase(value)) {
+            return false;
+        }
+        throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
     }
 
     private void validatePhoneNumber(String patientPhoneNo) {
