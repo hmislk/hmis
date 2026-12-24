@@ -322,12 +322,12 @@ Each phase can ship alone.
 
 ## 11. Volume [assumption]
 
-A busy laboratory with 2,000 samples a day and 12 results for each sample gives about 24,000 result rows a day, 9 million a year, about 2 GB a year with indexes. Runs are about 2,500 a day. Raw messages are 2,000 to 25,000 a day, at 1 to 2 KB each without images, up to about 15 GB a year in the worst case. A retention setting empties the raw body after N months and keeps the header and the hash. All reads use indexed keys. Receiving adds two inserts for each result.
+A busy laboratory with 2,000 samples a day and 12 results for each sample gives about 24,000 result rows a day, 9 million a year, about 2 GB a year with indexes. Runs are about 2,500 a day. Raw messages are 2,000 to 25,000 a day, at 1 to 2 KB each without images, up to about 15 GB a year in the worst case. A retention setting for each site (default 12 months, decided by the product owner) empties the raw body after that period and keeps the header and the hash. All reads use indexed keys. Receiving adds two inserts for each result.
 
 ## 12. Open decisions
 
 1. (Closed.) Control and calibration samples are not managed in the system now. Section 8.6 gives the model.
-2. How long are raw messages kept, and who can read them?
+2. (Closed for retention.) Retention of raw messages is a setting for each site, with 12 months as the default. After that period the message body is emptied, and the header and the hash stay. Still open: who can read raw messages.
 3. Can the middleware always send the analyzer result time and a message id?
 4. Who can record or retire a manual repeat?
 5. Are the four analyzer types of defect 1 in use at any site?
