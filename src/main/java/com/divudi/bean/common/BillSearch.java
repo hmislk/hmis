@@ -5987,7 +5987,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     private void prepareToPharmacyCancellationBill() {
-        Bill original = bill.getReferenceBill();
+        // Some cancellation bills carry the cancelled document as the billed bill only.
+        Bill original = bill.getReferenceBill() != null ? bill.getReferenceBill() : bill.getBilledBill();
         if (original == null) {
             JsfUtil.addErrorMessage("Original bill not found for this cancellation / return.");
             return;
