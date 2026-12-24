@@ -33,7 +33,8 @@ Why:
 
 **Non-goals**
 
-- Control charts and control rules (Levey-Jennings, Westgard).
+- External quality assessment (proficiency testing) and comparison between laboratories.
+- Sigma-metric tools that select the control rules for a test.
 - Automatic stock deduction.
 - A change to the rules that match a result to a report item.
 - A change to the printed report.
@@ -157,14 +158,16 @@ One new stateless service. All endpoints call it.
 
 1. **Save the raw message in its own transaction**, status RECEIVED. It stays when later steps fail.
 2. **Duplicate check.** The same `contentHash` from the same department analyzer, where the earlier message has the status PROCESSED: status DUPLICATE, give the usual success answer, stop. If the earlier message has the status RECEIVED, FAILED or PARTIAL, process the new message in full. The resend check of step 5 skips the results that were saved before, so only the remaining results are added.
-3. Parse with the existing parsers into a neutral list: sample id, test code, value, unit, flag, analyzer time.
+3. Parse with the existing parsers into a neutral list: sample id, specimen role, test code, value, unit, flag, analyzer time.
+   - **Prerequisite:** the existing parsers do not keep the specimen role. The HL7 `OUL` parser reads only the sample id from `SPM`. Extend the parsers and their result type to carry the specimen role (`SPM-11`), and the material and lot where sent, before the classify rule is used.
+   - **Classify before matching.** A group with a control or calibrator specimen role, or with a sample number that is the registered number of an active control lot, is a non-patient run. It gets its run type here. It skips the patient matching of step 5 and never writes a report value, also when its sample number is the same as a patient sample number.
 4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120). Do the repeat check first: if that run already has a result for the same test code, do not join it. Start a new run.
 5. For each result, in one transaction with a pessimistic lock on the patient investigation row (the pattern of `AnalyzerEventService`):
    1. Resend check (section 6.1). Skip a resend.
    2. Insert the `LabTestRunResult`.
    3. Match to the report item with the existing rules.
    4. Find or create the report that is not approved, as now. Mark the earlier APPLIED result of that value SUPERSEDED. Write the value. Set `repeatNo`.
-6. Set `runType`: PATIENT_TEST if all results have `repeatNo = 0`, else REPEAT.
+6. For a patient run only, set `runType`: PATIENT_TEST if all results have `repeatNo = 0`, else REPEAT. A run that step 3 classified as non-patient keeps its type.
 7. Update the message status. Add one `LabTestHistory` row of type `RESULT_RECEIVED_FROM_ANALYZER`.
 
 ### 6.1 Resend, real repeat
@@ -197,7 +200,7 @@ A manual test is a `LabTestRun` with `source = MANUAL`, with the user, time and 
 | Plain edit of an existing value | No run. The value is overwritten. The old and new values go to the general audit trail. The current result row of the run is updated, so the history shows the corrected value. | No |
 | **"Record repeat"** | New MANUAL run, type REPEAT, next `repeatNo`, with the user, time and reason. The earlier result becomes SUPERSEDED and stays visible. | Yes |
 
-**"Record repeat" action** (a button on `lab/patient_report.xhtml`, for reports that are not approved, with a new privilege):
+**"Record repeat" action** (a button on `lab/patient_report.xhtml`, for reports that are not approved, with its own privilege; the cancel of a repeat has a second, separate privilege):
 
 1. A dialog lists the value items of the report with their values and a tick box. "Select all" is available for a full repeat.
 2. The user ticks the repeated items, types the new values and gives a reason. The reason is necessary. The same value is permitted.
@@ -227,7 +230,7 @@ An investigation such as a lipid profile has several analytes, and each has its 
 ### 8.2 Control and calibration runs [P]
 
 - A control, calibration, blank or dilution run is a `LabTestRun` with its run type and no patient. It never makes a patient value.
-- It arrives as an unmatched run. It is classified automatically by a sample number pattern for each department analyzer or by a flag from the middleware, or by hand on the unclassified runs page.
+- Identification, in this order: (1) the specimen role that the analyzer sends in the message; (2) the sample number, when it is the registered number of a control lot and level (section 8.6); (3) by hand on the unclassified runs page. The system does not guess from a sample number prefix.
 - The control level and the lot are kept as text when the analyzer sends them.
 
 ### 8.3 Rule levels, most specific first [P]
@@ -255,6 +258,42 @@ Limit of the fallback: with investigation rules only, a partial repeat counts as
 - **Cutover:** each department analyzer has a start date for run recording (the date of its first recorded run, or a setting). For dates before the start date, and for tests with no runs, the report uses the present count of patient investigations. For dates from the start date, it uses runs. A period that includes the start date is divided at that date, so that no test is counted two times.
 - Stock is not deducted automatically. A later report compares the expected usage with the reagent issued to the laboratory department.
 
+### 8.6 Quality control and calibration management [P]
+
+Control and calibration samples are not managed in the system now. The product owner decided to build this to best practice. The sources are in section 14.
+
+**Best practice, in short**
+
+- The analyzer tells the laboratory system that a specimen is a control or a calibrator. In HL7 (IHE laboratory profiles, message `OUL^R22`), the specimen role field `SPM-11` has the value `Q` for a control specimen. Vendors use a second value for a calibrator. The `INV` segment carries the material identifier and the lot. The older ASTM/LIS2-A2 messages have an equivalent mark for a control specimen; confirm it in the interface manual of each analyzer.
+- Each control material has lots, and each lot has levels. Each analyte on each analyzer has its own target mean and SD for each lot and level. Limits are not shared between analyzers.
+- The package insert values are the start only. The laboratory sets its own mean from its own results (CLSI C24 permits a mean from 10 results for a new lot) and moves to its own SD.
+- Each control result goes on a Levey-Jennings chart and is judged by multirules (Westgard: 1-2s warning; 1-3s, 2-2s, R-4s, 4-1s and 10x reject). Some rules apply inside one run and some across runs.
+- A rejected control needs a recorded corrective action. Patient results that depend on that control are not released until the control is acceptable.
+- Calibration is recorded for each analyte, analyzer and reagent lot. A change of reagent lot or calibrator lot is checked for a shift.
+- ISO 15189:2022 (clause 7.3.7.2) asks for a control plan that is based on the risk of a wrong patient result.
+
+**Model**
+
+- `LabControlMaterial`: name, manufacturer, type (CONTROL or CALIBRATOR).
+- `LabControlLot`: material, lot number, expiry date, level, registered sample number (the barcode that the analyzer reads), open date, active.
+- `LabControlTarget`: control lot, department analyzer, test code, unit, target mean, target SD, source (INSERT or LABORATORY), from date. A change makes a new row, so past results keep their limits.
+- `LabTestRun` gets a nullable link `controlLot`. `LabTestRunResult` of a QC run gets `zScore`, `qcStatus` (ACCEPTED, WARNING, REJECTED, NOT_EVALUATED), `qcRuleText`, and the target that was used.
+- `LabQcAction`: the review of a warning or a reject. User, time, decision, corrective action, comment. It goes to the general audit trail also.
+- `LabCalibration`: department analyzer, test code, reagent lot text, calibrator lot, run, time, status (PASSED, FAILED), user, comment. It is made from a calibration run, or by hand when the analyzer does not send calibration data.
+- Reagent lot: kept as text on the run result when the analyzer sends it. A change of lot is shown on the chart.
+
+**Behaviour**
+
+1. A control run arrives. The service finds the control lot and level, then the target for each result. It calculates the z-score of each result. A **control event** is the set of control results for one analyzer and one test, at different levels, received inside a set time (a setting, default 30 minutes). A control event has one result at most for each level. A second result for a level that is in the event already starts a new control event, so two control sets inside the time window stay separate. The rules that apply inside a run (1-3s, R-4s, and 2-2s across levels) use the results of all levels in the control event. For example, +2.5 SD at one level and -2.5 SD at a second level is a reject by R-4s. The rules that use results in sequence (2-2s, 4-1s, 10x) use the history of each level also, and the history across levels.
+2. A result with no target is NOT_EVALUATED and is shown for setup.
+3. A Levey-Jennings chart shows each analyzer, analyte, lot and level, with marks for a calibration, a reagent lot change and a control lot change.
+4. A warning or a reject must be reviewed by a user with the privilege, with a corrective action.
+5. Patient results: at approval, the system checks each required control level of each analyte on its analyzer. The required levels are the levels of the active control lots that have a target for that analyzer and test. Each required level must have a latest result that is accepted and that is inside the set period. One level that is rejected, in a warning that is not reviewed, or too old, fails the check, also when a different level is accepted. An analyzer result for a test with no target, or with no required level, fails the check also, with the reason "no control target is set". Results of manual methods are not checked. A setting for each department selects the action: none, a warning (the default), or a block.
+6. Each patient run result can show the control run and the calibration that were in force, by analyzer, test code and time.
+7. Control and calibration runs count for reagent usage under their usage types (section 8.4).
+
+**Rollout of this part:** record and identify the runs first; then the master data and targets; then the evaluation and the chart; then the check at approval; then the calibration and lot records.
+
 ## 9. What users see, and the audit split [P]
 
 - **History icon** next to a report value that has more than one run result, or that has one or more corrections. It opens a list: time, source (analyzer name or Manual), value, unit, flag, first or repeat, user, reason, status. Corrections are listed below it, from the audit trail by value id.
@@ -274,24 +313,26 @@ Each phase can ship alone.
 
 | Phase | Work | Issues |
 |---|---|---|
+| Before 0 | Middleware simulator and baseline tests; analyzer simulators (section 15) | #27254, #27255 |
 | 0 | Fix the defects in result receiving | #27235 |
 | 1 | Raw message log, duplicate check | #27236 |
 | 2 | Runs and run results, common receiving service, history view | #27237, #27238, #27239 |
 | 3 | Manual baseline run, "Record repeat", audit of plain edits | #27240 |
 | 4 | Rules at analyzer level, counts from runs | #27241, #27242 |
 | 5 | Control and calibration runs, admin pages, stock comparison | #27243, #27244, #27245 |
+| 6 | Quality control and calibration management (section 8.6) | #27249, #27250, #27251, #27252 |
 
 ## 11. Volume [assumption]
 
-A busy laboratory with 2,000 samples a day and 12 results for each sample gives about 24,000 result rows a day, 9 million a year, about 2 GB a year with indexes. Runs are about 2,500 a day. Raw messages are 2,000 to 25,000 a day, at 1 to 2 KB each without images, up to about 15 GB a year in the worst case. A retention setting empties the raw body after N months and keeps the header and the hash. All reads use indexed keys. Receiving adds two inserts for each result.
+A busy laboratory with 2,000 samples a day and 12 results for each sample gives about 24,000 result rows a day, 9 million a year, about 2 GB a year with indexes. Runs are about 2,500 a day. Raw messages are 2,000 to 25,000 a day, at 1 to 2 KB each without images, up to about 15 GB a year in the worst case. A retention setting for each site (default 12 months, decided by the product owner) empties the raw body after that period and keeps the header and the hash. All reads use indexed keys. Receiving adds two inserts for each result.
 
 ## 12. Open decisions
 
-1. Do control and calibration samples have a known sample number pattern at each site?
-2. How long are raw messages kept, and who can read them?
+1. (Closed.) Control and calibration samples are not managed in the system now. Section 8.6 gives the model.
+2. (Closed for retention.) Retention of raw messages is a setting for each site, with 12 months as the default. After that period the message body is emptied, and the header and the hash stay. Still open: who can read raw messages.
 3. Can the middleware always send the analyzer result time and a message id?
-4. Who can record or retire a manual repeat?
-5. Are the four analyzer types of defect 1 in use at any site?
+4. (Closed.) Two separate privileges: one to record a manual repeat and one to cancel a manual repeat. Neither is higher than the other. A site gives each privilege to the users it selects.
+5. (Closed.) We do not know which analyzer types are in use, so we develop for all 18.
 6. Stock: a report only, or will expected usage make stock entries at a later date?
 
 ## 13. Left to the builder
@@ -300,3 +341,41 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 - The migration version numbers.
 - The layout of the history list and the dialogs, in line with the UI guidelines.
 - The choice in section 7 between a synchronous audit write and a CORRECTED result row.
+
+## 15. Simulators and backward compatibility [P]
+
+Many middleware programs, in different versions, are installed at several sites. A change that is not backward compatible is difficult to correct at each site. So the simulators and a baseline come before the development.
+
+There are two interfaces, and each needs its own simulator:
+
+| Simulator | Acts as | Tests | Use |
+|---|---|---|---|
+| Middleware simulator (#27254) | The middleware: it sends the HTTP requests to the result endpoints | The system | Baseline before the development, and a comparison after each phase |
+| Analyzer simulator (#27255) | The analyzer: it sends ASTM, HL7 or maker protocol messages on TCP or a serial port | A middleware | End-to-end tests, and tests by other open source developers |
+
+**State now [V]:** the analyzer list has 18 analyzer types. The core repository has no simulator and one test for the middleware login. Three analyzer simulators exist in separate repositories of the organization (HumaCount, BA 400, and an older general simulator). They do not work, and the earlier attempt was stopped. They are reference material only. The middleware programs and the middleware library are in separate repositories.
+
+**Rules**
+
+- The address, the request fields and the response of each endpoint that exists do not change.
+- New data from the middleware (result time, specimen role, lot) is optional. An old middleware version that does not send it continues to work; the time window rule of section 6.1 covers it.
+- The baseline records, for each case, the HTTP status, the response body and the report values that result.
+- A deliberate change of behaviour needs an entry in a list of approved changes. Example: defect 1 of section 3.5. The product owner decided to develop for all analyzer types, so the four types save their results through the common path. The answer stays a success answer. An error answer in its place could make an installed middleware send the message again without end.
+- **All 18 analyzer types** get a simulator profile and baseline cases. We do not know for certain which types are in use at each site.
+- **One common engine, many profiles.** The ASTM engine (low-level frames and records) and the HL7 engine (MLLP) are written one time, each with its own tests. An analyzer type is a profile of data: connection, protocol, field layout, test codes and sample messages. The specification of a profile is the parser of the matching middleware; the interface manual of the maker is the second source. TCP comes first, and a serial port is a later addition.
+- Sample data is synthetic. No real patient data and no hospital names go into the repository.
+- The simulators live in a tools folder and are not part of the application package.
+
+## 14. Sources for section 8.6
+
+- IHE Pathology and Laboratory Medicine Technical Framework, volume 2b (specimen role `Q`, message `OUL^R22`): https://www.ihe.net/uploadedFiles/Documents/PaLM/IHE_PaLM_TF_Rev9-0_Vol2b_FT_2018-08-07.pdf
+- HL7 version 2.5, chapter 7 (`OUL^R22`, `INV` segment for control material and lot): https://www.hl7.eu/HL7v2x/v25/std25/ch07.html
+- HL7 version 2.5, `SPM` segment: https://www.hl7.eu/HL7v2x/v25/hl7v25segmSPM.htm
+- Westgard, Advanced QC Strategies (risk-based design, limits for each instrument): https://www.westgard.com/downloads/free-book-preview-chapters-downloads/92-advanced-qc-strategies-2022/file.html
+- Mean and SD for a new control lot, CLSI C24: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11788727/
+- Control strategy and risk, ISO 15189:2022 clause 7.3.7.2: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12523598/
+- Internal quality control and traceability under ISO 15189:2022: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11318874/
+- Reagent lot shift that internal control did not find: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6868421/
+- Bio-Rad, Basic Statistics in Laboratory Quality Control: https://www.bio-rad.com/sites/default/files/2025-02/Basic-Statistics-Lab-QC-Workbook-Q-1240.pdf
+
+The standards themselves (ISO 15189, CLSI C24, CLSI LIS2-A2) were not read directly. Confirm the exact clauses before a claim of compliance.
