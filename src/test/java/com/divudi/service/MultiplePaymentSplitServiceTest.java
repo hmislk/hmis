@@ -594,7 +594,6 @@ class MultiplePaymentSplitServiceTest {
     void netBelowOneCentIsRefusedForMultiplePaymentMethods() {
         assertNotNull(MultiplePaymentSplitService.netTooSmallError(-0.05));
         assertNotNull(MultiplePaymentSplitService.netTooSmallError(0));
-        assertNotNull(MultiplePaymentSplitService.netTooSmallError(0.005));
         assertNull(MultiplePaymentSplitService.netTooSmallError(0.01));
         assertNull(MultiplePaymentSplitService.netTooSmallError(900));
     }
@@ -619,5 +618,37 @@ class MultiplePaymentSplitServiceTest {
         MultiplePaymentSplitService.copyPartDetails(p, cd);
         assertEquals(provider, p.getBank());
         assertEquals("REF-1", p.getReferenceNo());
+    }
+
+    @Test
+    void slipPartKeepsBankDateReferenceAndComment() {
+        ComponentDetail cd = part(PaymentMethod.Slip, 500);
+        com.divudi.core.entity.Institution bank = new com.divudi.core.entity.Institution();
+        java.util.Date date = new java.util.Date();
+        cd.getPaymentMethodData().getSlip().setInstitution(bank);
+        cd.getPaymentMethodData().getSlip().setDate(date);
+        cd.getPaymentMethodData().getSlip().setReferenceNo("SLIP-1");
+        cd.getPaymentMethodData().getSlip().setComment("note");
+        Payment p = new Payment();
+        MultiplePaymentSplitService.copyPartDetails(p, cd);
+        assertEquals(bank, p.getBank());
+        assertEquals(date, p.getRealizedAt());
+        assertEquals("SLIP-1", p.getReferenceNo());
+        assertEquals("note", p.getComments());
+    }
+
+    @Test
+    void netOfOneCentMadeByDiscountIsAccepted() {
+        assertNull(MultiplePaymentSplitService.netTooSmallError(500.01 - 500.00));
+    }
+
+    @Test
+    void netOfHalfACentRoundsUpToOneCentAndIsAccepted() {
+        assertNull(MultiplePaymentSplitService.netTooSmallError(0.005));
+    }
+
+    @Test
+    void netBelowHalfACentIsRefused() {
+        assertNotNull(MultiplePaymentSplitService.netTooSmallError(0.004));
     }
 }

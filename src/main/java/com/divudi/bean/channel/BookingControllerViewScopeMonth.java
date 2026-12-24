@@ -5590,8 +5590,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                         break;
                     case Slip:
                         p.setPaidValue(MultiplePaymentSplitService.lineAmount(cd));
-                        p.setBank(cd.getPaymentMethodData().getSlip().getInstitution());
-                        p.setRealizedAt(cd.getPaymentMethodData().getSlip().getDate());
+                        MultiplePaymentSplitService.copyPartDetails(p, cd);
                         break;
                     case Staff:
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());

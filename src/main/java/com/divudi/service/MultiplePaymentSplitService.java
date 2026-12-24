@@ -360,7 +360,8 @@ public class MultiplePaymentSplitService {
      * @return the error message, or null when the net total is at least 0.01
      */
     public static String netTooSmallError(double netTotal) {
-        if (netTotal < 0.01) {
+        double cents = java.math.BigDecimal.valueOf(netTotal).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
+        if (cents < 0.01) {
             return "A booking with a net total below 0.01 cannot use Multiple Payment Methods. Use a single payment method.";
         }
         return null;
@@ -393,6 +394,12 @@ public class MultiplePaymentSplitService {
             case ewallet:
                 p.setBank(d.getEwallet().getInstitution());
                 p.setReferenceNo(d.getEwallet().getReferenceNo());
+                break;
+            case Slip:
+                p.setBank(d.getSlip().getInstitution());
+                p.setRealizedAt(d.getSlip().getDate());
+                p.setReferenceNo(d.getSlip().getReferenceNo());
+                p.setComments(d.getSlip().getComment());
                 break;
             default:
                 break;
