@@ -94,6 +94,7 @@ import com.divudi.core.data.dto.PharmacyTransferRequestListDTO;
 import com.divudi.core.data.dto.channel.ChannelIncomeDTO;
 import com.divudi.core.data.dto.PharmacyGrnSummaryDTO;
 import com.divudi.core.data.dto.PharmacyPurchaseOrderDTO;
+import com.divudi.service.pharmacy.GrnReviewService;
 import com.divudi.core.data.dto.PharmacyTransferIssuedListDTO;
 import com.divudi.core.data.dto.PharmacyTransferReceivedListDTO;
 import com.divudi.core.entity.AgentHistory;
@@ -7539,7 +7540,7 @@ public class SearchController implements Serializable {
             bills = getBillFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP, 50);
         } else {
             jpql = "Select DISTINCT(bi.bill) From BillItem bi"
-                    + " where bi.retired=false and bi.bill.billTypeAtomic = :bTp "
+                    + " where bi.retired=false and bi.bill.retired=false and bi.bill.billTypeAtomic = :bTp "
                     + " and bi.bill.institution=:ins and bi.bill.department = :dept and bi.bill.completed = :completed "
                     + " and bi.bill.createdAt between :fromDate and :toDate "
                     + " and bi.item=:item ";
@@ -7881,6 +7882,7 @@ public class SearchController implements Serializable {
                 grnBillTypesAtomicsToList.add(BillTypeAtomic.PHARMACY_GRN_PRE);
                 grnBillTypesAtomicsToList.add(BillTypeAtomic.PHARMACY_GRN_CANCELLED);
                 fillGrnDtosByBulkQuery(pharmacyPurchaseOrderDtos, grnBillTypesAtomicsToList);
+                addRejectedGrnDtos(pharmacyPurchaseOrderDtos);
             }
         } catch (Exception e) {
             logger.error("createPoTablePharmacyDto: ERROR while executing DTO query", e);
@@ -8119,6 +8121,43 @@ public class SearchController implements Serializable {
 
         for (Bill po : poList) {
             po.setListOfBill(grnsByPoId.getOrDefault(po.getId(), new ArrayList<>()));
+        }
+    }
+
+    /**
+     * Adds rejected GRNs to their purchase order rows, so the user can see who
+     * rejected one and why (#23810). A rejected GRN is a retired bill.
+     */
+    private void addRejectedGrnDtos(List<PharmacyPurchaseOrderDTO> poDtos) {
+        Map<Long, PharmacyPurchaseOrderDTO> posById = new HashMap<>();
+        for (PharmacyPurchaseOrderDTO po : poDtos) {
+            posById.put(po.getBillId(), po);
+        }
+        String jpql = "SELECT g.referenceBill.id, g.id, g.deptId, g.createdAt, g.netTotal, g.billTypeAtomic, "
+                + "g.retireComments, COALESCE(p.name, '') "
+                + "FROM Bill g "
+                + "LEFT JOIN g.retirer u "
+                + "LEFT JOIN u.webUserPerson p "
+                + "WHERE g.retired = true "
+                + "AND g.billTypeAtomic = :bta "
+                + "AND g.referenceBill.id IN :poIds "
+                + "AND g.retireComments LIKE :rejected";
+        Map<String, Object> params = new HashMap<>();
+        params.put("bta", BillTypeAtomic.PHARMACY_GRN_PRE);
+        params.put("poIds", new ArrayList<>(posById.keySet()));
+        params.put("rejected", GrnReviewService.REJECTED_PREFIX + "%");
+        List<Object> rows = getBillFacade().findObjects(jpql, params);
+        if (rows == null) {
+            return;
+        }
+        for (Object row : rows) {
+            Object[] cols = (Object[]) row;
+            PharmacyPurchaseOrderDTO po = posById.get(((Number) cols[0]).longValue());
+            PharmacyGrnSummaryDTO grn = new PharmacyGrnSummaryDTO((Long) cols[1], (String) cols[2],
+                    (Date) cols[3], (Double) cols[4], cols[5], false, false);
+            String comment = ((String) cols[6]).substring(GrnReviewService.REJECTED_PREFIX.length());
+            grn.setRejectionNote("Rejected by " + cols[7] + ": " + comment);
+            po.getListOfGrnDtos().add(grn);
         }
     }
 

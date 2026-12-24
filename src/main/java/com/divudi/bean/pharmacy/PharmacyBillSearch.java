@@ -1848,6 +1848,10 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
         grnController.setCurrentGrnBillPre(bill);
         return grnController.navigateToEditGrn();
     }
@@ -1891,6 +1895,10 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
         bill = billService.reloadBill(bill);
         grnCostingController.setCurrentGrnBillPre(bill);
         return grnCostingController.navigateToEditGrnCosting();
@@ -1929,6 +1937,10 @@ public class PharmacyBillSearch implements Serializable {
         }
         if (bill.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
+            return null;
+        }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
             return null;
         }
         bill = billService.reloadBill(bill);

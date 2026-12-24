@@ -2220,6 +2220,10 @@ public class GrnController implements Serializable {
             JsfUtil.addErrorMessage(msg);
             return;
         }
+        if (getBillItems().stream().allMatch(i -> i.getTmpQty() <= 0.0 && i.getTmpFreeQty() <= 0.0)) {
+            JsfUtil.addErrorMessage("Enter a quantity or a free quantity for at least one item");
+            return;
+        }
 
         // First ensure the bill is saved
         if (getCurrentGrnBillPre().getId() == null) {

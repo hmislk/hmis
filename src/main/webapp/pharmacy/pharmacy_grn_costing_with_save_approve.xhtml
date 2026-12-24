@@ -57,6 +57,17 @@
 
                     </f:facet>
 
+                    <h:panelGroup
+                        layout="block"
+                        styleClass="alert alert-warning py-1 mb-2"
+                        rendered="#{grnCostingController.sendBackRecord ne null}">
+                        <h:outputText value="Sent back by #{grnCostingController.sendBackRecord.requester.webUserPerson.name} on "/>
+                        <h:outputText value="#{grnCostingController.sendBackRecord.requestAt}">
+                            <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                        </h:outputText>
+                        <h:outputText value=". Reason: #{grnCostingController.sendBackRecord.requestReason}"/>
+                    </h:panelGroup>
+
                     <div class="row" >
                         <div class="col-12" >
                             <p:dataTable
@@ -81,7 +92,8 @@
                                         style="float: right;"
                                         class="ui-button-danger"
                                         icon="fas fa-trash"
-                                        action="#{grnCostingController.removeSelected()}"/>
+                                        action="#{grnCostingController.removeSelected()}"
+                                        rendered="#{not grnCostingController.currentGrnBillPre.completed}"/>
                                 </f:facet>  
                                 <p:column 
                                     width="2em"
@@ -331,7 +343,8 @@
                                         ajax="false"
                                         icon="fas fa-trash"
                                         class="ui-button-danger"
-                                        action="#{grnCostingController.removeItem(bi)}"/>
+                                        action="#{grnCostingController.removeItem(bi)}"
+                                        rendered="#{not grnCostingController.currentGrnBillPre.completed}"/>
 
 
                                 </p:column>
@@ -531,7 +544,7 @@
                                         class="ui-button-warning mx-1"
                                         icon="fas fa-flag"
                                         ajax="false"
-                                        onclick="return confirm('Are you sure you want to finalize this GRN? This action cannot be undone.');"
+                                        onclick="return confirm('Are you sure you want to finalize this GRN? You cannot remove items after this.');"
                                         rendered="#{!grnCostingController.currentGrnBillPre.completed}"
                                         disabled="#{not webUserController.hasPrivilege('PharmacyGrnFinalize')}">
                                     </p:commandButton>
@@ -545,6 +558,24 @@
                                         rendered="#{grnCostingController.currentGrnBillPre.completed}"
                                         disabled="#{not webUserController.hasPrivilege('PharmacyGrnApprove')}">
                                     </p:commandButton>
+                                    <p:commandButton
+                                        id="btnSendBackGrn"
+                                        type="button"
+                                        value="Send Back"
+                                        class="ui-button-warning mx-1"
+                                        icon="fas fa-undo"
+                                        onclick="PF('dlgGrnSendBack').show();"
+                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and grnCostingController.currentGrnBillPre.completed and not grnCostingController.currentGrnBillPre.retired}"
+                                        disabled="#{not webUserController.hasPrivilege('PharmacyGrnApprove')}"/>
+                                    <p:commandButton
+                                        id="btnRejectGrn"
+                                        type="button"
+                                        value="Reject"
+                                        class="ui-button-danger mx-1"
+                                        icon="fas fa-ban"
+                                        onclick="PF('dlgGrnReject').show();"
+                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and not grnCostingController.currentGrnBillPre.retired}"
+                                        disabled="#{not webUserController.hasPrivilege(grnCostingController.currentGrnBillPre.completed ? 'PharmacyGrnApprove' : 'PharmacyGrnFinalize')}"/>
                                 </f:facet>
 
 
@@ -852,6 +883,54 @@
 
 
 
+
+            <p:dialog header="Send Back GRN" widgetVar="dlgGrnSendBack" modal="true" width="450" closeOnEscape="true">
+                <p:outputLabel for="txtSendBackReason" value="Reason (required)"/>
+                <p:inputTextarea
+                    id="txtSendBackReason"
+                    value="#{grnCostingController.reviewReason}"
+                    rows="3"
+                    maxlength="200"
+                    class="w-100"/>
+                <h:panelGroup layout="block" class="mt-3 text-end">
+                    <p:commandButton
+                        value="Cancel"
+                        type="button"
+                        class="ui-button-secondary mx-1"
+                        onclick="PF('dlgGrnSendBack').hide();"/>
+                    <p:commandButton
+                        value="Send Back"
+                        class="ui-button-warning mx-1"
+                        process="@this txtSendBackReason"
+                        update=":#{p:resolveFirstComponentWithId('messages',view).clientId}"
+                        oncomplete="PF('dlgGrnSendBack').hide();"
+                        action="#{grnCostingController.sendBackGrn}"/>
+                </h:panelGroup>
+            </p:dialog>
+
+            <p:dialog header="Reject GRN" widgetVar="dlgGrnReject" modal="true" width="450" closeOnEscape="true">
+                <p:outputLabel for="txtRejectReason" value="Reason (required)"/>
+                <p:inputTextarea
+                    id="txtRejectReason"
+                    value="#{grnCostingController.reviewReason}"
+                    rows="3"
+                    maxlength="200"
+                    class="w-100"/>
+                <h:panelGroup layout="block" class="mt-3 text-end">
+                    <p:commandButton
+                        value="Cancel"
+                        type="button"
+                        class="ui-button-secondary mx-1"
+                        onclick="PF('dlgGrnReject').hide();"/>
+                    <p:commandButton
+                        value="Reject"
+                        class="ui-button-danger mx-1"
+                        process="@this txtRejectReason"
+                        update=":#{p:resolveFirstComponentWithId('messages',view).clientId}"
+                        oncomplete="PF('dlgGrnReject').hide();"
+                        action="#{grnCostingController.rejectGrn}"/>
+                </h:panelGroup>
+            </p:dialog>
 
         </h:form>
 

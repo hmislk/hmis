@@ -66,6 +66,14 @@ import com.divudi.core.entity.pharmacy.Ampp;
 import com.divudi.core.util.BigDecimalUtil;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.BillService;
+import com.divudi.bean.common.SearchController;
+import com.divudi.core.entity.Request;
+import com.divudi.core.util.GrnStateCheck;
+import com.divudi.service.pharmacy.GrnApprovalException;
+import com.divudi.service.pharmacy.GrnReviewService;
+import java.util.Collections;
+import javax.ejb.EJBException;
+import javax.faces.context.FacesContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Optional;
@@ -146,6 +154,12 @@ public class GrnCostingController implements Serializable {
 //    }
     /////////////////
     private Bill approveBill;
+    private Request sendBackRecord;
+    private String reviewReason;
+    @Inject
+    private SearchController searchController;
+    @EJB
+    private GrnReviewService grnReviewService;
     // private Bill grnBill; // Removed in favor of single accessor getGrnBill()
     private Bill currentGrnBillPre;
     private boolean printPreview;
@@ -199,17 +213,21 @@ public class GrnCostingController implements Serializable {
         currentExpense = null; // Clear current expense to prevent duplication
         difference = 0;
         insTotal = 0;
+        sendBackRecord = null;
+        reviewReason = null;
     }
 
     public void removeItem(BillItem bi) {
-        if (bi == null) {
+        if (bi == null || refuseRemoval()) {
             return;
         }
 
         boolean removed = false;
         List<BillItem> items = getBillItems();
+        int position = -1;
         if (items != null) {
             // First try removing by instance (uses equals/hashCode)
+            position = items.indexOf(bi);
             removed = items.remove(bi);
 
             // If not removed, find a matching instance and remove it
@@ -240,11 +258,10 @@ public class GrnCostingController implements Serializable {
 
         if (removed) {
             if (bi.getId() != null) {
-                bi.setBill(null);
-                bi.setRetired(true);
-                bi.setRetiredAt(new Date());
-                bi.setRetirer(sessionController.getLoggedUser());
-                billItemFacade.edit(bi);
+                if (!retireSavedLines(Collections.singletonList(bi.getId()))) {
+                    items.add(position < 0 ? items.size() : position, bi);
+                    return;
+                }
                 if (currentGrnBillPre != null && currentGrnBillPre.getId() != null) {
                     currentGrnBillPre = billService.reloadBill(currentGrnBillPre);
                 }
@@ -394,21 +411,21 @@ public class GrnCostingController implements Serializable {
     }
 
     public void removeSelected() {
-        if (selectedBillItems == null) {
+        if (selectedBillItems == null || refuseRemoval()) {
+            return;
+        }
+        List<Long> savedIds = new ArrayList<>();
+        for (BillItem b : selectedBillItems) {
+            if (b.getId() != null) {
+                savedIds.add(b.getId());
+            }
+        }
+        if (!savedIds.isEmpty() && !retireSavedLines(savedIds)) {
             return;
         }
         for (BillItem b : selectedBillItems) {
-            if (b.getId() != null) {
-                getBillItems().remove(b);
-                b.setBill(null);
-                b.setRetired(true);
-                b.setRetiredAt(new Date());
-                b.setRetirer(sessionController.getLoggedUser());
-                billItemFacade.edit(b);
-            } else {
-                // Remove by instance to avoid index-based removal issues
-                getBillItems().remove(b);
-            }
+            // Remove by instance to avoid index-based removal issues
+            getBillItems().remove(b);
         }
         if (currentGrnBillPre.getId() != null) {
             currentGrnBillPre = billService.reloadBill(currentGrnBillPre);
@@ -2314,6 +2331,10 @@ public class GrnCostingController implements Serializable {
     }
 
     public void addExpense() {
+        // This saves the bill, which would undo a rejection made meanwhile (#23810).
+        if (refuseIfGrnChanged()) {
+            return;
+        }
         if (getGrnBill().getId() == null) {
             getBillFacade().create(getGrnBill());
             if (getGrnBill().getBillFinanceDetails() == null) {
@@ -2436,7 +2457,7 @@ public class GrnCostingController implements Serializable {
     }
 
     public void removeExpense(BillItem expense) {
-        if (expense == null) {
+        if (expense == null || refuseIfGrnChanged()) {
             return;
         }
 
@@ -2887,7 +2908,8 @@ public class GrnCostingController implements Serializable {
 
         // Explicitly fetch bill items from database to avoid lazy loading issues
         if (getCurrentGrnBillPre().getId() != null) {
-            String jpql = "SELECT bi FROM BillItem bi WHERE bi.bill.id = :billId ORDER BY bi.searialNo";
+            // retired = false: removed lines must not come back (#23810).
+            String jpql = "SELECT bi FROM BillItem bi WHERE bi.bill.id = :billId AND bi.retired = false ORDER BY bi.searialNo";
             Map<String, Object> params = new HashMap<>();
             params.put("billId", getCurrentGrnBillPre().getId());
             List<BillItem> loadedItems = getBillItemFacade().findByJpql(jpql, params);
@@ -2903,6 +2925,8 @@ public class GrnCostingController implements Serializable {
 
         // Invoice details already on currentGrnBillPre
         setFromInstitution(getCurrentGrnBillPre().getFromInstitution());
+        sendBackRecord = getCurrentGrnBillPre().getId() == null
+                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
 
         // Recalculate totals when loading saved bill
         if (getBillItems() != null && !getBillItems().isEmpty()) {
@@ -2987,6 +3011,9 @@ public class GrnCostingController implements Serializable {
     // same bug class this closes.
     public synchronized void requestWithSaveApprove() {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
+            return;
+        }
+        if (refuseIfGrnChanged()) {
             return;
         }
         syncLinesWithSubmittedRates();
@@ -3137,6 +3164,9 @@ public class GrnCostingController implements Serializable {
             JsfUtil.addErrorMessage("This GRN is already finalized");
             return;
         }
+        if (refuseIfGrnChanged()) {
+            return;
+        }
         // Apply same validations as authorize button
         if (getCurrentGrnBillPre().getInvoiceNumber() == null || getCurrentGrnBillPre().getInvoiceNumber().trim().isEmpty()) {
             JsfUtil.addErrorMessage("Please fill invoice number");
@@ -3256,6 +3286,10 @@ public class GrnCostingController implements Serializable {
         }
 
         // Validate that GRN quantities do not exceed ordered quantities
+        if (!billItems.isEmpty() && !GrnStateCheck.hasReceivedQuantity(billItems)) {
+            msg = "Enter a quantity or a free quantity for at least one item";
+        }
+
         String quantityValidationMsg = validateGrnQuantities(billItems);
         if (!quantityValidationMsg.isEmpty()) {
             msg = quantityValidationMsg;
@@ -3469,6 +3503,15 @@ public class GrnCostingController implements Serializable {
             JsfUtil.addErrorMessage("This GRN is already approved");
             return;
         }
+        // Refuses a GRN that was rejected, sent back or approved since it was
+        // opened (#23810).
+        if (refuseIfGrnChanged()) {
+            return;
+        }
+        if (!getCurrentGrnBillPre().isCompleted()) {
+            JsfUtil.addErrorMessage("Finalize the GRN before you approve it");
+            return;
+        }
         // Always use bill's invoice number, ignore controller reference
         if (getCurrentGrnBillPre().getInvoiceNumber() == null || getCurrentGrnBillPre().getInvoiceNumber().trim().isEmpty()) {
             JsfUtil.addErrorMessage("Please fill invoice number");
@@ -3496,11 +3539,30 @@ public class GrnCostingController implements Serializable {
             return;
         }
 
-        // First ensure the bill is saved
-        if (getCurrentGrnBillPre().getId() == null) {
-            doRequestWithSaveApprove(); // Save first if not already saved
+        // The approval below is not one transaction, so claim the bill before the
+        // first write. Reject, Send back and a second approval are then refused.
+        Long billId = getCurrentGrnBillPre().getId();
+        try {
+            grnReviewService.claimForApproval(billId);
+        } catch (GrnApprovalException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
         }
+        getCurrentGrnBillPre().setChecked(true);
+        boolean approved = false;
+        try {
+            approveClaimedGrn();
+            approved = true;
+        } finally {
+            if (!approved) {
+                // Changes nothing if the bill already became PHARMACY_GRN.
+                getCurrentGrnBillPre().setChecked(false);
+                grnReviewService.releaseApprovalClaim(billId);
+            }
+        }
+    }
 
+    private void approveClaimedGrn() {
         // Ensure bill discount distribution and calculate totals BEFORE processing items
         // This ensures totalCostRate includes bill-level expenses when ItemBatch is created
         ensureBillDiscountSynchronization();
@@ -4880,6 +4942,129 @@ public class GrnCostingController implements Serializable {
      * @param requiredPrivilege The specific privilege required
      * @return true if authorized, false if not
      */
+    // ==================================================================
+    // Reject / Send back / state checks (#23810)
+    // ==================================================================
+    private boolean refuseIfGrnChanged() {
+        Bill opened = getCurrentGrnBillPre();
+        if (opened.getId() == null) {
+            return false;
+        }
+        String problem = GrnStateCheck.changedSinceOpened(billFacade.findWithoutCache(opened.getId()),
+                opened.isCompleted(), opened.getCompletedAt());
+        if (problem != null) {
+            JsfUtil.addErrorMessage(problem);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean refuseRemoval() {
+        if (refuseIfGrnChanged()) {
+            return true;
+        }
+        if (getCurrentGrnBillPre().isCompleted()) {
+            JsfUtil.addErrorMessage("Items cannot be removed after the GRN is finalized");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean retireSavedLines(List<Long> billItemIds) {
+        try {
+            grnReviewService.removeAndDetachLines(getCurrentGrnBillPre().getId(), billItemIds,
+                    sessionController.getLoggedUser().getId());
+            return true;
+        } catch (GrnApprovalException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return false;
+        }
+    }
+
+    public synchronized String rejectGrn() {
+        boolean finalized = getCurrentGrnBillPre().isCompleted();
+        if (refuseReview("REJECT_GRN", finalized ? "PharmacyGrnApprove" : "PharmacyGrnFinalize")) {
+            return "";
+        }
+        try {
+            grnReviewService.reject(getCurrentGrnBillPre().getId(), sessionController.getLoggedUser().getId(),
+                    reviewReason.trim(), finalized);
+        } catch (GrnApprovalException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return "";
+        } catch (EJBException ex) {
+            LOGGER.log(Level.SEVERE, "GRN reject failed for bill " + getCurrentGrnBillPre().getId(), ex);
+            JsfUtil.addErrorMessage("The GRN was not rejected. Try again.");
+            return "";
+        }
+        return leaveAfterReview("GRN rejected", finalized);
+    }
+
+    public synchronized String sendBackGrn() {
+        if (refuseReview("SEND_BACK_GRN", "PharmacyGrnApprove")) {
+            return "";
+        }
+        if (!getCurrentGrnBillPre().isCompleted()) {
+            JsfUtil.addErrorMessage("Only a finalized GRN can be sent back");
+            return "";
+        }
+        try {
+            grnReviewService.sendBack(getCurrentGrnBillPre().getId(), sessionController.getLoggedUser().getId(),
+                    reviewReason.trim(), sessionController.getInstitution().getId(),
+                    sessionController.getDepartment().getId());
+        } catch (GrnApprovalException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return "";
+        } catch (EJBException ex) {
+            LOGGER.log(Level.SEVERE, "GRN send back failed for bill " + getCurrentGrnBillPre().getId(), ex);
+            JsfUtil.addErrorMessage("The GRN was not sent back. Try again.");
+            return "";
+        }
+        return leaveAfterReview("GRN sent back for correction", true);
+    }
+
+    private boolean refuseReview(String action, String privilege) {
+        if (!isAuthorized(action, privilege)) {
+            return true;
+        }
+        if (getCurrentGrnBillPre().getId() == null) {
+            JsfUtil.addErrorMessage("This GRN is not saved yet");
+            return true;
+        }
+        String reasonError = GrnStateCheck.reasonError(reviewReason);
+        if (reasonError != null) {
+            JsfUtil.addErrorMessage(reasonError);
+            return true;
+        }
+        return refuseIfGrnChanged();
+    }
+
+    /**
+     * The session keeps the bill as it was, so that another tab which still
+     * shows it is refused by {@link #refuseIfGrnChanged()}.
+     */
+    private String leaveAfterReview(String message, boolean toApproveList) {
+        reviewReason = null;
+        searchController.makeListNull();
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        JsfUtil.addSuccessMessage(message);
+        return toApproveList
+                ? "/pharmacy/pharmacy_grn_list_to_approve?faces-redirect=true"
+                : "/pharmacy/pharmacy_grn_list_to_finalize?faces-redirect=true";
+    }
+
+    public Request getSendBackRecord() {
+        return sendBackRecord;
+    }
+
+    public String getReviewReason() {
+        return reviewReason;
+    }
+
+    public void setReviewReason(String reviewReason) {
+        this.reviewReason = reviewReason;
+    }
+
     private boolean isAuthorized(String action, String requiredPrivilege) {
         if (webUserController == null || sessionController == null) {
             LOGGER.log(Level.SEVERE, "Authorization failed - missing controllers: action={0}, userId=null",

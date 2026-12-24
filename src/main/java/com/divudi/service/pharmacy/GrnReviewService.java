@@ -1,0 +1,175 @@
+package com.divudi.service.pharmacy;
+
+import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.RequestStatus;
+import com.divudi.core.data.RequestType;
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Request;
+import com.divudi.core.entity.WebUser;
+import java.util.Date;
+import java.util.List;
+import javax.ejb.EJB;
+import javax.ejb.Stateless;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+import javax.persistence.Query;
+import javax.persistence.TemporalType;
+
+/**
+ * State changes of a GRN that is not approved yet: Reject, Send back and line
+ * removal (#23810). None of them moves stock, payments or supplier balances.
+ * <p>
+ * Each public method is one transaction. It starts with a conditional UPDATE of
+ * the bill row. That UPDATE locks the row, so an approval at the same moment
+ * cannot also succeed. If the UPDATE changes no row, the method throws and
+ * nothing is changed.
+ */
+@Stateless
+public class GrnReviewService {
+
+    /** Start of Bill.retireComments for a rejected GRN. */
+    public static final String REJECTED_PREFIX = "Rejected: ";
+
+    /** A GRN that is not approved, not rejected and not claimed for approval. */
+    private static final String OPEN_GRN = " WHERE b.id = :id AND b.billTypeAtomic = :pre"
+            + " AND b.retired = false AND b.cancelled = false"
+            + " AND (b.checked IS NULL OR b.checked = false)";
+
+    private static final String NOT_FINALIZED = " AND (b.completed IS NULL OR b.completed = false)";
+
+    @PersistenceContext(unitName = "hmisPU")
+    private EntityManager em;
+
+    @EJB
+    private GrnCostingNativeSqlService grnCostingNativeSqlService;
+
+    /**
+     * Closes the GRN with a reason. This frees the purchase order.
+     *
+     * @param finalized the state the user saw; the GRN must still be in it
+     */
+    public void reject(long billId, long userId, String reason, boolean finalized) {
+        Query q = em.createQuery("UPDATE Bill b SET b.retired = true, b.retirer = :user,"
+                + " b.retiredAt = :now, b.retireComments = :comment"
+                + OPEN_GRN + (finalized ? " AND b.completed = true" : NOT_FINALIZED));
+        q.setParameter("user", em.getReference(WebUser.class, userId));
+        q.setParameter("now", new Date(), TemporalType.TIMESTAMP);
+        q.setParameter("comment", REJECTED_PREFIX + reason);
+        requireOneRow(q, billId, "Cannot reject. The GRN was approved, rejected or changed by another user. Open it again.");
+    }
+
+    /**
+     * Reopens a finalized GRN for correction and records the reason.
+     */
+    public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId) {
+        WebUser user = em.getReference(WebUser.class, userId);
+        Date now = new Date();
+        Query q = em.createQuery("UPDATE Bill b SET b.completed = false, b.completedBy = null,"
+                + " b.completedAt = null, b.editor = :user, b.editedAt = :now"
+                + OPEN_GRN + " AND b.completed = true");
+        q.setParameter("user", user);
+        q.setParameter("now", now, TemporalType.TIMESTAMP);
+        requireOneRow(q, billId, "Cannot send back. The GRN was approved, rejected or changed by another user. Open it again.");
+
+        Request record = new Request();
+        record.setRequestType(RequestType.GRN_SEND_BACK);
+        record.setStatus(RequestStatus.COMPLETED);
+        record.setCompleted(true);
+        record.setCompletedBy(user);
+        record.setCompletedAt(now);
+        record.setBill(em.getReference(Bill.class, billId));
+        record.setRequester(user);
+        record.setRequestAt(now);
+        record.setRequestReason(reason);
+        record.setCreator(user);
+        record.setCreatedAt(now);
+        if (institutionId != null) {
+            record.setInstitution(em.getReference(Institution.class, institutionId));
+        }
+        if (departmentId != null) {
+            record.setDepartment(em.getReference(Department.class, departmentId));
+        }
+        em.persist(record);
+        em.flush();
+    }
+
+    /**
+     * The newest Send back record of a GRN, or null.
+     */
+    public Request findLatestSendBack(long billId) {
+        List<Request> found = em.createQuery("SELECT r FROM Request r WHERE r.retired = false"
+                + " AND r.requestType = :type AND r.bill.id = :billId ORDER BY r.id DESC", Request.class)
+                .setParameter("type", RequestType.GRN_SEND_BACK)
+                .setParameter("billId", billId)
+                .setMaxResults(1)
+                .getResultList();
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * Retires saved lines of a GRN that is still not finalized (native page).
+     */
+    public void removeLines(long billId, List<Long> billItemIds, long userId) {
+        lockUnfinalized(billId, userId);
+        for (Long billItemId : billItemIds) {
+            grnCostingNativeSqlService.retireLine(billItemId, userId);
+        }
+    }
+
+    /**
+     * The same for the legacy page, which also takes the line off the bill.
+     */
+    public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId) {
+        lockUnfinalized(billId, userId);
+        WebUser user = em.getReference(WebUser.class, userId);
+        for (Long billItemId : billItemIds) {
+            BillItem line = em.find(BillItem.class, billItemId);
+            if (line == null) {
+                continue;
+            }
+            line.setBill(null);
+            line.setRetired(true);
+            line.setRetiredAt(new Date());
+            line.setRetirer(user);
+        }
+    }
+
+    /**
+     * Claims a finalized GRN for the legacy approval, which is not one
+     * transaction. Reject, Send back and a second approval are refused while the
+     * claim is held.
+     */
+    public void claimForApproval(long billId) {
+        Query q = em.createQuery("UPDATE Bill b SET b.checked = true" + OPEN_GRN + " AND b.completed = true");
+        requireOneRow(q, billId, "This GRN was approved, rejected or sent back by another user. Open it again.");
+    }
+
+    /**
+     * Gives the claim back after a legacy approval that did not finish.
+     */
+    public void releaseApprovalClaim(long billId) {
+        em.createQuery("UPDATE Bill b SET b.checked = false WHERE b.id = :id AND b.billTypeAtomic = :pre")
+                .setParameter("id", billId)
+                .setParameter("pre", BillTypeAtomic.PHARMACY_GRN_PRE)
+                .executeUpdate();
+    }
+
+    private void lockUnfinalized(long billId, long userId) {
+        Query q = em.createQuery("UPDATE Bill b SET b.editor = :user, b.editedAt = :now"
+                + OPEN_GRN + NOT_FINALIZED);
+        q.setParameter("user", em.getReference(WebUser.class, userId));
+        q.setParameter("now", new Date(), TemporalType.TIMESTAMP);
+        requireOneRow(q, billId, "Items cannot be removed. The GRN was finalized, approved or rejected.");
+    }
+
+    private void requireOneRow(Query q, long billId, String message) {
+        q.setParameter("id", billId);
+        q.setParameter("pre", BillTypeAtomic.PHARMACY_GRN_PRE);
+        if (q.executeUpdate() != 1) {
+            throw new GrnApprovalException(message);
+        }
+    }
+}

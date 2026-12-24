@@ -588,15 +588,20 @@ public class GrnCostingNativeSqlService {
      * Approve (GrnApprovingNativeSqlService.finalizeApprove(), promoting to
      * PHARMACY_GRN).
      */
-    public void finalizeBill(long billId, long editorId) {
-        em.createNativeQuery(
+    public boolean finalizeBill(long billId, long editorId) {
+        int updated = em.createNativeQuery(
             "UPDATE " + billTable()
-            + " SET completed=1, completedBy_ID=?, completedAt=NOW(), editor_ID=?, editedAt=NOW() WHERE ID=?")
+            + " SET completed=1, completedBy_ID=?, completedAt=NOW(), editor_ID=?, editedAt=NOW() WHERE ID=?"
+            // #23810: never finalize a rejected, approved or already finalized GRN.
+            + " AND BILLTYPEATOMIC=? AND COALESCE(retired,0)=0 AND COALESCE(cancelled,0)=0"
+            + " AND COALESCE(completed,0)=0")
             .setParameter(1, editorId)
             .setParameter(2, editorId)
             .setParameter(3, billId)
+            .setParameter(4, BillTypeAtomic.PHARMACY_GRN_PRE.toString())
             .executeUpdate();
         evictCache();
+        return updated == 1;
     }
 
     /**
