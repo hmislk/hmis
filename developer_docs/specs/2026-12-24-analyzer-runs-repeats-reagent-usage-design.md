@@ -159,6 +159,7 @@ One new stateless service. All endpoints call it.
 1. **Save the raw message in its own transaction**, status RECEIVED. It stays when later steps fail.
 2. **Duplicate check.** The same `contentHash` from the same department analyzer, where the earlier message has the status PROCESSED: status DUPLICATE, give the usual success answer, stop. If the earlier message has the status RECEIVED, FAILED or PARTIAL, process the new message in full. The resend check of step 5 skips the results that were saved before, so only the remaining results are added.
 3. Parse with the existing parsers into a neutral list: sample id, specimen role, test code, value, unit, flag, analyzer time.
+   - **Prerequisite:** the existing parsers do not keep the specimen role. The HL7 `OUL` parser reads only the sample id from `SPM`. Extend the parsers and their result type to carry the specimen role (`SPM-11`), and the material and lot where sent, before the classify rule is used.
    - **Classify before matching.** A group with a control or calibrator specimen role, or with a sample number that is the registered number of an active control lot, is a non-patient run. It gets its run type here. It skips the patient matching of step 5 and never writes a report value, also when its sample number is the same as a patient sample number.
 4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120). Do the repeat check first: if that run already has a result for the same test code, do not join it. Start a new run.
 5. For each result, in one transaction with a pessimistic lock on the patient investigation row (the pattern of `AnalyzerEventService`):
@@ -166,7 +167,7 @@ One new stateless service. All endpoints call it.
    2. Insert the `LabTestRunResult`.
    3. Match to the report item with the existing rules.
    4. Find or create the report that is not approved, as now. Mark the earlier APPLIED result of that value SUPERSEDED. Write the value. Set `repeatNo`.
-6. Set `runType`: PATIENT_TEST if all results have `repeatNo = 0`, else REPEAT.
+6. For a patient run only, set `runType`: PATIENT_TEST if all results have `repeatNo = 0`, else REPEAT. A run that step 3 classified as non-patient keeps its type.
 7. Update the message status. Add one `LabTestHistory` row of type `RESULT_RECEIVED_FROM_ANALYZER`.
 
 ### 6.1 Resend, real repeat
@@ -283,11 +284,11 @@ Control and calibration samples are not managed in the system now. The product o
 
 **Behaviour**
 
-1. A control run arrives. The service finds the control lot and level, then the target for each result. It calculates the z-score of each result. A **control event** is the set of control results for one analyzer and one test, at different levels, received inside a set time (a setting, default 30 minutes). The rules that apply inside a run (1-3s, R-4s, and 2-2s across levels) use the results of all levels in the control event. For example, +2.5 SD at one level and -2.5 SD at a second level is a reject by R-4s. The rules that use results in sequence (2-2s, 4-1s, 10x) use the history of each level also, and the history across levels.
+1. A control run arrives. The service finds the control lot and level, then the target for each result. It calculates the z-score of each result. A **control event** is the set of control results for one analyzer and one test, at different levels, received inside a set time (a setting, default 30 minutes). A control event has one result at most for each level. A second result for a level that is in the event already starts a new control event, so two control sets inside the time window stay separate. The rules that apply inside a run (1-3s, R-4s, and 2-2s across levels) use the results of all levels in the control event. For example, +2.5 SD at one level and -2.5 SD at a second level is a reject by R-4s. The rules that use results in sequence (2-2s, 4-1s, 10x) use the history of each level also, and the history across levels.
 2. A result with no target is NOT_EVALUATED and is shown for setup.
 3. A Levey-Jennings chart shows each analyzer, analyte, lot and level, with marks for a calibration, a reagent lot change and a control lot change.
 4. A warning or a reject must be reviewed by a user with the privilege, with a corrective action.
-5. Patient results: at approval, the system checks each required control level of each analyte on its analyzer. The required levels are the levels of the active control lots that have a target for that analyzer and test. Each required level must have a latest result that is accepted and that is inside the set period. One level that is rejected, in a warning that is not reviewed, or too old, fails the check, also when a different level is accepted. A setting for each department selects the action: none, a warning (the default), or a block.
+5. Patient results: at approval, the system checks each required control level of each analyte on its analyzer. The required levels are the levels of the active control lots that have a target for that analyzer and test. Each required level must have a latest result that is accepted and that is inside the set period. One level that is rejected, in a warning that is not reviewed, or too old, fails the check, also when a different level is accepted. An analyzer result for a test with no target, or with no required level, fails the check also, with the reason "no control target is set". Results of manual methods are not checked. A setting for each department selects the action: none, a warning (the default), or a block.
 6. Each patient run result can show the control run and the calibration that were in force, by analyzer, test code and time.
 7. Control and calibration runs count for reagent usage under their usage types (section 8.4).
 
