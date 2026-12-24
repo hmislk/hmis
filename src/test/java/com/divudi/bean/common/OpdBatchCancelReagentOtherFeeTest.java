@@ -128,6 +128,7 @@ class OpdBatchCancelReagentOtherFeeTest {
         item.setId(id);
         item.setGrossValue(200.0);
         item.setDiscount(10.0);
+        item.setMarginValue(12.0);
         item.setNetValue(190.0);
         item.setHospitalFee(100.0);
         item.setStaffFee(35.0);
@@ -154,6 +155,7 @@ class OpdBatchCancelReagentOtherFeeTest {
         assertEquals(-5.0, cancelled.getVat(), 0.0001);
         assertEquals(-195.0, cancelled.getVatPlusNetValue(), 0.0001);
         assertEquals(-10.0, cancelled.getDiscount(), 0.0001);
+        assertEquals(-12.0, cancelled.getMarginValue(), 0.0001);
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {
