@@ -493,6 +493,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = tb;
+        printPreview = false;
         return "/pharmacy/pharmacy_reprint_purchase?faces-redirect=true";
     }
 
@@ -923,6 +924,7 @@ public class PharmacyBillSearch implements Serializable {
         }
 
         this.bill = bill;
+        printPreview = false;
 
         if (bill.getBillType() == BillType.PurchaseReturn) {
             return "/pharmacy/pharmacy_reprint_purchase_return?faces-redirect=true";
@@ -6006,6 +6008,8 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setBillId(Long billId) {
         this.billId = billId;
+        // A list selects another bill through this setter: its pages start without the preview.
+        printPreview = false;
         if (billId != null) {
             this.bill = billService.reloadBill(billId);
         } else {

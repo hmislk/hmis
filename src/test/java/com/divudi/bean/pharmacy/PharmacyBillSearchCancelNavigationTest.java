@@ -1,13 +1,17 @@
 package com.divudi.bean.pharmacy;
 
+import com.divudi.bean.common.BillBeanController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.service.BillService;
+import java.lang.reflect.Field;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -63,5 +67,64 @@ public class PharmacyBillSearchCancelNavigationTest {
     public void cancelOfABhtRequest_opensTheCancelForm() {
         assertOpensTheForm(PharmacyBillSearch::navigateToCancelBhtRequest, new BilledBill(),
                 "/inward/bht_bill_cancel?");
+    }
+
+    private static final Bill LISTED = new BilledBill();
+
+    private static void set(Object target, String field, Object value) {
+        try {
+            Field f = PharmacyBillSearch.class.getDeclaredField(field);
+            f.setAccessible(true);
+            f.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static PharmacyBillSearch listAfterACancel() {
+        PharmacyBillSearch page = pageAfterACancel(new BilledBill());
+        set(page, "billService", new BillService() {
+            @Override
+            public Bill reloadBill(Long billId) {
+                return LISTED;
+            }
+        });
+        set(page, "billBean", new BillBeanController() {
+            @Override
+            public Bill fetchBillWithItemsAndFees(Long billId) {
+                return LISTED;
+            }
+        });
+        return page;
+    }
+
+    @Test
+    public void selectingABillByIdFromAList_leavesThePreview() {
+        PharmacyBillSearch page = listAfterACancel();
+
+        page.setBillId(1L);
+
+        assertSame(LISTED, page.getBill());
+        assertFalse(page.isPrintPreview());
+    }
+
+    @Test
+    public void openingAPurchaseById_leavesThePreview() {
+        PharmacyBillSearch page = listAfterACancel();
+
+        page.navigateToPurchaseById(1L);
+
+        assertSame(LISTED, page.getBill());
+        assertFalse(page.isPrintPreview());
+    }
+
+    @Test
+    public void openingADirectPurchaseFromItsId_leavesThePreview() {
+        PharmacyBillSearch page = listAfterACancel();
+
+        page.navigateToDirectPurchaseBillFromId(1L);
+
+        assertSame(LISTED, page.getBill());
+        assertFalse(page.isPrintPreview());
     }
 }
