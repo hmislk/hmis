@@ -5986,28 +5986,32 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
     }
 
-    private void prepareToPharmacyCancellationBill() {
+    private boolean prepareToPharmacyCancellationBill() {
         // Some cancellation bills carry the cancelled document as the billed bill only.
         Bill original = bill.getReferenceBill() != null ? bill.getReferenceBill() : bill.getBilledBill();
         if (original == null) {
             JsfUtil.addErrorMessage("Original bill not found for this cancellation / return.");
-            return;
+            return false;
         }
         loadBillDetails(original);
         pharmacyBillSearch.setBill(original);
         loadBillDetails(bill);
         pharmacyBillSearch.getBill().setCancelledBill(bill);
         pharmacyBillSearch.setPrintPreview(true);
-
+        return true;
     }
 
     public String navigateToViewPharmacyDirectIssueCancellationForInpatientBill() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/inward/pharmacy_cancel_bill_retail_bht?faces-redirect=true";
     }
 
     public String navigateToPharmacyIssueCancelled() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         if (bill.getBillType() == BillType.PharmacyTransferIssue) {
             return "/pharmacy/pharmacy_cancel_transfer_issue?faces-redirect=true";
         } else {
@@ -6063,7 +6067,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToPharmacyGrnCancellationBillView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_cancel_grn?faces-redirect=true";
     }
 
@@ -6072,7 +6078,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
             return null;
         }
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
 
@@ -6169,7 +6177,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToDonationBillCancellationView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_donation_bill_cancelled?faces-redirect=true";
     }
 
@@ -6206,7 +6216,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToDirectPurchaseCancellationBillView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_cancel_purchase?faces-redirect=true";
     }
 

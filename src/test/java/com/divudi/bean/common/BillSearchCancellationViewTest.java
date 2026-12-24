@@ -1,5 +1,6 @@
 package com.divudi.bean.common;
 
+import com.divudi.bean.RecordingFacesContext;
 import com.divudi.bean.pharmacy.PharmacyBillSearch;
 import com.divudi.core.data.BillType;
 import com.divudi.core.entity.Bill;
@@ -17,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -128,5 +131,26 @@ public class BillSearchCancellationViewTest {
         cancellation.setReferenceBill(issue);
 
         assertShows(issue, cancellation);
+    }
+
+    @Test
+    public void cancellationWithNoOriginalBill_opensNoPageAndLeavesThePageBeanAsItWas() throws Exception {
+        Bill earlier = new BilledBill();
+        PharmacyBillSearch page = new PharmacyBillSearch();
+        BillSearch search = search(page);
+        search.setBill(cancellation());
+        page.setBill(earlier);
+        page.setPrintPreview(true);
+        RecordingFacesContext faces = new RecordingFacesContext();
+        faces.install();
+        try {
+            assertNull(search.navigateToPharmacyIssueCancelled());
+        } finally {
+            faces.uninstall();
+        }
+
+        assertSame(earlier, page.getBill());
+        assertTrue(page.isPrintPreview());
+        assertEquals(1, faces.messages.size());
     }
 }
