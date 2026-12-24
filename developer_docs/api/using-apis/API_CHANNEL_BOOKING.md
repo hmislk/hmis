@@ -372,7 +372,7 @@ Creates a **temporary (unpaid) booking** for a patient in a session. The booking
 | patient.title            | String | Yes      | Title: `Mr`, `Mrs`, `Miss`, `Dr`, etc.         |
 | patient.teleNo           | String | Yes      | Phone number (minimum 10 digits)               |
 | patient.nid              | String | No       | National ID / passport number                  |
-| patient.foreign          | String | Yes      | `"0"` = local, `"1"` = foreigner               |
+| patient.foreign          | String | Yes      | `"0"`/`"false"` = local, `"1"`/`"true"` = foreigner |
 | patient.clientRefNumber  | String | Yes      | Unique reference number from booking agent     |
 | patient.email            | String | No       | Patient email                                  |
 | patient.address          | String | No       | Patient address                                |
