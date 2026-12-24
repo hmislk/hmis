@@ -263,6 +263,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
             return null;
         }
+        printPreview = false;
         return "/inward/pharmacy_cancel_bill_retail_bht?faces-redirect=true";
     }
 
@@ -283,6 +284,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
             return null;
         }
+        printPreview = false;
         return "/dataAdmin/pharmacy_bill_reverse_bht?faces-redirect=true";
     }
 
@@ -390,6 +392,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         paymentMethod = bill.getPaymentMethod();
+        printPreview = false;
         return "/pharmacy/pharmacy_cancel_bill_retail?faces-redirect=true";
     }
 
@@ -1166,6 +1169,7 @@ public class PharmacyBillSearch implements Serializable {
             return "";
         }
 
+        printPreview = false;
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
 
