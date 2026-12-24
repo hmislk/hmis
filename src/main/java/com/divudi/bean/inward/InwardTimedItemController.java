@@ -359,6 +359,12 @@ public class InwardTimedItemController implements Serializable {
      * memory cannot be refused after the fact.
      */
     private void applyTimedServiceUpdate(BillFee bf) {
+        if (isStartTimeMissing(bf.getPatientItem())) {
+            JsfUtil.addErrorMessage("Enter the Start Time.");
+            // Reload so the row does not keep the cleared time on screen.
+            surgeryBillController.refreshTimedEncounterComponents();
+            return;
+        }
         if (bf.getPatientItem().getToTime() != null && bf.getPatientItem().getFromTime() != null) {
             if (bf.getPatientItem().getToTime().before(bf.getPatientItem().getFromTime())) {
                 JsfUtil.addErrorMessage("Service Not Finalize check Service Start Time & End Time");
