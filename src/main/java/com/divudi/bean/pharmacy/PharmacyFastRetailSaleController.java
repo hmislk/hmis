@@ -1356,6 +1356,16 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             return true;
         }
 
+        if (getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
+            // The parts are compared with the final net total of the bill.
+            calculateAllRates();
+            String partsTotalError = multiplePartsTotalError(getPaymentMethod(), paymentMethodData, getPreBill().getNetTotal());
+            if (partsTotalError != null) {
+                JsfUtil.addErrorMessage(partsTotalError);
+                return true;
+            }
+        }
+
         if (configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)) {
             if (paymentMethod == PaymentMethod.Cash) {
                 if (cashPaid == 0.0) {
@@ -1400,6 +1410,32 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             if (utilized + welfare.getTotalValue() > welfareStaff.getAnnualWelfareQualified()) {
                 return "No enough credit.";
             }
+        }
+        return null;
+    }
+
+    /**
+     * Checks that the parts of a Multiple Payment Methods payment add up to
+     * the bill net total, with the same message and tolerance (1.00) as
+     * PharmacySaleController. Returns the error message, or null when the
+     * total is within the tolerance or the payment is not Multiple Payment
+     * Methods.
+     */
+    static String multiplePartsTotalError(PaymentMethod method, PaymentMethodData data, double netTotal) {
+        if (method != PaymentMethod.MultiplePaymentMethods) {
+            return null;
+        }
+        if (data == null) {
+            return "No Details on multiple payment methods given";
+        }
+        double partsTotal = 0.0;
+        for (ComponentDetail cd : data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+            if (cd != null) {
+                partsTotal += cd.amountForPaymentMethod();
+            }
+        }
+        if (Math.abs(netTotal - partsTotal) > 1.0) {
+            return "Mismatch in differences of multiple payment method total and bill total";
         }
         return null;
     }
