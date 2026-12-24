@@ -4,16 +4,25 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.RequestStatus;
 import com.divudi.core.data.RequestType;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.Request;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.util.ChildRows;
+import com.divudi.core.util.GrnStateCheck;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
+import javax.persistence.CacheRetrieveMode;
+import javax.persistence.CacheStoreMode;
 import javax.persistence.EntityManager;
+import javax.persistence.LockModeType;
 import javax.persistence.PersistenceContext;
 import javax.persistence.Query;
 import javax.persistence.TemporalType;
@@ -22,10 +31,10 @@ import javax.persistence.TemporalType;
  * State changes of a GRN that is not approved yet: Reject, Send back and line
  * removal (#23810). None of them moves stock, payments or supplier balances.
  * <p>
- * Each public method is one transaction. It starts with a conditional UPDATE of
- * the bill row. That UPDATE locks the row, so an approval at the same moment
- * cannot also succeed. If the UPDATE changes no row, the method throws and
- * nothing is changed.
+ * Each method that changes a GRN is one transaction. It first locks the bill
+ * row, then compares the saved GRN with what the page opened, so another action
+ * at the same moment waits and then fails. A refused method throws and nothing
+ * is changed.
  */
 @Stateless
 public class GrnReviewService {
@@ -50,8 +59,12 @@ public class GrnReviewService {
      * Closes the GRN with a reason. This frees the purchase order.
      *
      * @param finalized the state the user saw; the GRN must still be in it
+     * @param openedCompletedAt the finalize time the user saw
+     * @param openedSendBackId the newest Send back record the user saw, or 0
      */
-    public void reject(long billId, long userId, String reason, boolean finalized) {
+    public void reject(long billId, long userId, String reason, boolean finalized, Date openedCompletedAt,
+            long openedSendBackId) {
+        lockOpenGrn(billId, finalized, openedCompletedAt, openedSendBackId);
         Query q = em.createQuery("UPDATE Bill b SET b.retired = true, b.retirer = :user,"
                 + " b.retiredAt = :now, b.retireComments = :comment"
                 + OPEN_GRN + (finalized ? " AND b.completed = true" : NOT_FINALIZED));
@@ -64,7 +77,9 @@ public class GrnReviewService {
     /**
      * Reopens a finalized GRN for correction and records the reason.
      */
-    public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId) {
+    public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId,
+            Date openedCompletedAt, long openedSendBackId) {
+        lockOpenGrn(billId, true, openedCompletedAt, openedSendBackId);
         WebUser user = em.getReference(WebUser.class, userId);
         Date now = new Date();
         Query q = em.createQuery("UPDATE Bill b SET b.completed = false, b.completedBy = null,"
@@ -112,7 +127,8 @@ public class GrnReviewService {
     /**
      * Retires saved lines of a GRN that is still not finalized (native page).
      */
-    public void removeLines(long billId, List<Long> billItemIds, long userId) {
+    public void removeLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+        lockOpenGrn(billId, false, null, openedSendBackId);
         lockUnfinalized(billId, userId);
         for (Long billItemId : billItemIds) {
             grnCostingNativeSqlService.retireLine(billItemId, userId);
@@ -122,7 +138,8 @@ public class GrnReviewService {
     /**
      * The same for the legacy page, which also takes the line off the bill.
      */
-    public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId) {
+    public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
+        lockOpenGrn(billId, false, null, openedSendBackId);
         lockUnfinalized(billId, userId);
         WebUser user = em.getReference(WebUser.class, userId);
         for (Long billItemId : billItemIds) {
@@ -142,7 +159,8 @@ public class GrnReviewService {
      * transaction. Reject, Send back and a second approval are refused while the
      * claim is held.
      */
-    public void claimForApproval(long billId) {
+    public void claimForApproval(long billId, Date openedCompletedAt, long openedSendBackId) {
+        lockOpenGrn(billId, true, openedCompletedAt, openedSendBackId);
         Query q = em.createQuery("UPDATE Bill b SET b.checked = true" + OPEN_GRN + " AND b.completed = true");
         requireOneRow(q, billId, "This GRN was not approved. It was changed or its approval was already started. Open it again.");
     }
@@ -155,6 +173,63 @@ public class GrnReviewService {
                 .setParameter("id", billId)
                 .setParameter("pre", BillTypeAtomic.PHARMACY_GRN_PRE)
                 .executeUpdate();
+    }
+
+    /**
+     * Runs the writes of one Save, Finalize, Approve or expense change. They are
+     * one transaction, on a locked GRN that is still as the page opened it. The
+     * facades that the writes call join this transaction.
+     */
+    public void writeOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId,
+            Runnable writes) {
+        lockOpenGrn(billId, openedCompleted, openedCompletedAt, openedSendBackId);
+        writes.run();
+    }
+
+    /**
+     * Merges the page's copy of a GRN. Unlike a plain merge it deletes no saved
+     * line, fee or payment that the copy does not hold.
+     */
+    public void mergeGrn(Bill page) {
+        Bill saved = em.find(Bill.class, page.getId());
+        if (saved == null || saved == page) {
+            em.merge(page);
+            return;
+        }
+        List<BillItem> items = page.getBillItems();
+        List<BillFee> fees = page.getBillFees();
+        List<Payment> payments = page.getPayments();
+        page.setBillItems(ChildRows.keepSaved(items, saved.getBillItems(), BillItem::getId));
+        page.setBillFees(ChildRows.keepSaved(fees, saved.getBillFees(), BillFee::getId));
+        page.setPayments(ChildRows.keepSaved(payments, saved.getPayments(), Payment::getId));
+        try {
+            em.merge(page);
+        } finally {
+            page.setBillItems(items);
+            page.setBillFees(fees);
+            page.setPayments(payments);
+        }
+    }
+
+    /**
+     * The id of the newest Send back record of a GRN, or 0.
+     */
+    public long latestSendBackId(long billId) {
+        Request latest = findLatestSendBack(billId);
+        return latest == null ? 0L : latest.getId();
+    }
+
+    private void lockOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId) {
+        Map<String, Object> fresh = new HashMap<>();
+        fresh.put("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS);
+        fresh.put("javax.persistence.cache.storeMode", CacheStoreMode.REFRESH);
+        Bill saved = em.find(Bill.class, billId, LockModeType.PESSIMISTIC_WRITE, fresh);
+        // Read after the lock: Send back adds its record while it holds the lock.
+        String problem = GrnStateCheck.changedSinceOpened(saved, openedCompleted, openedCompletedAt,
+                openedSendBackId, latestSendBackId(billId));
+        if (problem != null) {
+            throw new GrnApprovalException(problem);
+        }
     }
 
     private void lockUnfinalized(long billId, long userId) {

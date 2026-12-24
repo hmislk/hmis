@@ -104,7 +104,7 @@ public class GrnApprovingNativeSqlService {
                 .executeUpdate();
         if (claimed == 0) {
             throw new GrnApprovalException(
-                    "GRN approve: bill " + request.getBillId() + " cannot be approved (already approved, rejected or not finalized).");
+                    "This GRN was not approved. It was changed or its approval was already started. Open it again.");
         }
 
         updateBillNumbers(request.getBillId(), request.getDeptId(), request.getInsId());

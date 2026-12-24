@@ -38,8 +38,8 @@ class GrnStateCheckTest {
     @Test
     void upToDatePageIsAccepted() {
         Date finalizedAt = new Date(10_000L);
-        assertNull(GrnStateCheck.changedSinceOpened(grn(false, null), false, null));
-        assertNull(GrnStateCheck.changedSinceOpened(grn(true, finalizedAt), true, new Date(10_400L)));
+        assertNull(GrnStateCheck.changedSinceOpened(grn(false, null), false, null, 0L, 0L));
+        assertNull(GrnStateCheck.changedSinceOpened(grn(true, finalizedAt), true, new Date(10_400L), 0L, 0L));
     }
 
     @Test
@@ -47,21 +47,46 @@ class GrnStateCheckTest {
         Bill rejected = grn(false, null);
         rejected.setRetired(true);
         assertEquals("This GRN was rejected. You cannot change it.",
-                GrnStateCheck.changedSinceOpened(rejected, false, null));
+                GrnStateCheck.changedSinceOpened(rejected, false, null, 0L, 0L));
         Bill approved = grn(true, new Date());
         approved.setBillTypeAtomic(BillTypeAtomic.PHARMACY_GRN);
         assertEquals("This GRN is already approved",
-                GrnStateCheck.changedSinceOpened(approved, true, approved.getCompletedAt()));
+                GrnStateCheck.changedSinceOpened(approved, true, approved.getCompletedAt(), 0L, 0L));
     }
 
     @Test
     void oldPageIsRefusedAfterSendBackFinalizeOrSecondFinalize() {
-        assertTrue(GrnStateCheck.changedSinceOpened(grn(false, null), true, new Date(10_000L))
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(false, null), true, new Date(10_000L), 0L, 0L)
                 .contains("sent back"));
-        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, new Date(10_000L)), false, null)
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, new Date(10_000L)), false, null, 0L, 0L)
                 .contains("finalized after"));
-        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, new Date(90_000L)), true, new Date(10_000L))
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, new Date(90_000L)), true, new Date(10_000L), 0L, 0L)
                 .contains("finalized again"));
+    }
+
+    @Test
+    void draftPageOpenedBeforeFinalizeAndSendBackIsRefused() {
+        // Both say "not finalized", so only the Send back record differs.
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(false, null), false, null, 0L, 5L)
+                .contains("sent back"));
+        assertNull(GrnStateCheck.changedSinceOpened(grn(false, null), false, null, 5L, 5L));
+    }
+
+    @Test
+    void newSendBackIsRefusedEvenWithTheSameFinalizeSecond() {
+        Date finalizedAt = new Date(10_000L);
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, new Date(10_400L)), true, finalizedAt, 5L, 6L)
+                .contains("sent back"));
+    }
+
+    @Test
+    void finalizeTimeThatIsOnlyOnOneSideIsRefused() {
+        Date finalizedAt = new Date(10_000L);
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, finalizedAt), true, null, 0L, 0L)
+                .contains("finalized again"));
+        assertTrue(GrnStateCheck.changedSinceOpened(grn(true, null), true, finalizedAt, 0L, 0L)
+                .contains("finalized again"));
+        assertNull(GrnStateCheck.changedSinceOpened(grn(true, null), true, null, 0L, 0L));
     }
 
     @Test
@@ -71,9 +96,9 @@ class GrnStateCheckTest {
         claimed.setChecked(true);
         // An up to date page, and a page opened before the finalize.
         assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED,
-                GrnStateCheck.changedSinceOpened(claimed, true, finalizedAt));
+                GrnStateCheck.changedSinceOpened(claimed, true, finalizedAt, 0L, 0L));
         assertEquals(GrnStateCheck.APPROVAL_NOT_FINISHED,
-                GrnStateCheck.changedSinceOpened(claimed, false, null));
+                GrnStateCheck.changedSinceOpened(claimed, false, null, 0L, 0L));
     }
 
     @Test

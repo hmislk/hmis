@@ -27,9 +27,14 @@ public final class GrnStateCheck {
      * @param saved the bill as read from the database now
      * @param openedCompleted whether the page's copy is finalized
      * @param openedCompletedAt the finalize time of the page's copy
+     * @param openedSendBackId id of the newest Send back record when the page
+     * opened the GRN, or 0. A Send back clears the finalize state, so this is
+     * what stays different after it.
+     * @param savedSendBackId the same, as read now
      * @return the message for the user, or null if the page is up to date
      */
-    public static String changedSinceOpened(Bill saved, boolean openedCompleted, Date openedCompletedAt) {
+    public static String changedSinceOpened(Bill saved, boolean openedCompleted, Date openedCompletedAt,
+            long openedSendBackId, long savedSendBackId) {
         if (saved == null) {
             return "This GRN was not found";
         }
@@ -43,17 +48,27 @@ public final class GrnStateCheck {
         if (saved.isChecked()) {
             return APPROVAL_NOT_FINISHED;
         }
+        if (openedSendBackId != savedSendBackId) {
+            return "This GRN was sent back after you opened it. Open it again.";
+        }
         if (saved.isCompleted() != openedCompleted) {
             return saved.isCompleted()
                     ? "This GRN was finalized after you opened it. Open it again."
                     : "This GRN was sent back after you opened it. Open it again.";
         }
         // A second finalize gives a new finalize time.
-        if (openedCompleted && saved.getCompletedAt() != null && openedCompletedAt != null
-                && Math.abs(saved.getCompletedAt().getTime() - openedCompletedAt.getTime()) >= 1000L) {
+        // The database can round or cut the time, so allow less than one second.
+        if (openedCompleted && !sameFinalize(saved.getCompletedAt(), openedCompletedAt)) {
             return "This GRN was finalized again after you opened it. Open it again.";
         }
         return null;
+    }
+
+    private static boolean sameFinalize(Date saved, Date opened) {
+        if (saved == null || opened == null) {
+            return saved == opened;
+        }
+        return Math.abs(saved.getTime() - opened.getTime()) < 1000L;
     }
 
     /**
