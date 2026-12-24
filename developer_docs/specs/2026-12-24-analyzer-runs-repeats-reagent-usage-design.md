@@ -1,0 +1,301 @@
+# Analyzer runs, repeats, result history and reagent usage: master design
+
+- Date: 2026-12-24
+- Status: direction approved by the product owner. Open decisions are in section 12.
+- Master issue: #27234
+- Earlier work that this builds on: #26982 (reagent rules, analyzer events, Consumption Analysis report)
+- Code state: `development` at the date above. Paths are below `src/main/java/com/divudi/` unless stated.
+
+In this document, **[V]** means verified in code and **[P]** means a proposal.
+
+## 1. Intent
+
+Record every result that an analyzer sends, and every repeat. Keep all past values of a report item. Count reagent and consumable usage from the real runs.
+
+Why:
+
+- A new analyzer result overwrites the value on the report. The old value, its time and its analyzer are lost.
+- The raw analyzer message is not saved. There is no evidence for an audit.
+- A result for an unknown sample number is dropped without a record.
+- Reagent usage is set at investigation level only. Repeat, quality control and calibration counts are typed by hand.
+- When one report has values from two analyzers and one analyzer repeats, the system cannot count only that repeat.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+1. Store every analyzer message.
+2. Record each run (analyzer or manual) and each result of the run.
+3. Show the latest value on the report, and all past values in a history view.
+4. Count reagent usage from runs, at the level of analyzer and test code.
+5. Use the general audit trail for the actions of people.
+
+**Non-goals**
+
+- Control charts and control rules (Levey-Jennings, Westgard).
+- Automatic stock deduction.
+- A change to the rules that match a result to a report item.
+- A change to the printed report.
+
+**Anti-goals**
+
+- A manual repeat that the system infers from two edits. A user must mark a repeat.
+- A resend that counts as a repeat.
+- A lost message when processing fails.
+- A change to existing fields or constructors. Report values stay as "the current value".
+
+## 3. Current state
+
+### 3.1 Endpoints that receive results [V]
+
+| # | Endpoint | Code | Behaviour |
+|---|---|---|---|
+| 1 | `POST /api/middleware/test_results` (JSON `DataBundle`) | `ws/lims/MiddlewareController.java` | Main path. Each `ResultsRecord` goes to `LimsMiddlewareController.addResultToReport`. |
+| 2 | `POST /api/limsmw/limsProcessAnalyzerMessage` (HL7 `OUL^R22`, ASTM) | `ws/lims/LimsMiddlewareController.java` | R22 results go to the same `addResultToReport`. ASTM goes to an old Sysmex parser. |
+| 3 | `POST /api/limsmw/observation` | `LimsMiddlewareController.java` | One value for each call. Matches by value code. |
+| 4 | `POST /api/limsmw/sysmex` | `LimsMiddlewareController.java` | Fixed list of haematology codes. |
+| 5 | `requests/mwapi.xhtml` | `bean/lab/PatientInvestigationController.java` (`msgFromMiddleware`) | Legacy path through a JSF page. |
+
+### 3.2 What happens to a value [V]
+
+Paths 1 and 2 (`addResultToReport`):
+
+1. Find the sample. If it is not found, return false. The result is dropped.
+2. For each patient investigation of the sample, skip it if no report item has this test code.
+3. `getUnapprovedPatientReport`: the newest report that is not retired and not approved.
+4. If there is none, `createNewPatientReport`. The new report gets default (blank) values from `PatientReportBean.addPatientReportItemValuesForReport`. It does not copy the values of an older report.
+5. The matching `PatientReportItemValue` is overwritten in place (`setStrValue`, `setDoubleValue`, `edit`).
+
+History is lost at step 5.
+
+Path 3 does the same overwrite. Path 4 calls `createNewPatientReport` on every message.
+
+### 3.3 Manual entry [V]
+
+- `PatientReportController.savePatientReport` calls `saveItemValuesOfCurrentReport`, which edits every value in place.
+- At most one `LabTestHistory` row ("data entered") is added, when the option "Lab Test History Enabled" is on. It holds no value, no item and no reason.
+- No audit event is written for result values.
+- The controller keeps a signature of each value as loaded (`rememberLoadedValues`, `valueSignature`), to stop overwrites from a second session. The same data shows which values the user changed.
+
+### 3.4 What is recorded today [V]
+
+| Item | State |
+|---|---|
+| `AnalyzerMessage` entity | Not used. No facade, no caller. |
+| `LabTestHistory` type `RESULT_RECEIVED_FROM_ANALYZER` | Exists in `LabTestHistoryService`. No endpoint calls it. |
+| `AnalyzerEvent` | In use. A hand-entered log of Startup, Maintenance, Blank, Wash and Shutdown for each department analyzer. No link to samples or messages. |
+| `AnalyzerConsumption` | In use. Reagent rules for the analyzer tasks. |
+| `InvestigationConsumption` | In use. Usage types: PATIENT_TEST, QC, REPEAT, DILUTION, CALIBRATION, BLANK. |
+| Consumption Analysis report (`ConsumptionAnalysisController`) | Patient test count = distinct patient investigations, whatever the number of repeats. QC, repeat, dilution, calibration and blank counts are typed by the user. |
+| `PatientReport.automatedAnalyzer` | Set on path 3 only. One field for each report cannot describe two analyzers. |
+| `ReportItem` mapping | Has `machine`, `test`, `resultCode`, `sampleComponent`, `valueCode`. A good base for rules at analyzer level. |
+| Data that the middleware sends and we discard | `ResultsRecord.resultDateTime`, `frameNumber`, `flag`, `instrumentName`, `comments`; `AnalyzerDetails.analyzerId`, `departmentAnalyzerId`, `serialNumber`. |
+
+### 3.5 Defects [V]
+
+1. For four analyzer types, `test_results` answers "processed successfully" and saves nothing (stub methods in `MiddlewareController`).
+2. Reports from path 1 have no creator, department or institution. The user fields of `LimsMiddlewareController` are set only by its own login check.
+3. A text result gets the numeric value 0.
+4. Path 4: a resend makes a second report.
+5. No transaction and no lock. Two messages for one test at the same time can make two reports. A failure leaves half-written values.
+6. The status of the patient investigation and the bill changes to "report created" when no value was saved.
+7. `JsfUtil.addErrorMessage` is called in a REST path, where there is no faces context.
+
+These are in sub-issue #27235.
+
+## 4. Approaches
+
+**1. General audit trail only.** Write before and after values to `AuditEvent` on each change.
+It needs no new tables. But `AuditEvent` is in a second persistence unit, is written asynchronously, and write errors are not returned. It has no domain keys. It cannot be joined to samples or analyzers, so it cannot count reagent.
+
+**2. Raw message log only.** Save each message, and derive repeats and usage at report time.
+It is a small change and gives full evidence. But each report must parse each analyzer format again, a report value has no link to its past values, and manual repeats do not fit.
+
+**3. Message, run and run result (selected).**
+The raw message is the evidence. One run is one aspiration or one manual test. One run result is one value of a run, linked to the report value. Consumption is counted from runs. Analyzer and manual sources share one history. The cost is one new receiving service, two new tables and one revived table.
+
+The product owner selected approach 3. Approach 1 is used for the actions of people only (section 9).
+
+## 5. Data model [P]
+
+### 5.1 `AnalyzerMessage` (revived; add fields, keep the existing fields)
+
+New fields: `receivedAt`, `endpoint`, `departmentMachine`, `machine`, `ipAddress`, `contentHash` (SHA-256 of the body after login data is removed), `status` (RECEIVED, PROCESSED, PARTIAL, FAILED, DUPLICATE), `errorText`, `resultCount`.
+
+Indexes: `(contentHash)`, `(departmentMachine, receivedAt)`, `(receivedAt)`.
+
+Login data that is in a message is never stored. For images, store the hash and the size, not the body.
+
+### 5.2 `LabTestRun` (new): one aspiration, or one manual test
+
+`source` (ANALYZER, MANUAL), `runType` (PATIENT_TEST, REPEAT, QC, CALIBRATION, DILUTION, BLANK, UNCLASSIFIED), `patientSample` (null for a control or an unknown sample), `sampleIdText` (as received), `machine`, `departmentMachine` (both null for manual), `analyzerMessage` (null for manual), `runAt` (analyzer time if sent, else received time), `user`, `department`, `institution`, `reason`, `controlLevel`, `lotText`, `createdAt`, and the standard retire fields.
+
+Indexes: `(patientSample)`, `(departmentMachine, runAt)`, `(runType, runAt)`.
+
+### 5.3 `LabTestRunResult` (new): one value of a run
+
+`run`, `testCode` (as received), `strValue`, `doubleValue` (null if not numeric), `unit`, `flag`, `analyzerResultAt`, `patientInvestigation`, `patientReport`, `patientReportItemValue`, `investigationItem` (all null when unmatched), `repeatNo` (0 = the first run of this item for this patient investigation), `status` (APPLIED, SUPERSEDED, UNMATCHED, HELD, IGNORED), `createdAt`.
+
+Indexes: `(patientReportItemValue)`, `(patientInvestigation, investigationItem)`, `(run)`.
+
+Image and memo values: store a hash and a pointer, not the body.
+
+### 5.4 `AnalyzerTestConsumption` (new): reagent rule at analyzer level
+
+`machine`, `testCode` (nullable), `reagent`, `usageType`, `quantity`, `unit`, and the standard retire fields. See section 8.
+
+### 5.5 Rules for the model
+
+- No existing field or constructor is changed.
+- `PatientReportItemValue` has no required change. A nullable link `currentRunResult` is an option for a fast "has history" icon.
+- New tables follow the migration style of the earlier analyzer work: no foreign keys, safe to run two times.
+
+## 6. Receiving service [P]
+
+One new stateless service. All endpoints call it.
+
+1. **Save the raw message in its own transaction**, status RECEIVED. It stays when later steps fail.
+2. **Duplicate check.** The same `contentHash` from the same department analyzer: status DUPLICATE, give the usual success answer, stop.
+3. Parse with the existing parsers into a neutral list: sample id, test code, value, unit, flag, analyzer time.
+4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120).
+5. For each result, in one transaction with a pessimistic lock on the patient investigation row (the pattern of `AnalyzerEventService`):
+   1. Resend check (section 6.1). Skip a resend.
+   2. Insert the `LabTestRunResult`.
+   3. Match to the report item with the existing rules.
+   4. Find or create the report that is not approved, as now. Mark the earlier APPLIED result of that value SUPERSEDED. Write the value. Set `repeatNo`.
+6. Set `runType`: PATIENT_TEST if all results have `repeatNo = 0`, else REPEAT.
+7. Update the message status. Add one `LabTestHistory` row of type `RESULT_RECEIVED_FROM_ANALYZER`.
+
+### 6.1 Resend, real repeat
+
+| Case | How to know | Action |
+|---|---|---|
+| The same message again | Same `contentHash` | DUPLICATE, no run |
+| The same result in a new message | Same sample, analyzer, test code and analyzer result time | Skip |
+| As above, but the analyzer sends no time | Same value received inside N minutes (a setting, default 10) | Skip |
+| Real repeat | New analyzer time, or outside the window, or a different value | New run, next `repeatNo`, counts reagent |
+
+Limit: with no analyzer time, a real repeat that gives the same value inside the window is not counted. The middleware is ours, and `ResultsRecord.resultDateTime` exists. The fix is to fill it always.
+
+### 6.2 Special cases
+
+- **Approved report:** keep the present behaviour by default (a new report that is not approved gets the value). The run is always recorded. An option is the status HELD: record the run, do not change reports, and show it for review. This is an open decision.
+- **Two analyzers on one report:** each run has its own analyzer. Each result points to its own report value. A repeat on analyzer B adds one run for B only.
+- **Unknown sample or test code:** the run and its results are saved with the status UNMATCHED and the run type UNCLASSIFIED.
+- **Calculated values and flags:** not runs. They are not recorded as run results.
+
+## 7. Manual results [P, with the product owner decision]
+
+**Decision:** a manual repeat exists only when the user marks it. A plain edit is a correction: no run and no reagent. The system never infers a manual repeat from two edits.
+
+A manual test is a `LabTestRun` with `source = MANUAL`, with the user, time and reason, and one `LabTestRunResult` for each item.
+
+| User action | Recorded as | Reagent |
+|---|---|---|
+| First entry of a value, with any number of Save clicks | One baseline MANUAL run for the patient investigation, type PATIENT_TEST, `repeatNo = 0`. Later first entries of other items join the same run. The user gets no question. | Yes, one time |
+| Plain edit of an existing value | No run. The value is overwritten. The old and new values go to the general audit trail. The current result row of the run is updated, so the history shows the corrected value. | No |
+| **"Record repeat"** | New MANUAL run, type REPEAT, next `repeatNo`, with the user, time and reason. The earlier result becomes SUPERSEDED and stays visible. | Yes |
+
+**"Record repeat" action** (a button on `lab/patient_report.xhtml`, for reports that are not approved, with a new privilege):
+
+1. A dialog lists the value items of the report with their values and a tick box. "Select all" is available for a full repeat.
+2. The user ticks the repeated items, types the new values and gives a reason. The reason is necessary. The same value is permitted.
+3. Confirm makes one run with one result for each ticked item, and updates the report values, in one transaction. A `LabTestHistory` row is added.
+4. A repeat that was recorded by mistake can be retired, with a reason and an audit event. The earlier value becomes current again.
+
+A plain edit is found from the loaded-value signatures that `PatientReportController` keeps.
+
+A manual edit over an analyzer value with a plain Save is also a correction. The analyzer result stays in the history with the status SUPERSEDED, and the current value shows as edited by the user.
+
+Note for the builder: the general audit trail is written asynchronously to a second database. For corrections of result values, decide in the build phase between a synchronous audit write and a small CORRECTED result row.
+
+## 8. Quality control, calibration and reagent rules
+
+### 8.1 How laboratories do quality control and calibration
+
+Both are done for **one test component (analyte) on one analyzer**. They are not done for an investigation.
+
+- **Calibration** sets the analyzer for one analyte with one reagent lot. It is done for a new reagent lot, after major maintenance, after a quality control failure, or at the interval that the maker gives. It uses a calibrator material, often at several levels and in duplicate. One calibrator can serve many analytes, but each analyte uses its own reagent.
+- **Quality control** checks that the calibration is still correct. It is run for each analyte on each analyzer, usually at two or three levels, each day or each shift. One control sample gives results for many analytes. Each result uses the reagent of that analyte.
+- **Haematology analyzers:** one aspiration gives the full blood count. Control is for each analyzer and each level.
+- **Blank, wash, startup and shutdown** are for the machine, not for a test.
+- **Calculated values** (for example LDL) have no control and use no reagent.
+
+An investigation such as a lipid profile has several analytes, and each has its own control and calibration. So the correct level for rules and counts is analyzer and analyzer test code, with the lot and the level as data of the run.
+
+### 8.2 Control and calibration runs [P]
+
+- A control, calibration, blank or dilution run is a `LabTestRun` with its run type and no patient. It never makes a patient value.
+- It arrives as an unmatched run. It is classified automatically by a sample number pattern for each department analyzer or by a flag from the middleware, or by hand on the unclassified runs page.
+- The control level and the lot are kept as text when the analyzer sends them.
+
+### 8.3 Rule levels, most specific first [P]
+
+1. **Analyzer and test code** (`AnalyzerTestConsumption` with a test code). Counted for each run result with that code. For chemistry and immunoassay.
+2. **Analyzer, no test code** (`AnalyzerTestConsumption` with a null test code). Counted one time for each run. For haematology: one aspiration that gives 20 values counts one time.
+3. **Investigation** (the existing `InvestigationConsumption`). The fallback when the analyzer has no rule, and the rule for manual methods. Counted one time for each run for each patient investigation.
+4. **Analyzer tasks** (the existing `AnalyzerConsumption` and `AnalyzerEvent` counts). No change.
+
+### 8.4 Usage calculation [P]
+
+Usage = the sum, over the runs in the period, of rule quantity multiplied by the count. The usage type comes from the run type. For level 1 it comes from the `repeatNo` of each result also (0 = patient test, more = repeat).
+
+Duplicate messages, IGNORED results, retired runs and plain edits never count.
+
+Manual methods: usage = baseline manual runs multiplied by the PATIENT_TEST quantity, plus "Record repeat" runs multiplied by the REPEAT quantity. If there is no REPEAT rule, use the PATIENT_TEST quantity. A partial manual repeat counts as one repeat of the investigation.
+
+Example: a report has values from analyzer A (10 tests) and analyzer B (3 tests). B repeats. The result is one more run for B, with three results that have `repeatNo = 1`. Only the rules of B apply again.
+
+Limit of the fallback: with investigation rules only, a partial repeat counts as a full repeat of the investigation. Rules at analyzer level remove this limit.
+
+### 8.5 Report and stock [P]
+
+- The Consumption Analysis report fills the patient test, repeat, QC, dilution and calibration counts from runs. The hand-typed counts stay for sites with no analyzer interface.
+- Stock is not deducted automatically. A later report compares the expected usage with the reagent issued to the laboratory department.
+
+## 9. What users see, and the audit split [P]
+
+- **History icon** next to a report value that has more than one run result. It opens a list: time, source (analyzer name or Manual), value, unit, flag, first or repeat, user, reason, status. Corrections are listed below it, from the audit trail by value id.
+- **"Runs" tab** for each patient investigation, next to the lab test history.
+- **Analyzer messages page** (admin privilege): the raw message, status, error and a link to its runs.
+- **Unmatched results and unclassified runs pages.**
+- The printed report shows the current value only.
+
+| Domain tables | General audit trail |
+|---|---|
+| Every analyzer message, run and result. The volume is high, and they must be joined and counted. | Actions of people only: a plain edit of a value (old and new), classifying or ignoring a run, retiring a run, changes to consumption rules. |
+| Manual runs: the baseline first entry and each "Record repeat". | |
+
+## 10. Phases and sub-issues
+
+Each phase can ship alone.
+
+| Phase | Work | Issues |
+|---|---|---|
+| 0 | Fix the defects in result receiving | #27235 |
+| 1 | Raw message log, duplicate check | #27236 |
+| 2 | Runs and run results, common receiving service, history view | #27237, #27238, #27239 |
+| 3 | Manual baseline run, "Record repeat", audit of plain edits | #27240 |
+| 4 | Rules at analyzer level, counts from runs | #27241, #27242 |
+| 5 | Control and calibration runs, admin pages, stock comparison | #27243, #27244, #27245 |
+
+## 11. Volume [assumption]
+
+A busy laboratory with 2,000 samples a day and 12 results for each sample gives about 24,000 result rows a day, 9 million a year, about 2 GB a year with indexes. Runs are about 2,500 a day. Raw messages are 2,000 to 25,000 a day, at 1 to 2 KB each without images, up to about 15 GB a year in the worst case. A retention setting empties the raw body after N months and keeps the header and the hash. All reads use indexed keys. Receiving adds two inserts for each result.
+
+## 12. Open decisions
+
+1. A result that arrives after approval: make a new report as now, or hold it for review?
+2. Do control and calibration samples have a known sample number pattern at each site?
+3. How long are raw messages kept, and who can read them?
+4. Can the middleware always send the analyzer result time and a message id?
+5. Who can record or retire a manual repeat?
+6. Are the four analyzer types of defect 1 in use at any site?
+7. Stock: a report only, or will expected usage make stock entries at a later date?
+
+## 13. Left to the builder
+
+- Names of the new privileges and settings.
+- The migration version numbers.
+- The layout of the history list and the dialogs, in line with the UI guidelines.
+- The choice in section 7 between a synchronous audit write and a CORRECTED result row.
