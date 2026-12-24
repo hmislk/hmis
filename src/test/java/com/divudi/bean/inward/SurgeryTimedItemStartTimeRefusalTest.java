@@ -13,7 +13,8 @@ public class SurgeryTimedItemStartTimeRefusalTest {
 
     private static String source() throws Exception {
         return new String(Files.readAllBytes(Paths.get(
-                "src/main/java/com/divudi/bean/inward/InwardTimedItemController.java")), StandardCharsets.UTF_8);
+                "src/main/java/com/divudi/bean/inward/InwardTimedItemController.java")), StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
     }
 
     private static String body(String src, String signature) {
