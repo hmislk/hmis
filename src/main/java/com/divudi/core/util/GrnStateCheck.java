@@ -4,8 +4,11 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillItemFinanceDetails;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Checks on a GRN that is not approved yet (#23810). No container needed.
@@ -17,6 +20,8 @@ public final class GrnStateCheck {
     /** A claimed GRN that did not reach PHARMACY_GRN. */
     public static final String APPROVAL_NOT_FINISHED = "The approval of this GRN started and did not finish."
             + " Do not make a new GRN for this purchase order. Contact support.";
+
+    public static final String OTHER_GRN_OPENED = "Another GRN was opened in this login. Open this GRN again.";
 
     private GrnStateCheck() {
     }
@@ -88,6 +93,46 @@ public final class GrnStateCheck {
                 continue;
             }
             if (BigDecimalUtil.isPositive(f.getQuantity()) || BigDecimalUtil.isPositive(f.getFreeQuantity())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True if the page shows a GRN that is not the current one. A page of a GRN
+     * that was not saved yet sends no id, and is not refused here.
+     *
+     * @param shownId the id that the page sent
+     * @param currentId the id of the GRN that the controller holds
+     */
+    public static boolean isOtherGrn(String shownId, Long currentId) {
+        if (shownId == null || shownId.trim().isEmpty()) {
+            return false;
+        }
+        return currentId == null || !shownId.trim().equals(currentId.toString());
+    }
+
+    /**
+     * True if two expense lines are the same, so that opening the GRN removes
+     * one of them. Same fields as the controllers' de-duplication.
+     */
+    public static boolean hasRepeatedExpense(List<BillItem> expenses) {
+        if (expenses == null) {
+            return false;
+        }
+        Set<List<Object>> seen = new HashSet<>();
+        for (BillItem e : expenses) {
+            if (e == null || e.isRetired()) {
+                continue;
+            }
+            List<Object> key = Arrays.asList(
+                    e.getItem() == null ? null : e.getItem().getId(),
+                    Math.round(e.getNetRate() * 1_000_000d),
+                    e.isConsideredForCosting(),
+                    e.getDescreption() == null ? "" : e.getDescreption().trim().toLowerCase(),
+                    Math.round((e.getQty() == null ? 0.0 : e.getQty()) * 1_000_000d));
+            if (!seen.add(key)) {
                 return true;
             }
         }

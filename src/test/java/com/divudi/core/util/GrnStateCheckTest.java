@@ -90,6 +90,28 @@ class GrnStateCheckTest {
     }
 
     @Test
+    void onlyAnotherSavedGrnCountsAsOther() {
+        assertFalse(GrnStateCheck.isOtherGrn("7", 7L));
+        assertTrue(GrnStateCheck.isOtherGrn("7", 8L));
+        assertTrue(GrnStateCheck.isOtherGrn("7", null));
+        assertTrue(GrnStateCheck.isOtherGrn("x", 7L));
+        // A new GRN that was saved by ajax: the page has no id yet.
+        assertFalse(GrnStateCheck.isOtherGrn("", 7L));
+        assertFalse(GrnStateCheck.isOtherGrn(null, 7L));
+    }
+
+    @Test
+    void repeatedExpenseIsFound() {
+        BillItem first = new BillItem();
+        BillItem second = new BillItem();
+        assertFalse(GrnStateCheck.hasRepeatedExpense(null));
+        assertFalse(GrnStateCheck.hasRepeatedExpense(Arrays.asList(first)));
+        assertTrue(GrnStateCheck.hasRepeatedExpense(Arrays.asList(first, second)));
+        second.setDescreption("freight");
+        assertFalse(GrnStateCheck.hasRepeatedExpense(Arrays.asList(first, second)));
+    }
+
+    @Test
     void claimedGrnThatIsNotApprovedIsRefused() {
         Date finalizedAt = new Date(10_000L);
         Bill claimed = grn(true, finalizedAt);

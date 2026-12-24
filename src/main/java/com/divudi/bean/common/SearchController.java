@@ -8133,18 +8133,48 @@ public class SearchController implements Serializable {
         for (PharmacyPurchaseOrderDTO po : poDtos) {
             posById.put(po.getBillId(), po);
         }
-        String jpql = "SELECT g.referenceBill.id, g.id, g.deptId, g.createdAt, g.netTotal, g.billTypeAtomic, "
+        // The same three links as fillGrnDtosByBulkQuery().
+        addRejectedGrnRows("g.referenceBill.id", "g.referenceBill.id IN :ids", posById.keySet(), posById, null);
+        addRejectedGrnRows("g.billedBill.referenceBill.id",
+                "g.billedBill IS NOT NULL AND g.billedBill.referenceBill.id IN :ids", posById.keySet(), posById, null);
+        Map<Long, List<Long>> approvalIdsByOriginalPoId = new HashMap<>();
+        Map<String, Object> params = new HashMap<>();
+        params.put("ids", new ArrayList<>(posById.keySet()));
+        List<Object> links = getBillFacade().findObjects("SELECT b.id, b.referenceBill.id FROM Bill b "
+                + "WHERE b.id IN :ids AND b.referenceBill IS NOT NULL", params);
+        if (links != null) {
+            for (Object row : links) {
+                Object[] cols = (Object[]) row;
+                approvalIdsByOriginalPoId.computeIfAbsent(((Number) cols[1]).longValue(), k -> new ArrayList<>())
+                        .add(((Number) cols[0]).longValue());
+            }
+        }
+        if (!approvalIdsByOriginalPoId.isEmpty()) {
+            addRejectedGrnRows("g.referenceBill.id", "g.referenceBill.id IN :ids",
+                    approvalIdsByOriginalPoId.keySet(), posById, approvalIdsByOriginalPoId);
+        }
+    }
+
+    /**
+     * @param key the path of the linked bill id
+     * @param link the condition on that bill
+     * @param approvalIds when the linked bill is the original order, the PO rows
+     * of each such order; else null
+     */
+    private void addRejectedGrnRows(String key, String link, Set<Long> ids,
+            Map<Long, PharmacyPurchaseOrderDTO> posById, Map<Long, List<Long>> approvalIds) {
+        String jpql = "SELECT " + key + ", g.id, g.deptId, g.createdAt, g.netTotal, g.billTypeAtomic, "
                 + "g.retireComments, COALESCE(p.name, '') "
                 + "FROM Bill g "
                 + "LEFT JOIN g.retirer u "
                 + "LEFT JOIN u.webUserPerson p "
                 + "WHERE g.retired = true "
                 + "AND g.billTypeAtomic = :bta "
-                + "AND g.referenceBill.id IN :poIds "
+                + "AND " + link + " "
                 + "AND g.retireComments LIKE :rejected";
         Map<String, Object> params = new HashMap<>();
         params.put("bta", BillTypeAtomic.PHARMACY_GRN_PRE);
-        params.put("poIds", new ArrayList<>(posById.keySet()));
+        params.put("ids", new ArrayList<>(ids));
         params.put("rejected", GrnReviewService.REJECTED_PREFIX + "%");
         List<Object> rows = getBillFacade().findObjects(jpql, params);
         if (rows == null) {
@@ -8152,12 +8182,22 @@ public class SearchController implements Serializable {
         }
         for (Object row : rows) {
             Object[] cols = (Object[]) row;
-            PharmacyPurchaseOrderDTO po = posById.get(((Number) cols[0]).longValue());
-            PharmacyGrnSummaryDTO grn = new PharmacyGrnSummaryDTO((Long) cols[1], (String) cols[2],
-                    (Date) cols[3], (Double) cols[4], cols[5], false, false);
-            String comment = ((String) cols[6]).substring(GrnReviewService.REJECTED_PREFIX.length());
-            grn.setRejectionNote("Rejected by " + cols[7] + ": " + comment);
-            po.getListOfGrnDtos().add(grn);
+            Long linkedId = ((Number) cols[0]).longValue();
+            List<Long> poIds = approvalIds == null
+                    ? Collections.singletonList(linkedId)
+                    : approvalIds.getOrDefault(linkedId, Collections.<Long>emptyList());
+            for (Long poId : poIds) {
+                PharmacyPurchaseOrderDTO po = posById.get(poId);
+                Long grnId = (Long) cols[1];
+                if (po == null || po.getListOfGrnDtos().stream().anyMatch(g -> grnId.equals(g.getBillId()))) {
+                    continue;
+                }
+                PharmacyGrnSummaryDTO grn = new PharmacyGrnSummaryDTO(grnId, (String) cols[2],
+                        (Date) cols[3], (Double) cols[4], cols[5], false, false);
+                String comment = ((String) cols[6]).substring(GrnReviewService.REJECTED_PREFIX.length());
+                grn.setRejectionNote("Rejected by " + cols[7] + ": " + comment);
+                po.getListOfGrnDtos().add(grn);
+            }
         }
     }
 

@@ -2378,13 +2378,11 @@ public class GrnCostingController implements Serializable {
         recalculateProfitMarginsForAllItems();
 
         try {
-            writeGrn(() -> {
-                if (currentExpense.getId() == null) {
-                    getBillItemFacade().create(currentExpense);
-                } else {
+            writeGrnOrLeave(() -> {
+                if (currentExpense.getId() != null) {
                     getBillItemFacade().edit(currentExpense);
                 }
-                grnReviewService.mergeGrn(getGrnBill());
+                saveNewRowsAndMerge();
             });
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
@@ -2430,7 +2428,7 @@ public class GrnCostingController implements Serializable {
         calDifference();
         if (getGrnBill().getId() != null) {
             try {
-                writeGrn(() -> grnReviewService.mergeGrn(getGrnBill()));
+                writeGrnOrLeave(() -> saveNewRowsAndMerge());
             } catch (GrnApprovalException ex) {
                 JsfUtil.addErrorMessage(ex.getMessage());
             }
@@ -2474,7 +2472,7 @@ public class GrnCostingController implements Serializable {
             return;
         }
         try {
-            writeGrn(() -> retireExpense(expense));
+            writeGrnOrLeave(() -> retireExpense(expense));
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
         }
@@ -2485,6 +2483,11 @@ public class GrnCostingController implements Serializable {
         expense.setRetired(true);
         expense.setRetiredAt(new Date());
         expense.setRetirer(getSessionController().getLoggedUser());
+
+        // Before the reload below, which would drop unsaved expenses
+        if (getGrnBill().getId() != null) {
+            persistNewExpenses();
+        }
 
         // If expense was already persisted, update it in database
         if (expense.getId() != null) {
@@ -2503,7 +2506,7 @@ public class GrnCostingController implements Serializable {
 
         calDifference();
         if (getGrnBill().getId() != null) {
-            grnReviewService.mergeGrn(getGrnBill());
+            saveNewRowsAndMerge();
         }
     }
 
@@ -2952,10 +2955,12 @@ public class GrnCostingController implements Serializable {
         // Recalculate totals when loading saved bill
         if (getBillItems() != null && !getBillItems().isEmpty()) {
             // Defensive: de-duplicate any repeated expense rows after loading
-            try {
-                writeGrn(this::deduplicateBillExpensesInMemory);
-            } catch (GrnApprovalException ex) {
-                JsfUtil.addErrorMessage(ex.getMessage());
+            if (GrnStateCheck.hasRepeatedExpense(getCurrentGrnBillPre().getBillExpenses())) {
+                try {
+                    writeGrn(this::deduplicateBillExpensesInMemory);
+                } catch (GrnApprovalException ex) {
+                    JsfUtil.addErrorMessage(ex.getMessage());
+                }
             }
 
             // Ensure each bill item's finance details are properly calculated
@@ -3048,7 +3053,8 @@ public class GrnCostingController implements Serializable {
             return;
         }
         try {
-            writeGrn(this::doRequestWithSaveApprove);
+            writeGrnOrLeave(this::doRequestWithSaveApprove);
+            JsfUtil.addSuccessMessage("GRN Saved");
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
         }
@@ -3076,6 +3082,16 @@ public class GrnCostingController implements Serializable {
                 getBillItemFacade().create(i);
             }
         }
+    }
+
+    /**
+     * The only way this page merges its GRN. New lines and expenses are saved
+     * first: a merge would save a copy and leave the page's row without an id.
+     */
+    private void saveNewRowsAndMerge() {
+        persistNewBillItems();
+        persistNewExpenses();
+        grnReviewService.mergeGrn(getCurrentGrnBillPre());
     }
 
     /** A merge would save a copy and leave the page's row without an id. */
@@ -3185,9 +3201,8 @@ public class GrnCostingController implements Serializable {
         distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
         calDifference();
 
-        grnReviewService.mergeGrn(getCurrentGrnBillPre());
+        saveNewRowsAndMerge();
 
-        JsfUtil.addSuccessMessage("GRN Saved");
     }
 
     // synchronized: the Finalize button on pharmacy_grn_costing_with_save_approve.xhtml
@@ -3256,7 +3271,7 @@ public class GrnCostingController implements Serializable {
 
         // Save and mark as finalized in one transaction.
         try {
-            writeGrn(() -> {
+            writeGrnOrLeave(() -> {
                 // Set first, so that the one bill write of the save includes it.
                 getCurrentGrnBillPre().setCompleted(true);
                 getCurrentGrnBillPre().setCompletedBy(getSessionController().getLoggedUser());
@@ -3266,11 +3281,6 @@ public class GrnCostingController implements Serializable {
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
             return;
-        } catch (RuntimeException ex) {
-            getCurrentGrnBillPre().setCompleted(false);
-            getCurrentGrnBillPre().setCompletedBy(null);
-            getCurrentGrnBillPre().setCompletedAt(null);
-            throw ex;
         }
 
         printPreview = true;
@@ -3769,7 +3779,7 @@ public class GrnCostingController implements Serializable {
         // Update financial balances
         updateBalanceForGrn(getCurrentGrnBillPre());
 
-        grnReviewService.mergeGrn(getCurrentGrnBillPre());
+        saveNewRowsAndMerge();
 
         // Create payment record
         boolean generatePayments = configOptionApplicationController.getBooleanValueByKey(
@@ -3792,7 +3802,7 @@ public class GrnCostingController implements Serializable {
         // Negate gross total and net total for approved GRN - take absolute value and negate
         getCurrentGrnBillPre().setTotal(-Math.abs(getCurrentGrnBillPre().getTotal()));
         getCurrentGrnBillPre().setNetTotal(-Math.abs(getCurrentGrnBillPre().getNetTotal()));
-        grnReviewService.mergeGrn(getCurrentGrnBillPre());
+        saveNewRowsAndMerge();
 
         // Retire any surviving orphan PREs for the same PO that were left behind
         // by previous interrupted sessions. The current bill is already PHARMACY_GRN
@@ -5037,7 +5047,28 @@ public class GrnCostingController implements Serializable {
             return;
         }
         grnReviewService.writeOpenGrn(opened.getId(), opened.isCompleted(), opened.getCompletedAt(),
-                openedSendBackId(), writes);
+                openedSendBackId(), false, writes);
+    }
+
+    /**
+     * writeGrn() for a page action. After a failed write the page may hold ids of
+     * rows that were rolled back, so the page is left and its GRN dropped.
+     */
+    private void writeGrnOrLeave(Runnable writes) {
+        try {
+            writeGrn(writes);
+        } catch (RuntimeException ex) {
+            clear();
+            FacesContext context = FacesContext.getCurrentInstance();
+            context.getExternalContext().getFlash().setKeepMessages(true);
+            context.getApplication().getNavigationHandler().handleNavigation(context, null,
+                    "/pharmacy/pharmacy_purchase_order_list_for_recieve_dto?faces-redirect=true");
+            if (ex instanceof GrnApprovalException) {
+                throw ex;
+            }
+            Logger.getLogger(getClass().getName()).log(Level.SEVERE, "GRN write failed", ex);
+            throw new GrnApprovalException("The GRN was not saved. Open it again.");
+        }
     }
 
     private Bill reloadWithoutRemovedLines(Bill bill) {
@@ -5120,8 +5151,15 @@ public class GrnCostingController implements Serializable {
             JsfUtil.addErrorMessage("This GRN is not saved yet");
             return true;
         }
+        String shownId = FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().get("shownGrnId");
+        if (shownId == null || shownId.trim().isEmpty()) {
+            JsfUtil.addErrorMessage(GrnStateCheck.OTHER_GRN_OPENED);
+            return true;
+        }
         String reasonError = GrnStateCheck.reasonError(reviewReason);
         if (reasonError != null) {
+            FacesContext.getCurrentInstance().validationFailed();
             JsfUtil.addErrorMessage(reasonError);
             return true;
         }

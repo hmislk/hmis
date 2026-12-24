@@ -11,6 +11,10 @@
 
     <ui:define name="content">
         <h:form>
+            <!-- The GRN that this page shows. See ShownGrnPhaseListener (#23810). -->
+            <input type="hidden" name="shownGrnPage" value="legacy"/>
+            <input type="hidden" name="shownGrnId" value="#{grnCostingController.currentGrnBillPre.id}"/>
+            <input type="hidden" name="shownGrnOrderId" value="#{grnCostingController.currentGrnBillPre.referenceBill.id}"/>
 
             <h:panelGroup 
                 rendered="#{!grnCostingController.printPreview}">
@@ -908,7 +912,7 @@
                         class="ui-button-warning mx-1"
                         process="@this txtSendBackReason"
                         update=":#{p:resolveFirstComponentWithId('messages',view).clientId}"
-                        oncomplete="PF('dlgGrnSendBack').hide();"
+                        oncomplete="if (args &amp;&amp; !args.validationFailed) PF('dlgGrnSendBack').hide();"
                         action="#{grnCostingController.sendBackGrn}"/>
                 </h:panelGroup>
             </p:dialog>
@@ -932,7 +936,7 @@
                         class="ui-button-danger mx-1"
                         process="@this txtRejectReason"
                         update=":#{p:resolveFirstComponentWithId('messages',view).clientId}"
-                        oncomplete="PF('dlgGrnReject').hide();"
+                        oncomplete="if (args &amp;&amp; !args.validationFailed) PF('dlgGrnReject').hide();"
                         action="#{grnCostingController.rejectGrn}"/>
                 </h:panelGroup>
             </p:dialog>

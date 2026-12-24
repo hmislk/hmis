@@ -77,7 +77,7 @@ public class GrnReviewService {
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void reject(long billId, long userId, String reason, boolean finalized, Date openedCompletedAt,
             long openedSendBackId) {
-        thenEvict(service -> service.rejectInTransaction(billId, userId, reason, finalized, openedCompletedAt,
+        thenEvict(billId, true, service -> service.rejectInTransaction(billId, userId, reason, finalized, openedCompletedAt,
                 openedSendBackId));
     }
 
@@ -103,7 +103,7 @@ public class GrnReviewService {
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void sendBack(long billId, long userId, String reason, Long institutionId, Long departmentId,
             Date openedCompletedAt, long openedSendBackId) {
-        thenEvict(service -> service.sendBackInTransaction(billId, userId, reason, institutionId, departmentId,
+        thenEvict(billId, true, service -> service.sendBackInTransaction(billId, userId, reason, institutionId, departmentId,
                 openedCompletedAt, openedSendBackId));
     }
 
@@ -159,7 +159,7 @@ public class GrnReviewService {
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void removeLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
-        thenEvict(service -> service.removeLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
+        thenEvict(billId, true, service -> service.removeLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
     }
 
     /**
@@ -175,7 +175,7 @@ public class GrnReviewService {
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void removeAndDetachLines(long billId, List<Long> billItemIds, long userId, long openedSendBackId) {
-        thenEvict(service -> service.removeAndDetachLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
+        thenEvict(billId, true, service -> service.removeAndDetachLinesInTransaction(billId, billItemIds, userId, openedSendBackId));
     }
 
     /**
@@ -199,7 +199,7 @@ public class GrnReviewService {
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void claimForApproval(long billId, Date openedCompletedAt, long openedSendBackId) {
-        thenEvict(service -> service.claimForApprovalInTransaction(billId, openedCompletedAt, openedSendBackId));
+        thenEvict(billId, true, service -> service.claimForApprovalInTransaction(billId, openedCompletedAt, openedSendBackId));
     }
 
     /**
@@ -215,7 +215,7 @@ public class GrnReviewService {
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void releaseApprovalClaim(long billId) {
-        thenEvict(service -> service.releaseApprovalClaimInTransaction(billId));
+        thenEvict(billId, true, service -> service.releaseApprovalClaimInTransaction(billId));
     }
 
     /**
@@ -230,8 +230,8 @@ public class GrnReviewService {
 
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void writeOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId,
-            Runnable writes) {
-        thenEvict(service -> service.writeOpenGrnInTransaction(billId, openedCompleted, openedCompletedAt,
+            boolean nativeWrites, Runnable writes) {
+        thenEvict(billId, nativeWrites, service -> service.writeOpenGrnInTransaction(billId, openedCompleted, openedCompletedAt,
                 openedSendBackId, writes));
     }
 
@@ -251,6 +251,8 @@ public class GrnReviewService {
      * line, fee or payment that the copy does not hold.
      */
     public void mergeGrn(Bill page) {
+        // Gives new lines that were just saved their ids.
+        em.flush();
         Bill saved = em.find(Bill.class, page.getId());
         if (saved == null || saved == page) {
             em.merge(page);
@@ -263,11 +265,42 @@ public class GrnReviewService {
         page.setBillFees(ChildRows.keepSaved(fees, saved.getBillFees(), BillFee::getId));
         page.setPayments(ChildRows.keepSaved(payments, saved.getPayments(), Payment::getId));
         try {
-            em.merge(page);
+            Bill merged = em.merge(page);
+            em.flush();
+            copyNewIds(page, items, merged);
         } finally {
             page.setBillItems(items);
             page.setBillFees(fees);
             page.setPayments(payments);
+        }
+    }
+
+    /**
+     * A merge saves a copy of a new child row and leaves the page's object
+     * without an id, so that the next save adds the row again.
+     */
+    private void copyNewIds(Bill page, List<BillItem> pageItems, Bill merged) {
+        BillFinanceDetails details = page.getBillFinanceDetails();
+        if (details != null && details.getId() == null && merged.getBillFinanceDetails() != null) {
+            details.setId(merged.getBillFinanceDetails().getId());
+        }
+        Map<Long, BillItem> mergedItems = new HashMap<>();
+        for (BillItem item : merged.getBillItems()) {
+            mergedItems.put(item.getId(), item);
+        }
+        for (BillItem item : pageItems) {
+            BillItem copy = item.getId() == null ? null : mergedItems.get(item.getId());
+            if (copy == null || copy == item) {
+                continue;
+            }
+            PharmaceuticalBillItem pharmaceutical = item.getPharmaceuticalBillItem();
+            if (pharmaceutical != null && pharmaceutical.getId() == null && copy.getPharmaceuticalBillItem() != null) {
+                pharmaceutical.setId(copy.getPharmaceuticalBillItem().getId());
+            }
+            BillItemFinanceDetails finance = item.getBillItemFinanceDetails();
+            if (finance != null && finance.getId() == null && copy.getBillItemFinanceDetails() != null) {
+                finance.setId(copy.getBillItemFinanceDetails().getId());
+            }
         }
     }
 
@@ -282,23 +315,41 @@ public class GrnReviewService {
     /**
      * Runs one transaction of this service, then drops from the shared cache what
      * it can leave stale there, also when it fails.
+     *
+     * @param byClass true after native or bulk writes; else only the GRN and its
+     * purchase order are dropped
      */
-    private void thenEvict(Consumer<GrnReviewService> transaction) {
+    private void thenEvict(long billId, boolean byClass, Consumer<GrnReviewService> transaction) {
         try {
             transaction.accept(context.getBusinessObject(GrnReviewService.class));
         } finally {
-            Cache cache = em.getEntityManagerFactory().getCache();
-            // By class: the purchase order and other GRNs of it change too.
-            cache.evict(Bill.class);
-            cache.evict(BillItem.class);
-            cache.evict(PharmaceuticalBillItem.class);
-            cache.evict(BillFinanceDetails.class);
-            cache.evict(BillItemFinanceDetails.class);
-            cache.evict(ItemBatch.class);
-            cache.evict(Stock.class);
-            cache.evict(StockHistory.class);
-            cache.evict(Payment.class);
+            evict(billId, byClass);
         }
+    }
+
+    private void evict(long billId, boolean byClass) {
+        Cache cache = em.getEntityManagerFactory().getCache();
+        if (!byClass) {
+            cache.evict(Bill.class, billId);
+            List<Long> orderIds = em.createQuery("SELECT b.referenceBill.id FROM Bill b WHERE b.id = :id", Long.class)
+                    .setParameter("id", billId)
+                    .getResultList();
+            for (Long orderId : orderIds) {
+                if (orderId != null) {
+                    cache.evict(Bill.class, orderId);
+                }
+            }
+            return;
+        }
+        cache.evict(Bill.class);
+        cache.evict(BillItem.class);
+        cache.evict(PharmaceuticalBillItem.class);
+        cache.evict(BillFinanceDetails.class);
+        cache.evict(BillItemFinanceDetails.class);
+        cache.evict(ItemBatch.class);
+        cache.evict(Stock.class);
+        cache.evict(StockHistory.class);
+        cache.evict(Payment.class);
     }
 
     private void lockOpenGrn(long billId, boolean openedCompleted, Date openedCompletedAt, long openedSendBackId) {

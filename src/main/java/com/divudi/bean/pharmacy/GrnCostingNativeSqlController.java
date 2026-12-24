@@ -393,10 +393,12 @@ public class GrnCostingNativeSqlController implements Serializable {
                 ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
 
         if (getBillItems() != null && !getBillItems().isEmpty()) {
-            try {
-                writeGrn(this::deduplicateBillExpensesInMemory);
-            } catch (GrnApprovalException ex) {
-                JsfUtil.addErrorMessage(ex.getMessage());
+            if (GrnStateCheck.hasRepeatedExpense(getCurrentGrnBillPre().getBillExpenses())) {
+                try {
+                    writeGrn(this::deduplicateBillExpensesInMemory);
+                } catch (GrnApprovalException ex) {
+                    JsfUtil.addErrorMessage(ex.getMessage());
+                }
             }
 
             for (BillItem bi : getBillItems()) {
@@ -470,7 +472,8 @@ public class GrnCostingNativeSqlController implements Serializable {
             return;
         }
         try {
-            writeGrn(this::doRequestWithSaveApprove);
+            writeGrnOrLeave(this::doRequestWithSaveApprove);
+            JsfUtil.addSuccessMessage("GRN Saved");
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
         }
@@ -625,7 +628,6 @@ public class GrnCostingNativeSqlController implements Serializable {
         BillFinanceDetails bfd = getCurrentGrnBillPre().getBillFinanceDetails();
         grnCostingNativeSqlService.saveBillFinanceDetails(billId, bfd);
 
-        JsfUtil.addSuccessMessage("GRN Saved");
     }
 
     // synchronized: the Finalize button on pharmacy_grn_costing_native.xhtml has only a
@@ -685,7 +687,7 @@ public class GrnCostingNativeSqlController implements Serializable {
 
         // Save and finalize in one transaction.
         try {
-            writeGrn(() -> {
+            writeGrnOrLeave(() -> {
                 doRequestWithSaveApprove();
                 if (!grnCostingNativeSqlService.finalizeBill(getCurrentGrnBillPre().getId(), sessionController.getLoggedUser().getId())) {
                     throw new GrnApprovalException("This GRN was not finalized. It was changed by another user. Open it again.");
@@ -872,7 +874,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         // orphan-PRE retirement) atomically. See GrnApprovingNativeSqlService's class
         // Javadoc for why this must be one EJB call rather than a per-item loop here.
         try {
-            writeGrn(() -> {
+            writeGrnOrLeave(() -> {
                 // Expenses added or edited since the last Save exist only in
                 // memory; write them now so the expense totals stored at approval
                 // match the stored expense rows (#24709).
@@ -881,15 +883,9 @@ public class GrnCostingNativeSqlController implements Serializable {
                         getCurrentGrnBillPre().getId(), getCurrentGrnBillPre().getBillFinanceDetails());
                 grnApprovingNativeSqlService.approveGrn(request);
             });
-        } catch (GrnApprovalException | IllegalStateException ex) {
-            // Nothing was written. Drop the approved state set on the session copy.
-            reloadCurrentGrnBillPreAfterApprove();
-            JsfUtil.addErrorMessage(ex instanceof GrnApprovalException ? ex.getMessage()
-                    : "This GRN was not approved. Open it again.");
+        } catch (GrnApprovalException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
             return;
-        } catch (RuntimeException ex) {
-            reloadCurrentGrnBillPreAfterApprove();
-            throw ex;
         }
 
         reloadCurrentGrnBillPreAfterApprove();
@@ -1685,7 +1681,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         }
         if (expense.getId() != null) {
             try {
-                writeGrn(() -> grnCostingNativeSqlService.retireLine(expense.getId(), sessionController.getLoggedUser().getId()));
+                writeGrnOrLeave(() -> grnCostingNativeSqlService.retireLine(expense.getId(), sessionController.getLoggedUser().getId()));
             } catch (GrnApprovalException ex) {
                 JsfUtil.addErrorMessage(ex.getMessage());
                 return;
@@ -3375,12 +3371,33 @@ public class GrnCostingNativeSqlController implements Serializable {
             return;
         }
         grnReviewService.writeOpenGrn(opened.getId(), opened.isCompleted(), opened.getCompletedAt(),
-                openedSendBackId(), writes);
+                openedSendBackId(), true, writes);
+    }
+
+    /**
+     * writeGrn() for a page action. After a failed write the page may hold ids of
+     * rows that were rolled back, so the page is left and its GRN dropped.
+     */
+    private void writeGrnOrLeave(Runnable writes) {
+        try {
+            writeGrn(writes);
+        } catch (RuntimeException ex) {
+            clear();
+            FacesContext context = FacesContext.getCurrentInstance();
+            context.getExternalContext().getFlash().setKeepMessages(true);
+            context.getApplication().getNavigationHandler().handleNavigation(context, null,
+                    "/pharmacy/pharmacy_purchase_order_list_for_recieve_dto?faces-redirect=true");
+            if (ex instanceof GrnApprovalException) {
+                throw ex;
+            }
+            Logger.getLogger(getClass().getName()).log(Level.SEVERE, "GRN write failed", ex);
+            throw new GrnApprovalException("The GRN was not saved. Open it again.");
+        }
     }
 
     private void updateOpenBillTotals() {
         try {
-            writeGrn(() -> grnCostingNativeSqlService.updateBillTotals(getCurrentGrnBillPre().getId(),
+            writeGrnOrLeave(() -> grnCostingNativeSqlService.updateBillTotals(getCurrentGrnBillPre().getId(),
                     getCurrentGrnBillPre().getNetTotal(), getCurrentGrnBillPre().getTotal()));
         } catch (GrnApprovalException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
@@ -3461,8 +3478,15 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("This GRN is not saved yet");
             return true;
         }
+        String shownId = FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().get("shownGrnId");
+        if (shownId == null || shownId.trim().isEmpty()) {
+            JsfUtil.addErrorMessage(GrnStateCheck.OTHER_GRN_OPENED);
+            return true;
+        }
         String reasonError = GrnStateCheck.reasonError(reviewReason);
         if (reasonError != null) {
+            FacesContext.getCurrentInstance().validationFailed();
             JsfUtil.addErrorMessage(reasonError);
             return true;
         }
