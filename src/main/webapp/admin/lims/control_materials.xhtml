@@ -1,0 +1,210 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/admin/lims/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+
+    <ui:define name="subcontent">
+
+        <h:panelGroup layout="block" rendered="#{not webUserController.hasPrivilege('LabQualityControlSetup')}">
+            <h:outputText value="You do not have the privilege for this page." />
+        </h:panelGroup>
+
+        <h:panelGroup layout="block" rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}">
+            <style>
+                /* The fields scroll in a low window. The message and the buttons stay visible. */
+                .control-dialog {
+                    display: flex;
+                    flex-direction: column;
+                    max-height: calc(100vh - 8rem);
+                }
+                .control-dialog-fields {
+                    flex: 0 1 auto;
+                    min-height: 0;
+                    overflow-y: auto;
+                    padding: 0 .25rem;
+                }
+                .control-dialog .ui-panelgrid {
+                    table-layout: fixed;
+                }
+                .control-dialog .ui-panelgrid-cell {
+                    overflow-wrap: anywhere;
+                }
+                /* A long name ends before the arrow of the closed box. */
+                .control-dialog .ui-selectonemenu-label {
+                    text-overflow: ellipsis;
+                }
+            </style>
+
+            <h:form id="frmMaterials">
+                <p:panel>
+                    <f:facet name="header">
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-vial" />
+                                <h:outputText value="Control Materials" />
+                            </div>
+                            <div class="d-flex gap-2">
+                                <p:commandButton id="btnLots"
+                                                 value="Control Lots and Targets"
+                                                 icon="fa fa-boxes-stacked"
+                                                 title="Open the control lots and targets"
+                                                 ajax="false"
+                                                 immediate="true"
+                                                 styleClass="ui-button-info ui-button-outlined"
+                                                 action="#{labControlLotController.navigateToControlLots()}" />
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <p:commandButton id="btnAdd"
+                                                 value="Add New"
+                                                 icon="fa fa-plus"
+                                                 title="Add a control material"
+                                                 styleClass="ui-button-success"
+                                                 style="min-width:120px"
+                                                 action="#{labControlMaterialController.prepareAdd()}"
+                                                 process="@this"
+                                                 update=":frmMaterialDialog:gpMaterial">
+                                    <p:resetInput target=":frmMaterialDialog:gpMaterial" />
+                                </p:commandButton>
+                            </div>
+                        </div>
+                    </f:facet>
+
+                    <p:dataTable id="tblMaterials"
+                                 value="#{labControlMaterialController.items}"
+                                 var="m"
+                                 rowKey="#{m.id}"
+                                 rows="20"
+                                 paginator="true"
+                                 paginatorPosition="bottom"
+                                 paginatorAlwaysVisible="false"
+                                 styleClass="p-datatable-sm"
+                                 size="small"
+                                 emptyMessage="No control materials. Click Add New to add one.">
+                        <p:column headerText="Name" sortBy="#{m.name}" filterBy="#{m.name}" filterMatchMode="contains" styleClass="text-break">
+                            <h:outputText value="#{m.name}" />
+                        </p:column>
+                        <p:column headerText="Manufacturer" sortBy="#{m.manufacturer}" filterBy="#{m.manufacturer}" filterMatchMode="contains" styleClass="text-break">
+                            <h:outputText value="#{m.manufacturer}" />
+                        </p:column>
+                        <p:column headerText="Type" sortBy="#{m.materialType}" width="9rem">
+                            <h:outputText value="#{m.materialType.label}" />
+                        </p:column>
+                        <p:column headerText="Actions" width="7rem" styleClass="text-center">
+                            <p:commandButton id="btnEdit"
+                                             icon="fa fa-pencil"
+                                             title="Edit this material"
+                                             styleClass="ui-button-warning ui-button-sm"
+                                             action="#{labControlMaterialController.prepareEdit()}"
+                                             process="@this"
+                                             update=":frmMaterialDialog:gpMaterial :frmMaterials:tblMaterials :growl">
+                                <f:param name="recordId" value="#{m.id}" />
+                                <p:resetInput target=":frmMaterialDialog:gpMaterial" />
+                            </p:commandButton>
+                            <p:commandButton id="btnRetire"
+                                             icon="fa fa-trash"
+                                             title="Retire this material"
+                                             styleClass="ui-button-danger ui-button-sm ms-1"
+                                             action="#{labControlMaterialController.prepareRetire()}"
+                                             process="@this"
+                                             update=":frmRetireDialog:gpRetire :frmMaterials:tblMaterials :growl">
+                                <f:param name="recordId" value="#{m.id}" />
+                                <p:resetInput target=":frmRetireDialog:gpRetire" />
+                            </p:commandButton>
+                        </p:column>
+                    </p:dataTable>
+                </p:panel>
+            </h:form>
+
+            <h:form id="frmMaterialDialog">
+                <p:dialog id="dlgMaterial" widgetVar="dlgMaterial" header="Control Material"
+                          modal="true" resizable="false" responsive="true" closeOnEscape="true" width="520">
+                    <h:panelGroup id="gpMaterial" layout="block" styleClass="control-dialog">
+                        <h:inputHidden id="hidMaterialKey" value="#{labControlMaterialController.draftKey}" />
+                        <h:panelGroup layout="block" styleClass="alert alert-danger py-2" rendered="#{not empty labControlMaterialController.draftError}">
+                            <h:outputText value="#{labControlMaterialController.draftError}" />
+                        </h:panelGroup>
+                        <div class="control-dialog-fields">
+                            <p:panelGrid columns="2" layout="tabular"
+                                         columnClasses="w-25, w-75" styleClass="w-100 ui-noborder"
+                                         rendered="#{labControlMaterialController.draft ne null}">
+                                <p:outputLabel for="txtName" value="Name" />
+                                <p:inputText id="txtName" value="#{labControlMaterialController.draft.name}"
+                                             autocomplete="off" styleClass="w-100" />
+
+                                <p:outputLabel for="txtManufacturer" value="Manufacturer" />
+                                <p:inputText id="txtManufacturer" value="#{labControlMaterialController.draft.manufacturer}"
+                                             autocomplete="off" styleClass="w-100" />
+
+                                <p:outputLabel for="cmbType" value="Type" />
+                                <p:selectOneMenu id="cmbType" autoWidth="false" value="#{labControlMaterialController.draft.materialType}" styleClass="w-100">
+                                    <f:selectItems value="#{labControlMaterialController.materialTypes}" var="t" itemValue="#{t}" itemLabel="#{t.label}" />
+                                </p:selectOneMenu>
+                            </p:panelGrid>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnMaterialCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without saving"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgMaterial').hide();" />
+                            <p:commandButton id="btnMaterialSave"
+                                             value="Save"
+                                             icon="fa fa-save"
+                                             title="Save this material"
+                                             styleClass="ui-button-success"
+                                             style="min-width:120px"
+                                             action="#{labControlMaterialController.save()}"
+                                             process="gpMaterial"
+                                             update="gpMaterial :frmMaterials:tblMaterials :growl" />
+                            <p:defaultCommand target="btnMaterialSave" scope="gpMaterial" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+
+            <h:form id="frmRetireDialog">
+                <p:dialog id="dlgRetire" widgetVar="dlgRetire" header="Retire Control Material"
+                          modal="true" resizable="false" responsive="true" closeOnEscape="true" width="520">
+                    <h:panelGroup id="gpRetire" layout="block" styleClass="control-dialog">
+                        <h:inputHidden id="hidRetireKey" value="#{labControlMaterialController.retireKey}" />
+                        <h:panelGroup layout="block" styleClass="alert alert-danger py-2" rendered="#{not empty labControlMaterialController.retireError}">
+                            <h:outputText value="#{labControlMaterialController.retireError}" />
+                        </h:panelGroup>
+                        <div class="control-dialog-fields">
+                            <h:outputText styleClass="d-block mb-2 fw-bold" value="#{labControlMaterialController.retiring.name}" />
+                            <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
+                            <p:inputTextarea id="txtReason" value="#{labControlMaterialController.retireReason}"
+                                             rows="2" autoResize="false" styleClass="w-100" />
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnRetireCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without a change"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgRetire').hide();" />
+                            <p:commandButton id="btnRetireSave"
+                                             value="Retire"
+                                             icon="fa fa-trash"
+                                             title="Retire this material"
+                                             styleClass="ui-button-danger"
+                                             style="min-width:120px"
+                                             action="#{labControlMaterialController.retire()}"
+                                             process="gpRetire"
+                                             update="gpRetire :frmMaterials:tblMaterials :growl" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+        </h:panelGroup>
+
+    </ui:define>
+
+</ui:composition>
