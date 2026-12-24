@@ -72,12 +72,12 @@ class IndikoPlus(MiddlewareTest):
         self.assertIn("accepted a frame with a wrong checksum", output)
         self.assertEqual(len(self.values()[0]), 2)
 
-    def test_all_cases_on_one_connection(self):
+    def test_all_cases_in_one_run(self):
         cases = [case_id for case_id in self.profile.cases if self.profile.possible(case_id)]
         for case_id in cases:
             self.assertIn(self.runner.run(case_id), (PASSED, KNOWN), "\n".join(self.lines))
-        # The session is "keep".
-        self.assertEqual(self.runner.opened, 1)
+        # The session is "keep". Only the unfinished order answer ends the connection.
+        self.assertEqual(self.runner.opened, 2)
         self.finish()
         self.assertEqual(len(self.middleware.pushed), 9)
 

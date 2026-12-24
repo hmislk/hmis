@@ -83,6 +83,12 @@ class Frames(unittest.TestCase):
         with self.assertRaises(SimError):
             frames.split([b"H|\x03|\r"], 240)
 
+    def test_frame_size_must_be_positive(self):
+        for size in (0, -1):
+            with self.assertRaises(SimError):
+                frames.split([b"H\r"], size)
+        self.assertEqual(frames.split([b""], 1), [(1, b"", True)])
+
 
 class LinkRules(unittest.TestCase):
 
@@ -239,6 +245,21 @@ class LinkRules(unittest.TestCase):
             self.assertEqual(self.near.read_byte(2), answer[0])
         self.near.write(EOT)
         self.assertFalse(other.join_result().complete)
+
+    def test_repeated_frame_does_not_replace_a_refused_frame(self):
+        one, two = frames.build(1, b"H\r", True), frames.build(2, b"O\r", True)
+        bad_one, bad_two = (frames.build(1, b"H\r", True, damage=True), frames.build(2, b"O\r", True, damage=True))
+        for steps, complete in (
+                (((one, ACK), (bad_two, NAK), (one, ACK)), False),
+                (((one, ACK), (bad_two, NAK), (bad_one, NAK), (one, ACK)), False),
+                (((one, ACK), (bad_two, NAK), (one, ACK), (two, ACK)), True),
+                (((one, ACK), (bad_one, NAK), (one, ACK)), True)):
+            other = Other(self.host.receive, 2)
+            for data, answer in ((ENQ, ACK),) + steps:
+                self.near.write(data)
+                self.assertEqual(self.near.read_byte(2), answer[0])
+            self.near.write(EOT)
+            self.assertEqual(other.join_result().complete, complete, steps)
 
     def test_frame_without_a_number_is_refused(self):
         other = Other(self.host.receive, 2)

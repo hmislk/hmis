@@ -108,6 +108,9 @@ class Profile:
         for value, allowed in choices:
             if value not in allowed:
                 raise SimError("%s: %r must be one of: %s." % (where, value, ", ".join(allowed)))
+        size = self.options.get("frameText", 1)
+        if type(size) is not int or size < 1:
+            raise SimError("%s: frameText must be a whole number, 1 or more, not %r." % (where, size))
         needed = {"astm": {"orders", "noOrders"}, "hl7": {"orders", "noOrders", "answer", "refusal"}}[self.protocol]
         if set(self.data["fields"]) != {"results", "orders", "query"} or set(self.data["peer"]) != needed:
             raise SimError("%s: \"fields\" needs results, orders and query. \"peer\" needs %s."
@@ -130,6 +133,9 @@ class Profile:
             if not set(self.expected(case_id)) <= OUTCOMES:
                 raise SimError("%s, case %s: unknown outcome in expect." % (where, case_id))
             self.check_defects(case_id, "%s, case %s" % (where, case_id))
+            if not isinstance(case["steps"], list) or not case["steps"]:
+                raise SimError("%s, case %s: steps needs one step or more. When the format cannot carry the case, "
+                               "write notPossible with the reason." % (where, case_id))
             for step in case["steps"]:
                 check_keys("step", step, "%s, case %s, step" % (where, case_id))
                 self.check_sample(case_id, step, "%s, case %s" % (where, case_id))
@@ -157,6 +163,8 @@ class Profile:
         text = step.get("sampleText")
         if text is not None and (not text or re.search(r"\d", text)):
             raise SimError("%s: the name %r in sampleText must be a name with no digits." % (where, text))
+        if "again" in step and step != {"again": True}:
+            raise SimError("%s: \"again\" stands alone and must be true." % where)
         if case_id in SAMPLE_CASES and text is None and "again" not in step:
             raise SimError("%s: write the name of the specimen in sampleText." % where)
         for values in [step.get("values", {}), self.data.get("defaults", {})] + step.get("results", []) + \

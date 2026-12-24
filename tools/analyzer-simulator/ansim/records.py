@@ -6,7 +6,7 @@ in ASTM the record type is field 1, in HL7 the first field after the segment nam
 
 import re
 
-PATH = re.compile(r"^([A-Z][A-Z0-9]{0,2})-(\d+)(?:\.(\d+))?$")
+PATH = re.compile(r"^([A-Z][A-Z0-9]{0,2})-([1-9]\d*)(?:\.([1-9]\d*))?$")
 
 
 class Delimiters:

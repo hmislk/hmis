@@ -153,7 +153,7 @@ The marks in a layout are `{{sampleId}}`, `{{now}}`, `{{controlId}}`, and in `ea
 When the time of a case is over, the outcome is `time-limit`. This is always a failure.
 
 Use synthetic data only. This repository is public.
-For the source of a middleware, name the repository only: no classes, methods or files.
+For a middleware program, name its repository only: no classes, methods or files. You can name the files of this repository.
 Do not describe how a program fails. Write "Known behaviour of PROGRAM, see its source", or add it to `knownDefects`.
 A control name must have no digits, and a sample number must never be the number of a real patient sample.
 

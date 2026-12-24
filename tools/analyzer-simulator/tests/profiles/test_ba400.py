@@ -2,11 +2,13 @@
 
 import os
 import sys
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
-from ansim import profile, wire  # noqa: E402
+from ansim import hl7_link, link, profile, wire  # noqa: E402
 from ansim.runner import KNOWN, PASSED  # noqa: E402
 from middleware_test import SAMPLE, UNKNOWN, MiddlewareTest  # noqa: E402
 from restated_ba400 import Ba400Middleware  # noqa: E402
@@ -26,6 +28,20 @@ class Ba400(MiddlewareTest):
         self.assertEqual(self.middleware.results,
                          [(SAMPLE, "CREATININE", "1.02", UNIT), (SAMPLE, "CHOLESTEROL", "177.5", UNIT)])
         self.assertIn("no MLLP frame", output)
+
+    def test_message_that_arrives_in_two_parts(self):
+        near, far = link.pair()
+        thread = threading.Thread(target=self.middleware.run, args=(far,), daemon=True)
+        thread.start()
+        message = self.profile.build("normal", profile.Values())[0]
+        frame = hl7_link.wrap(wire.hl7_payload(self.profile, message.records))
+        near.write(frame[:200])
+        time.sleep(0.3)
+        near.write(frame[200:])
+        self.assertIn("MSA|AA|" + message.control_id, hl7_link.read_text(near, 3)[0].decode())
+        near.close()
+        thread.join(5)
+        self.assertEqual(len(self.middleware.results), 2)
 
     def test_resend(self):
         self.run_case("resend")

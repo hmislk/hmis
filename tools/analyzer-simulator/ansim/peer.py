@@ -111,7 +111,8 @@ class Peer:
 
     def serve_hl7(self, link):
         try:
-            payload, problems = hl7_link.read_frame(link, 0.5)
+            link.unread(link.read_byte(0.5))  # a message starts; its rest can arrive later
+            payload, problems = hl7_link.read_frame(link, self.wait or 30)
         except hl7_link.NoFrame as problem:
             self.say("  peer: %s This arrived: %r" % (problem, problem.data[:80]))
             return True

@@ -140,7 +140,8 @@ class AstmLink:
             elif byte != EOT:
                 received.problem("Byte 0x%02X arrived before ENQ." % byte[0])
         self.link.write(ACK)
-        last, text, open_text, refused = None, b"", False, False
+        last, text, open_text = None, b"", False
+        refused = set()  # numbers of refused frames that did not arrive correctly after that
         clock = Clock(self.timing.frame)  # starts again after a frame, but not after other bytes
         while True:
             try:
@@ -149,12 +150,12 @@ class AstmLink:
                     if open_text:
                         received.problem("EOT arrived before the last frame (ETX) of a text.")
                     if refused:
-                        received.problem("EOT arrived, but the last frame was refused and never arrived correctly.")
+                        received.problem("EOT arrived, but a refused frame never arrived correctly.")
                     received.complete = not open_text and not refused
                     return received
                 if byte == ENQ:
                     received.problem("ENQ arrived in place of a frame. The message starts again.")
-                    received.texts, last, text, open_text, refused = [], None, b"", False, False
+                    received.texts, last, text, open_text, refused = [], None, b"", False, set()
                     self.link.write(ACK)
                     continue
                 if byte != STX:
@@ -171,12 +172,15 @@ class AstmLink:
             if not problem and self.refuse_frames:
                 self.refuse_frames -= 1
                 problem = "The test peer refused a correct frame."
-            refused = bool(problem)
             if problem:
+                refused.add(number)
                 received.problem(problem)
                 self.link.write(NAK)
                 continue
-            if number != last:  # the same number again is a frame whose ACK was lost
+            if number == last:  # a frame whose ACK was lost; it does not replace another refused frame
+                refused.discard(number)
+            else:
+                refused.clear()
                 last, text, open_text = number, text + part, end == ETB
                 if not open_text:
                     received.texts.append(text)

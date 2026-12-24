@@ -3,6 +3,7 @@
 import ipaddress
 import os
 import socket
+import threading
 import time
 
 from . import SimError
@@ -104,6 +105,8 @@ class Link:
             self.sock.sendall(data)
         except OSError as error:
             self.closed = True
+            if wait < 30 and isinstance(error, socket.timeout):
+                raise LimitReached()  # the wait was shorter because the case ends
             raise LinkClosed("The connection failed: %s" % error)
 
     def pause(self, seconds):
@@ -143,13 +146,45 @@ def check_host(host, allow_remote):
                        "--allow-remote." % host)
 
 
+def look_up(host, port, clock):
+    """The addresses of a host. The system call has no time limit, so it runs in its own thread."""
+    found = []
+
+    def work():
+        try:
+            found.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except Exception as error:  # raised again below, for the caller
+            found.append(error)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        thread.join(min(STEP, clock.left()))
+    if isinstance(found[0], Exception):
+        raise found[0]
+    return found[0]
+
+
 def connect(host, port, timeout=10, trace=None):
+    """LinkTimeout: the time was over. It is one limit for the name lookup and all addresses of the host."""
+    clock, problem = Clock(timeout), None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
-    except (OSError, OverflowError) as error:
-        raise SimError("No connection to %s port %s: %s" % (host, port, error))
-    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    return Link(sock, trace)
+        addresses = look_up(host, port, clock)
+        for index, (family, kind, protocol, _, address) in enumerate(addresses):
+            wait = clock.left() / (len(addresses) - index)  # a silent address leaves time for the next one
+            sock = socket.socket(family, kind, protocol)
+            try:
+                sock.settimeout(wait)
+                sock.connect(address)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                return Link(sock, trace)
+            except OSError as error:
+                sock.close()
+                problem = error
+    except (OSError, OverflowError, UnicodeError, LinkTimeout) as error:
+        problem = error
+    text = "No connection to %s port %s: %s" % (host, port, problem)
+    raise LinkTimeout(text) if isinstance(problem, (socket.timeout, LinkTimeout)) else SimError(text)
 
 
 class Listener:

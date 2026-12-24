@@ -52,6 +52,15 @@ class Mllp(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertEqual(hl7_link.read_frame(self.far, 2), (b"two", []))
 
+    def test_wait_for_the_last_byte_is_inside_the_time_limit(self):
+        for read in (hl7_link.read_frame, hl7_link.read_text):
+            self.near.write(b"\x0bone\x1c")
+            started = time.monotonic()
+            payload, problems = read(self.far, 0.2)
+            self.assertLess(time.monotonic() - started, 0.7)
+            self.assertEqual((payload, len(problems)), (b"one", 1))
+            self.assertIn("no CR", problems[0])
+
     def test_no_complete_frame(self):
         self.near.write(b"\x0bone")
         with self.assertRaises(link.LinkTimeout):

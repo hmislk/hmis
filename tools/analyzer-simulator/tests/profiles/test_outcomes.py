@@ -1,15 +1,17 @@
 """PASSED must be true: a middleware with a fault must not pass. Each test runs the command line on TCP."""
 
 import os
+import socket
 import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
-from ansim import astm_link, frames, link, peer, profile  # noqa: E402
+from ansim import SimError, astm_link, frames, hl7_link, link, peer, profile, runner, wire  # noqa: E402
 from fake_middleware import (END, HEADER, PATIENT, command, confirm_all, hl7_answer, host, order,  # noqa: E402
                              orders_answer, run_against)
 
@@ -146,6 +148,34 @@ class Limits(Outcomes):
                 time.sleep(0.02)
         self.limited(handle, "normal")
 
+    def test_slow_name_lookup(self):
+        def slow(*args, **kwargs):
+            time.sleep(1.5)
+            raise OSError("no such name")
+        with mock.patch.object(socket, "getaddrinfo", slow):
+            code, out, _ = command("send", "indiko-plus", "normal", "--host", "mwsim.invalid", "--allow-remote",
+                                   "--limit", "0.4")
+        self.check(1, "time-limit", (code, out))
+
+    def test_no_connection_before_the_limit_is_an_error(self):
+        def open_link(left):
+            raise link.LinkTimeout("No connection in 10 seconds.")
+        one = runner.Runner(profile.load("indiko-plus"), open_link, profile.Values(), say=lambda text: None, limit=60)
+        with self.assertRaisesRegex(SimError, "in 10 seconds"):
+            one.run("normal")
+
+    def test_limit_of_the_case_before_does_not_count(self):
+        near, far = link.pair()
+        one = runner.Runner(profile.load("indiko-plus"), None, profile.Values(), say=lambda text: None)
+        one.link, near.deadline = near, time.monotonic() - 1
+        far.write(frames.ACK)
+        thread = threading.Thread(target=lambda: host(far).receive(5), daemon=True)
+        thread.start()
+        self.assertEqual(one.run("normal"), runner.PASSED)
+        thread.join(5)
+        one.close()
+        far.close()
+
     def test_nobody_connects_to_serve(self):
         started = time.monotonic()
         code, out, _ = command("serve", "indiko-plus", "normal", "--port", "0", "--limit", "0.6")
@@ -181,7 +211,41 @@ class Connections(Outcomes):
         self.assertIn("1 passed", out)
 
 
+    def test_unfinished_order_answer_ends_the_connection(self):
+        """A late rest of the first answer must not count for the second request."""
+        for outcome, start in (("no-answer", b""), ("incomplete", frames.ENQ)):
+            first = []
+
+            def handle(connection):
+                if first:
+                    return orders_answer([HEADER, PATIENT, order(SAMPLE), END])(connection)
+                first.append(connection)
+                host(connection).receive(5)
+                connection.write(start)
+                while True:
+                    connection.read_byte(5)
+            result = run_against(handle, "indiko-plus", "order-request", "order-request", "--wait", "0.5")
+            self.check(1, "990000001: " + outcome, result)
+            self.assertIn("1 passed", result[1])
+            self.assertEqual(result[3], 2)
+
+
 class TestPeer(unittest.TestCase):
+
+    def test_hl7_frame_that_arrives_in_two_parts(self):
+        near, far = link.pair()
+        one = profile.load("ba400")
+        helper = peer.Peer(one, profile.Values(), say=lambda text: None, wait=5)
+        thread = threading.Thread(target=helper.serve, args=(far,), daemon=True)
+        thread.start()
+        frame = hl7_link.wrap(wire.hl7_payload(one, one.build("normal", profile.Values())[0].records))
+        near.write(frame[:40])
+        time.sleep(1.2)
+        near.write(frame[40:])
+        self.assertIn("|AA|", hl7_link.read_text(near, 3)[0].decode())
+        near.close()
+        thread.join(5)
+        self.assertEqual(len(helper.received), 1)
 
     def test_silence_after_contention(self):
         near, far = link.pair()

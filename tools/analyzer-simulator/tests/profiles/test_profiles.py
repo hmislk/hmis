@@ -54,10 +54,23 @@ class ProfileFiles(unittest.TestCase):
             lambda data: data["cases"]["normal"]["steps"][0].update(results=[{"test": "XYZ"}])))
         self.assertIn("reason", self.change(lambda data: data["cases"].update(control={"notPossible": ""})))
 
+    def test_frame_text_must_be_a_positive_number(self):
+        for size in (0, -1, 1.5, "240", True):
+            self.assertIn("frameText", self.change(lambda data: data["astm"].update(frameText=size)))
+
+    def test_case_must_have_steps(self):
+        for steps in ([], {}):
+            self.assertIn("steps", self.change(lambda data: data["cases"]["order-request"].update(steps=steps)))
+
+    def test_places_start_at_1(self):
+        for path in ("O-0", "O-3.0", "O-0.1"):
+            self.assertIn(path, self.change(lambda data: data["fields"]["orders"].update(sampleId=path)))
+
     def test_control_and_calibrator_names_have_no_digits(self):
         for name in profile.names():
             for case_id in ("control", "calibrator"):
                 for wrong in ({"sampleText": "QC1"}, {"sample": "known"},
+                              {"again": False}, {"again": None},
                               {"sampleText": "QC", "values": {"sampleId": "1"}}):
                     data = copy.deepcopy(profile.load(name).data)
                     if "notPossible" in data["cases"][case_id]:

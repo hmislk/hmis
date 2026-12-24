@@ -7,7 +7,7 @@ This is not an example for a new middleware: use the test peer for that.
 
 import re
 
-from ansim.link import LinkClosed
+from ansim.link import Clock, LinkClosed, LinkTimeout
 
 WOS = "WOS^Work Order Step^IHE_LABTF"
 
@@ -21,8 +21,10 @@ class Ba400Middleware:
         """One connection: one message and its answer."""
         link.write(b"\n")
         try:
-            data = bytes([link.read_byte(5)]) + bytes(link.buffer)
-        except LinkClosed:
+            clock, data = Clock(5), b""
+            while b"\x1c" not in data:  # TCP can cut a message into parts
+                data += bytes([link.read_byte(clock.left())])
+        except (LinkClosed, LinkTimeout):
             link.close()
             return
         self.largest = max(self.largest, len(data))

@@ -68,8 +68,10 @@ class Runner:
         """Sends one message on an open connection. All work stops at the time end."""
         send = self.send_astm if self.profile.protocol == "astm" else self.send_hl7
         try:
-            if self.link and not self.link.is_open():
-                self.close()  # the middleware closed the connection after the message before
+            if self.link:
+                self.link.deadline = end
+                if not self.link.is_open():
+                    self.close()  # the middleware closed the connection after the message before
             used = self.link is not None
             self.connect(end)
             result = send(message)
@@ -87,7 +89,6 @@ class Runner:
 
     def connect(self, end):
         if self.link:
-            self.link.deadline = end
             return
         again = time.monotonic() + RECONNECT_SECONDS
         while True:
@@ -97,9 +98,9 @@ class Runner:
             try:
                 self.link = self.open_link(left)
                 break
-            except LinkTimeout:
-                raise LimitReached()
             except SimError as problem:
+                if isinstance(problem, LinkTimeout) and end - time.monotonic() < 0.05:
+                    raise LimitReached()
                 if not self.opened:
                     raise  # there is no middleware at all
                 if time.monotonic() > again:
@@ -134,10 +135,10 @@ class Runner:
             seconds = self.profile.options.get("orderAnswerSeconds", 30) if self.wait is None else self.wait
             received = side.receive(seconds)
         except (LinkTimeout, LinkClosed) as problem:
-            return Result("no-answer", notes + ["No order message arrived. %s" % problem])
+            return Result("no-answer", notes + ["No order message arrived. %s" % problem], close=True)
         notes += received.problems
         if not received.complete:
-            return Result("incomplete", notes)
+            return Result("incomplete", notes, close=True)
         try:
             text = b"".join(received.texts).decode(self.profile.connection["encoding"], "replace")
             return self.judge_orders(message, astm.parse(text), notes)

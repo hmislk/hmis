@@ -27,6 +27,8 @@ def build(number, text, last, damage=False):
 
 def split(texts, size):
     """The frames of one message as (number, text, is the last frame of its text). Numbers: 1 to 7, then 0."""
+    if size < 1:
+        raise SimError("The text of a frame must have room for 1 byte or more, not %d." % size)
     result = []
     for text in texts:
         wrong = NOT_IN_TEXT.intersection(text)

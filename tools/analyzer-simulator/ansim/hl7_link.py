@@ -1,5 +1,7 @@
 """HL7 on TCP: MLLP frames (VT, message, FS, CR), and one answer for each message."""
 
+import time
+
 from . import SimError, hl7
 from .link import Clock, LinkClosed, LinkTimeout
 
@@ -46,13 +48,13 @@ def read_frame(link, seconds):
         if seen:
             raise NoFrame(bytes(seen))
         raise problem
-    return bytes(seen), problems + read_end(link)
+    return bytes(seen), problems + read_end(link, clock)
 
 
-def read_end(link):
-    """The CR after the end byte."""
+def read_end(link, clock):
+    """The CR after the end byte. It must arrive in one second, and in the time that is left."""
     try:
-        after = link.read_byte(1)
+        after = link.read_byte(min(1, clock.end - time.monotonic()))
         if after == CR:
             return []
         link.unread(after)
@@ -68,7 +70,7 @@ def read_text(link, seconds):
         while True:
             data.append(link.read_byte(clock.left()))
             if data[-1] == FS and VT in data:
-                return bytes(data[data.index(VT) + 1:-1]), read_end(link)
+                return bytes(data[data.index(VT) + 1:-1]), read_end(link, clock)
     except (LinkTimeout, LinkClosed):
         pass
     text = bytes(data).strip(b"\r\n")
