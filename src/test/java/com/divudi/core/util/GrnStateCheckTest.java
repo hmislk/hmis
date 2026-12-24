@@ -90,14 +90,12 @@ class GrnStateCheckTest {
     }
 
     @Test
-    void onlyAnotherSavedGrnCountsAsOther() {
-        assertFalse(GrnStateCheck.isOtherGrn("7", 7L));
-        assertTrue(GrnStateCheck.isOtherGrn("7", 8L));
-        assertTrue(GrnStateCheck.isOtherGrn("7", null));
-        assertTrue(GrnStateCheck.isOtherGrn("x", 7L));
-        // A new GRN that was saved by ajax: the page has no id yet.
-        assertFalse(GrnStateCheck.isOtherGrn("", 7L));
-        assertFalse(GrnStateCheck.isOtherGrn(null, 7L));
+    void onlyTheCurrentPageTokenIsAccepted() {
+        assertFalse(GrnStateCheck.isStalePage("a1", "a1"));
+        assertTrue(GrnStateCheck.isStalePage("a1", "b2"));
+        assertTrue(GrnStateCheck.isStalePage("", "a1"));
+        assertTrue(GrnStateCheck.isStalePage(null, "a1"));
+        assertTrue(GrnStateCheck.isStalePage("a1", null));
     }
 
     @Test

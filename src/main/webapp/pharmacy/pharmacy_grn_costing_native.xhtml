@@ -20,9 +20,7 @@
     <ui:define name="content">
         <h:form>
             <!-- The GRN that this page shows. See ShownGrnPhaseListener (#23810). -->
-            <input type="hidden" name="shownGrnPage" value="native"/>
-            <input type="hidden" name="shownGrnId" value="#{grnCostingNativeSqlController.currentGrnBillPre.id}"/>
-            <input type="hidden" name="shownGrnOrderId" value="#{grnCostingNativeSqlController.currentGrnBillPre.referenceBill.id}"/>
+            <input type="hidden" name="shownGrnTokenNative" value="#{grnCostingNativeSqlController.pageToken}"/>
 
             <h:panelGroup
                 rendered="#{!grnCostingNativeSqlController.printPreview}">

@@ -100,17 +100,10 @@ public final class GrnStateCheck {
     }
 
     /**
-     * True if the page shows a GRN that is not the current one. A page of a GRN
-     * that was not saved yet sends no id, and is not refused here.
-     *
-     * @param shownId the id that the page sent
-     * @param currentId the id of the GRN that the controller holds
+     * True unless the page sent the token that the controller holds now.
      */
-    public static boolean isOtherGrn(String shownId, Long currentId) {
-        if (shownId == null || shownId.trim().isEmpty()) {
-            return false;
-        }
-        return currentId == null || !shownId.trim().equals(currentId.toString());
+    public static boolean isStalePage(String shownToken, String currentToken) {
+        return shownToken == null || currentToken == null || !currentToken.equals(shownToken);
     }
 
     /**

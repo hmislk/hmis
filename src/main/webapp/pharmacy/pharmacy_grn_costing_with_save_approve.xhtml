@@ -12,9 +12,7 @@
     <ui:define name="content">
         <h:form>
             <!-- The GRN that this page shows. See ShownGrnPhaseListener (#23810). -->
-            <input type="hidden" name="shownGrnPage" value="legacy"/>
-            <input type="hidden" name="shownGrnId" value="#{grnCostingController.currentGrnBillPre.id}"/>
-            <input type="hidden" name="shownGrnOrderId" value="#{grnCostingController.currentGrnBillPre.referenceBill.id}"/>
+            <input type="hidden" name="shownGrnTokenLegacy" value="#{grnCostingController.pageToken}"/>
 
             <h:panelGroup 
                 rendered="#{!grnCostingController.printPreview}">

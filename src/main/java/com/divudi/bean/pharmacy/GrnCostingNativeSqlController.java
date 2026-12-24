@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.annotation.PostConstruct;
@@ -282,7 +283,23 @@ public class GrnCostingNativeSqlController implements Serializable {
     // ==================================================================
     // Navigation
     // ==================================================================
+    /**
+     * Changes each time this bean opens or drops a GRN, so that a page rendered
+     * before that is refused. See ShownGrnPhaseListener (#23810). A reload of
+     * the same GRN inside an action keeps it.
+     */
+    private String pageToken = UUID.randomUUID().toString();
+
+    public String getPageToken() {
+        return pageToken;
+    }
+
+    private void newPageToken() {
+        pageToken = UUID.randomUUID().toString();
+    }
+
     public void clear() {
+        newPageToken();
         currentGrnBillPre = null;
         printPreview = false;
         currentExpense = null;
@@ -449,6 +466,8 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Bill not found");
             return "";
         }
+        // The native page of this GRN is left behind.
+        newPageToken();
         grnCostingController.setCurrentGrnBillPre(reloaded);
         return grnCostingController.navigateToEditGrnCosting();
     }
@@ -3478,12 +3497,6 @@ public class GrnCostingNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("This GRN is not saved yet");
             return true;
         }
-        String shownId = FacesContext.getCurrentInstance().getExternalContext()
-                .getRequestParameterMap().get("shownGrnId");
-        if (shownId == null || shownId.trim().isEmpty()) {
-            JsfUtil.addErrorMessage(GrnStateCheck.OTHER_GRN_OPENED);
-            return true;
-        }
         String reasonError = GrnStateCheck.reasonError(reviewReason);
         if (reasonError != null) {
             FacesContext.getCurrentInstance().validationFailed();
@@ -3534,6 +3547,7 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     public void setApproveBill(Bill approveBill) {
+        newPageToken();
         this.approveBill = approveBill;
     }
 
@@ -3550,6 +3564,7 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     public void setCurrentGrnBillPre(Bill currentGrnBillPre) {
+        newPageToken();
         this.currentGrnBillPre = currentGrnBillPre;
     }
 

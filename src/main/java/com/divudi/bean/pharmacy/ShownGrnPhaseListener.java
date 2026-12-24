@@ -1,6 +1,5 @@
 package com.divudi.bean.pharmacy;
 
-import com.divudi.core.entity.Bill;
 import com.divudi.core.util.GrnStateCheck;
 import com.divudi.core.util.JsfUtil;
 import java.util.Map;
@@ -12,9 +11,10 @@ import javax.faces.event.PhaseListener;
 
 /**
  * The GRN costing controllers are session scoped, so a second tab can change the
- * GRN behind the first one (#23810). Each costing page sends the id of the GRN
- * that it shows. This runs before any submitted value goes into the bean. On a
- * different GRN it leaves the page, and nothing is changed.
+ * GRN behind the first one (#23810). The main form of each costing page sends the
+ * token of the GRN that the controller held when the page was rendered. This runs
+ * before any submitted value goes into the bean. On an old token it leaves the
+ * page, and nothing is changed. Other forms on the page send no token.
  */
 public class ShownGrnPhaseListener implements PhaseListener {
 
@@ -32,17 +32,19 @@ public class ShownGrnPhaseListener implements PhaseListener {
     public void beforePhase(PhaseEvent event) {
         FacesContext context = event.getFacesContext();
         Map<String, String> request = context.getExternalContext().getRequestParameterMap();
-        String page = request.get("shownGrnPage");
-        if (page == null) {
+        String legacy = request.get("shownGrnTokenLegacy");
+        String nativeToken = request.get("shownGrnTokenNative");
+        boolean stale;
+        if (nativeToken != null) {
+            stale = GrnStateCheck.isStalePage(nativeToken,
+                    CDI.current().select(GrnCostingNativeSqlController.class).get().getPageToken());
+        } else if (legacy != null) {
+            stale = GrnStateCheck.isStalePage(legacy,
+                    CDI.current().select(GrnCostingController.class).get().getPageToken());
+        } else {
             return;
         }
-        Bill current = "native".equals(page)
-                ? CDI.current().select(GrnCostingNativeSqlController.class).get().getCurrentGrnBillPre()
-                : CDI.current().select(GrnCostingController.class).get().getCurrentGrnBillPre();
-        // The order id also tells two new GRNs apart, which have no id yet.
-        Long orderId = current.getReferenceBill() == null ? null : current.getReferenceBill().getId();
-        if (!GrnStateCheck.isOtherGrn(request.get("shownGrnId"), current.getId())
-                && !GrnStateCheck.isOtherGrn(request.get("shownGrnOrderId"), orderId)) {
+        if (!stale) {
             return;
         }
         context.getExternalContext().getFlash().setKeepMessages(true);

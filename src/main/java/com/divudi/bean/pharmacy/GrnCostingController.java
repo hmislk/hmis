@@ -52,6 +52,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -206,7 +207,23 @@ public class GrnCostingController implements Serializable {
         return "/pharmacy/pharmacy_grn_costing?faces-redirect=true";
     }
 
+    /**
+     * Changes each time this bean opens or drops a GRN, so that a page rendered
+     * before that is refused. See ShownGrnPhaseListener (#23810). A reload of
+     * the same GRN inside an action keeps it.
+     */
+    private String pageToken = UUID.randomUUID().toString();
+
+    public String getPageToken() {
+        return pageToken;
+    }
+
+    private void newPageToken() {
+        pageToken = UUID.randomUUID().toString();
+    }
+
     public void clear() {
+        newPageToken();
         // grnBill = null; // Field removed
         currentGrnBillPre = null; // Clear both bills since they should be the same object
         printPreview = false;
@@ -2581,6 +2598,7 @@ public class GrnCostingController implements Serializable {
 //        return tmp;
 //    }
     public void setApproveBill(Bill approveBill) {
+        newPageToken();
         this.approveBill = approveBill;
 //        grnBill = null;
 //        dealor = null;
@@ -2604,6 +2622,7 @@ public class GrnCostingController implements Serializable {
 
     @Deprecated // Use getCurrentGrnBillPre() directly if needed for setting
     public void setGrnBill(Bill grnBill) {
+        newPageToken();
         // this.grnBill = grnBill; // Field removed
         this.currentGrnBillPre = grnBill;
     }
@@ -2801,6 +2820,7 @@ public class GrnCostingController implements Serializable {
     }
 
     public void setCurrentGrnBillPre(Bill currentGrnBillPre) {
+        newPageToken();
         this.currentGrnBillPre = currentGrnBillPre;
     }
 
@@ -5149,12 +5169,6 @@ public class GrnCostingController implements Serializable {
         }
         if (getCurrentGrnBillPre().getId() == null) {
             JsfUtil.addErrorMessage("This GRN is not saved yet");
-            return true;
-        }
-        String shownId = FacesContext.getCurrentInstance().getExternalContext()
-                .getRequestParameterMap().get("shownGrnId");
-        if (shownId == null || shownId.trim().isEmpty()) {
-            JsfUtil.addErrorMessage(GrnStateCheck.OTHER_GRN_OPENED);
             return true;
         }
         String reasonError = GrnStateCheck.reasonError(reviewReason);
