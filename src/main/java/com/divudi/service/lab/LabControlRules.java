@@ -120,7 +120,8 @@ public final class LabControlRules {
      * until it is retired. A retired target stays the target of the time before
      * it was retired. An older target does not come back after that: with no
      * new target there is no target. So the answer for a past time does not
-     * change later.
+     * change later. Times are to the second: a start or a retire applies from the
+     * start of its second.
      *
      * @return the target, or null when no target is in force
      */
@@ -145,14 +146,16 @@ public final class LabControlRules {
 
     /**
      * True if the target was in force at some time up to the given time. A
-     * target that was retired before its start was never in force.
+     * target that was retired before its start was never in force. A target that
+     * was retired in the second of its start was in force, so an older target
+     * does not come back.
      */
     public static boolean hasStarted(LabControlTarget target, Date at) {
         if (target.getFromDate() == null || target.getFromDate().getTime() > at.getTime()) {
             return false;
         }
         return !target.isRetired()
-                || (target.getRetiredAt() != null && target.getRetiredAt().getTime() > target.getFromDate().getTime());
+                || (target.getRetiredAt() != null && target.getRetiredAt().getTime() >= target.getFromDate().getTime());
     }
 
     private static boolean isLater(LabControlTarget a, LabControlTarget b) {

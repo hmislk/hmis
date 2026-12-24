@@ -17,11 +17,11 @@ import com.divudi.service.lab.LabControlService;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.context.FacesContext;
 import javax.inject.Inject;
 import javax.inject.Named;
 import org.primefaces.PrimeFaces;
@@ -38,6 +38,10 @@ public class LabControlLotController implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private static final String STALE_DIALOG = "Another record was opened. Close this window and open the record again.";
+    private static final String LOT_WINDOW = "lot";
+    private static final String TARGET_WINDOW = "target";
+    private static final String RETIRE_WINDOW = "retire";
+    private static final String REQUEST_STATUSES = "labControlTargetStatuses";
 
     @EJB
     LabControlService labControlService;
@@ -51,8 +55,6 @@ public class LabControlLotController implements Serializable {
     private List<LabControlMaterial> materials = new ArrayList<>();
     private List<DepartmentMachine> departmentAnalyzers = new ArrayList<>();
     private long expiryWarningDays;
-    private int expiredCount;
-    private int nearExpiryCount;
 
     // The warnings of the last saved lot. They stay on the page until the next action.
     private List<String> lotWarnings = new ArrayList<>();
@@ -60,33 +62,67 @@ public class LabControlLotController implements Serializable {
     // The lot whose targets are on the page
     private LabControlLot selectedLot;
     private List<LabControlTarget> allTargets = new ArrayList<>();
-    private Map<Long, LabControlTargetStatus> targetStatuses = new HashMap<>();
     private boolean showTargetHistory;
 
-    // Dialogs. Each dialog posts the key of the record it was opened for, with the state
-    // of the record at that time. So a dialog that another tab opened later cannot change
-    // a different record, or hide a change by another user.
-    private LabControlLot draftLot;
-    private String draftLotOpenedState;
-    private boolean draftLotFixed;
-    private String submittedLotKey;
-    private String lotError;
+    // The open windows, with the state of the record when the user opened it. Each window
+    // posts its key, so a window of an older tab cannot change the record of a newer one.
+    // The state shows a change by another user.
+    private OpenLot openLot;
+    private OpenTarget openTarget;
+    private OpenRetire openRetire;
 
-    private LabControlTarget draftTarget;
-    // The target that the open change is for, null for a new target
-    private LabControlTarget changingTarget;
-    private boolean changingPlannedTarget;
-    private String changingTargetOpenedState;
-    private String submittedTargetKey;
-    private String targetError;
+    private static final class OpenLot extends WindowRequest.Window {
 
-    private LabControlLot retiringLot;
-    private LabControlTarget retiringTarget;
-    private String retiringTargetOpenedState;
-    private String retireText;
-    private String submittedRetireKey;
-    private String retireReason;
-    private String retireError;
+        private static final long serialVersionUID = 1L;
+
+        private final LabControlLot draft;
+        private final String openedState;
+        // True when the material, lot number and level cannot change
+        private final boolean fixed;
+
+        private OpenLot(LabControlLot draft, String openedState, boolean fixed) {
+            this.draft = draft;
+            this.openedState = openedState;
+            this.fixed = fixed;
+        }
+    }
+
+    private static final class OpenTarget extends WindowRequest.Window {
+
+        private static final long serialVersionUID = 1L;
+
+        private final LabControlTarget draft;
+        // The target that the change is for, null for a new target
+        private final LabControlTarget changing;
+        private final boolean changingPlanned;
+        private final String openedState;
+
+        private OpenTarget(LabControlTarget draft, LabControlTarget changing, boolean changingPlanned, String openedState) {
+            this.draft = draft;
+            this.changing = changing;
+            this.changingPlanned = changingPlanned;
+            this.openedState = openedState;
+        }
+    }
+
+    private static final class OpenRetire extends WindowRequest.Window {
+
+        private static final long serialVersionUID = 1L;
+
+        // The lot to retire, or the lot of the target
+        private final LabControlLot lot;
+        // Null to retire the lot
+        private final LabControlTarget target;
+        private final String openedState;
+        private final String text;
+
+        private OpenRetire(LabControlLot lot, LabControlTarget target, String openedState, String text) {
+            this.lot = lot;
+            this.target = target;
+            this.openedState = openedState;
+            this.text = text;
+        }
+    }
 
     public LabControlLotController() {
     }
@@ -97,14 +133,9 @@ public class LabControlLotController implements Serializable {
             JsfUtil.addErrorMessage("You do not have the privilege for this page");
             return "";
         }
-        draftLot = null;
-        draftTarget = null;
-        changingTarget = null;
-        retiringLot = null;
-        retiringTarget = null;
-        lotError = null;
-        targetError = null;
-        retireError = null;
+        openLot = null;
+        openTarget = null;
+        openRetire = null;
         lotWarnings = new ArrayList<>();
         showTargetHistory = false;
         selectedLot = null;
@@ -122,18 +153,20 @@ public class LabControlLotController implements Serializable {
     private void fillLots() {
         lots = labControlService.findLots();
         expiryWarningDays = labControlService.getExpiryWarningDays();
-        expiredCount = 0;
-        nearExpiryCount = 0;
+    }
+
+    /**
+     * Counts for today on each read. The page can stay open past midnight.
+     */
+    private int countActiveLots(LabControlExpiryStatus status) {
+        loadLotsOnFirstRead();
+        int count = 0;
         for (LabControlLot l : lots) {
-            if (l.isActive()) {
-                LabControlExpiryStatus s = getExpiryStatus(l);
-                if (s == LabControlExpiryStatus.EXPIRED) {
-                    expiredCount++;
-                } else if (s == LabControlExpiryStatus.NEAR_EXPIRY) {
-                    nearExpiryCount++;
-                }
+            if (l.isActive() && getExpiryStatus(l) == status) {
+                count++;
             }
         }
+        return count;
     }
 
     private void loadLotsOnFirstRead() {
@@ -158,14 +191,20 @@ public class LabControlLotController implements Serializable {
         return days == 0 ? "Expires today" : "Expires in " + days + (days == 1 ? " day" : " days");
     }
 
+    private static WindowRequest<OpenLot> lotRequest() {
+        return WindowRequest.of(LOT_WINDOW);
+    }
+
+    private OpenLot shownLot() {
+        return lotRequest().current(openLot);
+    }
+
     public void prepareAddLot() {
-        lotError = null;
         lotWarnings = new ArrayList<>();
         materials = labControlService.findMaterials();
-        draftLotFixed = false;
-        draftLot = new LabControlLot();
-        draftLot.setActive(true);
-        draftLotOpenedState = null;
+        LabControlLot lot = new LabControlLot();
+        lot.setActive(true);
+        openLot = lotRequest().open(new OpenLot(lot, null, false));
         PrimeFaces.current().executeScript("PF('dlgLot').show()");
     }
 
@@ -173,34 +212,37 @@ public class LabControlLotController implements Serializable {
      * Opens the lot whose ID the button posts.
      */
     public void prepareEditLot() {
-        lotError = null;
         lotWarnings = new ArrayList<>();
         materials = labControlService.findMaterials();
-        draftLot = labControlService.findLot(LabControlMaterialController.requestId("lotId"));
-        if (draftLot == null) {
+        LabControlLot lot = labControlService.findLot(LabControlMaterialController.requestId("lotId"));
+        if (lot == null) {
+            lotRequest().close();
             JsfUtil.addErrorMessage("This lot is not available");
             fillLots();
             return;
         }
-        draftLotOpenedState = labControlService.stateOf(draftLot);
-        draftLotFixed = labControlService.hasTargets(draftLot);
+        openLot = lotRequest().open(new OpenLot(lot, labControlService.stateOf(lot), labControlService.hasTargets(lot)));
         PrimeFaces.current().executeScript("PF('dlgLot').show()");
     }
 
     public void saveLot() {
-        lotError = null;
+        WindowRequest<OpenLot> request = lotRequest();
         if (!isPermitted()) {
-            lotError = "You do not have the privilege to save";
+            request.setError("You do not have the privilege to save");
             return;
         }
-        if (draftLot == null || !getLotKey().equals(submittedLotKey)) {
-            draftLot = null;
-            lotError = STALE_DIALOG;
+        OpenLot open = request.posted();
+        if (open == null) {
+            request.close();
+            request.setError(STALE_DIALOG);
             return;
         }
         try {
-            LabControlLot saved = labControlService.saveLot(draftLot, draftLotOpenedState, sessionController.getLoggedUser());
-            draftLot = null;
+            LabControlLot saved = labControlService.saveLot(open.draft, open.openedState, sessionController.getLoggedUser());
+            if (openLot == open) {
+                openLot = null;
+            }
+            request.close();
             lotWarnings = labControlService.findLotWarnings(saved);
             if (saved.equals(selectedLot)) {
                 selectedLot = saved;
@@ -208,7 +250,7 @@ public class LabControlLotController implements Serializable {
             JsfUtil.addSuccessMessage("Saved " + labControlService.describe(saved));
             PrimeFaces.current().executeScript("PF('dlgLot').hide()");
         } catch (LabControlException ex) {
-            lotError = ex.getMessage();
+            request.setError(ex.getMessage());
         }
         fillLots();
     }
@@ -231,7 +273,21 @@ public class LabControlLotController implements Serializable {
 
     private void fillTargets() {
         allTargets = labControlService.findTargets(selectedLot);
-        targetStatuses = labControlService.findTargetStatuses(allTargets);
+        requestMap().remove(REQUEST_STATUSES);
+    }
+
+    /**
+     * The status of each target at the time of this request, worked out one time
+     * for each request. A planned target can start while the page is open.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<Long, LabControlTargetStatus> targetStatuses() {
+        return (Map<Long, LabControlTargetStatus>) requestMap()
+                .computeIfAbsent(REQUEST_STATUSES, k -> labControlService.findTargetStatuses(allTargets));
+    }
+
+    private static Map<String, Object> requestMap() {
+        return FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
     }
 
     /**
@@ -251,7 +307,7 @@ public class LabControlLotController implements Serializable {
     }
 
     public LabControlTargetStatus getTargetStatus(LabControlTarget t) {
-        return t == null ? null : targetStatuses.get(t.getId());
+        return t == null ? null : targetStatuses().get(t.getId());
     }
 
     /**
@@ -300,16 +356,23 @@ public class LabControlLotController implements Serializable {
         return t;
     }
 
+    private static WindowRequest<OpenTarget> targetRequest() {
+        return WindowRequest.of(TARGET_WINDOW);
+    }
+
+    private OpenTarget shownTarget() {
+        return targetRequest().current(openTarget);
+    }
+
     public void prepareAddTarget() {
         if (!isShownLot()) {
+            targetRequest().close();
             fillTargets();
             return;
         }
-        changingTarget = null;
-        changingPlannedTarget = false;
-        changingTargetOpenedState = null;
-        draftTarget = new LabControlTarget();
-        openTargetDialog();
+        LabControlTarget draft = new LabControlTarget();
+        draft.setControlLot(selectedLot);
+        openTargetWindow(new OpenTarget(draft, null, false, null));
     }
 
     /**
@@ -319,143 +382,158 @@ public class LabControlLotController implements Serializable {
     public void prepareChangeTarget() {
         LabControlTarget old = findPostedTarget();
         if (old == null) {
+            targetRequest().close();
             return;
         }
-        changingTarget = old;
-        changingPlannedTarget = labControlService.isPlanned(old);
-        changingTargetOpenedState = labControlService.stateOf(old);
-        draftTarget = new LabControlTarget();
-        draftTarget.setDepartmentAnalyzer(old.getDepartmentAnalyzer());
-        draftTarget.setTestCode(old.getTestCode());
-        draftTarget.setUnit(old.getUnit());
-        draftTarget.setTargetMean(old.getTargetMean());
-        draftTarget.setTargetSd(old.getTargetSd());
-        draftTarget.setSource(old.getSource());
-        draftTarget.setFromDate(changingPlannedTarget ? old.getFromDate() : null);
-        openTargetDialog();
+        boolean planned = labControlService.isPlanned(old);
+        String state = labControlService.stateOf(old);
+        LabControlTarget draft = new LabControlTarget();
+        draft.setControlLot(old.getControlLot());
+        draft.setDepartmentAnalyzer(old.getDepartmentAnalyzer());
+        draft.setTestCode(old.getTestCode());
+        draft.setUnit(old.getUnit());
+        draft.setTargetMean(old.getTargetMean());
+        draft.setTargetSd(old.getTargetSd());
+        draft.setSource(old.getSource());
+        draft.setFromDate(planned ? old.getFromDate() : null);
+        openTargetWindow(new OpenTarget(draft, old, planned, state));
     }
 
-    private void openTargetDialog() {
-        targetError = null;
+    private void openTargetWindow(OpenTarget open) {
         lotWarnings = new ArrayList<>();
         departmentAnalyzers = labControlService.findDepartmentAnalyzers();
-        draftTarget.setControlLot(selectedLot);
+        openTarget = targetRequest().open(open);
         PrimeFaces.current().executeScript("PF('dlgTarget').show()");
     }
 
     public List<String> completeTestCodes(String query) {
-        return labControlService.findTestCodes(draftTarget == null ? null : draftTarget.getDepartmentAnalyzer(), query);
+        LabControlTarget draft = getDraftTarget();
+        return labControlService.findTestCodes(draft == null ? null : draft.getDepartmentAnalyzer(), query);
     }
 
     public void saveTarget() {
-        targetError = null;
+        WindowRequest<OpenTarget> request = targetRequest();
         if (!isPermitted()) {
-            targetError = "You do not have the privilege to save";
+            request.setError("You do not have the privilege to save");
             return;
         }
-        if (draftTarget == null || !getTargetKey().equals(submittedTargetKey)) {
-            draftTarget = null;
-            targetError = STALE_DIALOG;
+        OpenTarget open = request.posted();
+        if (open == null) {
+            request.close();
+            request.setError(STALE_DIALOG);
             return;
         }
         try {
-            LabControlTarget saved = changingTarget == null
-                    ? labControlService.addTarget(draftTarget, sessionController.getLoggedUser())
-                    : labControlService.changeTarget(changingTarget.getId(), changingTargetOpenedState, draftTarget, sessionController.getLoggedUser());
-            draftTarget = null;
+            LabControlTarget saved = open.changing == null
+                    ? labControlService.addTarget(open.draft, sessionController.getLoggedUser())
+                    : labControlService.changeTarget(open.changing.getId(), open.openedState, open.draft, sessionController.getLoggedUser());
+            if (openTarget == open) {
+                openTarget = null;
+            }
+            request.close();
             JsfUtil.addSuccessMessage("Saved the target of " + saved.getTestCode());
             PrimeFaces.current().executeScript("PF('dlgTarget').hide()");
         } catch (LabControlException ex) {
-            targetError = ex.getMessage();
+            request.setError(ex.getMessage());
         }
         fillTargets();
     }
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Retire">
+    private static WindowRequest<OpenRetire> retireRequest() {
+        return WindowRequest.of(RETIRE_WINDOW);
+    }
+
+    private OpenRetire shownRetire() {
+        return retireRequest().current(openRetire);
+    }
+
     /**
      * Opens the retire window for the lot whose ID the button posts.
      */
     public void prepareRetireLot() {
-        retiringTarget = null;
-        retiringLot = labControlService.findLot(LabControlMaterialController.requestId("lotId"));
-        if (retiringLot == null) {
+        LabControlLot lot = labControlService.findLot(LabControlMaterialController.requestId("lotId"));
+        if (lot == null) {
+            retireRequest().close();
             JsfUtil.addErrorMessage("This lot is not available");
             fillLots();
             return;
         }
-        retireText = "The lot becomes inactive and leaves the list.";
-        openRetireDialog();
+        openRetireWindow(new OpenRetire(lot, null, null, "The lot becomes inactive and leaves the list."));
     }
 
     /**
      * Opens the retire window for the target whose ID the button posts.
      */
     public void prepareRetireTarget() {
-        retiringLot = null;
-        retiringTarget = findPostedTarget();
-        if (retiringTarget == null) {
+        LabControlTarget t = findPostedTarget();
+        if (t == null) {
+            retireRequest().close();
             return;
         }
-        retiringTargetOpenedState = labControlService.stateOf(retiringTarget);
-        retireText = labControlService.describeAfterRetire(retiringTarget,
-                sessionController.getApplicationPreference().getLongDateTimeFormat());
-        openRetireDialog();
+        String state = labControlService.stateOf(t);
+        openRetireWindow(new OpenRetire(t.getControlLot(), t, state,
+                labControlService.describeAfterRetire(t, sessionController.getApplicationPreference().getLongDateTimeFormat())));
     }
 
-    private void openRetireDialog() {
-        retireReason = null;
-        retireError = null;
+    private void openRetireWindow(OpenRetire open) {
+        openRetire = retireRequest().open(open);
         lotWarnings = new ArrayList<>();
         PrimeFaces.current().executeScript("PF('dlgRetire').show()");
     }
 
     public void retire() {
-        retireError = null;
+        WindowRequest<OpenRetire> request = retireRequest();
         if (!isPermitted()) {
-            retireError = "You do not have the privilege to retire";
+            request.setError("You do not have the privilege to retire");
             return;
         }
-        if ((retiringLot == null && retiringTarget == null) || !getRetireKey().equals(submittedRetireKey)) {
-            retiringLot = null;
-            retiringTarget = null;
-            retireError = STALE_DIALOG;
+        OpenRetire open = request.posted();
+        if (open == null) {
+            request.close();
+            request.setError(STALE_DIALOG);
             return;
         }
         try {
-            if (retiringLot != null) {
-                labControlService.retireLot(retiringLot.getId(), retireReason, sessionController.getLoggedUser());
-                if (retiringLot.equals(selectedLot)) {
+            if (open.target == null) {
+                labControlService.retireLot(open.lot.getId(), request.getText(), sessionController.getLoggedUser());
+                if (open.lot.equals(selectedLot)) {
                     selectedLot = null;
                 }
             } else {
-                labControlService.retireTarget(retiringTarget.getControlLot().getId(), retiringTarget.getId(),
-                        retiringTargetOpenedState, retireReason, sessionController.getLoggedUser());
+                labControlService.retireTarget(open.lot.getId(), open.target.getId(), open.openedState, request.getText(),
+                        sessionController.getLoggedUser());
             }
-            retiringLot = null;
-            retiringTarget = null;
+            if (openRetire == open) {
+                openRetire = null;
+            }
+            request.close();
             JsfUtil.addSuccessMessage("Retired");
             PrimeFaces.current().executeScript("PF('dlgRetire').hide()");
         } catch (LabControlException ex) {
-            retireError = ex.getMessage();
+            request.setError(ex.getMessage());
         }
         fillLots();
         fillTargets();
     }
 
     public String getRetireText() {
-        return retireText;
+        OpenRetire open = shownRetire();
+        return open == null ? null : open.text;
     }
 
     /**
      * The lot of the retire window: the lot to retire, or the lot of the target.
      */
     public LabControlLot getRetireLot() {
-        return retiringLot != null ? retiringLot : retiringTarget != null ? retiringTarget.getControlLot() : null;
+        OpenRetire open = shownRetire();
+        return open == null ? null : open.lot;
     }
 
     public LabControlTarget getRetiringTarget() {
-        return retiringTarget;
+        OpenRetire open = shownRetire();
+        return open == null ? null : open.target;
     }
     // </editor-fold>
 
@@ -502,13 +580,11 @@ public class LabControlLotController implements Serializable {
     }
 
     public int getExpiredCount() {
-        loadLotsOnFirstRead();
-        return expiredCount;
+        return countActiveLots(LabControlExpiryStatus.EXPIRED);
     }
 
     public int getNearExpiryCount() {
-        loadLotsOnFirstRead();
-        return nearExpiryCount;
+        return countActiveLots(LabControlExpiryStatus.NEAR_EXPIRY);
     }
 
     public List<String> getLotWarnings() {
@@ -528,81 +604,90 @@ public class LabControlLotController implements Serializable {
     }
 
     public LabControlLot getDraftLot() {
-        return draftLot;
+        OpenLot open = shownLot();
+        return open == null ? null : open.draft;
     }
 
     /**
      * True when the material, lot number and level of the open lot cannot change.
      */
     public boolean isDraftLotFixed() {
-        return draftLotFixed;
+        OpenLot open = shownLot();
+        return open != null && open.fixed;
     }
 
+    /**
+     * The window posts this before its other values.
+     */
     public String getLotKey() {
-        return draftLot == null ? "none" : draftLot.getId() == null ? "new" : draftLot.getId() + "-" + draftLotOpenedState.hashCode();
+        return lotRequest().keyOf(openLot);
     }
 
     public void setLotKey(String lotKey) {
-        this.submittedLotKey = lotKey;
+        OpenLot open = openLot;
+        lotRequest().post(lotKey, open, new OpenLot(new LabControlLot(), null, open != null && open.fixed));
     }
 
     public String getLotError() {
-        return lotError;
+        return lotRequest().getError();
     }
 
     public LabControlTarget getDraftTarget() {
-        return draftTarget;
+        OpenTarget open = shownTarget();
+        return open == null ? null : open.draft;
     }
 
     public boolean isDraftTargetChange() {
-        return changingTarget != null;
+        OpenTarget open = shownTarget();
+        return open != null && open.changing != null;
     }
 
     /**
      * True when the open change is for a target that has not started.
      */
     public boolean isDraftTargetChangePlanned() {
-        return changingTarget != null && changingPlannedTarget;
+        OpenTarget open = shownTarget();
+        return open != null && open.changingPlanned;
     }
 
     /**
-     * The lot, and for a change also the target. The dialog does not post these.
+     * The window posts this before its other values.
      */
     public String getTargetKey() {
-        if (draftTarget == null) {
-            return "none";
-        }
-        String key = "lot" + draftTarget.getControlLot().getId();
-        return key + (changingTarget == null ? "-new" : "-target" + changingTarget.getId() + "-" + changingTargetOpenedState.hashCode());
+        return targetRequest().keyOf(openTarget);
     }
 
     public void setTargetKey(String targetKey) {
-        this.submittedTargetKey = targetKey;
+        OpenTarget open = openTarget;
+        targetRequest().post(targetKey, open, new OpenTarget(new LabControlTarget(),
+                open == null ? null : open.changing, open != null && open.changingPlanned, null));
     }
 
     public String getTargetError() {
-        return targetError;
+        return targetRequest().getError();
     }
 
+    /**
+     * The window posts this before the reason.
+     */
     public String getRetireKey() {
-        return retiringLot != null ? "lot" + retiringLot.getId()
-                : retiringTarget != null ? "target" + retiringTarget.getId() + "-" + retiringTargetOpenedState.hashCode() : "none";
+        return retireRequest().keyOf(openRetire);
     }
 
     public void setRetireKey(String retireKey) {
-        this.submittedRetireKey = retireKey;
+        retireRequest().post(retireKey, openRetire, null);
     }
 
     public String getRetireReason() {
-        return retireReason;
+        return retireRequest().getText();
     }
 
     public void setRetireReason(String retireReason) {
-        this.retireReason = retireReason;
+        retireRequest().setText(retireReason);
     }
 
     public String getRetireError() {
-        return retireError;
+        return retireRequest().getError();
     }
     // </editor-fold>
 

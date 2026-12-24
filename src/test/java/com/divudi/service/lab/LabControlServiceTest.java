@@ -375,6 +375,39 @@ public class LabControlServiceTest {
     }
 
     @Test
+    public void oneManufacturerCannotHaveTheSameMaterialTwice() {
+        // No manufacturer in the two records
+        for (String name : new String[]{"Multi Control", " MULTI control ", "Multi  Control"}) {
+            assertTrue(refused(() -> saveMaterial(name, " ")).contains("already in the list"), name);
+        }
+        // A different manufacturer is a different material.
+        saveMaterial("Multi Control", "Bio Lab");
+        for (String manufacturer : new String[]{"Bio Lab", " bio LAB ", "Bio  Lab"}) {
+            assertTrue(refused(() -> saveMaterial("Multi Control", manufacturer)).contains("already in the list"), manufacturer);
+        }
+        LabControlMaterial other = saveMaterial("Multi Control", "Other Lab");
+        assertEquals(3, materials.size());
+
+        // An edit cannot make a second one, but it can correct the record itself.
+        LabControlMaterial form = materialForm("Multi Control", LabControlMaterialType.CONTROL);
+        form.setId(other.getId());
+        form.setManufacturer("bio lab");
+        assertTrue(refused(() -> service.saveMaterial(form, service.stateOf(other), user)).contains("already in the list"));
+        form.setManufacturer("OTHER LAB");
+        assertEquals("OTHER LAB", service.saveMaterial(form, service.stateOf(other), user).getManufacturer());
+
+        // The name of a retired material is free.
+        service.retireMaterial(other.getId(), "Not used", user);
+        saveMaterial("Multi Control", "Other Lab");
+    }
+
+    private LabControlMaterial saveMaterial(String name, String manufacturer) {
+        LabControlMaterial form = materialForm(name, LabControlMaterialType.CONTROL);
+        form.setManufacturer(manufacturer);
+        return service.saveMaterial(form, null, user);
+    }
+
+    @Test
     public void aMaterialWithLotsCannotChangeTypeOrRetire() {
         LabControlLot lot = saveLot("L1", "1", "QCA");
         LabControlMaterial form = materialForm(material.getName(), LabControlMaterialType.CALIBRATOR);
@@ -657,6 +690,61 @@ public class LabControlServiceTest {
         assertEquals(old, service.findTargetInForce(lot, analyzerA, "GLU", fromNow(-7 * DAY)));
         assertTrue(refused(() -> service.addTarget(targetForm(lot, analyzerA, "GLU", 5.2, 0.1, fromNow(-DAY)), user))
                 .contains("earlier results"));
+    }
+
+    @Test
+    public void aTargetRetiredInTheSecondOfItsStartDoesNotBringTheOlderOneBack() {
+        LabControlLot lot = saveLot("L1", "1", "QCA");
+        LabControlTarget old = targetForm(lot, analyzerA, "GLU", 5.0, 0.2, date(2026, 12, 1, 0));
+        old.setId(1L);
+        LabControlTarget replacement = targetForm(lot, analyzerA, "GLU", 5.4, 0.1, date(2026, 12, 10, 0));
+        replacement.setId(2L);
+        replacement.setRetired(true);
+        replacement.setRetiredAt(date(2026, 12, 10, 0));
+        List<LabControlTarget> list = new ArrayList<>(Arrays.asList(old, replacement));
+        assertNull(LabControlRules.findInForce(list, date(2026, 12, 10, 0)));
+        assertNull(LabControlRules.findInForce(list, date(2026, 12, 11, 0)));
+        assertEquals(old, LabControlRules.findInForce(list, date(2026, 12, 9, 0)));
+        assertEquals(LabControlTargetStatus.REPLACED, LabControlRules.targetStatus(old, list, date(2026, 12, 11, 0)));
+
+        // A new target in the same second is in force.
+        LabControlTarget added = targetForm(lot, analyzerA, "GLU", 5.2, 0.1, date(2026, 12, 10, 0));
+        added.setId(3L);
+        list.add(added);
+        assertEquals(added, LabControlRules.findInForce(list, date(2026, 12, 11, 0)));
+    }
+
+    @Test
+    public void aPlannedTargetRetiredBeforeItsStartWasNeverInForce() {
+        LabControlLot lot = saveLot("L1", "1", "QCA");
+        LabControlTarget old = targetForm(lot, analyzerA, "GLU", 5.0, 0.2, date(2026, 12, 1, 0));
+        old.setId(1L);
+        LabControlTarget planned = targetForm(lot, analyzerA, "GLU", 54.0, 0.1, date(2026, 12, 10, 0));
+        planned.setId(2L);
+        planned.setRetired(true);
+        planned.setRetiredAt(new Date(planned.getFromDate().getTime() - 1000));
+        List<LabControlTarget> list = new ArrayList<>(Arrays.asList(old, planned));
+        assertEquals(old, LabControlRules.findInForce(list, date(2026, 12, 10, 0)));
+        assertEquals(old, LabControlRules.findInForce(list, date(2026, 12, 11, 0)));
+
+        // Its replacement has the same start, and an ID that is lower or higher.
+        LabControlTarget corrected = targetForm(lot, analyzerA, "GLU", 5.4, 0.1, planned.getFromDate());
+        list.add(corrected);
+        for (long id : new long[]{0L, 3L}) {
+            corrected.setId(id);
+            assertEquals(old, LabControlRules.findInForce(list, date(2026, 12, 9, 0)));
+            assertEquals(corrected, LabControlRules.findInForce(list, date(2026, 12, 10, 0)));
+            assertEquals(corrected, LabControlRules.findInForce(list, date(2026, 12, 11, 0)));
+        }
+    }
+
+    @Test
+    public void aChangeAndARetireAtOnceLeaveNoTarget() {
+        LabControlLot lot = saveLot("L1", "1", "QCA");
+        LabControlTarget old = service.addTarget(targetForm(lot, analyzerA, "GLU", 5.0, 0.2, fromNow(-DAY)), user);
+        retire(change(old, 5.4, 0.1, null));
+        assertNull(service.findTargetInForce(lot, analyzerA, "GLU", new Date()));
+        assertEquals(5.0, meanAt(lot, fromNow(-HOUR)));
     }
 
     @Test

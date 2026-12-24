@@ -178,9 +178,11 @@
                         </h:panelGroup>
                         <div class="control-dialog-fields">
                             <h:outputText styleClass="d-block mb-2 fw-bold" value="#{labControlMaterialController.retiring.name}" />
-                            <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
-                            <p:inputTextarea id="txtReason" value="#{labControlMaterialController.retireReason}"
-                                             rows="2" autoResize="false" styleClass="w-100" />
+                            <h:panelGroup layout="block" rendered="#{labControlMaterialController.retiring ne null}">
+                                <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
+                                <p:inputTextarea id="txtReason" value="#{labControlMaterialController.retireReason}"
+                                                 rows="2" autoResize="false" styleClass="w-100" />
+                            </h:panelGroup>
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-3">
                             <p:commandButton id="btnRetireCancel"

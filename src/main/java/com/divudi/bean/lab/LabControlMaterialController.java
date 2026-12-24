@@ -35,6 +35,9 @@ public class LabControlMaterialController implements Serializable {
      */
     public static final String PRIVILEGE = "LabQualityControlSetup";
 
+    private static final String MATERIAL_WINDOW = "material";
+    private static final String RETIRE_WINDOW = "materialRetire";
+
     @EJB
     LabControlService labControlService;
     @Inject
@@ -45,19 +48,24 @@ public class LabControlMaterialController implements Serializable {
     // Null until the first read, so a refresh or a new session also loads the list.
     private List<LabControlMaterial> items;
 
-    // Add and edit dialog. The dialog posts the key of the record it was opened for, with
-    // the state of the record at that time. So a dialog that another tab opened later
-    // cannot change a different record, or hide a change by another user.
-    private LabControlMaterial draft;
-    private String draftOpenedState;
-    private String submittedDraftKey;
-    private String draftError;
+    // The open windows, with the state of the record when the user opened it. Each window
+    // posts its key, so a window of an older tab cannot change the record of a newer one.
+    // The state shows a change by another user.
+    private OpenMaterial openMaterial;
+    private OpenMaterial openRetire;
 
-    // Retire dialog
-    private LabControlMaterial retiring;
-    private String submittedRetireKey;
-    private String retireReason;
-    private String retireError;
+    private static final class OpenMaterial extends WindowRequest.Window {
+
+        private static final long serialVersionUID = 1L;
+
+        private final LabControlMaterial material;
+        private final String openedState;
+
+        private OpenMaterial(LabControlMaterial material, String openedState) {
+            this.material = material;
+            this.openedState = openedState;
+        }
+    }
 
     public LabControlMaterialController() {
     }
@@ -68,10 +76,8 @@ public class LabControlMaterialController implements Serializable {
             JsfUtil.addErrorMessage("You do not have the privilege for this page");
             return "";
         }
-        draft = null;
-        draftError = null;
-        retiring = null;
-        retireError = null;
+        openMaterial = null;
+        openRetire = null;
         fillItems();
         return "/admin/lims/control_materials?faces-redirect=true";
     }
@@ -99,11 +105,18 @@ public class LabControlMaterialController implements Serializable {
         }
     }
 
+    private static WindowRequest<OpenMaterial> materialRequest() {
+        return WindowRequest.of(MATERIAL_WINDOW);
+    }
+
+    private static WindowRequest<OpenMaterial> retireRequest() {
+        return WindowRequest.of(RETIRE_WINDOW);
+    }
+
     public void prepareAdd() {
-        draftError = null;
-        draft = new LabControlMaterial();
-        draft.setMaterialType(LabControlMaterialType.CONTROL);
-        draftOpenedState = null;
+        LabControlMaterial material = new LabControlMaterial();
+        material.setMaterialType(LabControlMaterialType.CONTROL);
+        openMaterial = materialRequest().open(new OpenMaterial(material, null));
         PrimeFaces.current().executeScript("PF('dlgMaterial').show()");
     }
 
@@ -111,35 +124,39 @@ public class LabControlMaterialController implements Serializable {
      * Opens the material whose ID the button posts.
      */
     public void prepareEdit() {
-        draftError = null;
-        draft = labControlService.findMaterial(requestId("recordId"));
-        if (draft == null) {
+        LabControlMaterial material = labControlService.findMaterial(requestId("recordId"));
+        if (material == null) {
+            materialRequest().close();
             JsfUtil.addErrorMessage("This material is not available");
             fillItems();
             return;
         }
-        draftOpenedState = labControlService.stateOf(draft);
+        openMaterial = materialRequest().open(new OpenMaterial(material, labControlService.stateOf(material)));
         PrimeFaces.current().executeScript("PF('dlgMaterial').show()");
     }
 
     public void save() {
-        draftError = null;
+        WindowRequest<OpenMaterial> request = materialRequest();
         if (!isPermitted()) {
-            draftError = "You do not have the privilege to save";
+            request.setError("You do not have the privilege to save");
             return;
         }
-        if (draft == null || !getDraftKey().equals(submittedDraftKey)) {
-            draft = null;
-            draftError = "Another record was opened. Close this window and open the record again.";
+        OpenMaterial open = request.posted();
+        if (open == null) {
+            request.close();
+            request.setError("Another record was opened. Close this window and open the record again.");
             return;
         }
         try {
-            LabControlMaterial saved = labControlService.saveMaterial(draft, draftOpenedState, sessionController.getLoggedUser());
-            draft = null;
+            LabControlMaterial saved = labControlService.saveMaterial(open.material, open.openedState, sessionController.getLoggedUser());
+            if (openMaterial == open) {
+                openMaterial = null;
+            }
+            request.close();
             JsfUtil.addSuccessMessage("Saved " + saved.getName());
             PrimeFaces.current().executeScript("PF('dlgMaterial').hide()");
         } catch (LabControlException ex) {
-            draftError = ex.getMessage();
+            request.setError(ex.getMessage());
         }
         fillItems();
     }
@@ -148,35 +165,39 @@ public class LabControlMaterialController implements Serializable {
      * Opens the retire window for the material whose ID the button posts.
      */
     public void prepareRetire() {
-        retireReason = null;
-        retireError = null;
-        retiring = labControlService.findMaterial(requestId("recordId"));
-        if (retiring == null) {
+        LabControlMaterial material = labControlService.findMaterial(requestId("recordId"));
+        if (material == null) {
+            retireRequest().close();
             JsfUtil.addErrorMessage("This material is not available");
             fillItems();
             return;
         }
+        openRetire = retireRequest().open(new OpenMaterial(material, null));
         PrimeFaces.current().executeScript("PF('dlgRetire').show()");
     }
 
     public void retire() {
-        retireError = null;
+        WindowRequest<OpenMaterial> request = retireRequest();
         if (!isPermitted()) {
-            retireError = "You do not have the privilege to retire";
+            request.setError("You do not have the privilege to retire");
             return;
         }
-        if (retiring == null || !getRetireKey().equals(submittedRetireKey)) {
-            retiring = null;
-            retireError = "Another record was opened. Close this window and try again.";
+        OpenMaterial open = request.posted();
+        if (open == null) {
+            request.close();
+            request.setError("Another record was opened. Close this window and open the record again.");
             return;
         }
         try {
-            labControlService.retireMaterial(retiring.getId(), retireReason, sessionController.getLoggedUser());
-            retiring = null;
+            labControlService.retireMaterial(open.material.getId(), request.getText(), sessionController.getLoggedUser());
+            if (openRetire == open) {
+                openRetire = null;
+            }
+            request.close();
             JsfUtil.addSuccessMessage("Retired");
             PrimeFaces.current().executeScript("PF('dlgRetire').hide()");
         } catch (LabControlException ex) {
-            retireError = ex.getMessage();
+            request.setError(ex.getMessage());
         }
         fillItems();
     }
@@ -202,43 +223,51 @@ public class LabControlMaterialController implements Serializable {
     }
 
     public LabControlMaterial getDraft() {
-        return draft;
+        OpenMaterial open = materialRequest().current(openMaterial);
+        return open == null ? null : open.material;
     }
 
+    /**
+     * The window posts this before its other values.
+     */
     public String getDraftKey() {
-        return draft == null ? "none" : draft.getId() == null ? "new" : draft.getId() + "-" + draftOpenedState.hashCode();
+        return materialRequest().keyOf(openMaterial);
     }
 
     public void setDraftKey(String draftKey) {
-        this.submittedDraftKey = draftKey;
+        materialRequest().post(draftKey, openMaterial, new OpenMaterial(new LabControlMaterial(), null));
     }
 
     public String getDraftError() {
-        return draftError;
+        return materialRequest().getError();
     }
 
     public LabControlMaterial getRetiring() {
-        return retiring;
+        OpenMaterial open = retireRequest().current(openRetire);
+        return open == null ? null : open.material;
     }
 
+    /**
+     * The window posts this before the reason.
+     */
     public String getRetireKey() {
-        return retiring == null ? "none" : String.valueOf(retiring.getId());
+        return retireRequest().keyOf(openRetire);
     }
 
     public void setRetireKey(String retireKey) {
-        this.submittedRetireKey = retireKey;
+        retireRequest().post(retireKey, openRetire, null);
     }
 
     public String getRetireReason() {
-        return retireReason;
+        return retireRequest().getText();
     }
 
     public void setRetireReason(String retireReason) {
-        this.retireReason = retireReason;
+        retireRequest().setText(retireReason);
     }
 
     public String getRetireError() {
-        return retireError;
+        return retireRequest().getError();
     }
     // </editor-fold>
 

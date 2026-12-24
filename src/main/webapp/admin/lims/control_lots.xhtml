@@ -431,7 +431,8 @@
                                                      styleClass="w-100" panelStyleClass="control-dialog-list">
                                         <f:selectItem itemLabel="Select" noSelectionOption="true" />
                                         <f:selectItems value="#{labControlLotController.departmentAnalyzers}" var="da" itemValue="#{da}" itemLabel="#{labControlLotController.describeAnalyzer(da)}" />
-                                        <p:ajax event="change" process="@this" />
+                                        <!-- The key first: the analyzer of an old tab must not go to the target of a newer tab. -->
+                                        <p:ajax event="change" process="hidTargetKey @this" />
                                     </p:selectOneMenu>
                                     <h:outputText value="#{labControlLotController.describeAnalyzer(labControlLotController.draftTarget.departmentAnalyzer)}"
                                                   rendered="#{labControlLotController.draftTargetChange}" />
@@ -546,10 +547,10 @@
                                     </h:outputText>
                                 </p:panelGrid>
                                 <h:outputText styleClass="d-block my-2" value="#{labControlLotController.retireText}" />
+                                <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
+                                <p:inputTextarea id="txtReason" value="#{labControlLotController.retireReason}"
+                                                 rows="2" autoResize="false" styleClass="w-100" />
                             </h:panelGroup>
-                            <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
-                            <p:inputTextarea id="txtReason" value="#{labControlLotController.retireReason}"
-                                             rows="2" autoResize="false" styleClass="w-100" />
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-3">
                             <p:commandButton id="btnRetireCancel"

@@ -95,8 +95,9 @@ public class LabControlService {
 
     /**
      * The target in force at the given time for one test on one department
-     * analyzer. The answer for a past time does not change when a target is
-     * changed or retired later.
+     * analyzer. Times are to the second, as in the database: a change or a retire
+     * applies from the start of the second in which it is saved. The answer for an
+     * earlier second does not change when a target is changed or retired later.
      *
      * @return the target, or null when no target is in force
      */
@@ -160,7 +161,8 @@ public class LabControlService {
             throw new LabControlException(changed("material"));
         }
         for (LabControlMaterial other : findMaterials()) {
-            if (!other.equals(m) && name.equalsIgnoreCase(other.getName()) && sameText(manufacturer, other.getManufacturer())) {
+            if (!other.equals(m) && sameText(oneSpace(name), oneSpace(other.getName()))
+                    && sameText(oneSpace(manufacturer), oneSpace(other.getManufacturer()))) {
                 throw new LabControlException("The material " + name + " is already in the list");
             }
         }
@@ -832,6 +834,13 @@ public class LabControlService {
         String x = LabControlRules.clean(a);
         String y = LabControlRules.clean(b);
         return x == null ? y == null : x.equalsIgnoreCase(y);
+    }
+
+    /**
+     * The page shows two spaces between words as one.
+     */
+    private static String oneSpace(String text) {
+        return text == null ? null : text.replaceAll("\\s+", " ");
     }
 
     private static Date wholeSeconds(Date date) {
