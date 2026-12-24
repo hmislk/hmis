@@ -6684,12 +6684,13 @@ public class PharmacyReportController implements Serializable {
             jpql.append("LEFT JOIN i.issueUnit mu ");
             jpql.append("WHERE (bi.retired = false OR bi.retired IS NULL) ");
             jpql.append("AND (b.retired = false OR b.retired IS NULL) ");
-            jpql.append("AND b.completed = true ");
+            jpql.append("AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
+            params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 

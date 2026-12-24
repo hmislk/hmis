@@ -1337,6 +1337,7 @@ public class PharmacyBillSearch implements Serializable {
             }
         }
 
+        c.setCompleted(true);
         getBillFacade().edit(c);
 
         bill.setForwardReferenceBill(c);

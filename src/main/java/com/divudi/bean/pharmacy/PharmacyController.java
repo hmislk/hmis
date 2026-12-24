@@ -3869,12 +3869,13 @@ public class PharmacyController implements Serializable {
             if (itemLevelFilter) {
                 jpql.append("AND (bi.retired = false OR bi.retired IS NULL) ");
             }
-            jpql.append("AND b.completed = true ");
+            jpql.append("AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
+            params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
@@ -3993,12 +3994,13 @@ public class PharmacyController implements Serializable {
             jpql.append("LEFT JOIN cr.webUserPerson wu ");
             jpql.append("WHERE (bi.retired = false OR bi.retired IS NULL) ");
             jpql.append("AND (b.retired = false OR b.retired IS NULL) ");
-            jpql.append("AND b.completed = true ");
+            jpql.append("AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
+            params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
@@ -4123,7 +4125,7 @@ public class PharmacyController implements Serializable {
                     + "JOIN bi.bill b "
                     + "WHERE (bi.retired = false OR bi.retired IS NULL) "
                     + "AND (b.retired = false OR b.retired IS NULL) "
-                    + "AND b.completed = true "
+                    + "AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) "
                     + "AND bi.billItemFinanceDetails IS NOT NULL "
                     + "AND b.createdAt BETWEEN :fromDate AND :toDate "
                     + "AND b.billTypeAtomic = :billTypeAtomic ";
@@ -4131,6 +4133,7 @@ public class PharmacyController implements Serializable {
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomic", billType);
+            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
 
             if (institution != null) {
                 jpql += "AND b.institution = :institution ";
@@ -4467,12 +4470,13 @@ public class PharmacyController implements Serializable {
             String jpql = "SELECT b FROM Bill b WHERE b.retired = false"
                     + " and b.billTypeAtomic in :btpAtomics"
                     + " and (b.retired = false OR b.retired IS NULL)  "
-                    + " and b.completed=true "
+                    + " and (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) "
                     + " and b.createdAt between :fromDate and :toDate";
 
             Map<String, Object> tmp = new HashMap<>();
 
             tmp.put("btpAtomics", billTypeAtomics);
+            tmp.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             tmp.put("fromDate", getFromDate());
             tmp.put("toDate", getToDate());
 
@@ -4656,13 +4660,14 @@ public class PharmacyController implements Serializable {
 
             jpql.append("SELECT bi FROM BillItem bi WHERE bi.retired = false ");
             jpql.append("AND bi.bill.retired = false ");
-            jpql.append("AND bi.bill.completed = true ");
+            jpql.append("AND (bi.bill.completed = true OR bi.bill.billTypeAtomic = :disposalCancelBta) ");
             jpql.append("AND bi.bill.createdAt BETWEEN :fromDate AND :toDate ");
             jpql.append("AND bi.bill.billTypeAtomic IN :billTypeAtomics ");
 
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomics", billTypeAtomics);
+            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
 
             if (institution != null) {
                 jpql.append("AND bi.bill.institution = :institution ");

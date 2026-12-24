@@ -2124,11 +2124,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
+        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2226,11 +2227,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
+        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2332,9 +2334,10 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
 
         m.put("bts", bts);
+        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
