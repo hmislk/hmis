@@ -384,6 +384,9 @@ public class GrnCostingNativeSqlController implements Serializable {
         Bill savedBill = getCurrentGrnBillPre();
         clear();
         setCurrentGrnBillPre(savedBill);
+        // Before the lines: a Send back after this read makes a later save refused.
+        sendBackRecord = getCurrentGrnBillPre().getId() == null
+                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
         setCurrentExpense(null);
 
         if (getCurrentGrnBillPre().getId() != null) {
@@ -406,8 +409,6 @@ public class GrnCostingNativeSqlController implements Serializable {
         }
 
         setFromInstitution(getCurrentGrnBillPre().getFromInstitution());
-        sendBackRecord = getCurrentGrnBillPre().getId() == null
-                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
 
         if (getBillItems() != null && !getBillItems().isEmpty()) {
             if (GrnStateCheck.hasRepeatedExpense(getCurrentGrnBillPre().getBillExpenses())) {
@@ -574,8 +575,12 @@ public class GrnCostingNativeSqlController implements Serializable {
             Date invoiceDate = getCurrentGrnBillPre().getInvoiceDate();
             List<BillItem> pendingItems = getCurrentGrnBillPre().getBillItems();
             List<BillItem> pendingExpenses = getCurrentGrnBillPre().getBillExpenses();
+            Bill purchaseOrder = getCurrentGrnBillPre().getReferenceBill();
 
-            Bill reloaded = billFacade.find(newBillId);
+            // Detached: in the transaction of a new GRN, a managed bill would
+            // also write the page's lines at commit, beside the native rows.
+            Bill reloaded = grnCostingNativeSqlService.findDetachedBill(newBillId);
+            reloaded.setReferenceBill(purchaseOrder);
             reloaded.setFromInstitution(fromInst);
             reloaded.setReferenceInstitution(refInst);
             reloaded.setPaymentMethod(pm);
@@ -3386,7 +3391,7 @@ public class GrnCostingNativeSqlController implements Serializable {
     private void writeGrn(Runnable writes) {
         Bill opened = getCurrentGrnBillPre();
         if (opened.getId() == null) {
-            writes.run();
+            grnReviewService.writeNewGrn(writes);
             return;
         }
         grnReviewService.writeOpenGrn(opened.getId(), opened.isCompleted(), opened.getCompletedAt(),

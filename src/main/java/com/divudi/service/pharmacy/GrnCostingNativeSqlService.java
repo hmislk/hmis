@@ -90,6 +90,16 @@ public class GrnCostingNativeSqlService {
     }
 
     /**
+     * A new copy of a bill that the caller can change without a database write.
+     */
+    public Bill findDetachedBill(long billId) {
+        Bill bill = em.find(Bill.class, billId);
+        em.refresh(bill);
+        em.detach(bill);
+        return bill;
+    }
+
+    /**
      * Persists the GRN draft bill's header fields.
      * NOTE: Bill has no distinct "bankRefNo" column -- only chequeRefNo
      * exists (confirmed against Bill.java and GrnCostingController's usage,

@@ -247,6 +247,20 @@ public class GrnReviewService {
     }
 
     /**
+     * writeOpenGrn() for a GRN that is not saved yet, so there is no row to
+     * lock. Its id may not be known after a rollback, so the cache is dropped by
+     * class, which includes the purchase order.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void writeNewGrn(Runnable writes) {
+        thenEvict(0L, true, service -> service.writeNewGrnInTransaction(writes));
+    }
+
+    public void writeNewGrnInTransaction(Runnable writes) {
+        writes.run();
+    }
+
+    /**
      * Merges the page's copy of a GRN. Unlike a plain merge it deletes no saved
      * line, fee or payment that the copy does not hold.
      */

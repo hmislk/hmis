@@ -2946,6 +2946,9 @@ public class GrnCostingController implements Serializable {
         clear();
         // Restore the bill reference after clearing
         setCurrentGrnBillPre(savedBill);
+        // Before the lines: a Send back after this read makes a later save refused.
+        sendBackRecord = getCurrentGrnBillPre().getId() == null
+                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
 
         // Ensure current expense is cleared when loading existing bill
         setCurrentExpense(null);
@@ -2969,8 +2972,6 @@ public class GrnCostingController implements Serializable {
 
         // Invoice details already on currentGrnBillPre
         setFromInstitution(getCurrentGrnBillPre().getFromInstitution());
-        sendBackRecord = getCurrentGrnBillPre().getId() == null
-                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
 
         // Recalculate totals when loading saved bill
         if (getBillItems() != null && !getBillItems().isEmpty()) {
@@ -5063,7 +5064,7 @@ public class GrnCostingController implements Serializable {
     private void writeGrn(Runnable writes) {
         Bill opened = getCurrentGrnBillPre();
         if (opened.getId() == null) {
-            writes.run();
+            grnReviewService.writeNewGrn(writes);
             return;
         }
         grnReviewService.writeOpenGrn(opened.getId(), opened.isCompleted(), opened.getCompletedAt(),
