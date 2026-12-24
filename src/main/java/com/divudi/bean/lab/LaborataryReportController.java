@@ -2037,60 +2037,60 @@ public class LaborataryReportController implements Serializable {
             if (!(bi.getItemClass().equals("Investigation"))) {
                 continue;
             }
-            if (null == bi.getPaymentMethod()) {
-                continue;
-            } else {
-                switch (bi.getPaymentMethod()) {
-                    case Cash:
-                        row.setCashValue(row.getCashValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case Card:
-                        row.setCardValue(row.getCardValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case Credit:
-                        row.setCreditValue(row.getCreditValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case OnlineSettlement:
-                        row.setOnlineSettlementValue(row.getOnlineSettlementValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case MultiplePaymentMethods:
-                        Bill b = billBean.fetchBill(bi.getBillId());
-                        if (!processedMultipleBills.contains(b)) {
-                            processMultiplePaymentBill(b, row);
-                            processedMultipleBills.add(b);
-                        }
-                        break;
-                    default:
-                        row.setOtherIncomeValue(row.getOtherIncomeValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
+            if (bi.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
+                Bill b = billBean.fetchBill(bi.getBillId());
+                if (!processedMultipleBills.contains(b)) {
+                    processMultiplePaymentBill(b, row);
+                    processedMultipleBills.add(b);
                 }
+            } else {
+                addBillItemValue(bi, row);
             }
         }
         return row;
     }
 
+    private void addBillItemValue(BillItemDTO bi, ReportTemplateRow row) {
+        if (bi.getPaymentMethod() == null) {
+            return;
+        }
+        switch (bi.getPaymentMethod()) {
+            case Cash:
+                row.setCashValue(row.getCashValue() + bi.getBillNetTotal());
+                break;
+            case Card:
+                row.setCardValue(row.getCardValue() + bi.getBillNetTotal());
+                break;
+            case Credit:
+                row.setCreditValue(row.getCreditValue() + bi.getBillNetTotal());
+                break;
+            case OnlineSettlement:
+                row.setOnlineSettlementValue(row.getOnlineSettlementValue() + bi.getBillNetTotal());
+                break;
+            default:
+                row.setOtherIncomeValue(row.getOtherIncomeValue() + bi.getBillNetTotal());
+                break;
+        }
+        row.setTotal(row.getTotal() + bi.getBillNetTotal());
+        row.setDiscount(row.getDiscount() + bi.getDiscount());
+        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+    }
+
+    private void addInwardBillItemValue(BillItemDTO bi, ReportTemplateRow row) {
+        row.setInpatientTotal(row.getInpatientTotal() + bi.getBillNetTotal());
+        row.setTotal(row.getTotal() + bi.getBillNetTotal());
+        row.setDiscount(row.getDiscount() + bi.getDiscount());
+        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+    }
+
     private void processMultiplePaymentBill(Bill bill, ReportTemplateRow row) {
-        List<Payment> payments = new ArrayList<>();
         if (getOpdAndPackageBillTypeAtomics().contains(bill.getBillTypeAtomic())) {
             bill = bill.getBackwardReferenceBill();
         }
-        payments = billService.fetchBillPayments(bill);
+        addPaymentValues(billService.fetchBillPayments(bill), row);
+    }
 
+    private void addPaymentValues(List<Payment> payments, ReportTemplateRow row) {
         if (!payments.isEmpty()) {
             for (Payment p : payments) {
                 if (null == p.getPaymentMethod()) {
@@ -2133,10 +2133,7 @@ public class LaborataryReportController implements Serializable {
             if (!(bi.getItemClass().equals("Investigation"))) {
                 continue;
             }
-            row.setInpatientTotal(row.getInpatientTotal() + bi.getBillNetTotal());
-            row.setTotal(row.getTotal() + bi.getBillNetTotal());
-            row.setDiscount(row.getDiscount() + bi.getDiscount());
-            row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+            addInwardBillItemValue(bi, row);
         }
         return row;
     }
