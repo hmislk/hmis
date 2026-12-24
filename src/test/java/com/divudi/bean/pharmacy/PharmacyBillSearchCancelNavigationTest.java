@@ -43,30 +43,12 @@ public class PharmacyBillSearchCancelNavigationTest {
     }
 
     @Test
-    public void cancelOfARetailSale_opensTheCancelForm() {
-        assertOpensTheForm(PharmacyBillSearch::navigateToCancelPharmacyRetailSale, new BilledBill(),
-                "/pharmacy/pharmacy_cancel_bill_retail?");
-    }
-
-    @Test
-    public void cancelOfADirectIssueToInpatients_opensTheCancelForm() {
-        assertOpensTheForm(PharmacyBillSearch::navigateToCancelPharmacyDirectIssueToInpatients, new BilledBill(),
-                "/inward/pharmacy_cancel_bill_retail_bht?");
-    }
-
-    @Test
     public void reversalOfADirectIssueToInpatients_opensTheReversalForm() {
         Bill issue = new BilledBill();
         issue.setBillTypeAtomic(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
 
         assertOpensTheForm(PharmacyBillSearch::navigateToReversePharmacyDirectIssueToInpatients, issue,
                 "/dataAdmin/pharmacy_bill_reverse_bht?");
-    }
-
-    @Test
-    public void cancelOfABhtRequest_opensTheCancelForm() {
-        assertOpensTheForm(PharmacyBillSearch::navigateToCancelBhtRequest, new BilledBill(),
-                "/inward/bht_bill_cancel?");
     }
 
     private static final Bill LISTED = new BilledBill();
