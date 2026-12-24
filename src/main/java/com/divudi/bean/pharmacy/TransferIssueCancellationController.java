@@ -169,6 +169,10 @@ public class TransferIssueCancellationController implements Serializable {
             return "";
         }
 
+        // The bean lives for the whole login: the page opens with its form for the bill just chosen.
+        printPreview = false;
+        cancellationReason = null;
+
         // Create cancellation bill preview
         createCancellationBillPreview();
 
