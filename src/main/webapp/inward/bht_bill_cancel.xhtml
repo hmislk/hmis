@@ -31,6 +31,7 @@
                                 disabled="#{pharmacyBillSearch.billACancellationBill}"
                                         style="float: right"
                                         class="ui-button-danger" >
+                                        <f:param name="shownBillId" value="#{pharmacyBillSearch.bill.id}"/>
                                     </p:commandButton>
                                 </h:panelGrid>
                             </f:facet>

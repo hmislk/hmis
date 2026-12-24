@@ -3454,18 +3454,50 @@ public class PharmacyBillSearch implements Serializable {
 
     private boolean cancellationStarted;
 
-    public void pharmacyRetailCancelBillWithStock() throws ParseException {
-        Long shownBillId = null;
+    /**
+     * Reads the id of the bill that the submitting cancel page shows. The page
+     * sends it as the request parameter "shownBillId". Returns null when the
+     * parameter is missing or is not a number.
+     */
+    private Long shownBillIdFromRequest() {
         try {
-            String shownParam = javax.faces.context.FacesContext.getCurrentInstance()
-                    .getExternalContext().getRequestParameterMap().get("shownBillId");
-            if (shownParam != null) {
-                shownBillId = Long.valueOf(shownParam.trim());
+            javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+            if (facesContext == null) {
+                return null;
             }
+            String shownParam = facesContext.getExternalContext().getRequestParameterMap().get("shownBillId");
+            if (shownParam == null) {
+                return null;
+            }
+            return Long.valueOf(shownParam.trim());
         } catch (RuntimeException e) {
-            shownBillId = null;
+            return null;
         }
-        if (com.divudi.core.util.ShownBillCheck.refuse(shownBillId, getBill())) {
+    }
+
+    /**
+     * Refuses the action when the submitting cancel page shows a bill that is
+     * not the session bill. On a refusal, reloads the session bill, so the
+     * values that the old page submitted into it are not kept.
+     *
+     * @return true when the action must stop
+     */
+    private boolean refuseIfPageShowsOtherBill() {
+        if (!com.divudi.core.util.ShownBillCheck.refuse(shownBillIdFromRequest(), getBill())) {
+            return false;
+        }
+        if (bill != null && bill.getId() != null) {
+            Bill reloaded = billService.reloadBill(bill);
+            if (reloaded != null) {
+                bill = reloaded;
+            }
+        }
+        return true;
+    }
+
+    public void pharmacyRetailCancelBillWithStock() throws ParseException {
+        if (refuseIfPageShowsOtherBill()) {
+            paymentMethod = bill == null ? null : bill.getPaymentMethod();
             return;
         }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
@@ -3750,6 +3782,9 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
             return;
         }
+        if (refuseIfPageShowsOtherBill()) {
+            return;
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
         }
@@ -3918,6 +3953,9 @@ public class PharmacyBillSearch implements Serializable {
     public void cancelPharmacyRequestIssueToBht() {
         if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return;
+        }
+        if (refuseIfPageShowsOtherBill()) {
             return;
         }
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
