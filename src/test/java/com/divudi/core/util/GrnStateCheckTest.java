@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Date;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -87,6 +88,20 @@ class GrnStateCheckTest {
         assertTrue(GrnStateCheck.changedSinceOpened(grn(true, null), true, finalizedAt, 0L, 0L)
                 .contains("finalized again"));
         assertNull(GrnStateCheck.changedSinceOpened(grn(true, null), true, null, 0L, 0L));
+    }
+
+    @Test
+    void rejectedOrApprovedGrnIsClosedForAnOldCopy() {
+        Bill saved = new Bill();
+        saved.setBillTypeAtomic(BillTypeAtomic.PHARMACY_GRN_PRE);
+        assertNull(GrnStateCheck.closedProblem(saved, true));
+        saved.setRetired(true);
+        assertNotNull(GrnStateCheck.closedProblem(saved, false));
+        assertNotNull(GrnStateCheck.closedProblem(null, false));
+        saved.setRetired(false);
+        saved.setBillTypeAtomic(BillTypeAtomic.PHARMACY_GRN);
+        assertNull(GrnStateCheck.closedProblem(saved, false));
+        assertNotNull(GrnStateCheck.closedProblem(saved, true));
     }
 
     @Test

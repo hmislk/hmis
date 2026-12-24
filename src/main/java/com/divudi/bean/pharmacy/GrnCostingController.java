@@ -2940,15 +2940,23 @@ public class GrnCostingController implements Serializable {
     }
 
     public String navigateToEditGrnCosting() {
+        Long billId = getCurrentGrnBillPre().getId();
+        // Before the lines: a Send back after this read makes a later save refused.
+        return navigateToEditGrnCosting(billId == null ? null : grnReviewService.findLatestSendBack(billId));
+    }
+
+    /**
+     * @param openedSendBack the newest Send back record, read before the bill
+     * that the caller set was loaded, or null
+     */
+    public String navigateToEditGrnCosting(Request openedSendBack) {
         // Load the saved GRN for editing
         // Save the bill reference before clearing
         Bill savedBill = getCurrentGrnBillPre();
         clear();
         // Restore the bill reference after clearing
         setCurrentGrnBillPre(savedBill);
-        // Before the lines: a Send back after this read makes a later save refused.
-        sendBackRecord = getCurrentGrnBillPre().getId() == null
-                ? null : grnReviewService.findLatestSendBack(getCurrentGrnBillPre().getId());
+        sendBackRecord = openedSendBack;
 
         // Ensure current expense is cleared when loading existing bill
         setCurrentExpense(null);

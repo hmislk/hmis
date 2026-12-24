@@ -7,6 +7,7 @@ package com.divudi.bean.pharmacy;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.bean.common.ConfigOptionController;
+import com.divudi.core.util.GrnStateCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
@@ -553,6 +554,9 @@ public class GrnController implements Serializable {
         if (!isAuthorized("REQUEST", "PharmacyGrnSave")) {
             return;
         }
+        if (refuseClosedGrn(false)) {
+            return;
+        }
         doRequest();
     }
 
@@ -668,6 +672,9 @@ public class GrnController implements Serializable {
     @Deprecated
     public void requestFinalize() {
         if (!isAuthorized("REQUEST_FINALIZE", "PharmacyGrnFinalize")) {
+            return;
+        }
+        if (refuseClosedGrn(false)) {
             return;
         }
         if (Math.abs(difference) > 1) {
@@ -1206,7 +1213,10 @@ public class GrnController implements Serializable {
             getBillFacade().edit(getGrnBill());
         }
 
-        if (getCurrentGrnBillPre() != null) {
+        // A GRN that was rejected meanwhile must not be written back (#23810).
+        // Settle does not refuse for it: this bill can be left from another page.
+        if (getCurrentGrnBillPre() != null && (getCurrentGrnBillPre().getId() == null
+                || GrnStateCheck.closedProblem(billFacade.findWithoutCache(getCurrentGrnBillPre().getId()), false) == null)) {
 
             if (getCurrentGrnBillPre().getId() == null) {
                 billFacade.create(getCurrentGrnBillPre());
@@ -2081,8 +2091,29 @@ public class GrnController implements Serializable {
         }
     }
     
+    /**
+     * This page keeps its copy of the GRN. A Reject on a costing page must not be
+     * undone by it, and nothing must be posted for that GRN (#23810). A plain
+     * check: a Reject after it, during this action, is not seen.
+     */
+    private boolean refuseClosedGrn(boolean mustBeUnapproved) {
+        if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
+            return false;
+        }
+        String problem = GrnStateCheck.closedProblem(
+                billFacade.findWithoutCache(currentGrnBillPre.getId()), mustBeUnapproved);
+        if (problem == null) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(problem);
+        return true;
+    }
+
     public void requestWithSaveApprove() {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
+            return;
+        }
+        if (refuseClosedGrn(true)) {
             return;
         }
         doRequestWithSaveApprove();
@@ -2190,6 +2221,9 @@ public class GrnController implements Serializable {
 
     public void approveGrnWithSaveApprove() {
         if (!isAuthorized("APPROVE_GRN_WITH_SAVE_APPROVE", "PharmacyGrnApprove")) {
+            return;
+        }
+        if (refuseClosedGrn(true)) {
             return;
         }
         // Always use bill's invoice number, ignore controller reference

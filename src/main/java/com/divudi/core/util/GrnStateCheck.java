@@ -100,6 +100,24 @@ public final class GrnStateCheck {
     }
 
     /**
+     * Why a saved GRN must not be written by a page that holds an older copy of
+     * it, or null.
+     *
+     * @param saved the row read now from the database
+     * @param mustBeUnapproved also refuse a GRN that is not a PRE bill any more
+     * @return the message for the user, or null
+     */
+    public static String closedProblem(Bill saved, boolean mustBeUnapproved) {
+        if (saved == null || saved.isRetired()) {
+            return "This GRN was rejected";
+        }
+        if (mustBeUnapproved && saved.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
+            return "This GRN is already approved";
+        }
+        return null;
+    }
+
+    /**
      * True unless the page sent the token that the controller holds now.
      */
     public static boolean isStalePage(String shownToken, String currentToken) {
