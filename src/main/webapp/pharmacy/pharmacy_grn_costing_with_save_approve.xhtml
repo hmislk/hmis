@@ -17,16 +17,18 @@
                 <p:panel
                     class="w-100">
                     <f:facet name="header">
-                        <div class="row">
-                            <div class="text-start col-3">
-                                <h:outputLabel value="Goods Receive with Save/Approve" />
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fas fa-truck-loading"/>
+                                <h:outputText value="Goods Receive with Save/Approve" />
                             </div>
-                            <div class="text-end col-9">
+                            <div class="d-flex flex-wrap gap-2">
                                 <p:commandButton
+                                    id="btnToPoList"
                                     ajax="false"
                                     action="/pharmacy/pharmacy_purchase_order_list_for_recieve_dto?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fa fa-arrow-left"
                                     value="To PO List">
                                 </p:commandButton>
@@ -34,7 +36,7 @@
                                     ajax="false"
                                     action="/pharmacy/pharmacy_grn_list_to_finalize?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fas fa-plus-circle"
                                     value="To Finalize GRNs">
                                 </p:commandButton>
@@ -42,11 +44,12 @@
                                     ajax="false"
                                     action="/pharmacy/pharmacy_grn_list_to_approve?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fas fa-check-circle"
                                     value="To Approve GRNs">
                                 </p:commandButton>
-
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
                             </div>
                         </div>
                         <div class="row">
@@ -530,6 +533,24 @@
 
                                 <f:facet name="header" >
                                     <p:commandButton
+                                        id="btnRejectGrn"
+                                        type="button"
+                                        value="Reject"
+                                        class="ui-button-danger mx-1"
+                                        icon="fas fa-ban"
+                                        onclick="PF('dlgGrnReject').show();"
+                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and not grnCostingController.currentGrnBillPre.retired}"
+                                        disabled="#{not webUserController.hasPrivilege(grnCostingController.currentGrnBillPre.completed ? 'PharmacyGrnApprove' : 'PharmacyGrnFinalize')}"/>
+                                    <p:commandButton
+                                        id="btnSendBackGrn"
+                                        type="button"
+                                        value="Send Back"
+                                        class="ui-button-warning mx-1"
+                                        icon="fas fa-undo"
+                                        onclick="PF('dlgGrnSendBack').show();"
+                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and grnCostingController.currentGrnBillPre.completed and not grnCostingController.currentGrnBillPre.retired}"
+                                        disabled="#{not webUserController.hasPrivilege('PharmacyGrnApprove')}"/>
+                                    <p:commandButton
                                         value="Save"
                                         action="#{grnCostingController.requestWithSaveApprove}"
                                         class="ui-button-success mx-1"
@@ -558,24 +579,6 @@
                                         rendered="#{grnCostingController.currentGrnBillPre.completed}"
                                         disabled="#{not webUserController.hasPrivilege('PharmacyGrnApprove')}">
                                     </p:commandButton>
-                                    <p:commandButton
-                                        id="btnSendBackGrn"
-                                        type="button"
-                                        value="Send Back"
-                                        class="ui-button-warning mx-1"
-                                        icon="fas fa-undo"
-                                        onclick="PF('dlgGrnSendBack').show();"
-                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and grnCostingController.currentGrnBillPre.completed and not grnCostingController.currentGrnBillPre.retired}"
-                                        disabled="#{not webUserController.hasPrivilege('PharmacyGrnApprove')}"/>
-                                    <p:commandButton
-                                        id="btnRejectGrn"
-                                        type="button"
-                                        value="Reject"
-                                        class="ui-button-danger mx-1"
-                                        icon="fas fa-ban"
-                                        onclick="PF('dlgGrnReject').show();"
-                                        rendered="#{grnCostingController.currentGrnBillPre.id ne null and not grnCostingController.currentGrnBillPre.retired}"
-                                        disabled="#{not webUserController.hasPrivilege(grnCostingController.currentGrnBillPre.completed ? 'PharmacyGrnApprove' : 'PharmacyGrnFinalize')}"/>
                                 </f:facet>
 
 
@@ -811,21 +814,16 @@
             <h:panelGroup >
                 <p:panel rendered="#{grnCostingController.printPreview}" style="border: none;">
                     <f:facet name="header">
-                        <div class="d-flex justify-content-between">
-                            <h:outputLabel value="GRN Preview " class="mt-2"/>
-                            <div class="d-flex gap-2">
-                                <p:commandButton
-                                    rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
-                                    value="Settings"
-                                    icon="fas fa-cog"
-                                    class="ui-button-secondary"
-                                    type="button"
-                                    onclick="PF('grnConfigDialog').show();" />
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText value="GRN Preview"/>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
                                 <p:commandButton
                                     ajax="false"
                                     action="/pharmacy/pharmacy_purchase_order_list_for_recieve_dto?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fa fa-arrow-left"
                                     value="To PO List">
                                 </p:commandButton>
@@ -833,7 +831,7 @@
                                     ajax="false"
                                     action="/pharmacy/pharmacy_grn_list_to_finalize?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fas fa-plus-circle"
                                     value="To Finalize GRNs">
                                 </p:commandButton>
@@ -841,12 +839,19 @@
                                     ajax="false"
                                     action="/pharmacy/pharmacy_grn_list_to_approve?faces-redirect=true"
                                     actionListener="#{searchController.makeListNull()}"
-                                    class="ui-button-info ui-button-outlined mx-1"
+                                    class="ui-button-info ui-button-outlined"
                                     icon="fas fa-check-circle"
                                     value="To Approve GRNs">
                                 </p:commandButton>
-
-
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <p:commandButton
+                                    rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
+                                    value="Settings"
+                                    icon="fas fa-cog"
+                                    class="ui-button-secondary"
+                                    type="button"
+                                    onclick="PF('grnConfigDialog').show();" />
                                 <p:commandButton 
                                     value="Print" 
                                     ajax="false" 
