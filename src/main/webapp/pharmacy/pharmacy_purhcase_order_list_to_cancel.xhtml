@@ -99,7 +99,7 @@
                                     <h:commandLink action="pharmacy_reprint_order_request" >
                                         <h:outputLabel value="#{b.creater.webUserPerson.name}" >                                      
                                         </h:outputLabel>
-                                        <f:setPropertyActionListener value="#{b}" target="#{billSearch.bill}"/>
+                                        <f:setPropertyActionListener value="#{b}" target="#{pharmacyBillSearch.bill}"/>
                                     </h:commandLink>
                                     <br/>
                                     <h:panelGroup rendered="#{b.cancelled}" >
