@@ -1,0 +1,262 @@
+{
+ "analyzerType": "IndikoPlus",
+ "title": "Indiko Plus, clinical chemistry",
+ "protocol": "astm",
+ "specification": {
+  "middleware": [
+   "ccmw-indikoplus"
+  ],
+  "source": [
+   "ccmw-indikoplus (public repository)"
+  ],
+  "why": "The parser is complete for results and for orders, and it uses standard ASTM frames with one record in each frame."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5000,
+  "session": "keep",
+  "encoding": "latin-1"
+ },
+ "astm": {
+  "recordsPerFrame": "one",
+  "frameText": 240,
+  "orderAnswerSeconds": 60
+ },
+ "fields": {
+  "results": {
+   "sampleId": "O-3.1",
+   "code": "R-3.4",
+   "value": "R-4",
+   "unit": "R-5",
+   "time": "R-13"
+  },
+  "orders": {
+   "sampleId": "O-3.1",
+   "code": "O-5.4"
+  },
+  "query": {
+   "sampleId": "Q-3.2"
+  }
+ },
+ "orderAnswer": {
+  "L-3": [
+   "",
+   "N",
+   "F",
+   "I"
+  ]
+ },
+ "tests": [
+  {
+   "code": "GLU",
+   "unit": "mg/dL",
+   "value": "98.4"
+  },
+  {
+   "code": "CREA",
+   "unit": "mg/dL",
+   "value": "1.02"
+  }
+ ],
+ "testList": {
+  "item": "^^^{{code}}",
+  "join": "\\"
+ },
+ "defaults": {
+  "actionCode": "",
+  "specimen": "S",
+  "flag": "N"
+ },
+ "messages": {
+  "results": [
+   "H|\\^&|||Indiko^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U|||||||",
+   "O|1|{{sampleId}}||<<tests>>|R||||||{{actionCode}}||||{{specimen}}||||||||||F",
+   {
+    "each": [
+     "R|{{n}}|^^^{{code}}|{{value}}|{{unit}}||{{flag}}||F||||{{now}}|Indiko"
+    ]
+   },
+   "L|1|N"
+  ],
+  "broken-results": [
+   "H|\\^&|||Indiko^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U|||||||",
+   "O|1|{{sampleId}}||<<tests>>|R||||||{{actionCode}}||||{{specimen}}||||||||||F",
+   {
+    "each": [
+     "R|{{n}}|^^^{{code}}|{{value}}"
+    ]
+   },
+   "L|1|N"
+  ],
+  "query": [
+   "H|\\^&|||Indiko^MWSIM^1.0|||||||P|1|{{now}}",
+   "Q|1|^{{sampleId}}||ALL||||||||O",
+   "L|1|N"
+  ]
+ },
+ "peer": {
+  "orders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "P|1|MWSIM-1|||MWSIM Patient||U",
+   "O|1|{{sampleId}}||<<tests>>|",
+   "L|1|N"
+  ],
+  "noOrders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "L|1|I"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLU",
+       "value": "98.4"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "GLU",
+       "value": "101.7"
+      }
+     ]
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "note": "Known behaviour of ccmw-indikoplus, see its source."
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field, action code Q",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL",
+     "values": {
+      "actionCode": "Q"
+     }
+    }
+   ],
+   "note": "Known behaviour of ccmw-indikoplus, see its source."
+  },
+  "calibrator": {
+   "notPossible": "The ASTM order record has an action code for a control (Q), but no code for a calibrator. We have no manual that shows a calibrator message of this analyzer."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLU",
+       "value": "<2.0",
+       "flag": "L"
+      }
+     ]
+    }
+   ]
+  },
+  "order-request": {
+   "title": "Asks for the orders of a sample",
+   "steps": [
+    {
+     "message": "query"
+    }
+   ]
+  },
+  "order-request-unknown-sample": {
+   "title": "Asks for the orders of an unknown sample",
+   "steps": [
+    {
+     "message": "query",
+     "sample": "unknown"
+    }
+   ],
+   "expect": [
+    "no-orders"
+   ],
+   "knownDefects": [
+    {
+     "outcome": "incomplete",
+     "middleware": "ccmw-indikoplus"
+    }
+   ]
+  },
+  "error": {
+   "title": "Result records that are too short",
+   "steps": [
+    {
+     "message": "broken-results"
+    }
+   ],
+   "note": "Known behaviour of ccmw-indikoplus, see its source."
+  },
+  "error-checksum": {
+   "title": "One frame arrives one time with a wrong checksum",
+   "steps": [
+    {
+     "message": "results",
+     "damage": {
+      "frame": 4,
+      "times": 1
+     }
+    }
+   ],
+   "knownDefects": [
+    {
+     "outcome": "damage-missed",
+     "middleware": "ccmw-indikoplus"
+    }
+   ]
+  }
+ },
+ "notes": [
+  "This profile is made from the program ccmw-indikoplus. It does not cover the older program IndikoPlus.",
+  "The analyzer keeps the connection open. Put all cases in one send command.",
+  "When you change the profile: each record must fit in one frame, and the P record must have 16 fields or more.",
+  "The patient fields are at the places of the standard."
+ ],
+ "notVerified": [
+  "The real names of the tests in the analyzer. GLU and CREA are the codes of the middleware simulator.",
+  "The Q record of the real analyzer, and its reaction when no order message arrives.",
+  "How the analyzer marks a control. Action code Q comes from the standard.",
+  "The port. It is a setting of the middleware. 5000 is only our example."
+ ]
+}
