@@ -4,10 +4,13 @@
  */
 package com.divudi.core.entity.lab;
 
+import com.divudi.core.data.InvestigationItemType;
+import com.divudi.core.data.InvestigationItemValueType;
 import com.divudi.core.entity.RetirableEntity;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.util.ResultNumber;
 import java.io.Serializable;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -475,13 +478,39 @@ public class PatientReportItemValue implements Serializable, RetirableEntity {
         return value;
     }
 
+    /**
+     * The text of a result that has no number, for example "&lt;2.3" from an
+     * analyzer for an item for numbers. It is empty when the value has a
+     * number, and for all items that do not hold a numeric result (a flag or a
+     * label keeps its own text in strValue). A strValue that is a plain number
+     * is empty too: a hand edit changes only doubleValue, so that number is one
+     * that the user cleared. The text comes from outside: escape it in HTML.
+     */
+    public String getTextWithoutNumber() {
+        if (doubleValue != null || strValue == null || investigationItem == null
+                || investigationItem.getIxItemType() != InvestigationItemType.Value) {
+            return "";
+        }
+        if (investigationItem.getIxItemValueType() != InvestigationItemValueType.Double
+                && investigationItem.getIxItemValueType() != InvestigationItemValueType.Long) {
+            return "";
+        }
+        String text = strValue.trim();
+        if ("null".equalsIgnoreCase(text) || ResultNumber.parseOrNull(text) != null) {
+            return "";
+        }
+        return text;
+    }
+
+    /**
+     * The value to show: the text of a result that has no number, else
+     * {@link #getValue()}.
+     */
     public String getDisplayValue() {
-//        if (this.strValue != null && !this.strValue.trim().equals("")) {
-//            displayValue = this.strValue;
-//        } else {
-//            displayValue = getValue();
-//        }
-//        return displayValue;
+        String text = getTextWithoutNumber();
+        if (!text.isEmpty()) {
+            return text;
+        }
         return getValue();
     }
 

@@ -77,7 +77,8 @@
                                         <p:outputLabel value="#{v.patient.person.sex}" ></p:outputLabel>
                                     </p:column>
                                     <p:column headerText="Value">
-                                        <p:outputLabel value="#{v.value}" ></p:outputLabel>
+                                        <p:outputLabel value="#{v.value}" rendered="#{empty v.textWithoutNumber}" ></p:outputLabel>
+                                        <p:outputLabel value="#{v.textWithoutNumber}" rendered="#{not empty v.textWithoutNumber}" ></p:outputLabel>
                                     </p:column>
                                 </p:dataTable>
 

@@ -84,4 +84,11 @@ public class PatientReportControllerApprovalNullValueTest {
         assertFalse(check(150.0, "150", true, true, false).isFlag());
         assertTrue(check(50.0, "50", true, true, false).isFlag());
     }
+
+    @Test
+    public void numberThatTheUserClearedIsEmpty() {
+        BooleanMessage bm = check(null, "5.1", false, false, true);
+        assertFalse(bm.isFlag());
+        assertTrue(bm.getMessage().contains("Enter a number"));
+    }
 }

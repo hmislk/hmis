@@ -90,7 +90,8 @@
                             </p:column>
 
                             <p:column headerText="Value">
-                                <h:outputText value="#{v.value}" />
+                                <h:outputText value="#{v.value}" rendered="#{empty v.textWithoutNumber}" />
+                                <h:outputText value="#{v.textWithoutNumber}" rendered="#{not empty v.textWithoutNumber}" />
                             </p:column>
 
 
