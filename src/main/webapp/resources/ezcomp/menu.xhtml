@@ -1128,6 +1128,13 @@
                                             value="Report Search by Billing Department" 
                                             rendered="#{webUserController.hasPrivilege('LabReportPrint')}" >
                                         </p:menuitem>-->
+                    
+                    <p:menuitem
+                        ajax="false"
+                        action="#{analyzerEventController.navigateToAnalyzerEvents()}"
+                        value="Analyzer Events"
+                        icon="fa fa-fw fa-microscope" >
+                    </p:menuitem>
 
                     <p:menuitem
                         ajax="false"
