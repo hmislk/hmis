@@ -15,21 +15,19 @@
 
             <p:panel>
                 <f:facet name="header">
-                    <p:outputLabel value="Staff Booking Summary Report" />
+                    <p:outputLabel value="Staff Booking Detail Report" />
 
                 </f:facet>
 
-                <h:panelGrid columns="8" styleClass="w-100 form-grid">
+                <h:panelGrid columns="4" styleClass="w-100 form-grid">
                     <h:outputLabel value="From Date" class="mx-3"/>
                     <p:calendar value="#{channelReportTemplateController.fromDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss"
-                                styleClass="w-100" inputStyleClass="w-100 form-control">
+                                styleClass="w-100" inputStyleClass="w-100 form-control" inputStyle="min-width: 15rem;">
                     </p:calendar>
-                    <p:spacer width="50"/>
                     <h:outputLabel value="To Date" class="mx-3"/>
                     <p:calendar value="#{channelReportTemplateController.toDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss"
-                                styleClass="w-100" inputStyleClass="w-100 form-control">
+                                styleClass="w-100" inputStyleClass="w-100 form-control" inputStyle="min-width: 15rem;">
                     </p:calendar>
-                    <p:spacer width="50"/>
                     <h:outputLabel value="Staff" class="mx-3"/>
                     <h:panelGroup>
                         <au:completeStaffChannel value="#{channelReportTemplateController.staff}" />
@@ -37,12 +35,8 @@
 
                     <h:outputLabel value="Paid Only" class="mx-3"/>
                     <p:selectBooleanCheckbox value="#{channelReportTemplateController.paid}" />
-                    <p:spacer width="50"/>
                     <h:outputLabel value="By Created Date" class="mx-3"/>
                     <p:selectBooleanCheckbox value="#{channelReportTemplateController.sessoinDate}" />
-                    <p:spacer width="50"/>
-                    <p:spacer width="50"/>
-                    <p:spacer width="50"/>
                 </h:panelGrid>
 
                 <div class="d-flex flex-wrap my-2">
@@ -62,7 +56,7 @@
                         <f:facet name="header">
                             <p:outputLabel value="#{sessionController.loggedUser.institution.name}" />
                             <br></br>
-                            <p:outputLabel value="Staff Booking Summary Report" />
+                            <p:outputLabel value="Staff Booking Detail Report" />
                             <br></br>
                             <p:outputLabel value="From : " />
                             <p:outputLabel class="ml-2" value="#{channelReportTemplateController.fromDate}" >
@@ -76,7 +70,7 @@
 
                         <p:column style="text-align: left;" rendered="#{webUserController.hasPrivilege('Developers')}" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Appoinment Date" />
+                                <p:outputLabel value="Appointment Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.singleBillSession.sessionDate}" >
                                 <f:convertDateTime  timeZone="Asia/Colombo" pattern="dd MMM yyyy" ></f:convertDateTime>
@@ -84,7 +78,7 @@
                         </p:column>
                         <p:column style="text-align: left;" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Crteated Date" />
+                                <p:outputLabel value="Created Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.createdAt}" >
                                 <f:convertDateTime pattern="dd MMM yyyy HH:mm:ss"></f:convertDateTime>
@@ -111,7 +105,7 @@
                         </p:column>
                         <p:column style="text-align: right;" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Cunsultant Name" />
+                                <p:outputLabel value="Consultant Name" />
                             </f:facet>
                             <p:outputLabel value="#{b.staff.person.nameWithTitle}" >
                             </p:outputLabel>
