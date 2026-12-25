@@ -1,0 +1,1921 @@
+{
+ "cases": [
+  {
+   "id": "results-sysmex-xs-series",
+   "origin": "real",
+   "program": "Sysmex_XS_Series",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-sysmex-xs-series.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each message (L record). If the P record is absent, patientRecord is missing."
+  },
+  {
+   "id": "results-humacount5d",
+   "origin": "real",
+   "program": "HumaCount5D",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-humacount5d.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each OBX. Replay the same shape once for each value of a blood count."
+  },
+  {
+   "id": "results-humacount5d-second-value",
+   "origin": "real",
+   "program": "HumaCount5D",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-humacount5d-second-value.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "Second call of the same analyzer message."
+  },
+  {
+   "id": "results-mindray-bc5150",
+   "origin": "real",
+   "program": "ccmw-mindray-bc5150",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-mindray-bc5150.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each OBX."
+  },
+  {
+   "id": "results-swelab-lumi",
+   "origin": "real",
+   "program": "SwelabLumi",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-swelab-lumi.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each OBX."
+  },
+  {
+   "id": "results-indiko-plus",
+   "origin": "real",
+   "program": "IndikoPlus, ccmw-indikoplus",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-indiko-plus.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "instrumentName is the text that the analyzer sends in the R record. \"Indiko\" is only an example."
+  },
+  {
+   "id": "results-maglumi-ccmw",
+   "origin": "real",
+   "program": "ccmw-maglumi",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-maglumi-ccmw.json",
+   "samples": {
+    "sampleId": [
+     "maglumi"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "The config of this program is not in the repository: analyzerName is assumed."
+  },
+  {
+   "id": "results-maglumi-x3",
+   "origin": "real",
+   "program": "MaglumiX3",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-maglumi-x3.json",
+   "samples": {
+    "sampleId": [
+     "maglumi"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "The program sends fixed literals for address, phone and doctor. They are replaced here with synthetic text."
+  },
+  {
+   "id": "results-mindray-cl1000i-astm",
+   "origin": "real",
+   "program": "MindrayCL1000i",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-mindray-cl1000i-astm.json",
+   "samples": {
+    "sampleId": [
+     "mindray-cl1000i"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "The only program that also fills the number resultValue. frameNumber is 0 or the digit of the frame."
+  },
+  {
+   "id": "results-mindray-cl1000i-hl7",
+   "origin": "real",
+   "program": "ccmwMindrayCL1000i",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-mindray-cl1000i-hl7.json",
+   "samples": {
+    "sampleId": [
+     "mindray-cl1000i"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "patientName is \"null null\" when the HL7 name is empty. Null HL7 fields are missing in the JSON."
+  },
+  {
+   "id": "results-autolumo-cmd5-patient",
+   "origin": "real",
+   "program": "ccmw-autolumo (command 5)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-autolumo-cmd5-patient.json",
+   "samples": {
+    "sampleId": [
+     "autolumo"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each result."
+  },
+  {
+   "id": "results-autolumo-cmd5-no-patient",
+   "origin": "real",
+   "program": "ccmw-autolumo (command 5, no patient number)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-autolumo-cmd5-no-patient.json",
+   "samples": {
+    "sampleId": [
+     "autolumo"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\""
+  },
+  {
+   "id": "results-autolumo-cmd7",
+   "origin": "real",
+   "program": "ccmw-autolumo (command 7)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-autolumo-cmd7.json",
+   "samples": {
+    "sampleId": [
+     "autolumo"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "One call for each sample."
+  },
+  {
+   "id": "results-xl-200",
+   "origin": "real",
+   "program": "xl-200",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-xl-200.json",
+   "samples": {
+    "sampleId": [
+     "xl-200"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "The config of this program is not in the repository: analyzerName and the settings block are assumed."
+  },
+  {
+   "id": "results-smartlyte-plus",
+   "origin": "real",
+   "program": "ccmw-smartlyte-plus",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-smartlyte-plus.json",
+   "samples": {
+    "sampleId": [
+     "electrolytes"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "resultUnits stays URL-encoded. resultDateTime and instrumentName are missing."
+  },
+  {
+   "id": "results-humalyte",
+   "origin": "real",
+   "program": "HumaLyte",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-humalyte.json",
+   "samples": {
+    "sampleId": [
+     "electrolytes"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "Same code as ccmw-smartlyte-plus. The config in the repository says \"SmartLytePlus\"."
+  },
+  {
+   "id": "results-humastar600",
+   "origin": "real",
+   "program": "HumaStar600",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-humastar600.json",
+   "samples": {
+    "sampleId": [
+     "humastar600"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\"",
+   "note": "Has a text value. The JSON escapes \"<\". instrumentName is \"HumaLyte\". The config in the repository says \"SmartLytePlus\"."
+  },
+  {
+   "id": "results-dimension",
+   "origin": "derived",
+   "program": "none on this endpoint",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-dimension.json",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 {\"status\":\"Dimension Clinical Chemistry System processed successfully.\"} with no details. Nothing is saved."
+  },
+  {
+   "id": "results-gallery-indiko",
+   "origin": "derived",
+   "program": "none on this endpoint",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-gallery-indiko.json",
+   "samples": {
+    "sampleId": [
+     "gallery-indiko"
+    ]
+   },
+   "expected": "200 {\"status\":\"Gallery Indiko processed successfully.\"} with no details. Nothing is saved."
+  },
+  {
+   "id": "results-celltac-mek",
+   "origin": "derived",
+   "program": "none on this endpoint",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-celltac-mek.json",
+   "samples": {
+    "sampleId": [
+     "celltac-mek"
+    ]
+   },
+   "expected": "200 {\"status\":\"Celltac MEK processed successfully.\"} with no details. Nothing is saved."
+  },
+  {
+   "id": "results-ba400",
+   "origin": "derived",
+   "program": "none on this endpoint",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-ba400.json",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 {\"status\":\"BA400 processed successfully.\"} with no details. Nothing is saved."
+  },
+  {
+   "id": "results-aia-360",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-aia-360.json",
+   "samples": {
+    "sampleId": [
+     "aia-360"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\""
+  },
+  {
+   "id": "results-bio-rad-d10",
+   "origin": "derived",
+   "program": "none on this endpoint (the D10 programs use /observation)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "results-bio-rad-d10.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\""
+  },
+  {
+   "id": "special-results-text-value",
+   "origin": "real",
+   "program": "HumaCount5D shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-text-value.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 \"Success\". strValue is the text, doubleValue is 0.0"
+  },
+  {
+   "id": "special-results-unknown-sample",
+   "origin": "real",
+   "program": "HumaCount5D shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-unknown-sample.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, status \"Failure\". Nothing is saved."
+  },
+  {
+   "id": "special-results-control-number",
+   "origin": "real",
+   "program": "HumaCount5D shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-control-number.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, status \"Failure\". Nothing is saved."
+  },
+  {
+   "id": "special-results-unknown-test-code",
+   "origin": "real",
+   "program": "HumaCount5D shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-unknown-test-code.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, status \"Failure\". No report is created."
+  },
+  {
+   "id": "special-results-unknown-analyzer-name",
+   "origin": "derived",
+   "program": "wrong configuration",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-unknown-analyzer-name.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "500 {\"status\":\"error\",\"message\":\"An error occurred while processing results: No enum constant com.divudi.core.data.lab.Analyzer.MindRayBC5150\"}"
+  },
+  {
+   "id": "special-results-analyzer-name-with-spaces",
+   "origin": "derived",
+   "program": "configuration with spaces",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-analyzer-name-with-spaces.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "Accepted: the server changes a space to \"_\" (same as Sysmex_XS_Series)"
+  },
+  {
+   "id": "special-results-wrong-login",
+   "origin": "real",
+   "program": "HumaCount5D shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-wrong-login.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "401 with the standard error page of Payara"
+  },
+  {
+   "id": "special-results-no-settings",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-no-settings.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "500 with status \"error\""
+  },
+  {
+   "id": "special-results-null-element",
+   "origin": "real",
+   "program": "Sysmex_XS_Series, ccmw-indikoplus (R record with too few fields)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-null-element.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "500. As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "special-results-empty-list",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-empty-list.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200, details is []"
+  },
+  {
+   "id": "special-results-empty-body",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "-",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-empty-body.json",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "400 {\"status\":\"error\",\"message\":\"Invalid or missing data bundle.\"}"
+  },
+  {
+   "id": "special-results-several-samples",
+   "origin": "real",
+   "program": "IndikoPlus (two O records in one message)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-results-several-samples.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ],
+    "sampleId2": [
+     "indiko"
+    ]
+   },
+   "expected": "200, details[].status \"Success\" for each value that matches a report item, else \"Failure\""
+  },
+  {
+   "id": "library-1.1.1-to-1.1.3",
+   "origin": "derived",
+   "program": "MaglumiX uses 1.1.1, but sends nothing. No other program uses these versions.",
+   "libraryVersion": "1.1.1, 1.1.2, 1.1.3",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-1.1.1-to-1.1.3.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "200 \"Success\". As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "library-1.1.0",
+   "origin": "derived",
+   "program": "none found",
+   "libraryVersion": "1.1.0",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-1.1.0.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "200 \"Success\". As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "library-1.0.9",
+   "origin": "derived",
+   "program": "none found",
+   "libraryVersion": "1.0.9",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-1.0.9.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 with status \"error\""
+  },
+  {
+   "id": "library-1.0.7-1.0.8",
+   "origin": "derived",
+   "program": "none found",
+   "libraryVersion": "1.0.7, 1.0.8",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-1.0.7-1.0.8.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 with status \"error\""
+  },
+  {
+   "id": "library-v1.0.1-to-1.0.6",
+   "origin": "derived",
+   "program": "none found",
+   "libraryVersion": "v1.0.1 to v1.0.5, 1.0.6",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-v1.0.1-to-1.0.6.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 with status \"error\""
+  },
+  {
+   "id": "library-v1.0.0",
+   "origin": "derived",
+   "program": "none found",
+   "libraryVersion": "v1.0.0",
+   "method": "POST",
+   "path": "/api/middleware/test_results",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "library-v1.0.0.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 with status \"error\""
+  },
+  {
+   "id": "orders-indiko-plus",
+   "origin": "real",
+   "program": "IndikoPlus, ccmw-indikoplus",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-indiko-plus.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames",
+   "note": "The Machine name of the report items must be \"IndikoPlus\" (letter case is ignored)."
+  },
+  {
+   "id": "orders-maglumi",
+   "origin": "real",
+   "program": "ccmw-maglumi, MaglumiX3",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-maglumi.json",
+   "samples": {
+    "sampleId": [
+     "maglumi"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames"
+  },
+  {
+   "id": "orders-mindray-cl1000i-astm",
+   "origin": "real",
+   "program": "MindrayCL1000i",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-mindray-cl1000i-astm.json",
+   "samples": {
+    "sampleId": [
+     "mindray-cl1000i"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames"
+  },
+  {
+   "id": "orders-mindray-cl1000i-hl7",
+   "origin": "real",
+   "program": "ccmwMindrayCL1000i",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-mindray-cl1000i-hl7.json",
+   "samples": {
+    "sampleId": [
+     "mindray-cl1000i"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames"
+  },
+  {
+   "id": "orders-autolumo",
+   "origin": "real",
+   "program": "ccmw-autolumo (commands 1 and 9)",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-autolumo.json",
+   "samples": {
+    "sampleId": [
+     "autolumo"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames",
+   "note": "universalTestId and queryType are missing."
+  },
+  {
+   "id": "orders-xl-200",
+   "origin": "real",
+   "program": "xl-200",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-xl-200.json",
+   "samples": {
+    "sampleId": [
+     "xl-200"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames"
+  },
+  {
+   "id": "orders-xl-200-with-codes",
+   "origin": "real",
+   "program": "xl-200",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "orders-xl-200-with-codes.json",
+   "samples": {
+    "sampleId": [
+     "xl-200"
+    ]
+   },
+   "expected": "200 with patientRecord and orderRecords[0].testNames"
+  },
+  {
+   "id": "special-orders-unknown-sample",
+   "origin": "real",
+   "program": "IndikoPlus shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-orders-unknown-sample.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 \"Patient sample not found\""
+  },
+  {
+   "id": "special-orders-control-number",
+   "origin": "real",
+   "program": "IndikoPlus shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-orders-control-number.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 \"Patient sample not found\""
+  },
+  {
+   "id": "special-orders-no-query",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-orders-no-query.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "500 \"An error occurred\""
+  },
+  {
+   "id": "special-orders-wrong-login",
+   "origin": "real",
+   "program": "IndikoPlus shape",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-orders-wrong-login.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "401 with the standard error page of Payara"
+  },
+  {
+   "id": "special-orders-no-test-for-analyzer",
+   "origin": "derived",
+   "program": "wrong configuration",
+   "libraryVersion": "1.1.4",
+   "method": "POST",
+   "path": "/api/middleware/test_orders_for_sample_requests",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+   },
+   "body": "special-orders-no-test-for-analyzer.json",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "expected": "200, testNames is [\"\"]"
+  },
+  {
+   "id": "observation-d10-a1c",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-a1c.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-peak-time",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-peak-time.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-peak-height",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-peak-height.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-peak-area",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-peak-area.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-peak-areapct",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-peak-areapct.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-peak-total-area",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-peak-total-area.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-header-number",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-header-number.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\""
+  },
+  {
+   "id": "observation-d10-header-text",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-header-text.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid observation value: SN-TEST-1\""
+  },
+  {
+   "id": "observation-d10-chromatogram",
+   "origin": "real",
+   "program": "ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "observation-d10-chromatogram.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "201 \"Results Added Successfully for Sample ID : N\"",
+   "note": "A real image is about 100 KB or more (not verified). This is a valid 1x1 PNG."
+  },
+  {
+   "id": "special-observation-control-number",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-control-number.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid sample ID: MWSIM1CTRL\""
+  },
+  {
+   "id": "special-observation-raw-sample-text",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10 (the text after the number is not removed)",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-raw-sample-text.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid sample ID: ...\""
+  },
+  {
+   "id": "special-observation-text-value",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-text-value.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid observation value: <4.0\"",
+   "note": "org.json does not escape \"<\"."
+  },
+  {
+   "id": "special-observation-unknown-sample",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-unknown-sample.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "404 \"Patient sample not found for ID: N\""
+  },
+  {
+   "id": "special-observation-wrong-login",
+   "origin": "real",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-wrong-login.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "401 \"User is not found for ID: {{username}}\""
+  },
+  {
+   "id": "special-observation-text-value-wrong-login",
+   "origin": "real",
+   "program": "ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-text-value-wrong-login.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid observation value: SN-TEST-1\"",
+   "note": "hardening, tracked under #27235"
+  },
+  {
+   "id": "special-observation-no-department-analyzer",
+   "origin": "real",
+   "program": "BioRadD10 (empty in its sample config)",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-no-department-analyzer.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "500 \"Failed to process Observation\""
+  },
+  {
+   "id": "special-observation-unknown-department",
+   "origin": "derived",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-unknown-department.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "404 \"Department not found for ID: 0\""
+  },
+  {
+   "id": "special-observation-unknown-machine",
+   "origin": "derived",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-unknown-machine.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "404 \"Machine (analyzer) not found for ID: 0\""
+  },
+  {
+   "id": "special-observation-unknown-code",
+   "origin": "derived",
+   "program": "BioRadD10, ccmw-biorad-d10, ccmw-biorad-d10-v2",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-unknown-code.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "417. As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "special-observation-bad-image",
+   "origin": "derived",
+   "program": "none",
+   "libraryVersion": "not used (org.json 20240303)",
+   "method": "POST",
+   "path": "/api/limsmw/observation",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-observation-bad-image.json",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "expected": "400 \"Invalid image observation value: D10-CHROMATOGRAM\". As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "limsmw-oul-r22-ba400",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "limsmw-oul-r22-ba400.json",
+   "raw": "limsmw-oul-r22-ba400.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 {\"result\":\"<base64 of ACK^R22^ACK, MSA|AA>\"}. The values are written as on /test_results.",
+   "note": "This is how a BA 400 sends results today."
+  },
+  {
+   "id": "limsmw-oul-r22-name-and-number",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "limsmw-oul-r22-name-and-number.json",
+   "raw": "limsmw-oul-r22-name-and-number.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 with an ACK message. Hardening, tracked under #27235."
+  },
+  {
+   "id": "special-limsmw-oul-r22-control",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-limsmw-oul-r22-control.json",
+   "raw": "special-limsmw-oul-r22-control.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 {\"result\":\"<base64 of ACK^R22^ACK, MSA|AA>\"}"
+  },
+  {
+   "id": "special-limsmw-oul-r22-unknown-sample",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-limsmw-oul-r22-unknown-sample.json",
+   "raw": "special-limsmw-oul-r22-unknown-sample.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 {\"result\":\"<base64 of ACK^R22^ACK, MSA|AA>\"}"
+  },
+  {
+   "id": "limsmw-qbp-q11-ba400",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "limsmw-qbp-q11-ba400.json",
+   "raw": "limsmw-qbp-q11-ba400.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200 with an RSP^K11 text that has no orders. 400 with no body if the login user has no department or no institution.",
+   "note": "The control ids in the answer hold the query tag and the server time, not the sample number."
+  },
+  {
+   "id": "limsmw-astm-text",
+   "origin": "derived",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "limsmw-astm-text.json",
+   "raw": "limsmw-astm-text.msg",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 with an empty result. As recorded in the baseline. Hardening, tracked under #27235.",
+   "note": "The program sends any text. No sample of a message with no MSH was found."
+  },
+  {
+   "id": "special-limsmw-wrong-login",
+   "origin": "real",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{wrongBasicAuth}}"
+   },
+   "body": "special-limsmw-wrong-login.json",
+   "raw": "special-limsmw-wrong-login.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "401 with the standard error page of Payara"
+  },
+  {
+   "id": "special-limsmw-other-hl7-type",
+   "origin": "derived",
+   "program": "limsmw",
+   "libraryVersion": "not used (org.json 20220924)",
+   "method": "POST",
+   "path": "/api/limsmw/limsProcessAnalyzerMessage",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-limsmw-other-hl7-type.json",
+   "raw": "special-limsmw-other-hl7-type.msg",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200, result is the base64 of \"Can not handle this message type > ORU^R01\""
+  },
+  {
+   "id": "limsmw-login",
+   "origin": "real",
+   "program": "limsmw (login window)",
+   "libraryVersion": "not used (Gson)",
+   "method": "POST",
+   "path": "/api/limsmw/login",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "limsmw-login.json",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "200, no body"
+  },
+  {
+   "id": "special-limsmw-login-wrong",
+   "origin": "real",
+   "program": "limsmw (login window)",
+   "libraryVersion": "not used (Gson)",
+   "method": "POST",
+   "path": "/api/limsmw/login",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{wrongBasicAuth}}"
+   },
+   "body": "special-limsmw-login-wrong.json",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "expected": "401 with the standard error page of Payara"
+  },
+  {
+   "id": "sysmex-tcpip-full-count",
+   "origin": "real",
+   "program": "sysmextcpip",
+   "libraryVersion": "not used",
+   "method": "POST",
+   "path": "/api/limsmw/sysmex",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "sysmex-tcpip-full-count.txt",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 #{success=true|msg=Data Added to LIMS ...}",
+   "note": "The body is raw ASTM text, not JSON, although Content-Type says application/json. Lines are joined with LF, with no LF at the end. The analyzer text was not seen: the record layout is derived from the parser."
+  },
+  {
+   "id": "special-sysmex-tcpip-missing-value",
+   "origin": "real",
+   "program": "sysmextcpip",
+   "libraryVersion": "not used",
+   "method": "POST",
+   "path": "/api/limsmw/sysmex",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-sysmex-tcpip-missing-value.txt",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "500 with the HMIS error page. As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "special-sysmex-tcpip-unknown-sample",
+   "origin": "real",
+   "program": "sysmextcpip",
+   "libraryVersion": "not used",
+   "method": "POST",
+   "path": "/api/limsmw/sysmex",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-sysmex-tcpip-unknown-sample.txt",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 #{success=false|msg=Wrong Sample ID. Please resent results N}"
+  },
+  {
+   "id": "special-sysmex-tcpip-control-number",
+   "origin": "real",
+   "program": "sysmextcpip",
+   "libraryVersion": "not used",
+   "method": "POST",
+   "path": "/api/limsmw/sysmex",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{basicAuth}}"
+   },
+   "body": "special-sysmex-tcpip-control-number.txt",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 #{success=false|msg=Wrong Sample ID. Please resent results 0}"
+  },
+  {
+   "id": "special-sysmex-tcpip-wrong-login",
+   "origin": "real",
+   "program": "sysmextcpip",
+   "libraryVersion": "not used",
+   "method": "POST",
+   "path": "/api/limsmw/sysmex",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+    "Authorization": "Basic {{wrongBasicAuth}}"
+   },
+   "body": "special-sysmex-tcpip-wrong-login.txt",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "401 \"Invalid credentials\""
+  },
+  {
+   "id": "mwapi-dimension-result",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-dimension-result.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=true|toAnalyzer=<bytes joined with +>} (M, A)."
+  },
+  {
+   "id": "mwapi-dimension-query",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-dimension-query.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=true|toAnalyzer=...}: D message with orders, or N"
+  },
+  {
+   "id": "mwapi-dimension-poll-ready",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-dimension-poll-ready.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=true|toAnalyzer=...}",
+   "note": "The two polls of \"DIM1\" with request value 1 are answered by the program itself and do not reach the server."
+  },
+  {
+   "id": "mwapi-dimension-calibration",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-dimension-calibration.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=true|toAnalyzer=...} (M, A)"
+  },
+  {
+   "id": "mwapi-dimension-request-acceptance",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-dimension-request-acceptance.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=true|}"
+  },
+  {
+   "id": "mwapi-sysmex-255-bytes",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-sysmex-255-bytes.msg",
+   "query": "machine=SysMex&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 page with #{success=false|msg=Wrong Data Communication}. Hardening, tracked under #27235.",
+   "note": "255 bytes. Fixed positions: sample id at bytes 33 to 47 (first byte is 0)."
+  },
+  {
+   "id": "mwapi-sysmex-191-bytes",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "mwapi-sysmex-191-bytes.msg",
+   "query": "machine=SysMex&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 page with #{success=false|msg=Wrong Data Communication}. Hardening, tracked under #27235.",
+   "note": "191 bytes. The analyzer sends it before the 255-byte message."
+  },
+  {
+   "id": "special-mwapi-sysmex-other-length",
+   "origin": "derived",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "special-mwapi-sysmex-other-length.msg",
+   "query": "machine=SysMex&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "expected": "200 page with #{success=false|msg=Wrong Data Communication}"
+  },
+  {
+   "id": "special-mwapi-wrong-login",
+   "origin": "real",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "special-mwapi-wrong-login.msg",
+   "query": "machine=Dimension&username={{usernameUrlEncoded}}&password={{wrongPassword}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with #{success=false|msg=Wrong username/password}"
+  },
+  {
+   "id": "special-mwapi-other-machine",
+   "origin": "derived",
+   "program": "hmis-analyzer-middleware",
+   "libraryVersion": "not used",
+   "method": "GET",
+   "path": "/faces/requests/mwapi.xhtml",
+   "headers": {},
+   "raw": "special-mwapi-other-machine.msg",
+   "query": "machine=BA_400&username={{usernameUrlEncoded}}&password={{passwordUrlEncoded}}&msg={{bytesOfRawMessage}}",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "expected": "200 page with an empty body text (no branch for this machine)",
+   "note": "The enum of the program also has MiniVidaz, maglumi_800 and BA_400, but no code sends them."
+  }
+ ]
+}

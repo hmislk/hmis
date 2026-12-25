@@ -46,6 +46,7 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillFeePaymentFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -132,6 +133,8 @@ public class PharmacyBillSearch implements Serializable {
     private BillComponentFacade billCommponentFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
 
@@ -280,6 +283,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
             return null;
         }
+        printPreview = false;
         return "/dataAdmin/pharmacy_bill_reverse_bht?faces-redirect=true";
     }
 
@@ -487,6 +491,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = tb;
+        printPreview = false;
         return "/pharmacy/pharmacy_reprint_purchase?faces-redirect=true";
     }
 
@@ -917,6 +922,7 @@ public class PharmacyBillSearch implements Serializable {
         }
 
         this.bill = bill;
+        printPreview = false;
 
         if (bill.getBillType() == BillType.PurchaseReturn) {
             return "/pharmacy/pharmacy_reprint_purchase_return?faces-redirect=true";
@@ -2457,6 +2463,11 @@ public class PharmacyBillSearch implements Serializable {
 
         cb.setBilledBill(originalBill);
         cb.copy(originalBill);
+        // copy() clones the original BillFinanceDetails. When the original has a saved one,
+        // calculateCancelledRetailSaleFinancials replaces the clone, so do not save the clone (#26979).
+        if (originalBill.hasBillFinanceDetails() && originalBill.getBillFinanceDetails().getId() != null) {
+            cb.setBillFinanceDetails(null);
+        }
         cb.setReferenceBill(originalBill.getReferenceBill());
         cb.invertAndAssignValuesFromOtherBill(originalBill);
 
@@ -2522,6 +2533,27 @@ public class PharmacyBillSearch implements Serializable {
             // Set finance details on bill item (will be cascade saved when bill item is saved)
             cancelledItem.setBillItemFinanceDetails(cancelledBifd);
         }
+    }
+
+    /**
+     * Saves a new BillFinanceDetails of an already saved bill with create(), then links it
+     * again. edit() of a saved bill that holds an unsaved BillFinanceDetails saves a COPY of it
+     * and leaves the original without an id, so every later edit() of the same bill saved one
+     * more copy (#26979). Each facade call here is its own transaction, so the back reference is
+     * set only after create(); set before, the persist would cascade to the bill and save a
+     * second bill row.
+     */
+    private void saveNewFinanceDetailsFirst(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null || !savedBill.hasBillFinanceDetails()) {
+            return;
+        }
+        BillFinanceDetails newBfd = savedBill.getBillFinanceDetails();
+        if (newBfd.getId() != null) {
+            return;
+        }
+        newBfd.setBill(null);
+        getBillFinanceDetailsFacade().create(newBfd);
+        savedBill.setBillFinanceDetails(newBfd);
     }
 
     private void calculateCancelledRetailSaleFinancials(CancelledBill cancelledBill, Bill originalBill) {
@@ -3502,6 +3534,7 @@ public class PharmacyBillSearch implements Serializable {
 
             // Calculate and set BillFinanceDetails for retail sale cancellation
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
+            saveNewFinanceDetailsFirst(newlyCreatedRetailSaleCancellationBill);
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
 
             getBill().setCancelled(true);
@@ -5602,6 +5635,10 @@ public class PharmacyBillSearch implements Serializable {
         this.billBean = billBean;
     }
 
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
     public BillFacade getBillFacade() {
         return billFacade;
     }
@@ -5968,6 +6005,8 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setBillId(Long billId) {
         this.billId = billId;
+        // A list selects another bill through this setter: its pages start without the preview.
+        printPreview = false;
         if (billId != null) {
             this.bill = billService.reloadBill(billId);
         } else {
@@ -6628,7 +6667,10 @@ public class PharmacyBillSearch implements Serializable {
             sql += " AND b.toDepartment.name LIKE :toDep";
             m.put("toDep", "%" + searchController.getSearchKeyword().getDepartment().trim() + "%");
         }
-        if (searchController.getSearchKeyword().getNetTotal() != null
+        // The search panel does not show the Net Total filter when the option hides
+        // request values, so a value left from another search is ignored.
+        if (!configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false)
+                && searchController.getSearchKeyword().getNetTotal() != null
                 && !searchController.getSearchKeyword().getNetTotal().trim().isEmpty()) {
             sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", searchController.getSearchKeyword().getNetTotal(), "Net Total", m);
         }
