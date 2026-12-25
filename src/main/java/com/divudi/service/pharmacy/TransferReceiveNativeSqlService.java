@@ -118,6 +118,7 @@ public class TransferReceiveNativeSqlService {
                 + " WHERE rb.backwardReferenceBill_ID = ?"
                 + " AND rb.billType = 'PharmacyTransferReceive'"
                 + " AND rb.DTYPE != 'CancelledBill'"
+                + " AND (rb.cancelled IS NULL OR rb.cancelled = 0)"
                 + " AND (rbi.retired IS NULL OR rbi.retired = 0)"
                 + " GROUP BY rbi.referanceBillItem_ID";
 
@@ -402,8 +403,8 @@ public class TransferReceiveNativeSqlService {
             em.createNativeQuery(
                 "INSERT INTO " + pharmBillItemTable()
                 + " (billItem_ID, itemBatch_ID, stock_ID, qty, stringValue,"
-                + " costRate, purchaseRate, retailRate, wholesaleRate, doe)"
-                + " VALUES (?,?,?,?,?,?,?,?,?,?)")
+                + " costRate, purchaseRate, retailRate, wholesaleRate, doe, staffStock_ID)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?)")
                 .setParameter(1, processedBiIds[i])
                 .setParameter(2, item.getItemBatchId())
                 .setParameter(3, item.getStaffStockId()) // initially staff stock; updated after add-to-dept
@@ -415,6 +416,7 @@ public class TransferReceiveNativeSqlService {
                 .setParameter(9, item.getWholesaleRate())
                 .setParameter(10, item.getDateOfExpire() != null
                         ? new Timestamp(item.getDateOfExpire().getTime()) : null)
+                .setParameter(11, item.getStaffStockId()) // porter stock taken from; a receive cancel gives it back there
                 .executeUpdate();
             processedPbIds[i] = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
         }
@@ -726,6 +728,7 @@ public class TransferReceiveNativeSqlService {
                 + "   WHERE rb.backwardReferenceBill_ID = ?"
                 + "   AND rb.billType = 'PharmacyTransferReceive'"
                 + "   AND rb.DTYPE != 'CancelledBill'"
+                + "   AND (rb.cancelled IS NULL OR rb.cancelled = 0)"
                 + "   AND (rbi.retired IS NULL OR rbi.retired = 0)), 0) AS totalReceived"
                 + " FROM " + billItemTable() + " bi"
                 + " JOIN " + pharmBillItemTable() + " pbi ON pbi.billItem_ID = bi.ID"
@@ -759,6 +762,7 @@ public class TransferReceiveNativeSqlService {
                 + "   WHERE rb.backwardReferenceBill_ID = ?"
                 + "   AND rb.billType = 'PharmacyTransferReceive'"
                 + "   AND rb.DTYPE != 'CancelledBill'"
+                + "   AND (rb.cancelled IS NULL OR rb.cancelled = 0)"
                 + "   AND (rbi.retired IS NULL OR rbi.retired = 0)), 0) AS totalReceived"
                 + " FROM " + billItemTable() + " bi"
                 + " JOIN " + pharmBillItemTable() + " pbi ON pbi.billItem_ID = bi.ID"

@@ -420,8 +420,8 @@ public class TransferReceiveController implements Serializable {
             
         double totalReceivedQty = 0.0;
         for (Bill receiveBill : receiveBills) {
-            if (receiveBill.getBillClassType() == BillClassType.CancelledBill) {
-                continue; // Skip cancelled receives
+            if (receiveBill.getBillClassType() == BillClassType.CancelledBill || receiveBill.isCancelled()) {
+                continue; // Skip cancel bills and cancelled receives
             }
             
             // Include all receive bills including the current one being processed
