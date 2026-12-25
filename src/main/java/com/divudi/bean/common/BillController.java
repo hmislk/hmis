@@ -524,6 +524,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             try {
                 getFacade().create(savingBill);
             } catch (Exception e) {
+                java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Bill create failed. Trying edit instead.", e);
                 getFacade().edit(savingBill);
             }
             JsfUtil.addSuccessMessage("Saved");
@@ -1641,6 +1642,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 try {
                     getPatientFacade().create(getNewPatient());
                 } catch (Exception e) {
+                    java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Patient create failed. Trying edit instead.", e);
                     getPatientFacade().edit(getNewPatient());
                 }
                 tmpPatient = getNewPatient();
@@ -2997,7 +2999,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         try {
             individualCancelltionBill.setBillItems(list);
         } catch (Exception e) {
-
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not set the bill items on the cancellation bill.", e);
         }
         billService.saveBill(individualCancelltionBill);
 
@@ -3136,12 +3138,13 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 }
             }
         } catch (Exception e) {
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not add the lab test cancel history.", e);
         }
 
         try {
             individualCancelltionBill.setBillItems(list);
         } catch (Exception e) {
-
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not set the bill items on the cancellation bill.", e);
         }
         billService.saveBill(individualCancelltionBill);
 
