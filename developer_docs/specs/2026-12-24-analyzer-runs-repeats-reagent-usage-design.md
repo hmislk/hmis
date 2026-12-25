@@ -158,10 +158,12 @@ One new stateless service. All endpoints call it.
 
 1. **Save the raw message in its own transaction**, status RECEIVED. It stays when later steps fail.
 2. **Duplicate check.** The same `contentHash` from the same department analyzer, where the earlier message has the status PROCESSED: status DUPLICATE, give the usual success answer, stop. If the earlier message has the status RECEIVED, FAILED or PARTIAL, process the new message in full. The resend check of step 5 skips the results that were saved before, so only the remaining results are added.
+   - **Trusted time.** The hash check alone is final only when the message has an analyzer result time that we trust. With no trusted time, the earlier message must also be inside the time window of section 6.1. If not, a real repeat that gives the same value has the same body and would be lost.
+   - A duplicate gets the same answer body as the first message, with the `details` of each result, because some middleware programs read them.
 3. Parse with the existing parsers into a neutral list: sample id, specimen role, test code, value, unit, flag, analyzer time.
    - **Prerequisite:** the existing parsers do not keep the specimen role. The HL7 `OUL` parser reads only the sample id from `SPM`. Extend the parsers and their result type to carry the specimen role (`SPM-11`), and the material and lot where sent, before the classify rule is used.
    - **Classify before matching.** A group with a control or calibrator specimen role, or with a sample number that is the registered number of an active control lot, is a non-patient run. It gets its run type here. It skips the patient matching of step 5 and never writes a report value, also when its sample number is the same as a patient sample number.
-4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. For path 3 (one value for each call), join a run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120). Do the repeat check first: if that run already has a result for the same test code, do not join it. Start a new run.
+4. Group by sample, department analyzer and analyzer time. One group is one `LabTestRun`. Some middleware programs send one call for each value, on path 1 and on path 3. So the join rule is the same for all endpoints: join the newest run of the same sample and analyzer that has the same analyzer time, or that was received in the last N seconds (a setting, default 120). Do the repeat check first: if that run already has a result for the same test code, do not join it. Start a new run. Take a lock for the join, because calls can arrive together. The join is internal: the address, the request and the answer of each call stay the same, and the report value is written at once.
 5. For each result, in one transaction with a pessimistic lock on the patient investigation row (the pattern of `AnalyzerEventService`):
    1. Resend check (section 6.1). Skip a resend.
    2. Insert the `LabTestRunResult`.
@@ -178,8 +180,14 @@ One new stateless service. All endpoints call it.
 | The same result in a new message | Same sample, analyzer, test code and analyzer result time | Skip |
 | As above, but the analyzer sends no time | Same value received inside N minutes (a setting, default 10) | Skip |
 | Real repeat | New analyzer time, or outside the window, or a different value | New run, next `repeatNo`, counts reagent |
+| The server refused the call before (4xx), and the middleware sends it again | Same sample, analyzer, test code and value on the same day, also after the window | Skip |
 
-Limit: with no analyzer time, a real repeat that gives the same value inside the window is not counted. The middleware is ours, and `ResultsRecord.resultDateTime` exists. The fix is to fill it always.
+**Which time is trusted.** The time in `ResultsRecord.resultDateTime`, when it is not empty. The `issuedDate` of `/observation` is not trusted, because a middleware can fill it with the time of sending. It is stored, but it is not used for the resend check.
+
+Limits:
+
+- With no trusted time, a real repeat that gives the same value inside the window is not counted, and a resend after the window counts as a repeat. Several installed middleware programs send no result time. A new middleware version can fill `ResultsRecord.resultDateTime`, but no step of this design needs a middleware change.
+- A middleware that never sends a sample number again after a success answer does not send a real repeat. Use "Record repeat" (section 7) for that analyzer.
 
 ### 6.2 Special cases
 
@@ -231,6 +239,9 @@ An investigation such as a lipid profile has several analytes, and each has its 
 
 - A control, calibration, blank or dilution run is a `LabTestRun` with its run type and no patient. It never makes a patient value.
 - Identification, in this order: (1) the specimen role that the analyzer sends in the message; (2) the sample number, when it is the registered number of a control lot and level (section 8.6); (3) by hand on the unclassified runs page. The system does not guess from a sample number prefix.
+- The installed middleware programs do not send the specimen role. So the registered sample number is the main method until a site gets a new middleware version. With no control lot registered, nothing changes for a site.
+- **The answer to a control does not change.** The control run is saved, but the call gets the same status and body as now. Some middleware programs mark a sample number as sent after a success answer and never send it again, so a new success answer would lose the next daily control.
+- The control lot page tells the user to register the number as it arrives, because a middleware can cut the sample number. The page refuses a number that a patient sample has already. It shows a warning for a number that has digits only, because a later patient sample can get the same number.
 - The control level and the lot are kept as text when the analyzer sends them.
 
 ### 8.3 Rule levels, most specific first [P]
@@ -318,7 +329,7 @@ Control and calibration samples are not managed in the system now. The product o
 
 ## 10. Phases and sub-issues
 
-Each phase can ship alone.
+Each phase can ship alone. The control materials and lots (#27249) come before the control runs (#27243), because a control is found by its registered sample number. The analyzer simulators (#27255) can be built in parallel. Only the baseline (#27254) must come before the other work.
 
 | Phase | Work | Issues |
 |---|---|---|
@@ -339,7 +350,7 @@ A busy laboratory with 2,000 samples a day and 12 results for each sample gives 
 
 1. (Closed.) Control and calibration samples are not managed in the system now. Section 8.6 gives the model.
 2. (Closed for retention.) Retention of raw messages is a setting for each site, with 12 months as the default. After that period the message body is emptied, and the header and the hash stay. Still open: who can read raw messages.
-3. Can the middleware always send the analyzer result time and a message id?
+3. (Closed.) The installed middleware programs cannot always send the analyzer result time or a message id, and no step can need a middleware change. Sections 6 and 6.1 give the rules for messages with no trusted time.
 4. (Closed.) Two separate privileges: one to record a manual repeat and one to cancel a manual repeat. Neither is higher than the other. A site gives each privilege to the users it selects.
 5. (Closed.) We do not know which analyzer types are in use, so we develop for all 18.
 6. Stock: a report only, or will expected usage make stock entries at a later date?

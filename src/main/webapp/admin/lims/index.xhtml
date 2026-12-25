@@ -115,6 +115,18 @@
                                         title="Set the reagent use of an analyzer for each test code or each run"
                                         rendered="#{webUserController.hasPrivilege('LabAdiministrator')}"
                                         action="/admin/lims/analyzer_reagent_rules?faces-redirect=true" />
+                                    <p:commandButton
+                                        class="w-100"
+                                        ajax="false"
+                                        value="Control Materials"
+                                        rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}"
+                                        action="#{labControlMaterialController.navigateToControlMaterials()}" />
+                                    <p:commandButton
+                                        class="w-100"
+                                        ajax="false"
+                                        value="Control Lots and Targets"
+                                        rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}"
+                                        action="#{labControlLotController.navigateToControlLots()}" />
 
                                 </div>
                             </p:tab>
