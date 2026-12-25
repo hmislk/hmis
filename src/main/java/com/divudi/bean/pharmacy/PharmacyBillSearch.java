@@ -87,6 +87,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -3790,6 +3791,33 @@ public class PharmacyBillSearch implements Serializable {
         }
     }
 
+    /**
+     * Once-only issue cancel that keeps the reason typed on the cancel page. The
+     * reason sits on the page's bill, and the once-only claim swaps that bill
+     * for the database copy, so it is read first (#27290).
+     */
+    void cancelIssueToBhtOnceWithTypedReason(Consumer<String> cancel) {
+        final Long typedBillId = getBill() == null ? null : getBill().getId();
+        final String typedComments = getBill() == null ? null : getBill().getComments();
+        cancelIssueToBhtOnce(() -> cancel.accept(typedComments));
+        if (!printPreview && getBill() != null && typedBillId != null && typedBillId.equals(getBill().getId())) {
+            // The cancel did not happen and the page bill may now be the database
+            // copy: put the typed reason back so a resubmit does not use the stored comment.
+            getBill().setComments(typedComments);
+        }
+    }
+
+    /**
+     * Writes the typed cancel reason to the cancelled bill, the field that the
+     * pharmacy retail sale cancel saves it in. A blank reason keeps the stored
+     * comment.
+     */
+    static void applyTypedCancelReason(Bill cancelledBill, String typedComments) {
+        if (typedComments != null && !typedComments.trim().isEmpty()) {
+            cancelledBill.setComments(typedComments);
+        }
+    }
+
     public String cancelPharmacyDirectIssueToBht() {
         if (!webUserController.hasPrivilege(Privileges.PharmacySaleCancel.toString())) {
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
@@ -3802,11 +3830,11 @@ public class PharmacyBillSearch implements Serializable {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return null;
         }
-        cancelIssueToBhtOnce(this::cancelPharmacyDirectIssueToBhtUnderLock);
+        cancelIssueToBhtOnceWithTypedReason(this::cancelPharmacyDirectIssueToBhtUnderLock);
         return null;
     }
 
-    private void cancelPharmacyDirectIssueToBhtUnderLock() {
+    private void cancelPharmacyDirectIssueToBhtUnderLock(String typedComments) {
         if (getBill().getBillType() != BillType.PharmacyBhtPre) {
             return;
         }
@@ -3876,6 +3904,7 @@ public class PharmacyBillSearch implements Serializable {
         // above just linked to via referanceBillItem_ID.
         billToCancel.setCancelled(true);
         billToCancel.setCancelledBill(newlyCreatedCancellationBill);
+        applyTypedCancelReason(billToCancel, typedComments);
         getBillFacade().edit(billToCancel);
         setBill(billToCancel);
         // The cancel moved the original off the surgery header: recompute it from the captured link.
@@ -3977,11 +4006,11 @@ public class PharmacyBillSearch implements Serializable {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return null;
         }
-        cancelIssueToBhtOnce(this::cancelPharmacyRequestIssueToBhtUnderLock);
+        cancelIssueToBhtOnceWithTypedReason(this::cancelPharmacyRequestIssueToBhtUnderLock);
         return null;
     }
 
-    private void cancelPharmacyRequestIssueToBhtUnderLock() {
+    private void cancelPharmacyRequestIssueToBhtUnderLock(String typedComments) {
         if (getBill() == null) {
             JsfUtil.addErrorMessage("No Bill Found");
             return;
@@ -4035,6 +4064,7 @@ public class PharmacyBillSearch implements Serializable {
 
         getBill().setCancelled(true);
         getBill().setCancelledBill(newlyCreatedCancellationBill);
+        applyTypedCancelReason(getBill(), typedComments);
         getBillFacade().edit(getBill());
         billBean.refreshSurgeryHeaderAfterChildChange(headerBeforeCancel);
         if (getBill().getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD
