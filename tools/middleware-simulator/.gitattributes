@@ -1,0 +1,7 @@
+*.py text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.env text eol=lf
+# The bodies must reach the server byte for byte, so git must not change a line end.
+cases/samples/* -text
+cases/raw/* -text

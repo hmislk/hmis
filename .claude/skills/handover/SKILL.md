@@ -49,7 +49,8 @@ contradicts what the session believed, write the live result and tell the user a
 5. **Local environment:** paths, ports, app name, DB schema, test login *by label*, and, when this
    session confirmed them, how to grant privileges and switch department.
 6. **Gotchas that cost time:** one line each, `symptom → fix`.
-7. **Rules:** never merge; leave test data and list what you created; no hospital data in GitHub;
+7. **Rules:** copy this line into every prompt, word for word: "Main thread: hub and user only.
+   Real tasks go to agents (sub-agents or workers); small checks inline are OK." Then: never merge; leave test data and list what you created; no hospital data in GitHub;
    restore `persistence.xml` local JNDI after every push and leave it unstaged; plus any
    task-specific rule.
 

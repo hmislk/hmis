@@ -20,6 +20,7 @@ import java.io.Serializable;
 import java.text.DecimalFormat;
 import java.util.*;
 import javax.persistence.CascadeType;
+import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.EnumType;
 import javax.persistence.Enumerated;
@@ -294,6 +295,12 @@ public class PatientEncounter implements Serializable, RetirableEntity {
     private double totalPatientPaidAtFinalProcessing;
     private double totalCompanyPaidAtFinalProcessing;
     private double amountDueAtFinalProcessing;
+
+    // Discount (an amount) given at the Interim Bill stage. Null when none. Kept here so
+    // the Final Bill can read it back (issue #26526).
+    private Double interimBillDiscount;
+    @Column(length = 500)
+    private String interimDiscountComment;
 
     // Transient method for BP
     public String getBp() {
@@ -1505,6 +1512,22 @@ public class PatientEncounter implements Serializable, RetirableEntity {
 
     public void setAmountDueAtFinalProcessing(double amountDueAtFinalProcessing) {
         this.amountDueAtFinalProcessing = amountDueAtFinalProcessing;
+    }
+
+    public Double getInterimBillDiscount() {
+        return interimBillDiscount;
+    }
+
+    public void setInterimBillDiscount(Double interimBillDiscount) {
+        this.interimBillDiscount = interimBillDiscount;
+    }
+
+    public String getInterimDiscountComment() {
+        return interimDiscountComment;
+    }
+
+    public void setInterimDiscountComment(String interimDiscountComment) {
+        this.interimDiscountComment = interimDiscountComment;
     }
 
     public double getDiscountAvailableAtFinalProcessing() {

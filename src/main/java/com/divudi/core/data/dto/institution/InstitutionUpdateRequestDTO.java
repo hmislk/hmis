@@ -17,7 +17,7 @@ public class InstitutionUpdateRequestDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private Long id; // Required
+    private Long id; // Optional in PUT payload (populated from path parameter)
     private String name; // Optional - update if provided
     private String code; // Optional - update if provided
     private InstitutionType institutionType; // Optional - update if provided
@@ -35,6 +35,8 @@ public class InstitutionUpdateRequestDTO implements Serializable {
     // any existing constructor signature.
     private String svgParentView; // Optional - update if provided
     private String svgChildView; // Optional - update if provided
+    // Code used in new bill numbers (issue #26747). Optional; additive only.
+    private String institutionCode; // Optional - update if provided
 
     public InstitutionUpdateRequestDTO() {
     }
@@ -194,6 +196,14 @@ public class InstitutionUpdateRequestDTO implements Serializable {
 
     public void setSvgChildView(String svgChildView) {
         this.svgChildView = svgChildView;
+    }
+
+    public String getInstitutionCode() {
+        return institutionCode;
+    }
+
+    public void setInstitutionCode(String institutionCode) {
+        this.institutionCode = institutionCode;
     }
 
     @Override

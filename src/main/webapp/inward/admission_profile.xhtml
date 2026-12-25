@@ -484,9 +484,7 @@
                                         ajax="false"
                                         class="w-100"
                                         icon="fa fa-file">
-                                        <f:setPropertyActionListener
-                                            value="#{admissionController.current}"
-                                            target="#{bhtSummeryController.patientEncounter}"/>
+                                        <f:param name="admissionId" value="#{admissionController.current.id}"/>
                                     </p:commandButton>
                                     <p:commandButton
                                         rendered="#{(not admissionController.current.discharged or not admissionController.current.paymentFinalized) and bhtSummeryController.patientEncounterHasProvisionalBill and webUserController.hasPrivilege('InwardBillingInterimBill')}"
@@ -543,6 +541,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Make a Payment"
+                                        title="Make a payment for this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardDoctorPaymentAccess')}"
                                         action="#{inwardSearch.navigateDoctorPayment}"
@@ -556,6 +555,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Make a Deposit"
+                                        title="Make a deposit for this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardMakeDepositAccess')}"
                                         action="#{inwardSearch.navigateMakeDeposit}"
@@ -569,6 +569,7 @@
                                 <div class="col-6">
                                     <p:commandButton
                                         value="Post Final Payment"
+                                        title="Post a payment after the final bill of this admission"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardPostFinalPaymentAccess') and admissionController.current.finalBill ne null and admissionController.current.finalBill.confirmedFinalBill and not admissionController.current.finalBill.cancelled}"
                                         action="#{postFinalBillInwardPaymentController.navigateToPostFinalPayment}"
@@ -581,15 +582,25 @@
                                 </div>
                                 <div class="col-6">
                                     <p:commandButton
+                                        id="btnCombinedPaymentReceipt"
+                                        value="Combined Payment Receipt"
+                                        ajax="false"
+                                        rendered="#{inwardCombinedPaymentReceiptController.buttonVisible}"
+                                        action="#{inwardCombinedPaymentReceiptController.navigateToCombinedPaymentReceipt(admissionController.current)}"
+                                        icon="fa fa-receipt"
+                                        title="One printable receipt of all patient payments and refunds of this admission"
+                                        class="w-100"/>
+                                </div>
+                                <div class="col-6">
+                                    <p:commandButton
                                         value="Estimated Bill"
+                                        title="Estimated bill of this admission"
                                         icon="fa fa-calculator"
                                         ajax="false"
                                         rendered="#{webUserController.hasPrivilege('InwardBillingInterimBill')}"
                                         action="#{bhtSummeryController.navigateToIntrimBillEstimate}"
                                         class="w-100 ui-button-secondary">
-                                        <f:setPropertyActionListener
-                                            value="#{admissionController.current}"
-                                            target="#{bhtSummeryController.patientEncounter}"/>
+                                        <f:param name="admissionId" value="#{admissionController.current.id}"/>
                                     </p:commandButton>
                                 </div>
                                 <div class="col-6">

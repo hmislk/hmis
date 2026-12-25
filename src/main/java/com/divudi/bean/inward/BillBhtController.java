@@ -24,6 +24,7 @@ import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.bean.inward.BhtSummeryController;
 
+import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -43,6 +44,7 @@ import com.divudi.core.entity.BillEntry;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Doctor;
 import com.divudi.core.entity.Fee;
@@ -769,6 +771,48 @@ public class BillBhtController implements Serializable {
                 }
             }
         }
+    }
+
+    /**
+     * Returns whether at least one bill in {@link #bills} is still eligible for
+     * Batch Cancel on the surgery service print-preview panel (#26304).
+     */
+    public boolean isHasCancellableBills() {
+        return hasAnyCancellableBill(getBills());
+    }
+
+    boolean hasAnyCancellableBill(List<Bill> candidateBills) {
+        if (candidateBills == null || candidateBills.isEmpty()) {
+            return false;
+        }
+        for (Bill b : candidateBills) {
+            if (isBillCancellable(b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isBillCancellable(Bill b) {
+        if (b == null || b.getId() == null || b.getId() == 0) {
+            return false;
+        }
+        if (b.isCancelled() || b.isRetired() || b.isRefunded()) {
+            return false;
+        }
+        if (b instanceof CancelledBill
+                || (b.getBillTypeAtomic() != null && b.getBillTypeAtomic().getBillCategory() == BillCategory.CANCELLATION)) {
+            return false;
+        }
+        if (inwardSearch != null) {
+            InwardSearch.CancelApprovalGate gate = inwardSearch.cancelApprovalGateOf(b);
+            if (gate == null
+                    || (gate.state != InwardSearch.CancelApprovalState.NOT_REQUIRED
+                    && gate.state != InwardSearch.CancelApprovalState.APPROVED)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Inject

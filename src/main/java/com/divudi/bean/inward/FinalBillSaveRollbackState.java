@@ -25,6 +25,7 @@ final class FinalBillSaveRollbackState {
     private final Bill current;
     private final Long currentId;
     private final int billItemCount;
+    private final int billFeeCount;
     private final PatientEncounter encounter;
     private final Bill encounterFinalBill;
     private final double encounterGrantTotal;
@@ -37,6 +38,7 @@ final class FinalBillSaveRollbackState {
     private final Bill originalBill;
     private final Long originalBillId;
     private final int originalBillItemCount;
+    private final int originalBillFeeCount;
     private final double originalBillDiscount;
     private final double originalBillNetTotal;
     /**
@@ -61,6 +63,7 @@ final class FinalBillSaveRollbackState {
         this.current = current;
         this.currentId = current.getId();
         this.billItemCount = current.getBillItems() == null ? 0 : current.getBillItems().size();
+        this.billFeeCount = current.getBillFees() == null ? 0 : current.getBillFees().size();
         this.encounter = encounter;
         this.encounterFinalBill = encounter.getFinalBill();
         this.encounterGrantTotal = encounter.getGrantTotal();
@@ -74,11 +77,13 @@ final class FinalBillSaveRollbackState {
         if (originalBill != null) {
             this.originalBillId = originalBill.getId();
             this.originalBillItemCount = originalBill.getBillItems() == null ? 0 : originalBill.getBillItems().size();
+            this.originalBillFeeCount = originalBill.getBillFees() == null ? 0 : originalBill.getBillFees().size();
             this.originalBillDiscount = originalBill.getDiscount();
             this.originalBillNetTotal = originalBill.getNetTotal();
         } else {
             this.originalBillId = null;
             this.originalBillItemCount = 0;
+            this.originalBillFeeCount = 0;
             this.originalBillDiscount = 0;
             this.originalBillNetTotal = 0;
         }
@@ -158,6 +163,19 @@ final class FinalBillSaveRollbackState {
         return true;
     }
 
+    /**
+     * Drops the fees the failed save added to the bill's own fee list (the
+     * doctor and room fees it kept in memory). Their ids come from the rolled
+     * back transaction; a retry would cascade them again. Fees on bill items
+     * go with the items the save added, which are all new.
+     */
+    private static void trimFees(Bill bill, int size) {
+        List<BillFee> fees = bill.getBillFees();
+        if (fees != null && fees.size() > size) {
+            fees.subList(size, fees.size()).clear();
+        }
+    }
+
     /** Puts the page copies back as they were before the save started. */
     void restore() {
         current.setId(currentId);
@@ -165,6 +183,7 @@ final class FinalBillSaveRollbackState {
         if (items != null && items.size() > billItemCount) {
             items.subList(billItemCount, items.size()).clear();
         }
+        trimFees(current, billFeeCount);
         current.setReferenceBill(currentReferenceBill);
         current.setConfirmedFinalBill(currentConfirmedFinalBill);
         if (originalBill != null) {
@@ -173,6 +192,7 @@ final class FinalBillSaveRollbackState {
             if (originalItems != null && originalItems.size() > originalBillItemCount) {
                 originalItems.subList(originalBillItemCount, originalItems.size()).clear();
             }
+            trimFees(originalBill, originalBillFeeCount);
             originalBill.setDiscount(originalBillDiscount);
             originalBill.setNetTotal(originalBillNetTotal);
         }

@@ -701,10 +701,30 @@ public class GrnReturnWorkflowController implements Serializable {
             JsfUtil.addErrorMessage("No finalized bill found to compare quantities against");
             return false;
         }
-        if (billItems == null || billItems.isEmpty()) {
-            return true;
-        }
         boolean allMatch = true;
+        if (currentBill.getCheckeAt() != null) {
+            String removedJpql = "select count(bi) from BillItem bi"
+                    + " where bi.bill.id = :billId and bi.retired = true"
+                    + " and bi.retiredAt > :checkedAt";
+            Map<String, Object> removedParams = new HashMap<>();
+            removedParams.put("billId", currentBill.getId());
+            removedParams.put("checkedAt", currentBill.getCheckeAt());
+            try {
+                long removedCount = billFacade.findLongByJpqlStrict(removedJpql, removedParams);
+                if (removedCount > 0) {
+                    JsfUtil.addErrorMessage("Cannot approve: an item was removed after this return was finalized."
+                            + " Use Send back, correct it and finalize again.");
+                    allMatch = false;
+                }
+            } catch (Exception e) {
+                LOGGER.log(Level.SEVERE, "Removed-item check failed for GRN return bill " + currentBill.getId(), e);
+                JsfUtil.addErrorMessage("Cannot approve: the removed-item check failed. Try again.");
+                allMatch = false;
+            }
+        }
+        if (billItems == null || billItems.isEmpty()) {
+            return allMatch;
+        }
         for (BillItem bi : billItems) {
             if (bi == null || bi.isRetired() || bi.getId() == null) {
                 continue;
@@ -713,7 +733,7 @@ public class GrnReturnWorkflowController implements Serializable {
             if (finalizedItem == null || finalizedItem.getBillItemFinanceDetails() == null) {
                 String itemName = bi.getItem() != null ? bi.getItem().getName() : "Unknown";
                 JsfUtil.addErrorMessage("Cannot approve: finalized data for \"" + itemName
-                        + "\" could not be reloaded. The return must be corrected and re-finalized.");
+                        + "\" could not be reloaded. The return must be corrected and re-finalized. Use Send back to reopen it.");
                 allMatch = false;
                 continue;
             }
@@ -738,11 +758,145 @@ public class GrnReturnWorkflowController implements Serializable {
                         + ") does not match the finalized quantity ("
                         + String.format("%.2f", finalizedQty)
                         + (finalizedFreeQty > 0 ? " + " + String.format("%.2f", finalizedFreeQty) + " free" : "")
-                        + "). The return must be corrected and re-finalized.");
+                        + "). The return must be corrected and re-finalized. Use Send back to reopen it.");
                 allMatch = false;
             }
         }
         return allMatch;
+    }
+
+    /**
+     * Reopens a finalized, not-yet-approved GRN return for editing (#26513).
+     * Stock and payments move only in completeApproval(), so a finalized return
+     * has moved nothing and clearing the finalized state is safe.
+     * The approver's reason is written to the success message and the server log;
+     * Bill.comments keeps the requester's reason.
+     */
+    public void sendBack() {
+        if (!isAuthorized("SEND BACK", "ApproveGrnReturn")) {
+            return;
+        }
+        if (currentBill == null || currentBill.getId() == null) {
+            JsfUtil.addErrorMessage("No bill selected to send back");
+            return;
+        }
+        if (sessionController == null || sessionController.getLoggedUser() == null) {
+            JsfUtil.addErrorMessage("User session invalid");
+            return;
+        }
+        if (sendBackReason == null || sendBackReason.trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Please enter a reason to send the return back");
+            return;
+        }
+        String reason = sendBackReason.trim();
+        try {
+            // Bind Send back to the finalization the approver loaded (checkeAt changes on every finalize),
+            // so a stale page cannot send back a newer finalization.
+            Bill dbState = billFacade.findWithoutCache(currentBill.getId());
+            Date seenChecked = currentBill.getCheckeAt();
+            Date dbChecked = dbState != null ? dbState.getCheckeAt() : null;
+            if (seenChecked == null || dbChecked == null
+                    || Math.abs(seenChecked.getTime() - dbChecked.getTime()) >= 1000L) {
+                JsfUtil.addErrorMessage("Cannot send back: this return was finalized again or changed. Reload it.");
+                return;
+            }
+            // One conditional UPDATE so a concurrent approval cannot interleave (#22896 pattern).
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", currentBill.getId());
+            params.put("checkedAt", dbChecked);
+            params.put("u", sessionController.getLoggedUser());
+            params.put("now", new Date());
+            int updated;
+            try {
+                updated = billFacade.updateByJpql(
+                        "UPDATE Bill b SET b.checked = false, b.checkedBy = null, b.checkeAt = null,"
+                        + " b.editor = :u, b.editedAt = :now"
+                        + " WHERE b.id = :id AND b.completed = false AND b.cancelled = false"
+                        + " AND b.retired = false AND b.checkedBy IS NOT NULL AND b.checkeAt = :checkedAt",
+                        params);
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.SEVERE, "Send back claim failed for GRN return bill " + currentBill.getId(), e);
+                JsfUtil.addErrorMessage("Cannot send back: the change could not be saved. Try again.");
+                return;
+            }
+            if (updated != 1) {
+                JsfUtil.addErrorMessage("Cannot send back: the return changed (not finalized, already approved or cancelled, or finalized again). Reload it.");
+                return;
+            }
+            Bill fresh = billFacade.findWithoutCache(currentBill.getId());
+            currentBill = fresh != null ? fresh : currentBill;
+            sendBackReason = null;
+            LOGGER.log(Level.INFO, "GRN Return {0} sent back by user {1}. Reason: {2}",
+                    new Object[]{currentBill.getId(), sessionController.getLoggedUser().getId(), reason});
+            JsfUtil.addSuccessMessage("GRN Return sent back for editing. Reason: " + reason);
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Send back failed for GRN return bill " + currentBill.getId(), e);
+            JsfUtil.addErrorMessage("Error sending back GRN Return: " + e.getMessage());
+        }
+    }
+
+    private String sendBackReason;
+
+    public String getSendBackReason() {
+        return sendBackReason;
+    }
+
+    public void setSendBackReason(String sendBackReason) {
+        this.sendBackReason = sendBackReason;
+    }
+
+    /**
+     * One conditional UPDATE: only a finalized, not-completed, not-cancelled return can be
+     * approved. Returns true only when this call flipped the flag.
+     */
+    private boolean claimApprovalOrReportError(Date checkedAt) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", currentBill.getId());
+        params.put("checkedAt", checkedAt);
+        params.put("u", sessionController.getLoggedUser());
+        params.put("now", new Date());
+        int updated;
+        try {
+            updated = billFacade.updateByJpql(
+                    "UPDATE Bill b SET b.completed = true, b.completedBy = :u, b.completedAt = :now,"
+                    + " b.approveUser = :u, b.approveAt = :now"
+                    + " WHERE b.id = :id AND b.completed = false AND b.cancelled = false"
+                    + " AND b.retired = false AND b.checkedBy IS NOT NULL AND b.checkeAt = :checkedAt",
+                    params);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Approval claim failed for GRN return bill " + currentBill.getId(), e);
+            JsfUtil.addErrorMessage("Cannot approve: the approval could not be saved. Try again.");
+            return false;
+        }
+        if (updated != 1) {
+            JsfUtil.addErrorMessage("Cannot approve: this return was sent back or changed. Reload it.");
+            return false;
+        }
+        return true;
+    }
+
+    private Date approvalValidatedCheckedAt;
+    private boolean stockReversalFailed;
+
+    /** Returns true only when the release UPDATE changed exactly one row (claim confirmed released). */
+    private boolean releaseApprovalClaim() {
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", currentBill.getId());
+            int updated = billFacade.updateByJpql(
+                    "UPDATE Bill b SET b.completed = false, b.completedBy = null, b.completedAt = null,"
+                    + " b.approveUser = null, b.approveAt = null WHERE b.id = :id AND b.completed = true",
+                    params);
+            if (updated != 1) {
+                LOGGER.log(Level.SEVERE, "Approval claim release changed {0} rows on GRN return bill {1}",
+                        new Object[]{updated, currentBill.getId()});
+                return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Could not release approval claim on GRN return bill " + currentBill.getId(), e);
+            return false;
+        }
     }
 
     public void approve() {
@@ -758,6 +912,25 @@ public class GrnReturnWorkflowController implements Serializable {
         if (sessionController == null || sessionController.getLoggedUser() == null) {
             JsfUtil.addErrorMessage("User session invalid");
             return;
+        }
+
+        // A stale page must not approve a return that was sent back or changed.
+        if (currentBill.getId() != null) {
+            Bill freshState = billFacade.findWithoutCache(currentBill.getId());
+            if (freshState == null || freshState.getCheckedBy() == null || freshState.isCompleted()
+                    || freshState.isCancelled() || freshState.isRetired()) {
+                JsfUtil.addErrorMessage("Cannot approve: this return was sent back or changed. Reload it.");
+                return;
+            }
+            // Bind the approval to the finalization the approver saw (checkeAt changes on every finalize).
+            Date seen = currentBill.getCheckeAt();
+            Date dbChecked = freshState.getCheckeAt();
+            if (seen == null || dbChecked == null
+                    || Math.abs(seen.getTime() - dbChecked.getTime()) >= 1000L) {
+                JsfUtil.addErrorMessage("Cannot approve: this return was finalized again or changed. Reload it.");
+                return;
+            }
+            approvalValidatedCheckedAt = dbChecked;
         }
 
         // Validate payment method
@@ -781,7 +954,7 @@ public class GrnReturnWorkflowController implements Serializable {
 
         // Validate stock availability before approving.
         if (!validateAllItemsStockAvailability(true)) {
-            JsfUtil.addErrorMessage("Cannot approve: insufficient stock for the finalized quantities. The return must be corrected and re-finalized.");
+            JsfUtil.addErrorMessage("Cannot approve: insufficient stock for the finalized quantities. The return must be corrected and re-finalized. Use Send back to reopen it.");
             return;
         }
 
@@ -801,6 +974,20 @@ public class GrnReturnWorkflowController implements Serializable {
      * set, since validateApproval() requires the request to be finalized).
      */
     private void completeApproval(String successMessage) {
+        // The approval is bound to the finalization that was validated: its checkeAt
+        // (set to a new time by every finalize) must still match at claim time.
+        Date checkedAt = approvalValidatedCheckedAt;
+        approvalValidatedCheckedAt = null;
+        if (checkedAt == null && currentBill != null && currentBill.getId() != null) {
+            Bill dbBill = billFacade.findWithoutCache(currentBill.getId());
+            checkedAt = dbBill != null ? dbBill.getCheckeAt() : null;
+        }
+        if (checkedAt == null) {
+            JsfUtil.addErrorMessage("Cannot approve: the finalized time of this return is missing. Reload it.");
+            return;
+        }
+        stockReversalFailed = false;
+        // Preparation first: every step that can fail or return runs BEFORE the claim.
         // Process zero quantity items before approval
         processZeroQuantityItems();
 
@@ -817,40 +1004,50 @@ public class GrnReturnWorkflowController implements Serializable {
             }
         }
 
-        // Reload from DB before editing to avoid orphan-removal FK violations:
-        // currentBill.billItems (JPA collection) is empty in the session bean,
-        // so merging it directly would trigger DELETE on all persisted BillItems.
-        Bill freshForApprove = billFacade.find(currentBill.getId());
-        if (freshForApprove == null) {
+        if (billFacade.findWithoutCache(currentBill.getId()) == null) {
             JsfUtil.addErrorMessage("Cannot approve: bill no longer exists.");
             return;
         }
-        freshForApprove.setCompleted(true);
-        freshForApprove.setCompletedBy(sessionController.getLoggedUser());
-        freshForApprove.setCompletedAt(new Date());
-        freshForApprove.setApproveAt(new Date());
-        freshForApprove.setApproveUser(sessionController.getLoggedUser());
-        try {
-            billFacade.edit(freshForApprove);
-            currentBill = freshForApprove;
-        } catch (Exception e) {
-            JsfUtil.addErrorMessage("Error saving bill: " + e.getMessage());
+
+        // Atomically claim the approval (one conditional UPDATE that marks the bill approved),
+        // so a stale page or a concurrent Send back cannot approve a return that is no longer
+        // finalized (pattern of claimReturnCancellationOrReportError, #22896).
+        // From here to the end of stock work, ANY exception or early return releases the claim.
+        if (!claimApprovalOrReportError(checkedAt)) {
             return;
         }
-
-        if (!updateStock()) {
-            // Roll back completed status — stock deduction failed for one or more items
-            Bill freshForRollback = billFacade.find(currentBill.getId());
-            if (freshForRollback != null) {
-                freshForRollback.setCompleted(false);
-                freshForRollback.setCompletedBy(null);
-                freshForRollback.setCompletedAt(null);
-                freshForRollback.setApproveAt(null);
-                freshForRollback.setApproveUser(null);
-                billFacade.edit(freshForRollback);
-                currentBill = freshForRollback;
+        boolean stockDone = false;
+        try {
+            // Reload from DB (orphan-removal safe; also sees the claim).
+            Bill freshForApprove = billFacade.findWithoutCache(currentBill.getId());
+            if (freshForApprove == null) {
+                JsfUtil.addErrorMessage("Cannot approve: bill no longer exists.");
+                return;
             }
-            return;
+            currentBill = freshForApprove;
+
+            if (!updateStock()) {
+                // stock deduction failed for one or more items; claim released in finally
+                return;
+            }
+            stockDone = true;
+        } finally {
+            if (!stockDone && !stockReversalFailed) {
+                if (releaseApprovalClaim()) {
+                    // The in-memory bill still shows the claim; reload so a retry is not
+                    // refused as "already approved".
+                    try {
+                        Bill reloaded = billFacade.findWithoutCache(currentBill.getId());
+                        if (reloaded != null) {
+                            currentBill = reloaded;
+                        }
+                    } catch (RuntimeException reloadError) {
+                        LOGGER.log(Level.SEVERE, "Could not reload GRN return bill " + currentBill.getId() + " after claim release", reloadError);
+                    }
+                } else {
+                    JsfUtil.addErrorMessage("The approval lock on this return could not be released. Contact the system administrator before you approve or send it back.");
+                }
+            }
         }
 
         // Create payment for the return - ALL payment methods require payment records for healthcare compliance
@@ -1239,6 +1436,38 @@ public class GrnReturnWorkflowController implements Serializable {
         }
 
         // Phase 2: all items passed the pre-check — proceed with deductions.
+        // Each deduction commits on its own, so track the lines already deducted and
+        // reverse them if a later line fails.
+        stockReversalFailed = false;
+        List<BillItem> deductedLines = new ArrayList<>();
+        BillItem[] inFlight = new BillItem[1];
+        try {
+            return deductStockLines(deductedLines, inFlight);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Stock deduction threw for GRN return bill " + currentBill.getId(), e);
+            JsfUtil.addErrorMessage("Cannot approve: stock deduction failed. " + e.getMessage());
+            reverseDeductedLines(deductedLines);
+            BillItem uncertain = inFlight[0];
+            if (uncertain != null) {
+                // The stock UPDATE of this line may or may not have committed: do not guess.
+                LOGGER.log(Level.SEVERE, "Stock deduction may be half done for GRN return bill "
+                        + currentBill.getId() + ", bill item " + uncertain.getId());
+                try {
+                    PharmaceuticalBillItem up = uncertain.getPharmaceuticalBillItem();
+                    up.setQty(Math.abs(up.getQty()));
+                    up.setFreeQty(Math.abs(up.getFreeQty()));
+                    pharmaceuticalBillItemFacade.edit(up);
+                } catch (RuntimeException restoreError) {
+                    LOGGER.log(Level.SEVERE, "Could not restore line quantities for bill item " + uncertain.getId(), restoreError);
+                }
+                stockReversalFailed = true;
+                JsfUtil.addErrorMessage("Approval failed and one line may have moved stock. Inform the administrator before trying again.");
+            }
+            return false;
+        }
+    }
+
+    private boolean deductStockLines(List<BillItem> deductedLines, BillItem[] inFlight) {
         for (BillItem bi : billItems) {
             if (bi.isRetired()) {
                 continue;
@@ -1251,10 +1480,29 @@ public class GrnReturnWorkflowController implements Serializable {
                 continue;
             }
 
+            // Preparation (sign the line quantities): deductFromStock has not run yet, so a
+            // failure here is a clean failure once the quantities are restored.
             phi.setQty(-Math.abs(phi.getQty()));
             phi.setFreeQty(-Math.abs(phi.getFreeQty()));
-            pharmaceuticalBillItemFacade.edit(phi);
+            try {
+                pharmaceuticalBillItemFacade.edit(phi);
+            } catch (RuntimeException prepError) {
+                LOGGER.log(Level.SEVERE, "Line preparation failed for GRN return bill item " + bi.getId(), prepError);
+                phi.setQty(Math.abs(phi.getQty()));
+                phi.setFreeQty(Math.abs(phi.getFreeQty()));
+                try {
+                    pharmaceuticalBillItemFacade.edit(phi);
+                } catch (RuntimeException restoreError) {
+                    LOGGER.log(Level.SEVERE, "Could not restore line quantities for bill item " + bi.getId(), restoreError);
+                    inFlight[0] = bi; // line state unknown: keep the claim, flag for the administrator
+                    throw restoreError;
+                }
+                JsfUtil.addErrorMessage("Cannot approve: a line could not be prepared. Try again.");
+                reverseDeductedLines(deductedLines);
+                return false;
+            }
 
+            inFlight[0] = bi; // from here the stock UPDATE may commit
             boolean returnFlag = pharmacyBean.deductFromStock(
                     phi.getStock(),
                     absQty,
@@ -1270,16 +1518,59 @@ public class GrnReturnWorkflowController implements Serializable {
                 LOGGER.log(Level.WARNING,
                         "Stock deduction failed after pre-check for item: {0}, available: {1}, requested: {2}",
                         new Object[]{itemName, available, absQty});
+                inFlight[0] = null; // clean false: nothing moved for this line
                 phi.setQty(Math.abs(phi.getQty()));
                 phi.setFreeQty(Math.abs(phi.getFreeQty()));
-                pharmaceuticalBillItemFacade.edit(phi);
+                try {
+                    pharmaceuticalBillItemFacade.edit(phi);
+                } catch (RuntimeException restoreError) {
+                    // No stock moved for this line. The line keeps its negative sign in the
+                    // database, and the next approval signs it again from the absolute value,
+                    // so the claim can still be released.
+                    LOGGER.log(Level.SEVERE, "Could not restore line quantities for bill item " + bi.getId()
+                            + " after a refused stock deduction", restoreError);
+                }
                 JsfUtil.addErrorMessage("Cannot approve: insufficient stock for \"" + itemName
                         + "\". Available: " + available + ", Requested: " + absQty + ".");
+                reverseDeductedLines(deductedLines);
                 return false;
             }
+            deductedLines.add(bi);
+            inFlight[0] = null;
         }
 
         return true;
+    }
+
+    /**
+     * Adds back the stock of every line already deducted (same Stock, same quantity, via
+     * PharmacyBean.addToStock as the cancel flows do) and restores the positive line
+     * quantities. A line that cannot be reversed is logged at SEVERE and sets
+     * stockReversalFailed so the caller keeps the approval claim (flagged, not reopenable).
+     */
+    private void reverseDeductedLines(List<BillItem> deductedLines) {
+        boolean anyFailed = false;
+        for (BillItem bi : deductedLines) {
+            PharmaceuticalBillItem phi = bi.getPharmaceuticalBillItem();
+            double absQty = Math.abs(phi.getQty()) + Math.abs(phi.getFreeQty());
+            try {
+                boolean ok = pharmacyBean.addToStock(phi.getStock(), absQty, phi, sessionController.getDepartment());
+                if (!ok) {
+                    throw new IllegalStateException("addToStock returned false");
+                }
+                phi.setQty(Math.abs(phi.getQty()));
+                phi.setFreeQty(Math.abs(phi.getFreeQty()));
+                pharmaceuticalBillItemFacade.edit(phi);
+            } catch (RuntimeException e) {
+                anyFailed = true;
+                LOGGER.log(Level.SEVERE, "Stock reversal failed for GRN return bill " + currentBill.getId()
+                        + ", bill item " + bi.getId(), e);
+            }
+        }
+        if (anyFailed) {
+            stockReversalFailed = true;
+            JsfUtil.addErrorMessage("Approval failed and some stock could not be put back. Inform the administrator before trying again.");
+        }
     }
 
     // Validation methods
@@ -1436,20 +1727,62 @@ public class GrnReturnWorkflowController implements Serializable {
     }
 
     public void removeItem(BillItem bi) {
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
+            return;
+        }
         billItems.remove(bi);
         calculateTotal();
     }
 
     public void removeSelected() {
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
+            return;
+        }
         if (selectedBillItems != null) {
             billItems.removeAll(selectedBillItems);
             calculateTotal();
         }
     }
 
+    /**
+     * Checks the PERSISTED bill, not the in-memory copy, and stamps it in one conditional
+     * UPDATE that matches only an unfinalized, not-completed, not-cancelled return.
+     * Returns false when another user finalized, approved or cancelled it.
+     */
+    private boolean persistedReturnStillOpen() {
+        if (currentBill == null || currentBill.getId() == null || sessionController == null) {
+            return false;
+        }
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("id", currentBill.getId());
+            params.put("u", sessionController.getLoggedUser());
+            params.put("now", new Date());
+            int updated = billFacade.updateByJpql(
+                    "UPDATE Bill b SET b.editor = :u, b.editedAt = :now"
+                    + " WHERE b.id = :id AND b.checkedBy IS NULL AND b.completed = false"
+                    + " AND b.cancelled = false AND b.retired = false",
+                    params);
+            return updated == 1;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Open-state check failed for GRN return bill " + currentBill.getId(), e);
+            return false;
+        }
+    }
+
     public void deleteReturnItem(BillItem bi) {
         if (bi == null) {
             JsfUtil.addErrorMessage("No item selected for deletion");
+            return;
+        }
+        if (currentBill != null && currentBill.getCheckedBy() != null) {
+            JsfUtil.addErrorMessage("Items cannot be removed after the return is finalized. Use Send back to reopen it for editing.");
+            return;
+        }
+        if (bi.getId() != null && !persistedReturnStillOpen()) {
+            JsfUtil.addErrorMessage("Cannot remove the item: this return was finalized by another user. Reload it.");
             return;
         }
 

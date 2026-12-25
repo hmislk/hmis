@@ -231,7 +231,7 @@
                                             rendered="#{!item.priority.shortName.blank and item.item.allowedForBillingPriority}"/>
                                     </h:panelGroup>
                                     <h:panelGroup rendered="#{not configOptionApplicationController.getBooleanValueByKey('OPD Bill Display Fee Breakdown - Five Five Custom 4', false)}">
-                                        <prints:opd_fee_collected_by_doctor_note billItem="#{item}"/>
+                                        <prints:opd_fee_collected_by_doctor_note billItem="#{item}" hideDoctorName="#{configOptionApplicationController.getBooleanValueByKey('OPD Bill Print - Hide Doctor Name on Fee Lines Collected by Doctor', false)}"/>
                                     </h:panelGroup></td>
                                 <td style="text-align: right">
                                     <h:outputLabel value="#{c4Reversal and item.grossValue gt 0 ? 0 - item.grossValue : item.grossValue}">
@@ -258,7 +258,7 @@
                                         </tr>
                                     </h:panelGroup>
                                 </ui:repeat>
-                                <prints:opd_fee_collected_by_doctor_note billItem="#{item}" asRow="true" breakdown="true"/>
+                                <prints:opd_fee_collected_by_doctor_note billItem="#{item}" asRow="true" breakdown="true" hideDoctorName="#{configOptionApplicationController.getBooleanValueByKey('OPD Bill Print - Hide Doctor Name on Fee Lines Collected by Doctor', false)}"/>
                             </h:panelGroup>
                         </ui:repeat>
                     </tbody>

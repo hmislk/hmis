@@ -15,7 +15,7 @@
                     <p:panel header="Itemized Sales Summary (Fast - DTO-Based)">
                         <div class="row">
                             <div class="col-md-12">
-                                <h:panelGrid columns="2" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
+                                <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText value="&#xf073;" styleClass="fa ml-5" /> <!-- FontAwesome calendar icon -->
                                         <h:outputLabel value="From" for="fromDate" class="mx-3"/>
@@ -28,6 +28,7 @@
                                         pattern="#{sessionController.applicationPreference.longDateTimeFormat}" 
                                         />
 
+                                    <p:spacer width="50"/>
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText value="&#xf073;" styleClass="fa mr-2" /> <!-- FontAwesome calendar icon -->
                                         <h:outputLabel value="To" for="toDate" class="mx-3"/>
@@ -41,6 +42,9 @@
                                         pattern="#{sessionController.applicationPreference.longDateTimeFormat}" 
                                         />
 
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText value="&#xf19c;" styleClass="fa mr-2" /> <!-- FontAwesome building icon -->
                                         <h:outputLabel value="Institution" for="cmbIns" class="mx-3"/>
@@ -55,6 +59,7 @@
                                         <p:ajax process="cmbIns" update="cmbDept" />
                                     </p:selectOneMenu>
 
+                                    <p:spacer width="50"/>
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText value="&#xf0e8;" styleClass="fa mr-2" /> <!-- FontAwesome sitemap icon -->
                                         <h:outputLabel value="Department" for="cmbDept" class="mx-3"/>
@@ -68,6 +73,7 @@
                                         <f:selectItems value="#{departmentController.getInsDepartments(searchController.institution)}" var="d" itemLabel="#{d.name}" itemValue="#{d}" />
                                     </p:selectOneMenu>
 
+                                    <p:spacer width="50"/>
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText value="&#xf3c5;" styleClass="fa mr-2" /> <!-- FontAwesome map marker icon -->
                                         <h:outputLabel value="Site" for="siteMenu" class="mx-3"/>
@@ -94,6 +100,7 @@
                                                     itemValue="#{category}">
                                     </p:autoComplete>
 
+                                    <p:spacer width="50"/>
                                     <h:panelGroup layout="block" styleClass="form-group">
                                         <h:outputText title="Item" value="&#xf0f6;" styleClass="fa mr-2" /> <!-- FontAwesome box icon -->
                                         <h:outputLabel value="Item"  class="mx-3"/>
@@ -106,31 +113,37 @@
                                                     itemLabel="#{item.name}"
                                                     itemValue="#{item}">
                                     </p:autoComplete>
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
+                                    <p:spacer width="50"/>
                                 </h:panelGrid>
 
-                                <p:commandButton id="btnList" class="m-1 ui-button-danger"
+                                <p:defaultCommand target="btnList" />
+                                <p:commandButton id="btnList" class="m-1 ui-button-success" title="Create the Itemized Sales Summary"
                                                  icon="fas fa-list"
                                                  ajax="false" value="View List"
                                                  action="#{searchController.createItemizedSalesSummaryDto()}" />
 
+                                <p:commandButton id="btnExcel" class="m-1 ui-button-info" title="Export the table to Excel"
+                                                 icon="fas fa-file-excel"
+                                                 ajax="false" value="Export to Excel">
+                                    <p:dataExporter type="xlsx" target="tbl" fileName="itemized_sale_summary" />
+                                </p:commandButton>
+                                <p:button 
+                                    disabled="false"
+                                    value="Print Table"
+                                    styleClass="ui-button-warning m-1"
+                                    title="Print the table"
+                                    icon="fas fa-print"
+                                    outcome="/opd/analytics/summary_reports/itemized_sale_summary_print_1.xhtml"/>
                                 <p:commandButton id="btnPdf" class="m-1 ui-button-info"
                                                  rendered="false"
                                                  ajax="false"
                                                  icon="fas fa-file-pdf"
                                                  value="Export as PDF">
                                     <p:dataExporter type="pdf" target="tbl" fileName="itemized_sale_summary" />
-                                </p:commandButton>    
-                                <p:button 
-                                    disabled="false"
-                                    value="Print Table"
-                                    styleClass="ui-button-warning m-1"
-                                    icon="pi pi-print"
-                                    outcome="/opd/analytics/summary_reports/itemized_sale_summary_print_1.xhtml"/>
-                                <p:commandButton id="btnExcel" class="m-1 ui-button-success"
-                                                 icon="fas fa-file-excel"
-                                                 ajax="false" value="Export to Excel">
-                                    <p:dataExporter type="xlsx" target="tbl" fileName="itemized_sale_summary" />
                                 </p:commandButton>
+
 
 
 
@@ -146,6 +159,8 @@
                         </h:panelGroup>
 
                                 <p:dataTable id="tbl"
+                                             styleClass="p-datatable-sm"
+                                             stickyHeader="true"
                                              value="#{searchController.opdSaleSummaryDtos}"
                                              var="row"
                                              paginator="true"
@@ -244,6 +259,71 @@
                                             </h:outputText>
                                         </f:facet>
                                         <h:outputText value="#{row.netTotal}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Cash" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCashTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.cashAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Card" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCardTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.cardAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Credit" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryCreditTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.creditAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Other Payments" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryOtherTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.otherAmount}">
+                                            <f:convertNumber pattern="#,##0.00" />
+                                        </h:outputText>
+                                    </p:column>
+                                    <p:column class="text-end">
+                                        <f:facet name="header">
+                                            <h:outputText value="Total Amount" />
+                                        </f:facet>
+                                        <f:facet name="footer">
+                                            <h:outputText value="#{searchController.opdSaleSummaryPaymentGrandTotal}" style="font-weight: bold;">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </f:facet>
+                                        <h:outputText value="#{row.totalAmount}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                     </p:column>

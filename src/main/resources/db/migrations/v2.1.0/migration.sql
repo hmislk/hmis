@@ -3,21 +3,47 @@
 -- Date: 2025-11-09
 -- Issue: https://github.com/hmislk/hmis/issues/16415
 
+-- Table name is resolved at run time, so the script works with any lower_case_table_names setting.
+-- Each statement is on its own line ending with ';' (the runner splits at a ';' at the end of a line).
+-- The script is safe to run again: the column is added only when it does not exist.
+
+SET @item_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ITEM'
+    LIMIT 1
+);
+
+SET @has_col = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @item_table
+      AND UPPER(COLUMN_NAME) = 'CONSUMPTION_ALLOWED'
+);
+
 -- Step 1: Add the consumption_allowed column (nullable initially)
 -- This allows existing rows to be updated before adding NOT NULL constraint
-ALTER TABLE item
-ADD COLUMN consumption_allowed BOOLEAN;
+-- If the ITEM table is missing, the ALTER names a missing table and fails, so the version stays pending.
+SET @sql = IF(@item_table IS NULL,
+    'ALTER TABLE ITEM ADD COLUMN consumption_allowed BOOLEAN',
+    IF(@has_col > 0,
+        'SELECT ''SKIPPED: consumption_allowed already exists'' AS status',
+        CONCAT('ALTER TABLE ', @item_table, ' ADD COLUMN consumption_allowed BOOLEAN')));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Step 2: Backfill existing records with TRUE (default allowed behavior)
 -- This ensures all legacy items remain available for consumption
-UPDATE item
-SET consumption_allowed = TRUE
-WHERE consumption_allowed IS NULL;
+SET @sql = CONCAT('UPDATE ', @item_table, ' SET consumption_allowed = TRUE WHERE consumption_allowed IS NULL');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Step 3: Add NOT NULL constraint with default value
 -- This prevents future NULL values and sets default for new records
-ALTER TABLE item
-MODIFY COLUMN consumption_allowed BOOLEAN NOT NULL DEFAULT TRUE;
+SET @sql = CONCAT('ALTER TABLE ', @item_table, ' MODIFY COLUMN consumption_allowed BOOLEAN NOT NULL DEFAULT TRUE');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Step 4: Verification queries (these are comments for manual verification)
 -- Verify all rows have non-null values:

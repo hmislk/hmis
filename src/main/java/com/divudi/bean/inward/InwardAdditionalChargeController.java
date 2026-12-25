@@ -120,28 +120,50 @@ public class InwardAdditionalChargeController implements Serializable {
 
     /**
      * Finalize the current outside-charge bill and switch the page to the print
-     * preview. The charges have already been persisted by {@link #addCharge()};
-     * this exposes the accumulated bill items to the print composites and flips
-     * the {@code printPreview} flag.
+     * preview. The charges and their total have already been persisted by
+     * {@link #addCharge()}; this exposes the accumulated bill items to the print
+     * composites and flips the {@code printPreview} flag. When the admission no
+     * longer takes charges, nothing is written and the preview shows the saved
+     * bill (issue #26407).
      */
     public void settle() {
         if (getBillItemList().isEmpty()) {
             JsfUtil.addErrorMessage("Add at least one charge before settling");
             return;
         }
-        // saveBill() overwrites total/netTotal with the last single entry on every
-        // Add, so recompute the settled amount from all accumulated charges before
-        // showing the preview (otherwise a multi-charge bill prints only the last value).
-        double settledTotal = 0.0;
-        for (BillItem bi : getBillItemList()) {
-            settledTotal += bi.getNetValue();
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
+            showSavedBill();
+            return;
         }
-        current.setTotal(settledTotal);
-        current.setNetTotal(settledTotal);
+        applyAccumulatedTotal();
         getBilledBillFacade().edit(current);
         current.setBillItems(getBillItemList());
         printPreview = true;
         JsfUtil.addSuccessMessage("Bill Settled");
+    }
+
+    private void showSavedBill() {
+        BilledBill saved = getBilledBillFacade().findWithoutCache(current.getId());
+        if (saved == null) {
+            return;
+        }
+        current = saved;
+        current.setBillItems(getBillItemList());
+        printPreview = true;
+    }
+
+    /**
+     * {@link #saveBill()} sets the bill total to the last single entry, so the
+     * total of all accumulated charges is applied after it.
+     */
+    private void applyAccumulatedTotal() {
+        double total = 0.0;
+        for (BillItem bi : getBillItemList()) {
+            total += bi.getNetValue();
+        }
+        current.setTotal(total);
+        current.setNetTotal(total);
     }
 
     private boolean errorCheck() {
@@ -150,7 +172,8 @@ public class InwardAdditionalChargeController implements Serializable {
             return true;
         }
 
-        if (inwardBean.blockIfDischarged(getCurrent().getPatientEncounter())) {
+        if (inwardBean.refuseChargesOnLatestState(getCurrent().getPatientEncounter())) {
+            getCurrent().setPatientEncounter(inwardBean.reloadAdmission(getCurrent().getPatientEncounter()));
             return true;
         }
 
@@ -192,8 +215,9 @@ public class InwardAdditionalChargeController implements Serializable {
         }
         saveBill();
         BillItem b = saveBillItem();
-        billItemList.add(b);
+        getBillItemList().add(b);
         getCurrent().setSingleBillItem(b);
+        applyAccumulatedTotal();
         getBilledBillFacade().edit(current);
 
         selectedItem = null;

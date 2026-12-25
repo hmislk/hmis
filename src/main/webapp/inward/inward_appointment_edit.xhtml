@@ -36,7 +36,8 @@
                                 <p:commandButton 
                                     ajax="false"
                                     value="Cancel Appointment" 
-                                    icon="fa fa-cancel"
+                                    icon="fa fa-ban"
+                                    title="Cancel this appointment"
                                     style="float: right"
                                     rendered="#{webUserController.hasPrivilege('InwardAppointmentCancel')}"
                                     class="ui-button-danger" 
@@ -60,7 +61,8 @@
                                     value="Back"
                                     icon="fa fa-arrow-left"
                                     style="float: right"
-                                    class="ui-button-warning"
+                                    class="ui-button-info ui-button-outlined"
+                                    title="Back to the appointment list"
                                     action="#{appointmentController.navigateToSearchAppointmentsListFromViewAppointments()}">
                                 </p:commandButton>
                             </div>
@@ -76,7 +78,9 @@
                                     ajax="false"
                                     rendered="#{webUserController.hasPrivilege('InwardAppointmentUpdate')}"
                                     icon="fa fa-check"
-                                    class="ui-button-success mx-1 ">
+                                    title="Save the changes to this appointment"
+                                    style="min-width:120px"
+                                    class="ui-button-success">
                                 </p:commandButton>
                             </div>
                         </div>
@@ -527,7 +531,7 @@
                                 </p:panel>
 
 
-                                <p:panel class="my-2">
+                                <p:panel class="my-2" rendered="#{appointmentController.roomAppointment}">
                                     <f:facet name="header" >
                                         <h:outputLabel value="Reservation Details" />
                                     </f:facet>
@@ -695,7 +699,7 @@
                                     </f:facet>
 
                                     <h:panelGroup id="gpBillPreview">
-                                        <ez:inward_appointment_print reservation="#{appointmentController.reservation}" appointment="#{appointmentController.currentAppointment}"/>
+                                        <ez:inward_appointment_print reservation="#{appointmentController.roomAppointment ? appointmentController.reservation : null}" appointment="#{appointmentController.currentAppointment}"/>
                                     </h:panelGroup>
 
                                 </p:panel>

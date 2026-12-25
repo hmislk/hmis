@@ -169,7 +169,7 @@ public class OpdBatchBillCancellationController implements Serializable, Control
     @Inject
     CollectingCentreBillController collectingCentreBillController;
     @Inject
-    private WebUserController webUserController;
+    WebUserController webUserController;
     @Inject
     private OpdBillController opdBillController;
     @Inject
@@ -2754,6 +2754,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
         return total;
     }
 
+    @EJB
+    com.divudi.service.LoyaltyPointService loyaltyPointService;
+
     public String cancelOpdBatchBill() {
 
         batchBillCancellationStarted = true;
@@ -2832,6 +2835,16 @@ public class OpdBatchBillCancellationController implements Serializable, Control
             return "";
         }
 
+        String loyaltyRefusal = loyaltyPointService.takeBackRefusalForBills(individualBills);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(batchBill, paymentMethod, getPaymentMethodData());
+        }
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            batchBillCancellationStarted = false;
+            return "";
+        }
+
         String deptId = billNumberGenerator.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.OPD_BATCH_BILL_CANCELLATION);
 
         Bill cancellationBatchBill = new CancelledBill();
@@ -2881,6 +2894,17 @@ public class OpdBatchBillCancellationController implements Serializable, Control
 
         for (Bill originalBill : bills) {
             cancelSingleBillWhenCancellingOpdBatchBill(originalBill, cancellationBatchBill);
+            String loyaltyMessage = loyaltyPointService.reverseEarnedOnCancel(originalBill, cancellationBatchBill,
+                    sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+            if (loyaltyMessage != null) {
+                JsfUtil.addErrorMessage(loyaltyMessage);
+            }
+        }
+
+        String loyaltyRedeemMessage = loyaltyPointService.reverseRedeemedOnCancel(batchBill, cancellationBatchBill,
+                sessionController.getLoggedUser(), sessionController.getDepartment(), sessionController.getInstitution());
+        if (loyaltyRedeemMessage != null) {
+            JsfUtil.addErrorMessage(loyaltyRedeemMessage);
         }
 
         if (cancellationBatchBill.getPaymentMethod() == PaymentMethod.PatientDeposit) {
@@ -3488,30 +3512,39 @@ public class OpdBatchBillCancellationController implements Serializable, Control
      * p.setPaidValue(p.getBill().getNetTotal()); paymentFacade.create(p);
      * ps.add(p); } return ps;
      */
-    private List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
+    static BillItem buildNegatedBatchCancellationItem(BillItem originalBillItem, Bill cancellationBill, WebUser creater) {
+        BillItem newBillItem = new BillItem();
+        newBillItem.setBill(cancellationBill);
+        newBillItem.setItem(originalBillItem.getItem());
+        newBillItem.setNetValue(0 - originalBillItem.getNetValue());
+        newBillItem.setGrossValue(0 - originalBillItem.getGrossValue());
+        newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
+        newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
+        newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
+        newBillItem.setReagentFee(0 - originalBillItem.getReagentFee());
+        newBillItem.setOtherFee(0 - originalBillItem.getOtherFee());
+        newBillItem.setRate(0 - originalBillItem.getRate());
+        newBillItem.setVat(0 - originalBillItem.getVat());
+        newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
+        newBillItem.setCatId(originalBillItem.getCatId());
+        newBillItem.setDeptId(originalBillItem.getDeptId());
+        newBillItem.setInsId(originalBillItem.getInsId());
+        newBillItem.setDiscount(0 - originalBillItem.getDiscount());
+        newBillItem.setMarginValue(0 - originalBillItem.getMarginValue());
+        newBillItem.setQty(0 - originalBillItem.getQty());
+        newBillItem.setRate(originalBillItem.getRate());
+        newBillItem.setCreatedAt(new Date());
+        newBillItem.setCreater(creater);
+        newBillItem.setPaidForBillFee(originalBillItem.getPaidForBillFee());
+        newBillItem.setReferanceBillItem(originalBillItem);
+        return newBillItem;
+    }
+
+    List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
         List<BillItem> list = new ArrayList<>();
         for (BillItem originalBillItem : originalBill.getBillItems()) {
-            BillItem newBillItem = new BillItem();
-            newBillItem.setBill(cancellationBill);
-            newBillItem.setItem(originalBillItem.getItem());
-            newBillItem.setNetValue(0 - originalBillItem.getNetValue());
-            newBillItem.setGrossValue(0 - originalBillItem.getGrossValue());
-            newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
-            newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
-            newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
-            newBillItem.setRate(0 - originalBillItem.getRate());
-            newBillItem.setVat(0 - originalBillItem.getVat());
-            newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
-            newBillItem.setCatId(originalBillItem.getCatId());
-            newBillItem.setDeptId(originalBillItem.getDeptId());
-            newBillItem.setInsId(originalBillItem.getInsId());
-            newBillItem.setDiscount(0 - originalBillItem.getDiscount());
-            newBillItem.setQty(0 - originalBillItem.getQty());
-            newBillItem.setRate(originalBillItem.getRate());
-            newBillItem.setCreatedAt(new Date());
-            newBillItem.setCreater(getSessionController().getLoggedUser());
-            newBillItem.setPaidForBillFee(originalBillItem.getPaidForBillFee());
-            newBillItem.setReferanceBillItem(originalBillItem);
+            BillItem newBillItem = buildNegatedBatchCancellationItem(
+                    originalBillItem, cancellationBill, getSessionController().getLoggedUser());
             billItemFacade.create(newBillItem);
 
             cancelBillComponents(originalBill, cancellationBill, originalBillItem, newBillItem);
@@ -4770,7 +4803,26 @@ public class OpdBatchBillCancellationController implements Serializable, Control
     @Inject
     MembershipSchemeController membershipSchemeController;
 
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController != null && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void addMissingRefundStatusForCcRefunds() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "
@@ -4794,6 +4846,9 @@ public class OpdBatchBillCancellationController implements Serializable, Control
     }
 
     public void addMissingValuesForCcCancellationBillItems() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "

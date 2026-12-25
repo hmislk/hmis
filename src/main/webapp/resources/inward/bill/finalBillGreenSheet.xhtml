@@ -235,13 +235,13 @@
                                 <h:outputLabel value="Charge (Rs.)" />
                             </td>
                         </tr>
-                        <ui:repeat value="#{cc.attrs.bill.billItems}" var="bip">
+                        <ui:repeat value="#{bhtSummeryController.getDisplayOrderedBillItems(cc.attrs.bill.billItems)}" var="bip">
                             <h:panelGroup rendered="#{(bip.adjustedValue!=0 and  bip.inwardChargeType ne 'ProfessionalCharge')
                                                       or
                                                       (cc.attrs.showProfessional eq true and bip.inwardChargeType eq 'ProfessionalCharge' and (bip.adjustedValue!=0 or bip.hasFreeOfChargeProFee))}">
                                 <tr style="width: 100%;"  >
                                     <td style="text-align: left;font-size: 13px!important;">
-                                        <h:outputLabel   value="#{bip.inwardChargeType.name}" style="margin: 4px;" >
+                                        <h:outputLabel   value="#{bhtSummeryController.getChargeTypeDisplayName(bip.inwardChargeType)}" style="margin: 4px;" >
                                         </h:outputLabel>
                                     </td>
                                     <td>

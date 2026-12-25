@@ -1298,7 +1298,13 @@ public class Report<T> {
                                 if (b.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
                                     patientName = (b.getReferenceBill() != null && b.getReferenceBill().getOnlineBooking() != null) ? b.getReferenceBill().getOnlineBooking().getPatientName() : "";
                                 } else if (b.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING) {
-                                patientName = (b.getBilledBill() != null && b.getBilledBill().getReferenceBill() != null && b.getBilledBill().getReferenceBill().getOnlineBooking() != null) ? b.getBilledBill().getReferenceBill().getOnlineBooking().getPatientName() : "";
+                                // The cancelled bill may be a staff reschedule bill: read the online booking of its origin.
+                                com.divudi.core.entity.OnlineBooking ob = com.divudi.core.entity.BillSession.onlineBookingOfBill(b.getBilledBill());
+                                if (ob != null) {
+                                    patientName = ob.getPatientName();
+                                } else {
+                                    patientName = (b.getPatient() != null && b.getPatient().getPerson() != null) ? b.getPatient().getPerson().getNameWithTitle() : "";
+                                }
                                 } else {
                                     patientName = (b.getPatient() != null && b.getPatient().getPerson() != null) ? b.getPatient().getPerson().getNameWithTitle() : "";
                                 }

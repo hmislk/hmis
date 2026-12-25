@@ -37,6 +37,8 @@ public class ReportTemplateRowBundle implements Serializable {
     private List<ReportTemplateRowBundle> bundles;
     List<DenominationTransaction> denominationTransactions;
     private List<DenominationTransaction> paymentMethodHandoverTransactions;
+    // Set only by the shift end cash flow (#26827)
+    private ShiftHandoverReceipt shiftHandoverReceipt;
     private double paymentMethodHandoverActualTotal;
     private ReportTemplate reportTemplate;
     private List<ReportTemplateRow> reportTemplateRows;
@@ -3274,6 +3276,17 @@ public class ReportTemplateRowBundle implements Serializable {
                 denominatorValue += dv;
             }
         }
+        if (shiftHandoverReceipt != null) {
+            shiftHandoverReceipt.setActualCash(ShiftHandoverReceipt.sumEnteredCash(denominationTransactions));
+        }
+    }
+
+    public ShiftHandoverReceipt getShiftHandoverReceipt() {
+        return shiftHandoverReceipt;
+    }
+
+    public void setShiftHandoverReceipt(ShiftHandoverReceipt shiftHandoverReceipt) {
+        this.shiftHandoverReceipt = shiftHandoverReceipt;
     }
 
     /**

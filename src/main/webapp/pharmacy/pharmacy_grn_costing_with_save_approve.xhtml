@@ -61,7 +61,7 @@
                         <div class="col-12" >
                             <p:dataTable
                                 var="bi" rowIndexVar="i"
-                                styleClass="noBorder"
+                                styleClass="noBorder p-datatable-sm"
                                 rowKey="#{bi.searialNo}"
                                 selection="#{grnCostingController.selectedBillItems}"
                                 value="#{grnCostingController.billItems}" 
@@ -232,7 +232,7 @@
                                         <f:ajax 
                                             event="blur"
                                             execute="rRate" 
-                                            render=":#{p:resolveFirstComponentWithId('panelBillDetails',view).clientId} total profMargin :#{p:resolveFirstComponentWithId('diff', view).clientId} :#{p:resolveFirstComponentWithId('txtBillNetTotal', view).clientId} :#{p:resolveFirstComponentWithId('billFinanceDetails', view).clientId}" 
+                                            render=":#{p:resolveFirstComponentWithId('panelBillDetails',view).clientId} total profMargin :#{p:resolveFirstComponentWithId('diff', view).clientId} :#{p:resolveFirstComponentWithId('txtBillNetTotal', view).clientId} :#{p:resolveFirstComponentWithId('billFinanceDetails', view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId}" 
                                             listener="#{grnCostingController.retailRateChangedListner(bi)}"></f:ajax>
                                         <f:convertNumber pattern="#,##0.00" />
                                     </p:inputText>
@@ -472,6 +472,7 @@
                                     value="#{grnCostingController.grnBill.billExpenses}" 
                                     var="be"
                                     class="w-100"
+                                    styleClass="p-datatable-sm"
                                     emptyMessage="No Bill Expenses" >
                                     <p:column headerText="Expense" >
                                         <h:outputLabel value="#{be.item.name}" ></h:outputLabel>

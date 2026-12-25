@@ -30,6 +30,13 @@ import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
 import javax.inject.Inject;
 import javax.inject.Named;
+import javax.servlet.http.HttpServletResponse;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
  *
@@ -51,6 +58,75 @@ public class DealerController implements Serializable {
     List<Institution> dealor = null;
 
     List<Institution> institutionList;
+
+    public void downloadSuppliersAsExcel() {
+        List<Institution> suppliers = getItems();
+        String[] headers = {
+            "No", "Name", "QB Supplier Name", "Institution Code", "Code",
+            "Address", "Phone", "Mobile No", "Email", "Website", "Fax",
+            "Contact Person Name", "Payment Company Name", "Bank Name",
+            "Branch Name", "Account No", "Legal Company", "Status"
+        };
+        FacesContext context = FacesContext.getCurrentInstance();
+        try (Workbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet("Suppliers");
+
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+
+            Row headerRow = sheet.createRow(0);
+            for (int c = 0; c < headers.length; c++) {
+                headerRow.createCell(c).setCellValue(headers[c]);
+                headerRow.getCell(c).setCellStyle(headerStyle);
+            }
+
+            int rowNum = 1;
+            for (Institution s : suppliers) {
+                Row row = sheet.createRow(rowNum);
+                int c = 0;
+                row.createCell(c++).setCellValue(rowNum);
+                row.createCell(c++).setCellValue(nullToEmpty(s.getName()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getQbSupplierName()));
+                // Screen labels: "Institution Code" edits code, "Code" edits institutionCode
+                row.createCell(c++).setCellValue(nullToEmpty(s.getCode()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getInstitutionCode()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getAddress()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getPhone()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getMobile()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getEmail()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getWeb()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getFax()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getContactPersonName()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getPaymentCompanyName()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getBankName()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getBranchName()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getAccountNo()));
+                row.createCell(c++).setCellValue(nullToEmpty(s.getLegalCompany()));
+                row.createCell(c).setCellValue(s.isInactive() ? "Inactive" : "Active");
+                rowNum++;
+            }
+
+            for (int c = 0; c < headers.length; c++) {
+                sheet.autoSizeColumn(c);
+            }
+
+            HttpServletResponse response = (HttpServletResponse) context.getExternalContext().getResponse();
+            response.reset();
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setHeader("Content-Disposition", "attachment; filename=\"pharmacy_suppliers.xlsx\"");
+            workbook.write(response.getOutputStream());
+            response.getOutputStream().flush();
+            context.responseComplete();
+        } catch (Exception e) {
+            JsfUtil.addErrorMessage("Could not download the supplier list: " + e.getMessage());
+        }
+    }
+
+    private String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
 
     public List<Institution> completeDealor(String query) {
 

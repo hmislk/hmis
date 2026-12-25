@@ -1,0 +1,20 @@
+{
+  "version": "v2.49.0",
+  "description": "Add SMS.SESSIONINSTANCE_ID, the link of a doctor reminder SMS to its session, if missing",
+  "githubIssue": "27089",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-19",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["sms"],
+  "affectedModules": ["Channelling"],
+  "preRequisites": [
+    "Run migration.sql by hand on the database BEFORE deploying a build that maps this field.",
+    "Idempotent; changes no data. The new column is nullable."
+  ],
+  "migrationSteps": [
+    {"description": "Add the SESSIONINSTANCE_ID column to SMS"},
+    {"description": "Add an index on SESSIONINSTANCE_ID"}
+  ],
+  "rollbackNotes": ["rollback.sql changes nothing: drop the column by hand only after checking."]
+}

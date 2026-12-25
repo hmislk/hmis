@@ -79,6 +79,8 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     private BillService billService;
 
     @Inject
+    private com.divudi.bean.inward.InwardBeanController inwardBean;
+    @Inject
     private SessionController sessionController;
     @Inject
     private DepartmentController departmentController;
@@ -475,6 +477,15 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
     public void selectReceiveBill(Bill receiveBill) {
         selectedReceiveBill = receiveBill;
+        // Read the admission again, so a final bill cancelled by another user is seen (memory only; nothing is saved).
+        if (receiveBill != null && receiveBill.getPatientEncounter() != null) {
+            PatientEncounter fresh = inwardBean.reloadAdmission(receiveBill.getPatientEncounter());
+            receiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
+        }
         returnLines = buildReturnLines(receiveBill, false);
         if (receiveBill != null && receiveBill.getFromDepartment() != null) {
             toDepartment = receiveBill.getFromDepartment();
@@ -677,6 +688,17 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         }
         if (toDepartment == null) {
             JsfUtil.addErrorMessage("Select the destination pharmacy department.");
+            return;
+        }
+        if (selectedReceiveBill.getPatientEncounter() != null
+                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
+            // Show the latest admission on the page (in memory only; nothing is saved).
+            PatientEncounter fresh = inwardBean.reloadAdmission(selectedReceiveBill.getPatientEncounter());
+            selectedReceiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
             return;
         }
         if (selectedReceiveBill.getPatientEncounter() != null
