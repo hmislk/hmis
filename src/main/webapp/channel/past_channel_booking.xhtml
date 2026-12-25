@@ -199,7 +199,7 @@
                                 </h:outputText>
                             </p:column>
                             <p:column headerText="Start" style="width: 40px!important; text-align: center;">
-                                <h:outputText value="#{s.originatingSession.startingTime}">
+                                <h:outputText value="#{s.startingTime ne null ? s.startingTime : s.originatingSession.startingTime}">
                                     <f:convertDateTime pattern="hh:mm a"/>
                                 </h:outputText>
                             </p:column>

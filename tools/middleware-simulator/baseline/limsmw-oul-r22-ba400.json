@@ -1,0 +1,70 @@
+{
+ "case": "limsmw-oul-r22-ba400",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "limsmw-oul-r22-ba400",
+   "address": "POST /api/limsmw/limsProcessAnalyzerMessage",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"result\":\"base64 of [MSH|^~\\&|Host|Host provider|BA400|Biosystems|{{time yyyyMMddHHmmss[.SSS]Z, server zone}}||ACK^R22^ACK|{{serverControlId}}|P|2.5.1\rMSA|AA|{{messageControlId}}\r]\"}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM ba400", "component": "MWSIM ba400 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM ba400",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM ba400",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": "{{loginUser}}",
+         "dataEntry": {
+          "entered": true,
+          "at": "set",
+          "user": null,
+          "department": "{{loginDepartment}}",
+          "institution": "{{loginInstitution}}",
+          "comments": "Initial Results were taken from Analyzer through Middleware"
+         },
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "GLU", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "CREATININE", "strValue": "1.02", "doubleValue": 1.02, "retired": false},
+          {"item": "CHOLESTEROL", "strValue": "177.5", "doubleValue": 177.5, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

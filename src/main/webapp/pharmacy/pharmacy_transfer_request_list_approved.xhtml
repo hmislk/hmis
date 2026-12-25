@@ -31,7 +31,7 @@
                         <p:inputText class="w-100" autocomplete="off" value="#{searchController.searchKeyword.department}"/>
                     </div>
                     <div class="col-md-10">
-                        <p:dataTable value="#{searchController.bills}" var="b" rows="10"
+                        <p:dataTable value="#{searchController.bills}" var="b" rows="10" styleClass="p-datatable-sm"
                                      paginator="true"
                                      paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                      rowsPerPageTemplate="5,10,15" paginatorPosition="bottom">
@@ -71,7 +71,7 @@
                             <p:column headerText="Approved By" >
                                 <h:outputLabel value="#{b.completedBy.webUserPerson.name}"/>
                             </p:column>
-                            <p:column headerText="Requested Value" class="text-end">
+                            <p:column rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" headerText="Requested Value" class="text-end">
                                 <h:outputLabel value="#{b.netTotal}">
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputLabel>
