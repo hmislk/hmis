@@ -206,4 +206,34 @@ public class PatientInvestigationControllerDimensionTest {
                 () -> controller.addResultsToReportsForDimension("100", "GLU", "98.4", "", ""));
         assertNull(e.getMessage());
     }
+
+    @Test
+    public void resultThatIsNotSavedIsLoggedAndTheAnswerIsFalse() {
+        investigation(1L, "Other analyzer", "GLU");
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(com.divudi.core.util.UnsavedResultLog.LOGGER_NAME);
+        List<String> lines = new ArrayList<>();
+        java.util.logging.Handler h = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                lines.add(r.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(h);
+        try {
+            assertFalse(controller.addResultsToReportsForDimension("100", "GLU", "98.4", "", ""));
+        } finally {
+            logger.removeHandler(h);
+        }
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).contains("source=mwapi Dimension"));
+        assertTrue(lines.get(0).contains("sample=100"));
+    }
 }

@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.Map;
 import com.divudi.core.data.LoginRequest;
 import com.divudi.core.util.ResultNumber;
+import com.divudi.core.util.UnsavedResultLog;
 import com.divudi.service.ApiUserAuthenticationService;
 import com.divudi.service.lab.AnalyzerResultReceivingService;
 import com.divudi.service.lab.AnalyzerResultSaveException;
@@ -134,6 +135,7 @@ public class LimsMiddlewareController {
     private static final Logger LOGGER = Logger.getLogger(LimsMiddlewareController.class.getName());
 
     private WebUser loggedUser;
+    private String resultSource = "limsmw";
     private Department loggedDepartment;
     private Institution loggedInstitution;
 
@@ -159,12 +161,32 @@ public class LimsMiddlewareController {
             JSONObject observation = new JSONObject(observationJson);
 
             // Process the Observation JSON object
-            return processD10Observation(observation);
+            Response answer = processD10Observation(observation);
+            if (answer.getStatus() != Response.Status.CREATED.getStatusCode()) {
+                logUnsavedObservation(observation);
+            }
+            return answer;
 
         } catch (Exception e) {
             e.printStackTrace();
+            try {
+                logUnsavedObservation(new JSONObject(observationJson));
+            } catch (Exception ignored) {
+                // the text is not JSON: there is no result to write to the log
+            }
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity("Failed to process Observation").build();
+        }
+    }
+
+    /**
+     * Writes an observation that was not saved to the server log, when the
+     * sender is a known user (a message with a wrong login is not logged).
+     */
+    private void logUnsavedObservation(JSONObject observation) {
+        if (loggedUser != null) {
+            UnsavedResultLog.log("limsmw/observation", observation.optString("sampleId"),
+                    observation.optString("observationValueCode"), observation.optString("observationValue"));
         }
     }
 
@@ -192,6 +214,10 @@ public class LimsMiddlewareController {
                 Double.valueOf(observationValueStr);
                 observationValueDbl = ResultNumber.parseOrNull(observationValueStr);
             } catch (NumberFormatException e) {
+                // This answer comes before the login check: log it only for a known user
+                if (findRequestSendingUser(username, password) != null) {
+                    UnsavedResultLog.log("limsmw/observation", sampleId, observationValueCode, observationValueStr);
+                }
                 return Response.status(Response.Status.BAD_REQUEST)
                         .entity("Invalid observation value: " + observationValueStr)
                         .build();
@@ -993,6 +1019,7 @@ public class LimsMiddlewareController {
     public String sendACK_R22ForoulR22(String oulR22Message) {
         // // System.out.println("Formulating a ACK_R22 For received oulR22");
         boolean success;
+        resultSource = "OUL^R22";
         List<MyTestResult> myResults = getResultsFromOUL_R22Message(oulR22Message);
         // // System.out.println("Number of Results in the Message " + myResults.size());
         success = addResultsFromMyResults(myResults);
@@ -1099,7 +1126,20 @@ public class LimsMiddlewareController {
         return ok;
     }
 
+    /**
+     * Saves one result. A result that cannot be saved (unknown sample, no
+     * matching test code, no matching component) is written to the server
+     * log; the answer is false as before.
+     */
     public boolean addResultToReport(String sampleId, String testCodeFromUploadedDataBundle, String result, String unit, String error) {
+        boolean saved = saveResultToReport(sampleId, testCodeFromUploadedDataBundle, result);
+        if (!saved) {
+            UnsavedResultLog.log(resultSource, sampleId, testCodeFromUploadedDataBundle, result);
+        }
+        return saved;
+    }
+
+    private boolean saveResultToReport(String sampleId, String testCodeFromUploadedDataBundle, String result) {
         Long sid;
         try {
             sid = Long.valueOf(sampleId);
@@ -2039,6 +2079,14 @@ public class LimsMiddlewareController {
             return (Investigation) ix.getReportedAs();
         }
         return ix;
+    }
+
+    /**
+     * The analyzer or address that sends the results of this request. It is
+     * written to the server log with a result that cannot be saved.
+     */
+    public void setResultSource(String resultSource) {
+        this.resultSource = resultSource;
     }
 
     public WebUser getLoggedUser() {

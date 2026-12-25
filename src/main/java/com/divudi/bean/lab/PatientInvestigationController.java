@@ -45,6 +45,7 @@ import com.divudi.core.facade.ReportItemFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.ResultNumber;
+import com.divudi.core.util.UnsavedResultLog;
 import com.divudi.service.lab.AnalyzerResultReceivingService;
 import com.divudi.service.lab.AnalyzerResultSaveException;
 import com.divudi.core.data.BillTypeAtomic;
@@ -996,6 +997,15 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public boolean addResultsToReportsForDimension(String sampleId, String testStr, String result, String unit, String error) {
+        boolean saved = saveResultForDimension(sampleId, testStr, result);
+        if (!saved) {
+            // A result that is not saved is written to the server log; the answer is false as before
+            UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+        }
+        return saved;
+    }
+
+    private boolean saveResultForDimension(String sampleId, String testStr, String result) {
         long sid;
         try {
             sid = Long.parseLong(sampleId);

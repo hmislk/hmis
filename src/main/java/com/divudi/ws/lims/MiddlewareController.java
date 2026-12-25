@@ -26,8 +26,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import com.divudi.service.ApiUserAuthenticationService;
 import javax.ejb.EJB;
 import org.carecode.lims.libraries.AnalyzerDetails;
@@ -50,7 +48,6 @@ public class MiddlewareController {
     LimsMiddlewareController limsMiddlewareController;
 
     private static final Gson gson = new Gson();
-    private static final Logger LOGGER = Logger.getLogger(MiddlewareController.class.getName());
 
     @GET
     @Produces(MediaType.TEXT_PLAIN)
@@ -192,6 +189,7 @@ public class MiddlewareController {
                 limsMiddlewareController.rememberSender(requestSendingUser);
 
                 AnalyzerDetails analyzerDetails = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
+                limsMiddlewareController.setResultSource(analyzerDetails.getAnalyzerName());
                 System.out.println("analyzerDetails = " + analyzerDetails);
                 Analyzer analyzer = Analyzer.valueOf(analyzerDetails.getAnalyzerName().replace(" ", "_")); // Ensuring enum compatibility
                 System.out.println("analyzer = " + analyzer);
@@ -276,7 +274,7 @@ public class MiddlewareController {
      * Saves each result of the bundle in the way of {@link #processResultsCommon}
      * (one transaction for each result). The answer of the address stays the
      * same whatever the outcome: a result that is not saved is written to the
-     * server log, and only a fault of the server (an exception) gives an error.
+     * server log (by addResultToReport), and only a fault of the server (an exception) gives an error.
      */
     private void saveResultsOfDataBundle(String analyzerName, DataBundle dataBundle) {
         if (dataBundle.getResultsRecords() == null) {
@@ -286,12 +284,9 @@ public class MiddlewareController {
             if (rr == null) {
                 continue;
             }
-            boolean saved = limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
+            // A result that is not saved is written to the server log by addResultToReport
+            limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
                     rr.getResultValueString(), rr.getResultUnits(), "");
-            if (!saved) {
-                LOGGER.log(Level.WARNING, "Result not saved ({0}): sample {1}, test {2}, value {3}",
-                        new Object[]{analyzerName, rr.getSampleId(), rr.getTestCode(), rr.getResultValueString()});
-            }
         }
     }
 
