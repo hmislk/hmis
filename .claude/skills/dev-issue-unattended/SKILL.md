@@ -379,7 +379,8 @@ step 9/11.
    against an already-open PR. Also dispatch `hmis-rules-reviewer`, plus
    `hmis-security-reviewer` when the diff touches auth, tokens, signed links,
    `ws/`, privileges or no-login pages, and `hmis-ux-reviewer` (non-blocking)
-   when it has `.xhtml`.
+   when it has `.xhtml`. When the diff changes money, stock or bill logic,
+   dispatch `hmis-rules-reviewer` with `model: opus` and `effort: medium`.
 3. **Triage each finding into one of three buckets:**
    - **In-scope, confirmed bug** → fix it, rebuild/redeploy, re-run the
      relevant Playwright/DB verification from step 7, and fold the fix into
@@ -510,6 +511,8 @@ Repeat, up to **3 cycles**:
    comment says "rate limited", "usage limit" or similar), the PR has no
    independent review. Dispatch the `hmis-rules-reviewer` agent
    on `gh pr diff <PR#>` (several PRs can go to one agent).
+   When a diff changes money, stock or bill logic, use `model: opus` and
+   `effort: medium`.
    Post its findings and what you did with each as a PR comment. Fix the
    valid ones on the branch, then re-run step 7 for anything you changed.
    Do this before reporting the PR mergeable; don't wait for the bot's limit

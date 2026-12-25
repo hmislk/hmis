@@ -1324,6 +1324,10 @@ public enum Privileges {
     LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
     LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
     LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
+    LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Lab Quality Control (#27249)">
+    LabQualityControlSetup("Lab Quality Control - Manage Control Materials, Lots and Targets"),
     //</editor-fold>
     ;
 
@@ -1398,6 +1402,8 @@ public enum Privileges {
             case LabReportEdit:
             case LabReprinting:
             case LabAutherizing:
+            case LabApproveBypassSampleTests:
+            case LabQualityControlSetup:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:

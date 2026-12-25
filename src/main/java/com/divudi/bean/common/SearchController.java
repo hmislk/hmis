@@ -232,6 +232,8 @@ public class SearchController implements Serializable {
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Controllers">
     @Inject
+    private SmsController smsController;
+    @Inject
     private BillBeanController billBean;
     @Inject
     private BillController billController;
@@ -1268,6 +1270,7 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToFailedSmsList() {
+        smsController.cancelResend();
         return "/analytics/sms_faild?faces-redirect=true";
     }
 
@@ -6029,7 +6032,9 @@ public class SearchController implements Serializable {
                 + " and b.billTypeAtomic in :billTypeAtomics"
                 + " and b.createdAt between :fromDate and :toDate";
 
-        if (site != null) {
+        // Skip the site filter only for a selected department that has no site;
+        // such a department can never match a site.
+        if (site != null && (department == null || department.getSite() != null)) {
             jpql += " and b.department.site = :site";
             m.put("site", site);
         }
@@ -19238,6 +19243,41 @@ public class SearchController implements Serializable {
             collectingCentrePaymentCancelBundle.setName("Collecting Centre Payment Cancellations");
             bundle.getBundles().add(collectingCentrePaymentCancelBundle);
             collectionForTheDay += getSafeTotal(collectingCentrePaymentCancelBundle);
+
+// Generate Channel Paid Bookings, Cancellations and Refunds (#26771, #26773, #26776).
+// Same bill types as the Cashier Detailed report. All payment methods are included;
+// a Multiple Payment Methods bill has one Payment row per method, so each part
+// goes to the column of its own method.
+            List<BillTypeAtomic> channelPaidBookings = new ArrayList<>();
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
+            channelPaidBookings.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT_ONLINE);
+            ReportTemplateRowBundle channelPaidBookingsBundle = generatePaymentMethodColumnsByBills(channelPaidBookings);
+            channelPaidBookingsBundle.setBundleType("ChannelBookingsWithPayment");
+            channelPaidBookingsBundle.setName("Channel Paid Bookings");
+            bundle.getBundles().add(channelPaidBookingsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingCancellations = new ArrayList<>();
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            channelPaidBookingCancellations.add(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
+            ReportTemplateRowBundle channelPaidBookingCancellationsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingCancellations);
+            channelPaidBookingCancellationsBundle.setBundleType("ChannelBookingsCancellation");
+            channelPaidBookingCancellationsBundle.setName("Channel Paid Bookings Cancellations");
+            bundle.getBundles().add(channelPaidBookingCancellationsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingCancellationsBundle);
+
+            List<BillTypeAtomic> channelPaidBookingRefunds = new ArrayList<>();
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT);
+            channelPaidBookingRefunds.add(BillTypeAtomic.CHANNEL_REFUND_WITH_PAYMENT_FOR_CREDIT_SETTLED_BOOKINGS);
+            ReportTemplateRowBundle channelPaidBookingRefundsBundle = generatePaymentMethodColumnsByBills(channelPaidBookingRefunds);
+            channelPaidBookingRefundsBundle.setBundleType("ChannelBookingsRefunds");
+            channelPaidBookingRefundsBundle.setName("Channel Paid Bookings Refunds");
+            bundle.getBundles().add(channelPaidBookingRefundsBundle);
+            collectionForTheDay += getSafeTotal(channelPaidBookingRefundsBundle);
 
 // COMMENTED OUT: Duplicate processing of OPD_CREDIT_COMPANY_PAYMENT_RECEIVED
 // This section was causing duplicate counting - now handled in unified Outpatient Credit Settling section
