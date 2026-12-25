@@ -34,13 +34,15 @@ class FlatRateDiscountServiceTest {
     private static class FixedOption extends ConfigOptionApplicationController {
 
         boolean enabled = true;
+        boolean rangeByDiscountableTotal;
         final List<String> keysRead = new ArrayList<>();
 
         @Override
         public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
             keysRead.add(key);
             assertFalse(defaultValue);
-            return enabled;
+            return FlatRateDiscountService.RANGE_BY_DISCOUNTABLE_TOTAL_KEY.equals(key)
+                    ? rangeByDiscountableTotal : enabled;
         }
     }
 
@@ -272,6 +274,51 @@ class FlatRateDiscountServiceTest {
         assertEquals(-3840.0, a.getNetValue(), 0.0001);
         assertEquals(0.0, b.getDiscountValue(), 0.0001);
         assertEquals(-2000.0, b.getNetValue(), 0.0001);
+    }
+
+    // Ranges: above 3000 up to 5000 is 3%, above 5000 is 4%. 4000 discountable and 2000 not discountable.
+
+    @Test
+    void optionOffPicksTheRangeByTheWholeBill() {
+        BillItem discountable = line(4000, 1, true);
+        BillItem other = line(2000, 1, false);
+        service.applyToRetailLines(Arrays.asList(discountable, other), scheme(true), PaymentMethod.Cash);
+        assertEquals(160.0, discountable.getDiscount(), 0.0001);
+        assertEquals(0.0, other.getDiscount(), 0.0001);
+    }
+
+    @Test
+    void optionOnPicksTheRangeByTheDiscountableLinesOnly() {
+        option.rangeByDiscountableTotal = true;
+        BillItem discountable = line(4000, 1, true);
+        BillItem other = line(2000, 1, false);
+        service.applyToRetailLines(Arrays.asList(discountable, other), scheme(true), PaymentMethod.Cash);
+        assertEquals(120.0, discountable.getDiscount(), 0.0001);
+        assertEquals(3880.0, discountable.getNetValue(), 0.0001);
+        assertEquals(0.0, other.getDiscount(), 0.0001);
+        assertEquals(2000.0, other.getNetValue(), 0.0001);
+    }
+
+    @Test
+    void optionOnGivesNoDiscountWhenTheDiscountableTotalIsBelowEveryRange() {
+        option.rangeByDiscountableTotal = true;
+        BillItem discountable = line(1000, 1, true);
+        BillItem other = line(9000, 1, false);
+        service.applyToRetailLines(Arrays.asList(discountable, other), scheme(true), PaymentMethod.Cash);
+        assertEquals(0.0, discountable.getDiscount(), 0.0001);
+        assertNull(discountable.getPriceMatrix());
+    }
+
+    @Test
+    void optionOnPicksTheRangeOfNativeLineDataByTheDiscountableLinesOnly() {
+        option.rangeByDiscountableTotal = true;
+        BillItemData a = lineData(1L, 4000);
+        BillItemData b = lineData(2L, 2000);
+        service.applyToRetailLineData(Arrays.asList(a, b), scheme(true), PaymentMethod.Cash, d -> d.getItemId() == 1L);
+        assertEquals(3.0, a.getDiscountPercent(), 0.0001);
+        assertEquals(120.0, a.getDiscountValue(), 0.0001);
+        assertEquals(-3880.0, a.getNetValue(), 0.0001);
+        assertEquals(0.0, b.getDiscountValue(), 0.0001);
     }
 
     private static BillItemData lineData(Long itemId, double gross) {

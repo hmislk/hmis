@@ -15,55 +15,62 @@
 
             <p:panel>
                 <f:facet name="header">
-                    <p:outputLabel value="Staff Bokking Summary Report" />
-                    
+                    <p:outputLabel value="Staff Booking Detail Report" />
+
                 </f:facet>
 
-                <p:panel>
-                    <p:panelGrid columns="2" >
-                        <h:outputLabel value="From Date"/>
-                        <p:calendar value="#{channelReportController.fromDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss"  >
-                        </p:calendar>
-                        <h:outputLabel value="To Date"/>
-                        <p:calendar value="#{channelReportController.toDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss" >
-                        </p:calendar>
-                        <h:outputLabel value="Staff" />
-                        <au:completeStaffChannel value="#{channelReportController.staff}" />
-                        <h:outputLabel value="Paid Only"/> 
-                        <p:selectBooleanCheckbox value="#{channelReportController.paid}" />
-                        <h:outputLabel value="By Created Date"/> 
-                        <p:selectBooleanCheckbox value="#{channelReportController.sessoinDate}" />
-                    </p:panelGrid>
-                    <h:panelGrid columns="3" class="my-2">
-                        <p:commandButton action="#{channelReportController.createStaffBookingTable}" value="Process" ajax="false" />
-                        <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right; margin-right: 10px; margin-left: 10px" >
-                            <p:dataExporter type="xlsx" target="tbl1" fileName="channel_report_staff_booking_detail"  />
-                        </p:commandButton>
-                        <p:commandButton ajax="false" value="Print" styleClass="noPrintButton">
-                            <p:printer target="reportPrint"  />
-                        </p:commandButton> 
-                    </h:panelGrid>
-                </p:panel>
+                <h:panelGrid columns="4" styleClass="w-100 form-grid">
+                    <h:outputLabel value="From Date" class="mx-3"/>
+                    <p:calendar value="#{channelReportTemplateController.fromDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss"
+                                styleClass="w-100" inputStyleClass="w-100 form-control" inputStyle="min-width: 15rem;">
+                    </p:calendar>
+                    <h:outputLabel value="To Date" class="mx-3"/>
+                    <p:calendar value="#{channelReportTemplateController.toDate}" navigator="true" pattern="dd MMMM yyyy HH:mm:ss"
+                                styleClass="w-100" inputStyleClass="w-100 form-control" inputStyle="min-width: 15rem;">
+                    </p:calendar>
+                    <h:outputLabel value="Staff" class="mx-3"/>
+                    <h:panelGroup>
+                        <au:completeStaffChannel value="#{channelReportTemplateController.staff}" />
+                    </h:panelGroup>
+
+                    <h:outputLabel value="Paid Only" class="mx-3"/>
+                    <p:selectBooleanCheckbox value="#{channelReportTemplateController.paid}" />
+                    <h:outputLabel value="By Created Date" class="mx-3"/>
+                    <p:selectBooleanCheckbox value="#{channelReportTemplateController.sessoinDate}" />
+                </h:panelGrid>
+
+                <div class="d-flex flex-wrap my-2">
+                    <p:commandButton id="btnProcess" action="#{channelReportTemplateController.createStaffBookingTable}" value="Process" ajax="false"
+                                     icon="fas fa-cogs" styleClass="ui-button-success m-1" />
+                    <p:commandButton ajax="false" value="Excel" icon="fas fa-file-excel" styleClass="ui-button-info noPrintButton m-1" >
+                        <p:dataExporter type="xlsx" target="tbl1" fileName="channel_report_staff_booking_detail"  />
+                    </p:commandButton>
+                    <p:commandButton ajax="false" value="Print" icon="fas fa-print" styleClass="ui-button-warning noPrintButton m-1">
+                        <p:printer target="reportPrint"  />
+                    </p:commandButton>
+                </div>
+                <p:defaultCommand target="btnProcess"/>
+
                 <p:panel id="reportPrint" styleClass="noBorder summeryBorder">
-                    <p:dataTable value="#{channelReportController.channelBills}" var="b" id="tbl1" >
+                    <p:dataTable value="#{channelReportTemplateController.channelBills}" var="b" id="tbl1" styleClass="p-datatable-sm" >
                         <f:facet name="header">
                             <p:outputLabel value="#{sessionController.loggedUser.institution.name}" />
                             <br></br>
-                            <p:outputLabel value="Staff Bokking Summary Report" />
+                            <p:outputLabel value="Staff Booking Detail Report" />
                             <br></br>
                             <p:outputLabel value="From : " />
-                            <p:outputLabel class="ml-2" value="#{channelReportController.fromDate}" >
+                            <p:outputLabel class="ml-2" value="#{channelReportTemplateController.fromDate}" >
                                 <f:convertDateTime pattern="dd MMMM yyyy HH:mm:ss" />
                             </p:outputLabel>
                             <p:outputLabel class="ml-5" value="  To : " />
-                            <p:outputLabel class="ml-2" value="#{channelReportController.toDate}" >
+                            <p:outputLabel class="ml-2" value="#{channelReportTemplateController.toDate}" >
                                 <f:convertDateTime pattern="dd MMMM yyyy HH:mm:ss" />
                             </p:outputLabel>
                         </f:facet>
 
                         <p:column style="text-align: left;" rendered="#{webUserController.hasPrivilege('Developers')}" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Appoinment Date" />
+                                <p:outputLabel value="Appointment Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.singleBillSession.sessionDate}" >
                                 <f:convertDateTime  timeZone="Asia/Colombo" pattern="dd MMM yyyy" ></f:convertDateTime>
@@ -71,7 +78,7 @@
                         </p:column>
                         <p:column style="text-align: left;" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Crteated Date" />
+                                <p:outputLabel value="Created Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.createdAt}" >
                                 <f:convertDateTime pattern="dd MMM yyyy HH:mm:ss"></f:convertDateTime>
@@ -83,7 +90,7 @@
                             </f:facet>
                             <p:outputLabel value="#{b.deptId}" />
                         </p:column>
-                        <p:column rendered="#{channelReportController.paid}">
+                        <p:column rendered="#{channelReportTemplateController.paid}">
                             <f:facet name="header" >
                                 <p:outputLabel value="Paid Bill No" />
                             </f:facet>
@@ -98,7 +105,7 @@
                         </p:column>
                         <p:column style="text-align: right;" >
                             <f:facet name="header" >
-                                <p:outputLabel value="Cunsultant Name" />
+                                <p:outputLabel value="Consultant Name" />
                             </f:facet>
                             <p:outputLabel value="#{b.staff.person.nameWithTitle}" >
                             </p:outputLabel>

@@ -578,6 +578,14 @@ public class Bill implements Serializable, RetirableEntity {
         priority = Priority.NORMAL;
     }
 
+    /**
+     * The online booking to print on a receipt, also for a cancel bill and a rescheduled
+     * booking (#27090). Null for a booking that staff made. Not stored.
+     */
+    public OnlineBooking getOnlineBookingForPrint() {
+        return BillSession.onlineBookingForPrint(this);
+    }
+
     public OnlineBooking getOnlineBooking() {
         return onlineBooking;
     }
