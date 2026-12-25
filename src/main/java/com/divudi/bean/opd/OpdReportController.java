@@ -317,6 +317,11 @@ public class OpdReportController implements Serializable {
     }
 
     public String navigateToBillItemReport() {
+        // Clear the last result and keep messages over the redirect, so that a
+        // failed report shows its error and not the old data.
+        billItemReportDtos = null;
+        billItemReportBundle = null;
+        javax.faces.context.FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
         generateBillItemReport();
         return "/opd/analytics/summary_reports/bill_item_report.xhtml?faces-redirect=true";
     }
