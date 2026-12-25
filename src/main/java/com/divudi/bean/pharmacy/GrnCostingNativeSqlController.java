@@ -417,6 +417,8 @@ public class GrnCostingNativeSqlController implements Serializable {
                 try {
                     writeGrn(this::deduplicateBillExpensesInMemory);
                 } catch (GrnApprovalException ex) {
+                    // This method ends with a redirect to the page.
+                    FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
                     JsfUtil.addErrorMessage(ex.getMessage());
                 }
             }
@@ -3411,15 +3413,16 @@ public class GrnCostingNativeSqlController implements Serializable {
             writeGrn(writes);
         } catch (RuntimeException ex) {
             clear();
-            FacesContext context = FacesContext.getCurrentInstance();
-            context.getExternalContext().getFlash().setKeepMessages(true);
-            context.getApplication().getNavigationHandler().handleNavigation(context, null,
-                    "/pharmacy/pharmacy_purchase_order_list_for_recieve_dto?faces-redirect=true");
+            GrnApprovalException refusal;
             if (ex instanceof GrnApprovalException) {
-                throw ex;
+                refusal = (GrnApprovalException) ex;
+            } else {
+                Logger.getLogger(getClass().getName()).log(Level.SEVERE, "GRN write failed", ex);
+                refusal = new GrnApprovalException("The GRN was not saved. Open it again.");
             }
-            Logger.getLogger(getClass().getName()).log(Level.SEVERE, "GRN write failed", ex);
-            throw new GrnApprovalException("The GRN was not saved. Open it again.");
+            // The redirect is sent here: a message that the caller adds is lost.
+            ShownGrnPhaseListener.leaveToPoList(FacesContext.getCurrentInstance(), refusal.getMessage());
+            throw refusal;
         }
     }
 
