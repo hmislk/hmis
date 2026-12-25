@@ -931,6 +931,10 @@ public class LimsMiddlewareController {
                                 if (test == null || a.isBlank(test)) {
                                     continue;
                                 }
+                                if (a.textOf(test) != null) {
+                                    saveSysmexValue(priv, a.textOf(test));
+                                    continue;
+                                }
                                 switch (test) {
                                     case "WBC":
                                         saveSysmexValue(priv, a.getWbc() + "");

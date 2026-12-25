@@ -1,6 +1,9 @@
 package com.divudi.core.data.lab;
 
+import com.divudi.core.util.ResultNumber;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 @Deprecated
@@ -69,6 +72,8 @@ public class SysMexTypeA {
 
     // Test codes of the fields that are blank in the message
     private final Set<String> blankFields = new HashSet<>();
+    // Test code to the text of a field that is not a number
+    private final Map<String, String> textFields = new HashMap<>();
 
     /**
      * True when the field of this test code is blank in the message. Its value
@@ -78,17 +83,32 @@ public class SysMexTypeA {
         return blankFields.contains(testCode);
     }
 
+    /**
+     * The text of the field of this test code when it is not a number, else
+     * null. The value of the field is then 0.0, but it is not a result.
+     */
+    public String textOf(String testCode) {
+        return textFields.get(testCode);
+    }
+
     private double read(String testCode, int start, int end, double div) {
         String text = inputString.substring(start, end);
         if (text.trim().isEmpty()) {
             blankFields.add(testCode);
             return 0.0;
         }
-        return Double.parseDouble(text) / div;
+        Double number = ResultNumber.parseOrNull(text);
+        if (number == null) {
+            // Only this field has no number: the other fields keep their values
+            textFields.put(testCode, text.trim());
+            return 0.0;
+        }
+        return number / div;
     }
 
     public void populateValuesFromInputString() {
         blankFields.clear();
+        textFields.clear();
 
         try {
             String sampleIdString = inputString.substring(sampleIdStart, sampleIdEnd).trim();
@@ -122,7 +142,7 @@ public class SysMexTypeA {
             basoPercentage = read("BASO%", basoPercentStart, basoPercentEnd, basoPercentageDiv);
 
         } catch (NumberFormatException e) {
-            // Error in parsing double values
+            // The sample number is not a number
             wbc = 0.0;
             rbc = 0.0;
             hgb = 0.0;

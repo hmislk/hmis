@@ -332,4 +332,31 @@ public class LimsMiddlewareSysmexObservationTest {
         assertEquals(5.0, ResultTestKit.valueOf(report, "HGB").getDoubleValue());
         assertEquals("5.0", ResultTestKit.valueOf(report, "HGB").getStrValue());
     }
+
+    @Test
+    public void fieldOfTheOldSysmexTextThatIsNotANumberKeepsItsTextAndTheOthersAreSaved() {
+        sysmexInvestigation();
+        String message = astmText("007500");
+        // the five letters of HGB are not a number
+        message = message.substring(0, 57) + "-----" + message.substring(62);
+        assertEquals(ANSWER, kit.lims.extractDataFromSysMexTypeA(message));
+        PatientReport report = kit.storedReports.get(0);
+        assertEquals(7.5, ResultTestKit.valueOf(report, "WBC").getDoubleValue());
+        assertEquals("-----", ResultTestKit.valueOf(report, "HGB").getStrValue());
+        assertNull(ResultTestKit.valueOf(report, "HGB").getDoubleValue());
+    }
+
+    @Test
+    public void secondOldSysmexTextWithATextFieldDoesNotChangeTheOtherValuesToZero() {
+        sysmexInvestigation();
+        kit.lims.extractDataFromSysMexTypeA(astmText("007500"));
+        String second = astmText("-----*");
+        assertEquals(ANSWER, kit.lims.extractDataFromSysMexTypeA(second));
+        assertEquals(1, kit.storedReports.size());
+        PatientReport report = kit.storedReports.get(0);
+        assertEquals("-----*", ResultTestKit.valueOf(report, "WBC").getStrValue());
+        assertNull(ResultTestKit.valueOf(report, "WBC").getDoubleValue());
+        assertEquals(5.0, ResultTestKit.valueOf(report, "HGB").getDoubleValue());
+        assertEquals("5.0", ResultTestKit.valueOf(report, "HGB").getStrValue());
+    }
 }
