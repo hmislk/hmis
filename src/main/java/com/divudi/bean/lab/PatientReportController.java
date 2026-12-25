@@ -2039,13 +2039,14 @@ public class PatientReportController implements Serializable {
                         tv = CommonFunctions.getDouble(temIv.getStrValue());
                     }
                     //System.out.println("tv = " + tv);
-                    if (temii.isCanNotApproveIfValueIsAboveAbsoluteHighValue()) {
+                    // A result with no number (text from an analyzer) cannot be compared with the limits.
+                    if (tv != null && temii.isCanNotApproveIfValueIsAboveAbsoluteHighValue()) {
                         if (tv > temii.getAbsoluteHighValue()) {
                             flag = false;
                             appMgs.append(temii.getAboveAbsoluteWarning()).append("\n");
                         }
                     }
-                    if (temii.isCanNotApproveIfValueIsBelowAbsoluteLowValue()) {
+                    if (tv != null && temii.isCanNotApproveIfValueIsBelowAbsoluteLowValue()) {
                         if (tv < temii.getAbsoluteLowValue()) {
                             flag = false;
                             appMgs.append(temii.getBelowAbsoluteWarning()).append("\n");

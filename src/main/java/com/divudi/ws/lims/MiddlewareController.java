@@ -26,6 +26,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import com.divudi.service.ApiUserAuthenticationService;
 import javax.ejb.EJB;
 import org.carecode.lims.libraries.AnalyzerDetails;
@@ -48,6 +50,7 @@ public class MiddlewareController {
     LimsMiddlewareController limsMiddlewareController;
 
     private static final Gson gson = new Gson();
+    private static final Logger LOGGER = Logger.getLogger(MiddlewareController.class.getName());
 
     @GET
     @Produces(MediaType.TEXT_PLAIN)
@@ -185,6 +188,8 @@ public class MiddlewareController {
                 if (requestSendingUser == null) {
                     return Response.status(Response.Status.UNAUTHORIZED).build();
                 }
+                // New reports carry the sender as creator, with the department and the institution of the sender
+                limsMiddlewareController.rememberSender(requestSendingUser);
 
                 AnalyzerDetails analyzerDetails = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
                 System.out.println("analyzerDetails = " + analyzerDetails);
@@ -248,23 +253,46 @@ public class MiddlewareController {
     }
 
     public Response processDimensionClinicalChemistrySystem(DataBundle dataBundle) {
-        // Process data specific to Dimension Clinical Chemistry System
+        saveResultsOfDataBundle("Dimension_Clinical_Chemistry_System", dataBundle);
         return Response.ok("{\"status\":\"Dimension Clinical Chemistry System processed successfully.\"}").build();
     }
 
     public Response processGalleryIndiko(DataBundle dataBundle) {
-        // Process data specific to Gallery Indiko
+        saveResultsOfDataBundle("Gallery_Indiko", dataBundle);
         return Response.ok("{\"status\":\"Gallery Indiko processed successfully.\"}").build();
     }
 
     public Response processCelltacMEK(DataBundle dataBundle) {
-        // Process data specific to Celltac MEK
+        saveResultsOfDataBundle("Celltac_MEK", dataBundle);
         return Response.ok("{\"status\":\"Celltac MEK processed successfully.\"}").build();
     }
 
     public Response processBA400(DataBundle dataBundle) {
-        // Process data specific to BA400
+        saveResultsOfDataBundle("BA400", dataBundle);
         return Response.ok("{\"status\":\"BA400 processed successfully.\"}").build();
+    }
+
+    /**
+     * Saves each result of the bundle in the way of {@link #processResultsCommon}
+     * (one transaction for each result). The answer of the address stays the
+     * same whatever the outcome: a result that is not saved is written to the
+     * server log, and only a fault of the server (an exception) gives an error.
+     */
+    private void saveResultsOfDataBundle(String analyzerName, DataBundle dataBundle) {
+        if (dataBundle.getResultsRecords() == null) {
+            return;
+        }
+        for (ResultsRecord rr : dataBundle.getResultsRecords()) {
+            if (rr == null) {
+                continue;
+            }
+            boolean saved = limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
+                    rr.getResultValueString(), rr.getResultUnits(), "");
+            if (!saved) {
+                LOGGER.log(Level.WARNING, "Result not saved ({0}): sample {1}, test {2}, value {3}",
+                        new Object[]{analyzerName, rr.getSampleId(), rr.getTestCode(), rr.getResultValueString()});
+            }
+        }
     }
 
 //    public Response processIndikoPlus(DataBundle dataBundle) {

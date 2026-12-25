@@ -230,6 +230,10 @@ Analyzer pushes result data into HMIS. Credentials are validated from `middlewar
 
 Supported analyzer names (value of `analyzerName`): `BioRadD10`, `Dimension_Clinical_Chemistry_System`, `Gallery_Indiko`, `Celltac_MEK`, `BA400`, `Sysmex_XS_Series`, `MaglumiX3HL7`, `MindrayBC5150`, `IndikoPlus`, `SmartLytePlus`, `SwelabLumi`, `HumaCount5D`, `HumaLyte`, `HumaStar600`, `XL_200`, `AIA_360`.
 
+Each result record is saved in its own transaction, after a row lock on the patient investigations that it writes to. A result that fails does not undo the records before it. A text result (for example `<2.3`) is saved as text and has no numeric value.
+
+`Dimension_Clinical_Chemistry_System`, `Gallery_Indiko`, `Celltac_MEK` and `BA400` save the results in the same way, but they answer with a fixed text, for example `{"status":"BA400 processed successfully."}`, whatever the outcome. A result that is not saved is written to the server log. The new reports have the login user as creator, with the department and the institution of that user.
+
 **Response (200)**:
 ```json
 {
