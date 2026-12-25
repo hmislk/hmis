@@ -236,4 +236,47 @@ class FinalBillSaveRollbackStateTest {
 
         assertNull(current.getId());
     }
+
+    @Test
+    void restoreRemovesFeesAddedToTheBillsDuringTheSaveAndKeepsEarlierOnes() {
+        Bill current = new BilledBill();
+        current.setBillItems(new ArrayList<>());
+        BillFee currentBefore = new BillFee();
+        current.getBillFees().add(currentBefore);
+        Bill original = new BilledBill();
+        original.setBillItems(new ArrayList<>());
+        BillFee originalBefore = new BillFee();
+        original.getBillFees().add(originalBefore);
+        PatientEncounter pe = new PatientEncounter();
+
+        FinalBillSaveRollbackState state = new FinalBillSaveRollbackState(current, pe, original);
+        current.getBillFees().add(new BillFee());
+        current.getBillFees().add(new BillFee());
+        original.getBillFees().add(new BillFee());
+        state.restore();
+
+        assertEquals(1, current.getBillFees().size());
+        assertSame(currentBefore, current.getBillFees().get(0));
+        assertEquals(1, original.getBillFees().size());
+        assertSame(originalBefore, original.getBillFees().get(0));
+    }
+
+    @Test
+    void restoreIsSafeWhenFeeListsAreNullOrNoOriginalBill() {
+        Bill current = new BilledBill();
+        current.setBillItems(new ArrayList<>());
+        current.setBillFees(null);
+        PatientEncounter pe = new PatientEncounter();
+
+        FinalBillSaveRollbackState state = new FinalBillSaveRollbackState(current, pe);
+        state.restore();
+        assertEquals(0, current.getBillFees().size());
+
+        Bill original = new BilledBill();
+        original.setBillItems(new ArrayList<>());
+        original.setBillFees(null);
+        FinalBillSaveRollbackState withOriginal = new FinalBillSaveRollbackState(current, pe, original);
+        withOriginal.restore();
+        assertEquals(0, original.getBillFees().size());
+    }
 }

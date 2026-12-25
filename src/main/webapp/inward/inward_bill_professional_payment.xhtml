@@ -79,7 +79,7 @@
                             </h:panelGrid>
 
 
-                            <p:commandButton title="Find the due professional fees for the period" 
+                            <p:commandButton id="btnFindDuePayments" title="Find the due professional fees for the period" 
                                 value="Find Due Payments" 
                                 action="#{inwardStaffPaymentBillController.calculateDueFeesForInwardForSelectedPeriod()}" 
                                 ajax="false" 
@@ -87,6 +87,7 @@
                                 class="ui-button-warning" />
 
                             <p:commandButton
+                                id="btnDownloadDueExcel"
                                 ajax="false"
                                 value="Download as Excel"
                                 icon="fa-solid fa-file-excel"

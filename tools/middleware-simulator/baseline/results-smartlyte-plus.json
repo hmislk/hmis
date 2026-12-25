@@ -1,0 +1,64 @@
+{
+ "case": "results-smartlyte-plus",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "results-smartlyte-plus",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"Na\",\"resultValue\":0.0,\"resultValueString\":\"136.0\",\"minimumValue\":136.0,\"maximumValue\":145.0,\"flag\":\"low\",\"sampleType\":\"2\",\"resultUnits\":\"mmol%2FL\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":0,\"testCode\":\"K\",\"resultValue\":0.0,\"resultValueString\":\"4.10\",\"minimumValue\":3.5,\"maximumValue\":5.1,\"flag\":\"\",\"sampleType\":\"2\",\"resultUnits\":\"mmol%2FL\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":0,\"testCode\":\"Cl\",\"resultValue\":0.0,\"resultValueString\":\"101.0\",\"minimumValue\":98.0,\"maximumValue\":107.0,\"flag\":\"\",\"sampleType\":\"2\",\"resultUnits\":\"mmol%2FL\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":0,\"testCode\":\"Ca\",\"resultValue\":0.0,\"resultValueString\":\"1.20\",\"minimumValue\":1.1,\"maximumValue\":1.35,\"flag\":\"\",\"sampleType\":\"2\",\"resultUnits\":\"mmol%2FL\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM electrolytes", "component": "MWSIM electrolytes main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM electrolytes",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM electrolytes",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "Na", "strValue": "136.0", "doubleValue": 136.0, "retired": false},
+          {"item": "K", "strValue": "4.10", "doubleValue": 4.1, "retired": false},
+          {"item": "Cl", "strValue": "101.0", "doubleValue": 101.0, "retired": false},
+          {"item": "Ca", "strValue": "1.20", "doubleValue": 1.2, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

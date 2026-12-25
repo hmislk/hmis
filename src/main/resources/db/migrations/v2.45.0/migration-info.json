@@ -1,0 +1,22 @@
+{
+  "version": "v2.45.0",
+  "description": "Add LOYALTYPOINTENTRY.REVERSEDENTRY_ID so a cancel, return or give-back row moves with the row it reverses on unmerge, and link the existing rows where the match is unique",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-06",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["loyaltypointentry"],
+  "affectedModules": ["Membership", "Patient merge", "OPD Billing"],
+  "preRequisites": [
+    "Idempotent. A column or index that already exists is left as it is. The backfill sets only rows where REVERSEDENTRY_ID is NULL.",
+    "Needs the LOYALTYPOINTENTRY table.",
+    "Run before deploying the build that maps LoyaltyPointEntry.reversedEntry."
+  ],
+  "migrationSteps": [
+    {"description": "Add the nullable REVERSEDENTRY_ID column to LOYALTYPOINTENTRY"},
+    {"description": "Create an index on LOYALTYPOINTENTRY.REVERSEDENTRY_ID"},
+    {"description": "Link EARN_CANCEL and EARN_RETURN rows to the single EARN row of the same bill; link REDEEM_CANCEL and REDEEM_RETURN rows to the single REDEEM row of the same bill. Rows with no match, more than one match, or no bill stay NULL"},
+    {"description": "Report how many cancel and return rows still have no link"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the REVERSEDENTRY_ID column and its index."]
+}

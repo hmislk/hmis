@@ -38,6 +38,36 @@ public class PatientDepositService {
     @Inject
     ConfigOptionApplicationController configOptionApplicationController;
 
+    /**
+     * True when each department has its own deposit row; false when a patient
+     * has one deposit row. Same setting as getDepositOfThePatient.
+     */
+    public boolean isDepartmentSpecificDeposits() {
+        return configOptionApplicationController.getBooleanValueByKey(
+                "Patient Deposits are Department Specific", false);
+    }
+
+    /**
+     * Writes a history row for a move of deposit balance between two patients
+     * (patient merge or unmerge). No bill. Uses the department and institution
+     * of the deposit row.
+     */
+    public PatientDepositHistory writeTransferHistory(PatientDeposit pd, WebUser creater,
+            double before, double after, double value) {
+        PatientDepositHistory row = buildTransferHistory(pd, creater, before, after, value);
+        // Flush at once: the caller needs the generated id.
+        patientDepositHistoryFacade.createAndFlush(row);
+        return row;
+    }
+
+    /** Builds the transfer history row; it is not saved. */
+    public PatientDepositHistory buildTransferHistory(PatientDeposit pd, WebUser creater,
+            double before, double after, double value) {
+        // The institution is the deposit row's stored one (possibly null), as the institution totals count it.
+        return buildHistoryRow(HistoryType.PatientDepositTransfer, pd, null, creater,
+                pd.getDepartment(), pd.getInstitution(), before, after, value);
+    }
+
     public PatientDeposit getDepositOfThePatient(Patient p, Department d) {
         Map m = new HashMap<>();
         boolean departmentSpecificDeposits = configOptionApplicationController.getBooleanValueByKey(
@@ -47,7 +77,7 @@ public class PatientDepositService {
         String jpql = "select pd from PatientDeposit pd"
                 + " where pd.patient.id=:pt "
                 + (departmentSpecificDeposits ? " and pd.department.id=:dep " : "")
-                + " and pd.retired=:ret";
+                + " and pd.retired=:ret order by pd.id";
 
         m.put("pt", p.getId());
         if (departmentSpecificDeposits) {
@@ -217,39 +247,39 @@ public class PatientDepositService {
     }
 
     public void handlePatientDepositBill(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance + b.getNetTotal();
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, (b.getNetTotal()), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDeposit, pd, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDeposit, locked, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
     }
 
     public void handlePatientDepositBillReturn(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance - Math.abs(b.getNetTotal());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, 0 - (Math.abs(b.getNetTotal())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositReturn, pd, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDepositReturn, locked, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
     }
 
     public void handlePatientDepositBillCancel(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance - Math.abs(b.getNetTotal());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, 0 - (Math.abs(b.getNetTotal())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositCancel, pd, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDepositCancel, locked, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
     }
 
     public void handleOPDBill(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance - Math.abs(b.getNetTotal());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, 0 - (Math.abs(b.getNetTotal())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositUtilization, pd, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDepositUtilization, locked, b, beforeBalance, afterBalance, 0 - Math.abs(b.getNetTotal()));
     }
 
     /**
@@ -258,11 +288,28 @@ public class PatientDepositService {
      * bill total (OPD pre-bill settle, #26260).
      */
     public void handleUtilization(Bill b, PatientDeposit pd, double amount) {
-        Double beforeBalance = pd.getBalance() == null ? 0.0 : pd.getBalance();
-        Double afterBalance = beforeBalance - Math.abs(amount);
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
-        createPatientDepositHitory(HistoryType.PatientDepositUtilization, pd, b, beforeBalance, afterBalance, 0 - Math.abs(amount));
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, 0 - (Math.abs(amount)), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
+        createPatientDepositHitory(HistoryType.PatientDepositUtilization, locked, b, beforeBalance, afterBalance, 0 - Math.abs(amount));
+    }
+
+    /**
+     * Re-reads the stored deposit row under a lock, adds the delta to the stored balance, saves it,
+     * and copies the new balance to the page object. A stale page copy cannot overwrite the stored
+     * balance. ba receives the balance before and after. Returns the locked row.
+     */
+    PatientDeposit applyToStoredBalance(PatientDeposit pd, double delta, double[] ba) {
+        PatientDeposit locked = lockedCopyOf(pd);
+        double before = balanceOf(locked);
+        double after = before + delta;
+        locked.setBalance(after);
+        patientDepositFacade.edit(locked);
+        pd.setBalance(after);
+        ba[0] = before;
+        ba[1] = after;
+        return locked;
     }
 
     static final double TOLERANCE = 0.01;
@@ -378,21 +425,21 @@ public class PatientDepositService {
     }
 
     public void handleInPayment(Payment p, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance + Math.abs(p.getPaidValue());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, (Math.abs(p.getPaidValue())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositUtilization, pd, p.getBill(), beforeBalance, afterBalance,  Math.abs(p.getPaidValue()));
+        createPatientDepositHitory(HistoryType.PatientDepositUtilization, locked, p.getBill(), beforeBalance, afterBalance,  Math.abs(p.getPaidValue()));
     }
 
     public void handleOutPayment(Payment p, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance - Math.abs( p.getPaidValue());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, 0 - (Math.abs( p.getPaidValue())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositUtilization, pd, p.getBill(), beforeBalance, afterBalance,  0 - Math.abs(p.getPaidValue()));
+        createPatientDepositHitory(HistoryType.PatientDepositUtilization, locked, p.getBill(), beforeBalance, afterBalance,  0 - Math.abs(p.getPaidValue()));
     }
 
     /**
@@ -415,21 +462,21 @@ public class PatientDepositService {
     }
 
     public void handleOPDBillCancel(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance + Math.abs(b.getNetTotal());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, (Math.abs(b.getNetTotal())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositUtilizationCancel, pd, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDepositUtilizationCancel, locked, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
     }
 
     public void handleOPDBillRefund(Bill b, PatientDeposit pd) {
-        Double beforeBalance = pd.getBalance();
-        Double afterBalance = beforeBalance + Math.abs(b.getNetTotal());
-        pd.setBalance(afterBalance);
-        patientDepositFacade.edit(pd);
+        double[] ba = new double[2];
+        PatientDeposit locked = applyToStoredBalance(pd, (Math.abs(b.getNetTotal())), ba);
+        Double beforeBalance = ba[0];
+        Double afterBalance = ba[1];
         JsfUtil.addSuccessMessage("Balance Updated.");
-        createPatientDepositHitory(HistoryType.PatientDepositUtilizationReturn, pd, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
+        createPatientDepositHitory(HistoryType.PatientDepositUtilizationReturn, locked, b, beforeBalance, afterBalance, Math.abs(b.getNetTotal()));
     }
 
     public void createPatientDepositHitory(HistoryType ht, PatientDeposit pd, Bill b, Double beforeBalance, Double afterBalance, Double transactionValue) {
@@ -437,6 +484,15 @@ public class PatientDepositService {
     }
 
     PatientDepositHistory writeHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
+            Department department, Institution institution,
+            Double beforeBalance, Double afterBalance, Double transactionValue) {
+        PatientDepositHistory pdh = buildHistoryRow(ht, pd, b, creater, department, institution,
+                beforeBalance, afterBalance, transactionValue);
+        patientDepositHistoryFacade.create(pdh);
+        return pdh;
+    }
+
+    PatientDepositHistory buildHistoryRow(HistoryType ht, PatientDeposit pd, Bill b, WebUser creater,
             Department department, Institution institution,
             Double beforeBalance, Double afterBalance, Double transactionValue) {
         PatientDepositHistory pdh = new PatientDepositHistory();
@@ -470,7 +526,6 @@ public class PatientDepositService {
         pdh.setAllPatientsDepositBalanceForInstitution(calculateAllPatientsBalanceForInstitution(institution));
         pdh.setAllPatientsDepositBalanceForAllInstitutions(calculateAllPatientsBalanceGlobal());
 
-        patientDepositHistoryFacade.create(pdh);
         return pdh;
     }
 

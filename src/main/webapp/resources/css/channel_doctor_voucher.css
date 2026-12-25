@@ -1,0 +1,58 @@
+/* Channel doctor payment vouchers (summary and detailed), A4. Issue #26793. */
+
+.cdv-sheet {
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 9pt;
+    color: #000;
+    background: #fff;
+    width: 100%;
+    max-width: 210mm;
+    box-sizing: border-box;
+    border: 1px solid #555;
+    padding: 6mm 5mm;
+    margin: 0 auto;
+}
+
+.cdv-title { text-align: center; margin-bottom: 4mm; }
+.cdv-title .cdv-hosp { font-size: 13pt; font-weight: bold; }
+.cdv-title .cdv-doc { font-size: 10pt; font-weight: bold; margin-top: 1mm; }
+.cdv-title .cdv-mark { font-size: 9pt; font-weight: bold; }
+
+.cdv-meta { font-family: inherit; font-size: 9pt; border-collapse: collapse; margin-bottom: 2mm; }
+.cdv-meta td { padding: 0.3mm 0; vertical-align: top; }
+.cdv-meta td.cdv-k { width: 42mm; }
+
+table.cdv-list { width: 100%; border-collapse: collapse; margin-top: 1mm; }
+table.cdv-list thead { display: table-header-group; }
+table.cdv-list th { font-size: 9pt; text-align: left; border-top: 1px solid #999; border-bottom: 1px solid #999; padding: 1.4mm 1mm; }
+table.cdv-list td { padding: 0.7mm 1mm; vertical-align: top; }
+table.cdv-list.cdv-detailed td { border-bottom: 1px dotted #ccc; }
+table.cdv-list tr { page-break-inside: avoid; break-inside: avoid; }
+table.cdv-list .cdv-r { text-align: right; }
+table.cdv-list .cdv-c { text-align: center; }
+table.cdv-list tr.cdv-group td { font-weight: bold; background: #f0f0f0; border-bottom: 1px solid #bbb; padding-top: 1.6mm; }
+table.cdv-list tr.cdv-sub td { font-weight: bold; border-top: 1px solid #999; border-bottom: 1px solid #999; }
+
+.cdv-net { display: flex; justify-content: space-between; border-top: 1px solid #999; padding-top: 1.5mm; margin-top: 5mm; font-weight: bold; font-size: 11pt; }
+.cdv-words { font-weight: bold; margin-top: 1.5mm; }
+.cdv-keep { break-inside: avoid; page-break-inside: avoid; }
+.cdv-sig { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 8.5pt; }
+.cdv-sig > div { text-align: center; min-width: 45mm; }
+.cdv-sig > div::before { content: ""; display: block; border-top: 1px dashed #000; margin-bottom: 1.5mm; }
+.cdv-printed { display: flex; justify-content: space-between; margin-top: 6mm; font-size: 8.5pt; }
+
+/* Both vouchers fill at least one A4 sheet; totals and signatures sit at the
+   bottom of the box. A long detailed list continues on more pages. */
+.cdv-summary,
+.cdv-detailed-sheet { display: flex; flex-direction: column; min-height: 272mm; }
+.cdv-spacer { flex: 1 1 auto; }
+.cdv-sheet > table, .cdv-sheet > div { flex-shrink: 0; }
+
+@media print {
+    @page { size: A4; margin: 12mm; }
+    /* Some page templates add body padding; it would push a one-page voucher onto a second page. */
+    body { padding-bottom: 0 !important; }
+    /* A4 width (210mm) minus the 12mm page margins on each side. */
+    .cdv-sheet { width: 186mm !important; max-width: none !important; min-width: 186mm; margin: 0 !important; }
+    .cdv-detailed-sheet { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+}

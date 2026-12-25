@@ -1,0 +1,20 @@
+{
+  "version": "v2.43.0",
+  "description": "Add OTPCODE.PATIENT_ID so an SMS code can belong to a patient (code before spending Patient Points)",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-05",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["otpcode"],
+  "affectedModules": ["Membership", "OPD Billing", "Two-factor login"],
+  "preRequisites": [
+    "Idempotent; changes no data. A column or index that already exists is left as it is.",
+    "Needs the OTPCODE table from v2.23.0.",
+    "Run before deploying the build that maps OtpCode.patient."
+  ],
+  "migrationSteps": [
+    {"description": "Add the nullable PATIENT_ID column to OTPCODE"},
+    {"description": "Create an index on OTPCODE.PATIENT_ID"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the PATIENT_ID column and its index."]
+}

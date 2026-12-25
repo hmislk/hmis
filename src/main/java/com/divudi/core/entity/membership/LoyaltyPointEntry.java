@@ -60,6 +60,15 @@ public class LoyaltyPointEntry implements Serializable {
 
     private String comments;
 
+    /**
+     * The row that this row reverses: an earn cancel or earn return points to the
+     * EARN row of the bill; a redeem cancel or redeem return points to the REDEEM
+     * row (a give-back after a failed save points to the debit row). Empty for
+     * other rows. An unmerge moves a row together with the rows that reverse it.
+     */
+    @ManyToOne
+    private LoyaltyPointEntry reversedEntry;
+
     public Long getId() {
         return id;
     }
@@ -146,6 +155,14 @@ public class LoyaltyPointEntry implements Serializable {
 
     public void setComments(String comments) {
         this.comments = comments;
+    }
+
+    public LoyaltyPointEntry getReversedEntry() {
+        return reversedEntry;
+    }
+
+    public void setReversedEntry(LoyaltyPointEntry reversedEntry) {
+        this.reversedEntry = reversedEntry;
     }
 
     @Override

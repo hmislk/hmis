@@ -302,6 +302,23 @@ public class Department implements Serializable {
         return departmentCode;
     }
 
+    /**
+     * The bill-number code that getDepartmentCode() gives, but without storing
+     * the fallback in the field. Use it to read the code from a managed entity.
+     */
+    public String resolveDepartmentCode() {
+        if (departmentCode != null && !departmentCode.trim().isEmpty()) {
+            return departmentCode;
+        }
+        if (code != null && !code.trim().isEmpty()) {
+            return code;
+        }
+        if (name != null && name.trim().length() >= 2) {
+            return name.trim().substring(0, 2).toUpperCase();
+        }
+        return departmentCode;
+    }
+
     public void setDepartmentCode(String departmentCode) {
         this.departmentCode = departmentCode;
     }

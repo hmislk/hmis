@@ -31,6 +31,8 @@ import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SessionNumberGeneratorFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.SmsSendSummary;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.MessageType;
@@ -103,6 +105,8 @@ public class ChannelScheduleController implements Serializable {
     private SmsFacade smsFacade;
     @EJB
     private SmsManagerEjb smsManager;
+    @EJB
+    private com.divudi.service.channel.SessionInstanceTimeService sessionInstanceTimeService;
     @EJB
     private ChannelBean channelBean;
     @EJB
@@ -352,18 +356,21 @@ public class ChannelScheduleController implements Serializable {
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(bookingController.createSmsForChannelBooking(bs.getBill(), smsTemplateForchannelBooking));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -371,39 +378,55 @@ public class ChannelScheduleController implements Serializable {
             e.setSmsType(MessageType.ChannelDoctorArrival);
             smsFacade.create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void sendSmsOnChannelAppointmentTimeChange() {
         String smsTemplateForchannelBookingAppointmentTImeChange = configOptionController.getLongTextValueByKey("Template for SMS sent on Channel Booking Appointment Time Changed", OptionScope.APPLICATION, null, null, null);
+        if (smsTemplateForchannelBookingAppointmentTImeChange == null || smsTemplateForchannelBookingAppointmentTImeChange.trim().isEmpty()) {
+            smsTemplateForchannelBookingAppointmentTImeChange = "Your appointment No. {serial_no} with Dr.{doctor} on {oldDayMonth}, at {oldTime} time changed to {newTime}.";
+        }
         fillBillSessions();
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
+        List<Sms> prepared = new ArrayList<>();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient() == null || bs.getBill().getPatient().getPerson() == null || bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            String smsTo = bs.getBill().getPatient() == null || bs.getBill().getPatient().getPerson() == null
+                    ? null : bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
-            Sms e = new Sms();
-            e.setCreatedAt(new Date());
-            e.setCreater(sessionController.getLoggedUser());
-            e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
-            e.setSendingMessage(createSmsForChannelBooking(bs.getBill(), smsTemplateForchannelBookingAppointmentTImeChange));
-            e.setDepartment(getSessionController().getLoggedUser().getDepartment());
-            e.setInstitution(getSessionController().getLoggedUser().getInstitution());
-            e.setPending(false);
-            e.setSmsType(MessageType.ChannelDoctorArrival);
-            smsFacade.create(e);
-            Boolean sent = smsManager.sendSms(e);
-
+            try {
+                Sms e = new Sms();
+                e.setCreatedAt(new Date());
+                e.setCreater(sessionController.getLoggedUser());
+                e.setBill(bs.getBill());
+                e.setReceipientNumber(smsTo);
+                e.setSendingMessage(createSmsForChannelBooking(bs.getBill(), smsTemplateForchannelBookingAppointmentTImeChange));
+                e.setDepartment(getSessionController().getLoggedUser().getDepartment());
+                e.setInstitution(getSessionController().getLoggedUser().getInstitution());
+                e.setPending(false);
+                e.setSmsType(MessageType.ChannelTimeDateChange);
+                SmsBatchSender.markQueued(e);
+                smsFacade.create(e);
+                prepared.add(e);
+            } catch (RuntimeException ex) {
+                // One booking must not stop the SMS to the others
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE, "Time-change SMS row not saved", ex);
+                smsSummary.addNotPrepared(SmsSendSummary.bookingLabel(bs.getBill().getDeptId(), bs.getSerialNo()));
+            }
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendClaimedSms, smsManager::writeBatchResult, smsSummary);
+        smsSummary.reportWithResendHint("SMS to all Patients");
     }
 
     public String createSmsForChannelBooking(Bill b, String template) {
@@ -451,12 +474,29 @@ public class ChannelScheduleController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to remove");
             return;
         }
+        if (ifr.getId() == null) {
+            // The fee was added while creating a new session and is not saved yet: drop it from the list.
+            // Remove by identity: Fee.equals treats two unsaved fees as equal, so remove(ifr) could drop another fee.
+            getItemFees().removeIf(f -> f == ifr);
+            updateUnsavedSessionTotals();
+            JsfUtil.addSuccessMessage("Fee Removed");
+            return;
+        }
         ifr.setRetired(true);
         ifr.setRetiredAt(new Date());
         ifr.setRetirer(sessionController.getLoggedUser());
         itemFeeFacade.edit(ifr);
         fillFees();
         JsfUtil.addSuccessMessage("Fee Removed");
+    }
+
+    /**
+     * Recalculates the session totals shown on the Fee Details tab from the
+     * fee list in memory. Used while a new session is not saved yet.
+     */
+    private void updateUnsavedSessionTotals() {
+        getCurrent().setTotal(calTot());
+        getCurrent().setTotalForForeigner(calFTot());
     }
 
     public void addNewFee() {
@@ -490,6 +530,16 @@ public class ChannelScheduleController implements Serializable {
             JsfUtil.addErrorMessage("Please Enter Foreign Fee Value");
             return;
         }
+        if (current.getId() == null) {
+            // New session, not saved yet: keep the fee in the list. Save stores the session and all its fees together.
+            itemFee.setServiceSession(current);
+            itemFee.setItem(current);
+            getItemFees().add(itemFee);
+            itemFee = new ItemFee();
+            updateUnsavedSessionTotals();
+            JsfUtil.addSuccessMessage("Fee added. It is saved when you save the session.");
+            return;
+        }
         getItemFee().setCreatedAt(new Date());
         getItemFee().setCreater(sessionController.getLoggedUser());
         itemFeeFacade.create(itemFee);
@@ -518,7 +568,27 @@ public class ChannelScheduleController implements Serializable {
         return lst;
     }
 
+    /**
+     * Called when a session is picked in the session list. The list can hold an
+     * old copy of the session, so read the stored row first. Then the fee
+     * update below never writes old values (for example the maximum number)
+     * over newer ones.
+     */
+    public void selectSession() {
+        if (current != null && current.getId() != null) {
+            ServiceSession stored = getFacade().findWithoutCache(current.getId());
+            if (stored != null) {
+                current = stored;
+            }
+        }
+        fillFees();
+    }
+
     public void fillFees() {
+        if (current == null || current.getId() == null) {
+            // A new session is not saved yet, so it has no stored fees. Keep the fees the user is entering.
+            return;
+        }
         String jpql;
         Map params = new HashMap();
         jpql = "Select f "
@@ -907,30 +977,88 @@ public class ChannelScheduleController implements Serializable {
     }
 
     public void assignOlddateAndOldTimFromCurrentSessionInstance() {
+        if (currentSessionInstance == null) {
+            return;
+        }
+        // The list can hold an old copy of the instance. Read the stored row, so a save never
+        // writes old values (for example the maximum number) over newer ones.
+        if (currentSessionInstance.getId() != null) {
+            SessionInstance stored = sessionInstanceFacade.findWithoutCache(currentSessionInstance.getId());
+            if (stored != null) {
+                currentSessionInstance = stored;
+            }
+        }
         setSessionInstanceOldTime(currentSessionInstance.getStartingTime());
         setSessionInstanceOldDayMonth(currentSessionInstance.getSessionDate());
     }
 
     public void saveNewSessioninstance() {
-        currentSessionInstance.setOriginatingSession(current);
+        if (currentSessionInstance == null) {
+            JsfUtil.addErrorMessage("Select a session instance first");
+            return;
+        }
+        if (currentSessionInstance.getMaxNo() < 0) {
+            JsfUtil.addErrorMessage("Max Number cannot be negative");
+            return;
+        }
+        if (currentSessionInstance.getStartingTime() != null && currentSessionInstance.getEndingTime() != null
+                && !currentSessionInstance.getEndingTime().after(currentSessionInstance.getStartingTime())) {
+            JsfUtil.addErrorMessage("Starting Time and Endtime are the same or Endtime is before Starting Time");
+            return;
+        }
+        // The time and date before this edit come from the stored row, so they are right even when the
+        // page was opened from the booking screen and no old values were noted.
+        Date oldTime = sessionInstanceOldTime;
+        Date oldDate = sessionInstanceOldDayMonth;
+        if (currentSessionInstance.getId() != null) {
+            SessionInstance stored = sessionInstanceFacade.findWithoutCache(currentSessionInstance.getId());
+            if (stored != null) {
+                oldTime = stored.getStartingTime();
+                oldDate = stored.getSessionDate();
+            }
+        }
+        if (current != null) {
+            currentSessionInstance.setOriginatingSession(current);
+        }
         currentSessionInstance.setEditedAt(new Date());
         currentSessionInstance.setEditer(sessionController.getLoggedUser());
-        sessionInstanceController.save(currentSessionInstance);
+        // The service sets the session time and saves the instance and the time of its bookings in one transaction.
+        if (currentSessionInstance.getId() == null) {
+            currentSessionInstance.setCreatedAt(new Date());
+            currentSessionInstance.setCreater(sessionController.getLoggedUser());
+        }
+        try {
+            sessionInstanceTimeService.saveSessionAndSyncBookingTimes(currentSessionInstance);
+        } catch (com.divudi.service.channel.SessionInstanceTimeException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The session time could not be saved. Please try again.");
+            return;
+        }
         updatedSessionInstance = currentSessionInstance;
         DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
         DateFormat tf = new SimpleDateFormat("HH:mm");
-        sessionInstanceOldTimeFormatted = tf.format(sessionInstanceOldTime);
-        updatedSessionStartTimeFormatted = tf.format(updatedSessionInstance.getStartingTime());
-        sessionInstanceOldDayMonthFormatted = df.format(sessionInstanceOldDayMonth);
-        updatedSessionDateFormatted = df.format(updatedSessionInstance.getSessionDate());
+        sessionInstanceOldTimeFormatted = oldTime == null ? "" : tf.format(oldTime);
+        updatedSessionStartTimeFormatted = updatedSessionInstance.getStartingTime() == null ? "" : tf.format(updatedSessionInstance.getStartingTime());
+        sessionInstanceOldDayMonthFormatted = oldDate == null ? "" : df.format(oldDate);
+        updatedSessionDateFormatted = updatedSessionInstance.getSessionDate() == null ? "" : df.format(updatedSessionInstance.getSessionDate());
 
-        if (sessionInstanceOldTimeFormatted != updatedSessionStartTimeFormatted || sessionInstanceOldDayMonthFormatted != updatedSessionDateFormatted) {
-            sendSmsOnChannelAppointmentTimeChange();
-        }
+        // Compare the text values. The earlier "!=" compared object references, so it was always true and
+        // every save sent the time-change SMS to all booked patients, even when only the maximum number changed.
+        boolean timeOrDateChanged = !sessionInstanceOldTimeFormatted.equals(updatedSessionStartTimeFormatted)
+                || !sessionInstanceOldDayMonthFormatted.equals(updatedSessionDateFormatted);
         fillSessionInstance();
-
         JsfUtil.addSuccessMessage("Saved successfully");
-
+        if (timeOrDateChanged) {
+            try {
+                sendSmsOnChannelAppointmentTimeChange();
+            } catch (RuntimeException e) {
+                JsfUtil.addErrorMessage("The session instance is saved, but the SMS to the patients failed.");
+            }
+        }
+        sessionInstanceOldTime = updatedSessionInstance.getStartingTime();
+        sessionInstanceOldDayMonth = updatedSessionInstance.getSessionDate();
     }
 
     public void prepareAddFeeChange() {
@@ -1093,7 +1221,9 @@ public class ChannelScheduleController implements Serializable {
         for (ItemFee i : getItemFees()) {
             i.setServiceSession(serviceSession);
             i.setItem(serviceSession);
-            i.setInstitution(serviceSession.getInstitution());
+            if (i.getInstitution() == null) {
+                i.setInstitution(serviceSession.getInstitution());
+            }
             if (i.getId() == null) {
                 i.setCreatedAt(new Date());
                 i.setCreater(sessionController.getLoggedUser());
@@ -1168,12 +1298,20 @@ public class ChannelScheduleController implements Serializable {
             JsfUtil.addSuccessMessage("Saved Successfully");
         }
 
+        // Copy the values to the upcoming session instances first, so a problem in the fee save
+        // cannot leave the instances (the sessions that booking uses) on the old values.
+        int updatedInstances = updateCreatedServicesesions(getCurrent(), previousAcceptOnlineBookings);
         saveFees(getCurrent());
         getCurrent().setTotal(calTot());
         getCurrent().setTotalForForeigner(calFTot());
         facade.edit(getCurrent());
-        updateCreatedServicesesions(getCurrent(), previousAcceptOnlineBookings);
-        //prepareAdd();
+        if (updatedInstances > 0) {
+            JsfUtil.addSuccessMessage("Max Number " + getCurrent().getMaxNo() + " and the other session values are applied to "
+                    + updatedInstances + " upcoming session instance(s).");
+        }
+        // The instance list and the picked instance of the Session Management page can hold old copies.
+        currentSessionInstance = null;
+        fillSessionInstance();
         getItems();
     }
 
@@ -1208,7 +1346,8 @@ public class ChannelScheduleController implements Serializable {
      * doctor holiday. Turning it off closes all of them. A null previous
      * value means no known change, so the sessions keep their own flag.
      */
-    public void updateCreatedServicesesions(ServiceSession ss, Boolean previousAcceptOnlineBookings) {
+    public int updateCreatedServicesesions(ServiceSession ss, Boolean previousAcceptOnlineBookings) {
+        int updated = 0;
         boolean flagChanged = previousAcceptOnlineBookings != null
                 && previousAcceptOnlineBookings != ss.isAcceptOnlineBookings();
         for (SessionInstance i : fetchCreatedSessionsInstances(ss)) {
@@ -1243,7 +1382,9 @@ public class ChannelScheduleController implements Serializable {
             } else {
                 sessionInstanceFacade.edit(i);
             }
+            updated++;
         }
+        return updated;
     }
 
     public List<ServiceSession> fetchCreatedServiceSessions(ServiceSession ss) {
@@ -1269,8 +1410,9 @@ public class ChannelScheduleController implements Serializable {
 
     // session_instance_managment load sessionInstances and fees for service session
     public void handleSessionSelectionSessionManagement() {
+        currentSessionInstance = null;
+        selectSession();
         fillSessionInstance();
-        fillFees();
     }
 
     public List<SessionInstance> fetchCreatedSessionsInstances(ServiceSession ss) {

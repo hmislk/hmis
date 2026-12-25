@@ -1565,7 +1565,25 @@ public class ItemFeeManager implements Serializable {
         fillFeeListItemFees();
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege or the privilege its page uses (AdminPrices). Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdminOr("AdminPrices")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void retireAllCollectingCentreItemFees() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select f from ItemFee f where f.retired=:ret and f.forInstitution.institutionType=:ccType";
         Map<String, Object> m = new HashMap<>();
         m.put("ret", false);

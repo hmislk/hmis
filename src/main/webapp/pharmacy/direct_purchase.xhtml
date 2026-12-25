@@ -523,6 +523,7 @@
                                 rowIndexVar="i"
                                 var="ph"
                                 value="#{pharmacyDirectPurchaseController.billItems}"
+                                styleClass="p-datatable-sm"
                                 id="itemList">
 
                                 <f:facet name="header">
@@ -676,7 +677,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.quantity}" />
+                                            value="#{pharmacyDirectPurchaseController.editQuantity}" />
 
                                         <p:outputLabel for="editFreeQty" value="Free Quantity" />
                                         <p:inputText
@@ -684,7 +685,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.freeQuantity}" />
+                                            value="#{pharmacyDirectPurchaseController.editFreeQuantity}" />
 
                                         <p:outputLabel for="editPRate" value="Purchase Rate" />
                                         <p:inputText
@@ -693,7 +694,7 @@
                                             autocomplete="off"
                                             onfocus="this.select()"
                                             converter="#{pharmacyDirectPurchaseController.editPurchaseRateConverter}"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.lineGrossRate}">
+                                            value="#{pharmacyDirectPurchaseController.editPurchaseRate}">
                                         </p:inputText>
 
                                         <p:outputLabel for="editDisRate" value="Discount Rate" />
@@ -702,7 +703,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.lineDiscountRate}">
+                                            value="#{pharmacyDirectPurchaseController.editDiscountRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -712,7 +713,7 @@
                                             class="w-100 text-end"
                                             autocomplete="off"
                                             onfocus="this.select()"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.retailSaleRate}">
+                                            value="#{pharmacyDirectPurchaseController.editRetailRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -723,7 +724,7 @@
                                             autocomplete="off"
                                             onfocus="this.select()"
                                             rendered="#{pharmacyDirectPurchaseController.isWholesaleTransactionsAllowed()}"
-                                            value="#{pharmacyDirectPurchaseController.editingBillItem.billItemFinanceDetails.wholesaleRate}">
+                                            value="#{pharmacyDirectPurchaseController.editWholesaleRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </p:inputText>
 
@@ -852,6 +853,7 @@
                                     value="#{pharmacyDirectPurchaseController.billExpenses}" 
                                     var="be" 
                                     class="mt-2"
+                                    styleClass="p-datatable-sm"
                                     emptyMessage="No Bill Expenses" >
                                     <p:column headerText="Expense" >
                                         <h:outputLabel value="#{be.item.name}" ></h:outputLabel>

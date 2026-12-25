@@ -14,6 +14,7 @@ import com.divudi.bean.common.ControllerWithPatient;
 import com.divudi.bean.common.PageMetadataRegistry;
 import com.divudi.bean.common.TokenController;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.bean.common.PatientDepositController;
 import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SessionController;
@@ -127,6 +128,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     private StockFacade stockFacade;
     @EJB
     private ItemFacade itemFacade;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @EJB
     private ItemBatchFacade itemBatchFacade;
     @EJB
@@ -578,6 +581,12 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
             // legacy's real enforcement is this name-emptiness test. Equally important, an
             // anonymous sale must NOT persist an empty Person + Patient row - legacy attaches
             // null to the bill in that case.
+            // Stop before any write when the patient was merged or retired after it was selected (#26631)
+            String retiredRefusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+            if (retiredRefusal != null) {
+                JsfUtil.addErrorMessage(retiredRefusal);
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -1905,7 +1914,25 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
     // Totals
     // -----------------------------------------------------------------------
 
+    // True for a line whose item may be discounted.
+    private boolean isDiscountableLine(BillItemData bid) {
+        if (bid.getItemId() == null) {
+            return false;
+        }
+        Item item = itemFacade.find(bid.getItemId());
+        return item != null && Boolean.TRUE.equals(item.isDiscountAllowed());
+    }
+
     public void calTotal() {
+        // The rate of a flat rate scheme depends on the bill total, so it is put on all lines here (#26591).
+        if (flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
+            flatRateDiscountService.applyToRetailLineData(billItemDataList, paymentScheme, paymentMethod, this::isDiscountableLine);
+        }
+        sumLineTotals();
+    }
+
+    // Adds up the lines as they are. It does not work out a discount again.
+    private void sumLineTotals() {
         double netTot = 0.0;
         double grossTot = 0.0;
         double discountTot = 0.0;
@@ -2297,7 +2324,8 @@ public class RetailSaleForCashierNativeSqlController implements Serializable, Co
 
     public void setCashPaid(double cashPaid) {
         this.cashPaid = cashPaid;
-        calTotal();
+        // The cash field refreshes only the net total and the balance, so the discounts must not change here (#26591).
+        sumLineTotals();
     }
 
     public double getBalance() {

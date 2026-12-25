@@ -270,17 +270,7 @@ public class RequestConcurrencyLimitFilter implements Filter {
     }
 
     static String clientIp(HttpServletRequest request, RequestLimiterSettings.Snapshot cfg) {
-        String remote = request.getRemoteAddr();
-        if (remote != null && cfg.trustedProxies.contains(remote)) {
-            String forwarded = request.getHeader("X-Real-IP");
-            if (forwarded != null) {
-                forwarded = forwarded.trim();
-                if (!forwarded.isEmpty() && forwarded.length() <= 45) {
-                    return forwarded;
-                }
-            }
-        }
-        return remote == null ? "unknown" : remote;
+        return ClientAddress.resolve(request, cfg.trustedProxies);
     }
 
     static String sha256(String text) {

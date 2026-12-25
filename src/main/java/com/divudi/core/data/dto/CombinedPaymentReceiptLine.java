@@ -56,6 +56,29 @@ public class CombinedPaymentReceiptLine implements Serializable {
         return billTypeAtomic != null ? billTypeAtomic.getLabel() : "";
     }
 
+    /** Short type label for the small 5x5 paper, so that a row stays on one line. */
+    public String getShortTypeLabel() {
+        if (billTypeAtomic == null) {
+            return "";
+        }
+        switch (billTypeAtomic) {
+            case INWARD_DEPOSIT:
+                return "Deposit";
+            case INWARD_PAYMENT:
+                return "Payment";
+            case POST_FINAL_BILL_INWARD_PAYMENT:
+                return "Final Pay";
+            case INWARD_DEPOSIT_REFUND:
+                return "Dep Refund";
+            case INWARD_PAYMENT_REFUND:
+                return "Pay Refund";
+            case POST_FINAL_BILL_INWARD_PAYMENT_REFUND:
+                return "Final Refund";
+            default:
+                return billTypeAtomic.getLabel();
+        }
+    }
+
     public PaymentMethod getPaymentMethod() {
         return paymentMethod;
     }

@@ -43,7 +43,7 @@
                                                 value="Patient Profile"
                                                 disabled="#{patientController.current eq null}"
                                                 action="#{patientController.checkBeforeSavePatient()}"
-                                                update="@form"
+                                                update="@form :growl"
                                                 icon="fa fa-user"
                                                 iconPos="left"
                                                 class="ui-button-info ui-button-outlined" />
@@ -62,7 +62,7 @@
                                             <p:commandButton
                                                 value="Save"
                                                 action="#{patientController.checkBeforeSavePatient()}"
-                                                update="@form"
+                                                update="@form :growl"
                                                 icon="pi pi-check"
                                                 iconPos="left"
                                                 style="min-width:120px"

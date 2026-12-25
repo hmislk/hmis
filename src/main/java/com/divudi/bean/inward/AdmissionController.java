@@ -56,6 +56,7 @@ import com.divudi.core.facade.PatientRoomFacade;
 import com.divudi.core.facade.PatientTransferRequestFacade;
 import com.divudi.core.entity.inward.PatientTransferRequest;
 import com.divudi.core.data.inward.EncounterRegistrationFlag;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.inward.AdmissionGuardianRules;
 import com.divudi.core.data.inward.TransferRequestStatus;
 import com.divudi.core.facade.PersonFacade;
@@ -138,6 +139,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     WebUserController webUserController;
 
     ////////////
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     private com.divudi.service.AuditService auditService;
     @EJB
@@ -1400,7 +1403,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
 
         if (currentRoomInstitutionFilter != null) {
-            j += "  and c.currentPatientRoom.roomFacilityCharge.company=:curIns ";
+            j += "  and c.currentPatientRoom.roomFacilityCharge.department.institution=:curIns ";
             m.put("curIns", currentRoomInstitutionFilter);
         }
 
@@ -1492,7 +1495,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         institutionForSearch = null;
         loggedDepartment = null;
-        searchAdmissions(sessionController.getInstitution(), sessionController.getDepartment());
+        searchAdmissions(null, sessionController.getDepartment());
     }
 
     public void searchAdmissionsWithoutRoom() {
@@ -2128,7 +2131,26 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
 
     }
 
-    private void savePatient() {
+    /** Returns false when the admission must stop: the patient is retired in the database, or the check failed (#26631). */
+    private boolean savePatient() {
+        if (patientRefused()) {
+            return false;
+        }
+        return savePatientChecked();
+    }
+
+    /** Shows the refusal message and answers true when the patient must not be written (#26631). */
+    private boolean patientRefused() {
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
+    /** Writes the patient; the caller has already run the retired-patient check. */
+    private boolean savePatientChecked() {
         String tc = sessionController.getApplicationPreference().getChangeTextCasesPatientName();
         String updatedPersonName = CommonFunctions.changeTextCases(getPatient().getPerson().getName(), tc);
         String updatedAddress = CommonFunctions.changeTextCases(getPatient().getPerson().getAddress(), tc);
@@ -2202,6 +2224,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         if (getCurrent() != null) {
             getCurrent().setPatient(patient);
         }
+        return true;
     }
 
     private void saveGuardian() {
@@ -2895,6 +2918,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                 ? originalBill.getPaymentMethod()
                 : getCurrent().getPaymentMethod();
         PaymentMethodData conversionPaymentMethodData = buildPaymentMethodDataFromOriginalPayment(originalBill, appointmentPaymentMethod, amount);
+        // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+        getInwardDepositController().makeNull();
         if (conversionPaymentMethodData != null) {
             getInwardDepositController().setPaymentMethodData(conversionPaymentMethodData);
         }
@@ -2903,7 +2928,14 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         getInwardDepositController().getCurrent().setPatientEncounter(current);
         getInwardDepositController().getCurrent().setTotal(amount);
         getInwardDepositController().pay();
-        lastConversionDepositBillId = getInwardDepositController().getCurrent().getId();
+        Long savedDepositBillId = getInwardDepositController().getCurrent().getId();
+        if (savedDepositBillId == null) {
+            getInwardDepositController().makeNull();
+            pendingAppointmentConversion = null;
+            JsfUtil.addErrorMessage("The inward deposit was not saved. The appointment deposit was not converted. Please check the appointment bill and the admission before trying again.");
+            return;
+        }
+        lastConversionDepositBillId = savedDepositBillId;
         getInwardDepositController().makeNull();
 
         pendingAppointmentConversion = null;
@@ -3591,6 +3623,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             return;
         }
 
+        patientMobileChangeGuard.applyRule(getPatient());
+
         admittingProcessStarted = true;
 
         // Auto-mark claimable for Credit admissions (server-side safety net)
@@ -3623,11 +3657,19 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // demographics. Doing it here (rather than at button-click time) keeps
         // the patient untouched on a failed admit and prevents the placeholders
         // from leaking into a standard admission. (Issue #21183)
+        // Refuse a retired patient before the placeholders change the screen values (#26631).
+        if (patientRefused()) {
+            admittingProcessStarted = false;
+            return;
+        }
         if (isRapidTempAe()) {
             applyRapidTempPlaceholders();
         }
         final boolean isNewAdmission = getCurrent().getId() == null || getCurrent().getId() <= 0;
-        savePatient();
+        if (!savePatientChecked()) {
+            admittingProcessStarted = false;
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
@@ -3850,7 +3892,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         snapshotAppointmentBeforeSave();
         Map<String, Object> conversionBefore = admissionSnapshotMap(getCurrentNonBht());
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         // Always reserve the next BHT number from the counter

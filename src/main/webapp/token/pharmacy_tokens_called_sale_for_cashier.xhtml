@@ -183,6 +183,9 @@
     </h:head>
     <h:body >
 
+        <!-- Keeps the "dep" URL parameter for this tab (used only without login). -->
+        <f:event type="preRenderView" listener="#{tokenController.captureBoardDepartmentRequest()}"/>
+
         <h:form>
 
             <!-- Sizes come from Application Options and are re-read on every poll, so a change shows on the TV without a reload. -->
@@ -200,7 +203,7 @@
             <div class="navBar p-2">
                 <div>
                     <div>
-                        <h1 onclick="toggleFullScreen(); return false;" style="font-weight: bold;">#{sessionController.institution.name} - Pharmacy Token Management - #{sessionController.department}</h1> 
+                        <h1 onclick="toggleFullScreen(); return false;" style="font-weight: bold;">#{tokenController.boardInstitution.name} - Pharmacy Token Management - #{tokenController.boardDepartment}</h1> 
                         <h:panelGroup layout="block" rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Date and Time', true)}" style="font-size: 15pt; font-weight: bold;position: fixed;z-index: 0000">
                             <span id="date"></span>
                             <span id="time"></span>
@@ -228,7 +231,7 @@
 
             <div class="container-fluid" style="margin-top: #{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Header', true) ? '180px' : '10px'}">
 
-                <ui:repeat var="token" value="#{tokenController.currentTokensSaleForCashier}" >
+                <ui:repeat var="token" value="#{tokenController.boardCalledTokens}" >
                     <div class="card dynamic-border shadow mb-2 p-2">
                         <div class="row d-flex align-items-center" >
                             <!--                            <div class="col-3">
@@ -247,13 +250,13 @@
 
                             <div class="col-3">
                                 <div class="patientDetails">
-                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Patient Name', true)}">
+                                    <h:panelGroup rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Patient Name', true)}">
                                         <h:outputText value="#{token.patient.person.nameWithTitle} "> </h:outputText><br/>
                                     </h:panelGroup>
-                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Bill Number', false)}">
+                                    <h:panelGroup rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Bill Number', false)}">
                                         <h:outputText value="#{token.bill.deptId}"/><br/>
                                     </h:panelGroup>
-                                    <h:outputText rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Bill Value', false)}" value="#{token.bill.netTotal}">
+                                    <h:outputText rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Bill Value', false)}" value="#{token.bill.netTotal}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </div>
@@ -291,7 +294,7 @@
                 </ui:repeat>
 
                 <h:panelGroup layout="block" rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show In-Progress Tokens', true)}">
-                <ui:repeat var="inprogressToken" value="#{tokenController.inprogressTokensSaleForCashier}">
+                <ui:repeat var="inprogressToken" value="#{tokenController.boardInprogressTokens}">
                     <div class="card shadow my-1" style="border: solid #012e4b 1px">
                         <div class="row d-flex align-items-center" >
                             <!--                            <div class="col-3">
@@ -310,13 +313,13 @@
 
                             <div class="col-3">
                                 <div class="patientDetails">
-                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Patient Name', true)}">
+                                    <h:panelGroup rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Patient Name', true)}">
                                         <h:outputText value="#{inprogressToken.patient.person.nameWithTitle} "> </h:outputText><br/>
                                     </h:panelGroup>
-                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Bill Number', false)}">
+                                    <h:panelGroup rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Bill Number', false)}">
                                         <h:outputText value="#{inprogressToken.bill.deptId}"/><br/>
                                     </h:panelGroup>
-                                    <h:outputText rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Bill Value', false)}" value="#{inprogressToken.bill.netTotal}">
+                                    <h:outputText rendered="#{tokenController.isBoardOptionOn('Pharmacy Sale for Cashier Token Display - Show Bill Value', false)}" value="#{inprogressToken.bill.netTotal}">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
                                 </div>

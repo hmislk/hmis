@@ -15,47 +15,62 @@
                 <h:form>
                     <p:panel >
                         <f:facet name="header" >
-                            <h:outputLabel styleClass="fas fa-arrow-right-arrow-left" />
-                            <h:outputLabel value="Transfer Request" class="mx-4"></h:outputLabel>
-                            <p:commandButton 
-                                ajax="false" 
-                                action="pharmacy_transfer_request_list" 
-                                icon="fas fa-list"
-                                style="float: right"
-                                class="ui-button-warning"
-                                actionListener="#{pharmacyBillSearch.makeNull()}" 
-                                value="Requested List"/>
+                            <div class="d-flex justify-content-between align-items-center w-100 flex-wrap gap-2">
 
-                            <p:commandButton 
-                                value="Reprint" 
-                                icon="fas fa-print"
-                                style="float: right"
-                                class="ui-button-info mx-2"
-                                ajax="false" >
-                                <p:printer target="gpBillPreview" ></p:printer>
-                            </p:commandButton> 
-                            <p:commandButton
-                                rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
-                                value="Settings"
-                                icon="fas fa-cog"
-                                class="ui-button-secondary mx-1"
-                                type="button"
-                                onclick="PF('transferRequestConfigDialog').show();" >
-                            </p:commandButton>
+                                <!-- LEFT: title + settings -->
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-arrow-right-arrow-left" />
+                                    <h:outputText value="Transfer Request" />
+                                    <p:commandButton
+                                        rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
+                                        value="Settings"
+                                        icon="fas fa-cog"
+                                        styleClass="ui-button-secondary ui-button-outlined"
+                                        type="button"
+                                        title="Receipt paper settings"
+                                        onclick="PF('transferRequestConfigDialog').show();" >
+                                    </p:commandButton>
+                                </div>
 
-                            <p:commandButton
-                                disabled="#{!pharmacyBillSearch.isTransferRequestCancellable()}"
-                                class="ui-button-danger mx-1"
-                                style="float: right;"
-                                icon="fas fa-cancel"
-                                value="Cancel Request"
-                                process="@this"
-                                update="txtCancelComment"
-                                oncomplete="PF('confirmationDialog').show();"
-                                >
-                                <f:setPropertyActionListener value="#{null}" target="#{pharmacyBillSearch.comment}" />
-                            </p:commandButton>
-                            
+                                <!-- CENTER: navigation -->
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        ajax="false"
+                                        action="pharmacy_transfer_request_list"
+                                        icon="fas fa-list"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        title="Back to the transfer request list"
+                                        actionListener="#{pharmacyBillSearch.makeNull()}"
+                                        value="Requested List"/>
+                                </div>
+
+                                <!-- RIGHT: actions, primary last -->
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        rendered="#{webUserController.hasPrivilege('PharmacyTransferRequestCancel')}"
+                                        disabled="#{!pharmacyBillSearch.isTransferRequestCancellable()}"
+                                        styleClass="ui-button-danger"
+                                        icon="fas fa-cancel"
+                                        value="Cancel Request"
+                                        title="Cancel this transfer request"
+                                        process="@this"
+                                        update="txtCancelComment"
+                                        oncomplete="PF('confirmationDialog').show();"
+                                        >
+                                        <f:setPropertyActionListener value="#{null}" target="#{pharmacyBillSearch.comment}" />
+                                    </p:commandButton>
+                                    <p:commandButton
+                                        value="Reprint"
+                                        icon="fas fa-print"
+                                        styleClass="ui-button-success"
+                                        style="min-width:120px"
+                                        title="Print the transfer request again"
+                                        ajax="false" >
+                                        <p:printer target="gpBillPreview" ></p:printer>
+                                    </p:commandButton>
+                                </div>
+                            </div>
+
                             <p:dialog  minHeight="100" width="800"  header="Confirmation" widgetVar="confirmationDialog" modal="true" >
                                 <p>Are you sure you want to cancel the request?</p>
                                 <p:inputText id="txtCancelComment"
@@ -107,7 +122,7 @@
                                 <h:outputLabel styleClass="fas fa-list-alt" />
                                 <h:outputLabel value="Bill Item Details" class="mx-4"></h:outputLabel>
                             </f:facet>
-                            <p:dataTable rowIndexVar="rowIndex" value="#{pharmacyBillSearch.bill.activeBillItems}" var="bip" >
+                            <p:dataTable rowIndexVar="rowIndex" value="#{pharmacyBillSearch.bill.activeBillItems}" var="bip" styleClass="ui-datatable-sm" >
                                 <p:column>
                                     <f:facet name="header">No</f:facet>
                                         #{rowIndex+1}
