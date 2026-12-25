@@ -865,8 +865,9 @@ public class PatientEncounterController implements Serializable {
                     .build();
 
         } catch (IOException e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Error generating Word document", e);
             JsfUtil.addErrorMessage("Error generating Word document: " + e.getMessage());
-            e.printStackTrace();
             return null;
         }
     }
