@@ -5098,7 +5098,7 @@ public class PharmacyController implements Serializable {
                     + "FROM BillItem bi "
                     + "WHERE (bi.retired = false OR bi.retired IS NULL) "
                     + "AND (bi.bill.retired = false OR bi.bill.retired IS NULL)  "
-                    + "AND bi.bill.completed = true  "
+                    + "AND (bi.bill.completed = true OR bi.bill.billTypeAtomic = :disposalCancelBta) "
                     + "AND bi.billItemFinanceDetails IS NOT NULL "
                     + "AND bi.bill.createdAt BETWEEN :fromDate AND :toDate "
                     + "AND bi.bill.billTypeAtomic = :billTypeAtomic ";
@@ -5107,6 +5107,7 @@ public class PharmacyController implements Serializable {
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomic", billType);
+            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
 
             // Dynamic filters
             if (institution != null) {

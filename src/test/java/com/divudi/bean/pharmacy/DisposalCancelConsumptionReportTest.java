@@ -88,6 +88,13 @@ class DisposalCancelConsumptionReportTest {
         assertEquals(0.0, controller.getTotalPurchase(), 1e-6);
         assertEquals(0.0, controller.getTotalCostValue(), 1e-6);
         assertEquals(0.0, controller.getTotalRetailValue(), 1e-6);
+        assertEquals(2, controller.getPharmacyRows().size());
+        assertEquals(100.0, controller.getPharmacyRows().get(0).getConsumptionPurchaseValue(), 1e-6);
+        assertEquals(120.0, controller.getPharmacyRows().get(0).getConsumptionCostValue(), 1e-6);
+        assertEquals(150.0, controller.getPharmacyRows().get(0).getConsumptionRetailValue(), 1e-6);
+        assertEquals(-100.0, controller.getPharmacyRows().get(1).getConsumptionPurchaseValue(), 1e-6);
+        assertEquals(-120.0, controller.getPharmacyRows().get(1).getConsumptionCostValue(), 1e-6);
+        assertEquals(-150.0, controller.getPharmacyRows().get(1).getConsumptionRetailValue(), 1e-6);
     }
 
     @Test

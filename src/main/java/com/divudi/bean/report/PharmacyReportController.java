@@ -3352,7 +3352,13 @@ public class PharmacyReportController implements Serializable {
             params.put("toDate", toDate);
 
             if (completed != null) {
-                addFilter(jpql, params, "b.completed", "completed", true);
+                if (billTypeValue != null && billTypeValue.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED)) {
+                    jpql.append("AND (b.completed = :completed OR b.billTypeAtomic = :disposalCancelBta) ");
+                    params.put("completed", completed);
+                    params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+                } else {
+                    addFilter(jpql, params, "b.completed", "completed", true);
+                }
             }
 
             addFilter(jpql, params, "b.institution", "ins", institution);

@@ -1395,7 +1395,11 @@ public class PharmacyBillSearch implements Serializable {
         c.setReferenceBill(b);
         c.setBillClassType(BillClassType.CancelledBill);
         c.setBillType(BillType.PharmacyIssue);
-        c.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        c.setBillTypeAtomic(
+                b != null && b.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE
+                        ? BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED
+                        : BillTypeAtomic.PHARMACY_ISSUE_CANCELLED
+        );
 
         if (c.getId() == null) {
             getBillFacade().create(c);
