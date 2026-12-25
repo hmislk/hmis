@@ -66,6 +66,7 @@ import com.divudi.core.entity.Category;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Doctor;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.RefundBill;
 import com.divudi.core.entity.ServiceSession;
@@ -4926,9 +4927,10 @@ public class ChannelReportController implements Serializable {
         // Read the shared session once, so the rows and the stored session
         // always belong to the same session instance.
         SessionInstance si = sessionInstance;
+        // Clear first, so a failed query leaves no rows of an earlier session.
+        nurseViewSessions = new ArrayList<>();
+        nurseViewSessionInstance = null;
         if (si == null) {
-            nurseViewSessions = new ArrayList<>();
-            nurseViewSessionInstance = null;
             JsfUtil.addErrorMessage("Please Select Session");
             return;
         }
@@ -4977,7 +4979,11 @@ public class ChannelReportController implements Serializable {
         // sessionInstance is shared by all tabs of this session-scoped bean and
         // can change (for example Doctor View for another session). Use the
         // session the Nurse View rows were loaded for, so header and rows match.
-        buildNurseViewExcel(document, nurseViewSessionInstance, nurseViewSessions);
+        // The rows are read once and give their own session; the stored session
+        // is needed only when there are no rows.
+        List<BillSession> rows = nurseViewSessions;
+        boolean hasRows = rows != null && !rows.isEmpty();
+        buildNurseViewExcel(document, hasRows ? null : nurseViewSessionInstance, rows);
     }
 
     /**
@@ -5060,10 +5066,13 @@ public class ChannelReportController implements Serializable {
         int r = 0;
         String institutionName = "";
         String institutionAddress = "";
-        if (sessionController != null && sessionController.getLoggedUser() != null
-                && sessionController.getLoggedUser().getInstitution() != null) {
-            institutionName = sessionController.getLoggedUser().getInstitution().getName();
-            institutionAddress = sessionController.getLoggedUser().getInstitution().getAddress();
+        Institution titleInstitution = si == null ? null : si.getInstitution();
+        if (titleInstitution == null && sessionController != null && sessionController.getLoggedUser() != null) {
+            titleInstitution = sessionController.getLoggedUser().getInstitution();
+        }
+        if (titleInstitution != null) {
+            institutionName = titleInstitution.getName();
+            institutionAddress = titleInstitution.getAddress();
         }
         r = writeMergedRow(sheet, r, lastCol, institutionName, titleStyle);
         r = writeMergedRow(sheet, r, lastCol, institutionAddress, centerStyle);
@@ -5091,8 +5100,12 @@ public class ChannelReportController implements Serializable {
             if (si.getSessionDate() != null) {
                 sessionDate = new SimpleDateFormat("dd-MM-yyyy (EEEE)").format(si.getSessionDate());
             }
-            if (si.getStartingTime() != null) {
-                sessionTime = new SimpleDateFormat("hh:mm a").format(si.getStartingTime());
+            // The Download button also submits an unsaved Start Time edit of the
+            // session page, so read the saved time.
+            SessionInstance saved = si.getId() == null ? null : sessionInstanceFacade.findWithoutCache(si.getId());
+            Date startingTime = saved == null ? si.getStartingTime() : saved.getStartingTime();
+            if (startingTime != null) {
+                sessionTime = new SimpleDateFormat("hh:mm a").format(startingTime);
             }
         }
         r = writeLabelRow(sheet, r, lastCol, "Consultant :", consultant, boldFont);
@@ -5121,14 +5134,14 @@ public class ChannelReportController implements Serializable {
                 continue;
             }
             Bill b = bs.getBill();
-            boolean online = b != null && b.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
-            boolean hasOnlineBooking = online && b.getReferenceBill() != null && b.getReferenceBill().getOnlineBooking() != null;
+            // Same source as the page: it also covers a rescheduled online booking.
+            OnlineBooking onlineBooking = bs.getOnlineBookingOfBillSession();
 
             String patientName = "";
             String phone = "";
-            if (hasOnlineBooking) {
-                patientName = nullToEmpty(b.getReferenceBill().getOnlineBooking().getPatientName());
-                phone = nullToEmpty(b.getReferenceBill().getOnlineBooking().getPhoneNo());
+            if (onlineBooking != null) {
+                patientName = nullToEmpty(onlineBooking.getPatientName());
+                phone = nullToEmpty(onlineBooking.getPhoneNo());
             } else if (b != null && b.getPatient() != null && b.getPatient().getPerson() != null) {
                 patientName = nullToEmpty(b.getPatient().getPerson().getNameWithTitle());
                 phone = nullToEmpty(b.getPatient().getPerson().getPhone());
