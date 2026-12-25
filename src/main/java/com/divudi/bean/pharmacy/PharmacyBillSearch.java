@@ -3767,17 +3767,23 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Found");
             return;
         }
-        ReentrantLock lock = ISSUE_CANCEL_LOCKS.computeIfAbsent(getBill().getId(), k -> new ReentrantLock());
+        // Read the id once: the same login can open another bill during the wait.
+        final Long billId = getBill().getId();
+        ReentrantLock lock = ISSUE_CANCEL_LOCKS.computeIfAbsent(billId, k -> new ReentrantLock());
         lock.lock();
         try {
-            Bill fresh = getBillFacade().findWithoutCache(getBill().getId());
+            final Bill pageBill = getBill();
+            if (com.divudi.core.util.ShownBillCheck.refuse(billId, pageBill)) {
+                return;
+            }
+            Bill fresh = getBillFacade().findWithoutCache(billId);
             if (fresh == null) {
                 JsfUtil.addErrorMessage("No Bill Found");
                 return;
             }
             if (fresh.isCancelled() || fresh.getCancelledBill() != null) {
                 // Show the page as cancelled; nothing is saved.
-                getBill().setCancelled(true);
+                pageBill.setCancelled(true);
                 JsfUtil.addErrorMessage(ISSUE_ALREADY_CANCELLED_MESSAGE);
                 return;
             }
