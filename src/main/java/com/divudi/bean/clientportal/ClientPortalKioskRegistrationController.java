@@ -1,5 +1,6 @@
 package com.divudi.bean.clientportal;
 
+import com.divudi.service.otp.OtpSendDecision;
 import com.divudi.bean.common.ApplicationController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SecurityController;
@@ -43,6 +44,7 @@ import javax.faces.context.FacesContext;
 import javax.faces.view.ViewScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
+import com.divudi.service.ApiUserAuthenticationService;
 import javax.servlet.http.HttpServletRequest;
 
 /**
@@ -128,12 +130,12 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         if (!(request instanceof HttpServletRequest)) {
             return null;
         }
-        HttpServletRequest httpRequest = (HttpServletRequest) request;
-        String forwardedFor = httpRequest.getHeader("X-FORWARDED-FOR");
-        if (forwardedFor != null && !forwardedFor.trim().isEmpty()) {
-            return forwardedFor.trim();
-        }
-        return httpRequest.getRemoteAddr();
+        return requestIpOf((HttpServletRequest) request,
+                ApiUserAuthenticationService.trustedProxies());
+    }
+
+    static String requestIpOf(HttpServletRequest request, java.util.List<String> trustedProxies) {
+        return ApiUserAuthenticationService.clientIpOf(request, trustedProxies);
     }
 
     private void clearMessages() {
@@ -201,6 +203,8 @@ public class ClientPortalKioskRegistrationController implements Serializable {
         otpSentTime = new Date();
         if (Boolean.TRUE.equals(sent)) {
             JsfUtil.addSuccessMessage("OTP sent successfully.");
+        } else if (sms.isDeliveryNotKnown()) {
+            JsfUtil.addWarningMessage(OtpSendDecision.notConfirmedMessage(null));
         } else {
             JsfUtil.addErrorMessage("OTP SMS failed to send.");
         }
