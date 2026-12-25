@@ -55,7 +55,7 @@
                                         <p:printer target="varianceDetailedPanel" />
                                     </p:commandButton>
                                     <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print ui-button-success" ajax="false" style="min-width:120px">
-                                        <p:dataExporter type="xlsx" target="tblVarianceDetailed" fileName="#{pharmacyStockTakeController.varianceDetailedExcelFilename}" />
+                                        <p:dataExporter type="xlsx" target="tblVarianceDetailed" postProcessor="#{pharmacyStockTakeController.formatRateColumnsInExport}" fileName="#{pharmacyStockTakeController.varianceDetailedExcelFilename}" />
                                     </p:commandButton>
                                 </div>
 
