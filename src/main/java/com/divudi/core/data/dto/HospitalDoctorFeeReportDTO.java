@@ -58,6 +58,31 @@ public class HospitalDoctorFeeReportDTO implements Serializable {
         this.originalBillDate = originalBillDate;
     }
 
+    // Constructor for JPQL. A cancellation shows the number of the original bill as its Bill Number.
+    public HospitalDoctorFeeReportDTO(Long billId, String deptId, String patientName, String doctorName,
+                                     Double hospitalFee, Double doctorFee, Double netTotal,
+                                     Date billDate, PaymentMethod paymentMethod, BillTypeAtomic billTypeAtomic,
+                                     String referenceBillDeptId, String billedBillDeptId) {
+        this(billId, resolveBillNumber(billTypeAtomic, deptId, referenceBillDeptId, billedBillDeptId),
+                patientName, doctorName, hospitalFee, doctorFee, netTotal, billDate, paymentMethod, billTypeAtomic);
+    }
+
+    /**
+     * Bill number to show in the report. In a batch cancellation, billedBill is the batch
+     * cancellation and referenceBill is the original bill. In a single bill cancellation,
+     * billedBill is the original bill. Falls back to the bill's own number.
+     */
+    static String resolveBillNumber(BillTypeAtomic billTypeAtomic, String deptId,
+                                    String referenceBillDeptId, String billedBillDeptId) {
+        String original = null;
+        if (billTypeAtomic == BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION) {
+            original = referenceBillDeptId;
+        } else if (billTypeAtomic == BillTypeAtomic.OPD_BILL_CANCELLATION) {
+            original = billedBillDeptId;
+        }
+        return original == null || original.trim().isEmpty() ? deptId : original;
+    }
+
     public Long getBillId() {
         return billId;
     }
