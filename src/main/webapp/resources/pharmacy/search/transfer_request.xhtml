@@ -33,13 +33,13 @@
                 </div>
             </f:facet>
 
-            <h:panelGrid columns="3" styleClass="mb-2">
+            <h:panelGrid columns="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false) ? 2 : 3}" styleClass="mb-2">
                 <h:outputLabel value="Request No"/>
                 <h:outputLabel value="To Department"/>
-                <h:outputLabel value="Net Total"/>
+                <h:outputLabel value="Net Total" rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}"/>
                 <p:inputText autocomplete="off" value="#{searchController.searchKeyword.billNo}"/>
                 <p:inputText autocomplete="off" value="#{searchController.searchKeyword.department}"/>
-                <p:inputText autocomplete="off" value="#{searchController.searchKeyword.netTotal}"/>
+                <p:inputText rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" autocomplete="off" value="#{searchController.searchKeyword.netTotal}"/>
             </h:panelGrid>
 
             <div class="pharma-search-wrapper">

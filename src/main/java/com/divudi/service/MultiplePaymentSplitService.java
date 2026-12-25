@@ -288,11 +288,129 @@ public class MultiplePaymentSplitService {
             }
             sum += Math.abs(lineAmount(cd));
         }
-        if (Math.abs(Math.abs(refundTotal) - sum) > REFUND_TOLERANCE) {
+        if (Math.abs(toCents(Math.abs(refundTotal) - sum)) > REFUND_TOLERANCE) {
             return "The refund lines total " + String.format("%.2f", sum)
                     + ". They must equal the refund amount " + String.format("%.2f", Math.abs(refundTotal)) + ".";
         }
         return null;
+    }
+
+    /**
+     * The parts of a Multiple Payment Methods payment never include a credit method
+     * (Staff Credit, Credit) or another Multiple Payment Methods part.
+     *
+     * @return the error message, or null when every part has a non-credit method
+     */
+    public static String creditPartError(List<ComponentDetail> parts) {
+        if (parts == null) {
+            return null;
+        }
+        for (ComponentDetail cd : parts) {
+            PaymentMethod pm = cd == null ? null : cd.getPaymentMethod();
+            if (pm == null) {
+                return "Select a payment method for every payment part.";
+            }
+            if (pm == PaymentMethod.MultiplePaymentMethods || pm.getPaymentType() == PaymentType.CREDIT) {
+                return "Credit payments are not allowed inside Multiple Payment Methods.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A Multiple Payment Methods payment needs at least one part. Without a part,
+     * a booking with a net total of zero would pass the sum check and save with
+     * no payment row.
+     *
+     * @return the error message, or null when there is at least one part
+     */
+    public static String noPartsError(List<ComponentDetail> parts) {
+        if (parts == null || parts.isEmpty()) {
+            return "Add at least one payment part.";
+        }
+        return null;
+    }
+
+    /** A split may differ from the booking net total by this amount. */
+    public static final double SPLIT_TOLERANCE = 1.0;
+
+    /**
+     * Rounds a money value to cents (half up), keeping its sign. A difference
+     * made by subtraction (1000.10 - 999.10) then compares as exactly 1.00.
+     */
+    static double toCents(double value) {
+        return java.math.BigDecimal.valueOf(value).setScale(2, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
+     * Every part of a Multiple Payment Methods payment must pay more than zero.
+     * A negative part (for example from autofill) must not hide behind the sum.
+     *
+     * @return the error message, or null when every part has an amount above zero
+     */
+    public static String partAmountError(List<ComponentDetail> parts) {
+        if (parts == null) {
+            return null;
+        }
+        for (ComponentDetail cd : parts) {
+            if (toCents(lineAmount(cd)) <= 0) {
+                return "Every payment part must have an amount above zero.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Multiple Payment Methods needs a net total of at least 0.01, because the
+     * split tolerance would accept a small part against a free booking.
+     *
+     * @param netTotal the net total the bill saves (after discount)
+     * @return the error message, or null when the net total is at least 0.01
+     */
+    public static String netTooSmallError(double netTotal) {
+        if (toCents(netTotal) < 0.01) {
+            return "A booking with a net total below 0.01 cannot use Multiple Payment Methods. Use a single payment method.";
+        }
+        return null;
+    }
+
+    /**
+     * True when the parts add up to the net total of the booking, within the tolerance.
+     *
+     * @param netTotal the net total the bill saves (after discount)
+     * @param partsTotal the sum of the parts
+     */
+    public static boolean splitMatchesNet(double netTotal, double partsTotal) {
+        return Math.abs(toCents(netTotal - partsTotal)) <= SPLIT_TOLERANCE;
+    }
+
+    /**
+     * Copies the details of a Cheque or eWallet part to its payment: the bank
+     * of a cheque, and the provider and reference number of an eWallet.
+     * Other methods are not changed.
+     */
+    public static void copyPartDetails(Payment p, ComponentDetail cd) {
+        if (p == null || cd == null || cd.getPaymentMethod() == null) {
+            return;
+        }
+        PaymentMethodData d = cd.getPaymentMethodData();
+        switch (cd.getPaymentMethod()) {
+            case Cheque:
+                p.setBank(d.getCheque().getInstitution());
+                break;
+            case ewallet:
+                p.setBank(d.getEwallet().getInstitution());
+                p.setReferenceNo(d.getEwallet().getReferenceNo());
+                break;
+            case Slip:
+                p.setBank(d.getSlip().getInstitution());
+                p.setRealizedAt(d.getSlip().getDate());
+                p.setReferenceNo(d.getSlip().getReferenceNo());
+                p.setComments(d.getSlip().getComment());
+                break;
+            default:
+                break;
+        }
     }
 
     /**
@@ -492,6 +610,22 @@ public class MultiplePaymentSplitService {
             default:
                 return 0;
         }
+    }
+
+    /**
+     * The total of the parts: the sum of lineAmount of each part, so a part
+     * counts one amount: the amount of its own method, the same amount that is
+     * saved as a payment.
+     */
+    public static double partsTotal(List<ComponentDetail> parts) {
+        double total = 0;
+        if (parts == null) {
+            return total;
+        }
+        for (ComponentDetail cd : parts) {
+            total += lineAmount(cd);
+        }
+        return total;
     }
 
     /**
