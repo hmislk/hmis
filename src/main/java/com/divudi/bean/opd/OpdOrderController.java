@@ -245,6 +245,8 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
     private Date sessionDate;
     private String strTenderedValue;
     private PaymentMethodData paymentMethodData;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
     private Integer index;
     private boolean fromOpdEncounter = false;
     private String opdEncounterComments = "";
@@ -2674,6 +2676,11 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
     }
 
     private boolean errorCheck() {
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return true;
+        }
         try {
             Patient selected = getPatient();
             if (getPatientFacade().isRetiredInDatabase(selected == null ? null : selected.getId())) {

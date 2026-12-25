@@ -6,6 +6,8 @@ The dev-hub team may change **production settings** (configuration options) with
 
 This rule covers settings only. It covers any setting. If a change makes a new decision about money, clinical meaning or a business flow that no issue or earlier user answer covers, ask the user first. It was decided by the user on 4 December 2026.
 
+Each team member changes at most 5 production settings a day (Colombo calendar day). For the 6th and more, the member asks the user first.
+
 ## Steps for each change
 
 1. **Check the code is deployed.** Make sure the deployed branch has the code that reads the setting. A setting with no code behind it does nothing.
@@ -40,6 +42,8 @@ The application can hold a value for the whole application and a separate value 
 - User accounts and privileges
 
 If a change is not only a setting, stop and ask the user.
+
+A setting that switches OFF a money, stock, clinical or security check also needs the user's order, a named watcher, a review date agreed with the user (no switch-back without the user) and a daily count of affected records while it is off. See [autonomy tiers](../process/autonomy-tiers.md).
 
 ## How to undo
 

@@ -6,6 +6,8 @@ import com.divudi.core.data.LoyaltyEntryType;
 import com.divudi.core.data.dto.LoyaltyLedgerRowDTO;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.PaymentType;
+import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.data.dataStructure.PaymentMethodData;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
@@ -123,6 +125,29 @@ public class LoyaltyPointService {
                 "select sum(e.points) from LoyaltyPointEntry e where e.patient.id=:pid", m);
     }
 
+    /** True when the balance is shown for the patient: loyalty is on and the patient is saved. */
+    public boolean isBalanceShown(Patient patient) {
+        return isEnabled() && patient != null && patient.getId() != null;
+    }
+
+    /** Text for the screens, such as "120 points". Never throws. */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public String balanceText(Patient patient) {
+        if (!isBalanceShown(patient)) {
+            return "";
+        }
+        try {
+            return formatBalance(balanceOf(patient));
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Loyalty balance could not be read. Patient " + patient.getId(), e);
+            return "Not available";
+        }
+    }
+
+    public static String formatBalance(long points) {
+        return points + (points == 1 ? " point" : " points");
+    }
+
     /** Percent rate for the scheme and bill type; 0 when none is set. */
     public double rateFor(MembershipScheme scheme, BillTypeAtomic billTypeAtomic) {
         if (scheme == null || scheme.getId() == null || billTypeAtomic == null) {
@@ -136,6 +161,69 @@ public class LoyaltyPointService {
                 "select r from LoyaltyRate r where r.retired=:ret and r.membershipScheme.id=:ms"
                 + " and r.billTypeAtomic=:bta order by r.id desc", m);
         return r == null ? 0.0 : r.getRatePercent();
+    }
+
+    public static final String NO_POINTS_TO_RETURN_MESSAGE = "Patient Points cannot be the cancel or refund method for this bill."
+            + " The bill was not paid by Patient Points, or its points are already returned."
+            + " Choose another payment method.";
+
+    public static final String POINTS_NOT_ON_THIS_SCREEN_MESSAGE = "Patient Points cannot pay on this screen yet."
+            + " Choose another payment method.";
+
+    /**
+     * True when the method, or a line of Multiple Payment Methods, is Patient
+     * Points.
+     */
+    public static boolean usesPatientPoints(PaymentMethod method, PaymentMethodData data) {
+        if (method == PaymentMethod.PatientPoints) {
+            return true;
+        }
+        if (method == PaymentMethod.MultiplePaymentMethods && data != null
+                && data.getPaymentMethodMultiple() != null
+                && data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails() != null) {
+            for (ComponentDetail cd : data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                if (cd != null && cd.getPaymentMethod() == PaymentMethod.PatientPoints) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Pure rule: a refund in Patient Points is refused when no points are
+     * still spent on the paid bill. Returns null when it is fine.
+     */
+    public static String pointsRefundRefusal(boolean enabled, boolean refundInPoints, long stillSpent) {
+        if (!enabled || !refundInPoints || stillSpent > 0) {
+            return null;
+        }
+        return NO_POINTS_TO_RETURN_MESSAGE;
+    }
+
+    /**
+     * Refusal message when Patient Points is chosen as the cancel or refund
+     * method of a bill that has no points still spent; null when it is fine
+     * or loyalty is off. An individual bill of a batch is mapped to its batch
+     * bill, which holds the redeem row.
+     */
+    public String patientPointsRefundRefusal(Bill original, PaymentMethod method, PaymentMethodData data) {
+        if (!isEnabled() || original == null || !usesPatientPoints(method, data)) {
+            return null;
+        }
+        Bill paidBill = original.getBackwardReferenceBill() != null ? original.getBackwardReferenceBill() : original;
+        return pointsRefundRefusal(true, true, redeemedNetOfBill(paidBill));
+    }
+
+    /**
+     * Refusal message when Patient Points is chosen on a settle screen that
+     * does not take points yet; null when it is fine or loyalty is off.
+     */
+    public String patientPointsNotSupportedRefusal(PaymentMethod method, PaymentMethodData data) {
+        if (!isEnabled() || !usesPatientPoints(method, data)) {
+            return null;
+        }
+        return POINTS_NOT_ON_THIS_SCREEN_MESSAGE;
     }
 
     /** Points still held by the bill: earned minus taken back. */

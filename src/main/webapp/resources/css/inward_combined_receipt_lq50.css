@@ -1,7 +1,7 @@
 /*
  * Inward combined payment receipt on 5x5 pre-printed paper, print properties for the Epson LQ50.
  * Same print properties as inward_appointment_lq50.css and inward_five_five_lq50.css:
- * 5in wide, 0.4cm left and 0.25cm right padding, no border, sans-serif, pure black.
+ * 5in wide, 10mm left and right padding, no border, sans-serif, pure black.
  * The layout does not change: patient grid, payments table, total, footnote.
  * Body 12px. The paper has the hospital header printed on it, so no header is printed;
  * printing starts below the top offset (padding-top on the element).
@@ -64,16 +64,9 @@
     line-height: 1.05 !important;
 }
 
-/* Patient grid: the labels (Name, BHT No, Admission Date, Department) never wrap. */
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(1),
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(4) {
-    white-space: nowrap !important;
-}
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(1) { width: 21% !important; }
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(2) { width: 2% !important; }
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(3) { width: 30% !important; }
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(4) { width: 17% !important; }
-.combinedReceiptLq50 #tblReceiptHeader td:nth-child(5) { width: 2% !important; }
+/* Patient grid: one line each for Name, BHT No, Admission Date, Department. The labels never wrap. */
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(1) { width: 30% !important; white-space: nowrap !important; }
+.combinedReceiptLq50 #tblReceiptHeader td:nth-child(2) { width: 3% !important; }
 
 .combinedReceiptLq50 .ui-datatable th,
 .combinedReceiptLq50 .ui-datatable td {
@@ -127,8 +120,8 @@
         min-height: 0 !important;
         box-sizing: border-box;
         margin: 0 !important;
-        padding-left: 0.4cm !important;
-        padding-right: 0.25cm !important;
+        padding-left: 10mm !important;
+        padding-right: 10mm !important;
         padding-bottom: 0 !important;
         border: none !important;
         page-break-before: avoid !important;

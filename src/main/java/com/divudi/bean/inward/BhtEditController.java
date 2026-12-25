@@ -652,8 +652,16 @@ public class BhtEditController implements Serializable, ControllerWithPatient {
                 createdAt.setTime(current.getCreatedAt());
                 admissionYear = createdAt.get(Calendar.YEAR);
             }
-            bhtNumberReturned = billNumberGenerator.returnAdmissionNumber(current.getAdmissionType(),
-                    current.getInstitution(), institutionBasedBht, current.getBhtLong(), admissionYear);
+            try {
+                bhtNumberReturned = billNumberGenerator.returnAdmissionNumber(current.getAdmissionType(),
+                        current.getInstitution(), institutionBasedBht, current.getBhtLong(), admissionYear);
+            } catch (RuntimeException e) {
+                // The cancellation is already saved. If the counter row lock times out (#26694),
+                // the number is simply not returned; the audit and the messages still follow.
+                Logger.getLogger(BhtEditController.class.getName()).log(Level.WARNING,
+                        "BHT number of cancelled admission " + current.getId() + " was not returned to the sequence", e);
+                bhtNumberReturned = false;
+            }
         }
 
         Map<String, Object> afterCancel = new HashMap<>();

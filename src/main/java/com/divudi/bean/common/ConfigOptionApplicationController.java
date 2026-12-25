@@ -168,6 +168,7 @@ public class ConfigOptionApplicationController implements Serializable {
             loadReportMethodConfigurationDefaults();
             loadAllCashierSummaryConfigurationDefaults();
             loadOpdBillingConfigurationDefaults();
+            loadChannelConfigurationDefaults();
             loadPettyCashBillingConfigurationDefaults();
             loadDatabaseVersionConfigurationDefaults();
             loadAiChatConfigurationDefaults();
@@ -175,6 +176,7 @@ public class ConfigOptionApplicationController implements Serializable {
             loadSapIntegrationConfigurationDefaults();
             loadInwardConfigurationDefaults();
             loadSaleForCashierTokenDisplayConfigurationDefaults();
+            loadChannelFiveFiveCustom5BillConfigurationDefaults();
             enumController.resetPaymentMethods();
         } finally {
             isLoadingApplicationOptions = false;
@@ -186,6 +188,11 @@ public class ConfigOptionApplicationController implements Serializable {
         getBooleanValueByKey("All Departments Use Same Payment Methods for OPD Billing", true);
         // Seeded so an admin can find it; the OPD billing page reads it with the read-only getter (#25731).
         getBooleanValueByKey(OPD_BILLING_ALLOW_FEE_COLLECTED_BY_DOCTOR, false);
+    }
+
+    private void loadChannelConfigurationDefaults() {
+        // Seeded so an admin can find it before the first channel cancel or refund (#26833).
+        getBooleanValueByKey(com.divudi.bean.channel.BookingControllerViewScope.CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND, false);
     }
 
     private void loadInwardConfigurationDefaults() {
@@ -224,6 +231,37 @@ public class ConfigOptionApplicationController implements Serializable {
         // Default true = print (issue #23834; Coop wants these details,
         // Ruhunu does not - toggle off per-hospital as needed).
         getBooleanValueByKey("Pharmacy Bill Sent to Ward - Show Rate and Value", true);
+    }
+
+    /**
+     * Keys that select the channel 5x5 Custom 5 bill, one for each place that
+     * has a matching Custom 3 key. All are off by default. They are created at
+     * start so that they show in Application Options before a page uses them.
+     */
+    private void loadChannelFiveFiveCustom5BillConfigurationDefaults() {
+        String[] keys = {
+            "Channel Booking By Dates Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Dates Refund Bill is FiveFiveCustom5",
+            "Channel Booking Bill is FiveFiveCustom5",
+            "Channel Booking Settling Bill is FiveFiveCustom5",
+            "Channel Booking Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking Cancel Bill is FiveFiveCustom5",
+            "Channel Booking Refund Bill is FiveFiveCustom5",
+            "Channel Booking By Month Bill is FiveFiveCustom5",
+            "Channel Booking By Month Settling Bill is FiveFiveCustom5",
+            "Channel Booking By Month Duplicate Bill is FiveFiveCustom5",
+            "Channel Booking By Month Reprint Original Bill is FiveFiveCustom5",
+            "Channel Booking By Month Cancel Bill is FiveFiveCustom5",
+            "Channel Booking By Month Refund Bill is FiveFiveCustom5"
+        };
+        for (String key : keys) {
+            getBooleanValueByKey(key, false);
+        }
     }
 
     private void loadPettyCashBillingConfigurationDefaults() {
@@ -860,6 +898,7 @@ public class ConfigOptionApplicationController implements Serializable {
                 + "    </tr>\n"
                 + "</table>\n");
         getBooleanValueByKey("Pharmacy Transfer Request - Show Rate and Value", false);
+        getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false);
 
     }
 
@@ -1307,6 +1346,10 @@ public class ConfigOptionApplicationController implements Serializable {
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Status Label Font Size in Pixels", 20);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of Called Tokens to Show (0 for All)", 0);
         getIntegerValueByKey("Pharmacy Sale for Cashier Token Display - Maximum Number of In-Progress Tokens to Show (0 for All)", 0);
+        // Anonymous board: off by default, so login stays required. Department id 0 shows nothing.
+        getBooleanValueByKey("Pharmacy Sale for Cashier Token Display - Open Without Login", false);
+        getLongValueByKey("Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login", 0L);
+        getShortTextValueByKey("Pharmacy Sale for Cashier Token Display - Additional Department Ids Allowed Without Login", "");
     }
 
     private void loadStockHistoryArchiveConfigurationDefaults() {
@@ -1828,6 +1871,22 @@ public class ConfigOptionApplicationController implements Serializable {
         if (option == null || option.getValueType() != OptionValueType.LONG) {
             String dv = defaultValue != null ? "" + defaultValue : "0";
             option = createApplicationOptionIfAbsent(key, OptionValueType.LONG, dv);
+        }
+        try {
+            return Long.parseLong(option.getOptionValue());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Read-only: never creates a row. Used on paths an anonymous request can
+     * reach. Returns null when the option is missing, not a LONG, or unparsable.
+     */
+    public Long getLongValueByKeyReadOnly(String key) {
+        ConfigOption option = getApplicationOption(key);
+        if (option == null || option.getValueType() != OptionValueType.LONG) {
+            return null;
         }
         try {
             return Long.parseLong(option.getOptionValue());

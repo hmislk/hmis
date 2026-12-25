@@ -112,9 +112,20 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.component.EditableValueHolder;
+import javax.faces.component.UIViewRoot;
+import javax.faces.component.visit.VisitContext;
+import javax.faces.component.visit.VisitResult;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
+import javax.faces.event.ComponentSystemEvent;
 import javax.faces.event.PhaseId;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -168,6 +179,42 @@ public class BhtSummeryController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private FinalBillLockBean finalBillLockBean;
+
+    /*
+     * Two tabs, one session (#27115). This bean is session scoped, so two tabs
+     * share its tables and totals. tablesLock lets one request at a time rebuild
+     * the tables, change the totals or settle.
+     * Lock order: tablesLock (session) first, then FinalBillLockBean per-admission
+     * lock; never take tablesLock inside withFinalBillVersionLock.
+     * Pages read through tryTablesLockForRender(), which waits at most
+     * RENDER_LOCK_WAIT_SECONDS and then shows the last published values.
+     */
+    private volatile ReentrantLock tablesLock = new ReentrantLock();
+    private static final Object TABLES_LOCK_INIT = new Object();
+    static final long RENDER_LOCK_WAIT_SECONDS = 30;
+    long renderLockWaitMillis = TimeUnit.SECONDS.toMillis(RENDER_LOCK_WAIT_SECONDS);
+    static final String TABLES_BUSY_MESSAGE = "This bill is being recalculated in another tab. Please wait and try again.";
+    /** True when a user typed into a published display copy of a row (the busy fallback); see updateTotal(). */
+    private volatile transient boolean editedOnPublishedRows;
+    /** The admission the current rows and totals were built for; cleared by makeNull(), set when a rebuild finishes. */
+    private volatile transient Long builtForEncounterId;
+    private volatile transient boolean builtWithEstimatedFees;
+    /** The admission id the page posted; used only when no Faces request is running (tests). */
+    private transient Long postedPageEncounterIdFallback;
+    private static final String STALE_POST_REFUSED_KEY = BhtSummeryController.class.getName() + ".stalePostRefused";
+    private static final String POSTED_PAGE_ENCOUNTER_KEY = BhtSummeryController.class.getName() + ".postedPageEncounterId";
+    private static final String REFUSED_REQUEST_KEY = BhtSummeryController.class.getName() + ".requestRefused";
+    /** Client id of the template growl, outside every form. */
+    private static final String PAGE_BLOCKED_KEY = BhtSummeryController.class.getName() + ".pageBlocked";
+    private static final String REQUESTED_UNAVAILABLE_KEY = BhtSummeryController.class.getName() + ".requestedUnavailable";
+    static final String REQUESTED_ADMISSION_ATTEMPT_PARAM = "attempt";
+    static final String ADMISSION_OPEN_IN_OTHER_TAB_MESSAGE = "This admission is open in another tab of this login. Open it again.";
+    static final String MESSAGE_COMPONENT_CLIENT_ID = "growl";
+    static final String ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE = "Another tab opened a different admission. Open this admission again from the admission list.";
+    private static final String TABLES_BUSY_REQUEST_KEY = BhtSummeryController.class.getName() + ".tablesBusy";
+    /** The last totals a finished rebuild published; a render that cannot wait shows these. */
+    private transient volatile PublishedTotals publishedTotals;
+
     @Inject
     WebUserController webUserController;
     @Inject
@@ -252,6 +299,9 @@ public class BhtSummeryController implements Serializable {
     private static final String DEFAULT_STAY_WINDOW_PATTERN = "dd MMM yyyy HH:mm";
     private List<CreditCompanyAllocation> creditCompanyAllocations;
     private EncounterCreditCompany newEncounterCreditCompany;
+    private static final int SETTLE_DONE = 0;
+    private static final int SETTLE_FINALIZED = 1;
+    private static final int SETTLE_ADMISSION_CHANGED = 2;
     private static final String PAYMENT_FINALIZED_MESSAGE = "Payment is Finalized U need to cancel Previuios Final Bill of This Bht";
     private static final String INTERIM_DISCOUNT_CHANGED_MESSAGE = "The discount saved at the Interim Bill was changed in another session"
             + " after this page was opened. Nothing was saved. Open the Final Bill again to see the current discount.";
@@ -338,12 +388,32 @@ public class BhtSummeryController implements Serializable {
     private boolean estimatedBillView = false;
 
     public String navigateToIntrimBillEstimate() {
+        return navigateToIntrimBillEstimate(requestParameterAsLong("admissionId"));
+    }
+
+    String navigateToIntrimBillEstimate(Long admissionId) {
+        return underTablesLock(() -> {
+            if (!selectPassedAdmission(admissionId)) {
+                return "";
+            }
+            return navigateToIntrimBillEstimateUnderLock();
+        });
+    }
+
+    private String navigateToIntrimBillEstimateUnderLock() {
         institution = sessionController.getInstitution();
         createTablesWithEstimatedProfessionalFees();
-        return "/inward/inward_bill_intrim_estimate?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim_estimate?faces-redirect=true");
     }
 
     public String navigateToPatientRoomDetails() {
+        if (stalePostWasRefused()) {
+            return "";
+        }
+        return underTablesLock(() -> navigateToPatientRoomDetailsUnderLock());
+    }
+
+    private String navigateToPatientRoomDetailsUnderLock() {
         if (reloadIfChangedElsewhere()) {
             return null;
         }
@@ -352,7 +422,7 @@ public class BhtSummeryController implements Serializable {
             return "";
         }
         createTables();
-        return "/inward/inward_patient_room_details?faces-redirect=true";
+        return withAdmissionId("/inward/inward_patient_room_details?faces-redirect=true");
     }
 
     public List<RoomGanttBar> getRoomGanttBars() {
@@ -550,6 +620,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String navigateToInpatientProfile() {
+        if (refuseWhenRawPostedPageAdmissionDiffers()) {
+            return "";
+        }
         if (patientEncounter == null) {
             JsfUtil.addErrorMessage("No Admission Selected");
             return "";
@@ -823,14 +896,23 @@ public class BhtSummeryController implements Serializable {
     }
 
     public List<PatientRoom> getPatientRooms() {
-        if (patientRooms == null) {
-            patientRooms = createPatientRooms();
+        if (!tryTablesLockForRender()) {
+            // A rebuild in another tab did not finish in time: show the rooms as they are, never null.
+            List<PatientRoom> rooms = patientRooms;
+            return rooms != null ? rooms : new ArrayList<>();
         }
-        return patientRooms;
+        try {
+            if (patientRooms == null) {
+                patientRooms = createPatientRooms();
+            }
+            return patientRooms;
+        } finally {
+            tablesLock().unlock();
+        }
     }
 
     public void setPatientRooms(List<PatientRoom> patientRooms) {
-        this.patientRooms = patientRooms;
+        runUnderTablesLock(() -> this.patientRooms = patientRooms);
     }
 
     public List<BillFee> getDoctorAndNurseFee() {
@@ -946,6 +1028,16 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListener(ChargeItemTotal cit) {
+        runUnderTablesLock(() -> changeDiscountListenerUnderLock(cit));
+    }
+
+    private void changeDiscountListenerUnderLock(ChargeItemTotal cit) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -963,7 +1055,7 @@ public class BhtSummeryController implements Serializable {
             cit.setChargeTypeDiscount(0);
             JsfUtil.addErrorMessage("Charge type discount cannot exceed the remaining net for this charge type");
         }
-        updateTotal();
+        recomputeTotals();
         rebuildCreditCompanyAllocations();
 
         Map<String, Object> after = new LinkedHashMap<>();
@@ -977,6 +1069,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomRoomCharge(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomRoomChargeUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomRoomChargeUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -997,6 +1096,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMaintain(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomMaintainUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomMaintainUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1017,6 +1123,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomLinen(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomLinenUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomLinenUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1037,6 +1150,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMedicalCare(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomMedicalCareUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomMedicalCareUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1057,6 +1177,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomAdministration(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomAdministrationUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomAdministrationUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1076,6 +1203,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomNursing(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomNursingUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomNursingUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1096,6 +1230,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListenerPatientRoomMo(PatientRoom pR) {
+        runUnderTablesLock(() -> changeDiscountListenerPatientRoomMoUnderLock(pR));
+    }
+
+    private void changeDiscountListenerPatientRoomMoUnderLock(PatientRoom pR) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1116,6 +1257,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     private void updateRoomChargeTypeTotal() {
+        runUnderTablesLock(() -> updateRoomChargeTypeTotalUnderLock());
+    }
+
+    private void updateRoomChargeTypeTotalUnderLock() {
         for (ChargeItemTotal chargeItemTotal : chargeItemTotals) {
             switch (chargeItemTotal.getInwardChargeType()) {
                 case AdministrationCharge:
@@ -1150,7 +1295,7 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     /**
@@ -1175,12 +1320,16 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedProValue(BillFee billFee) {
+        runUnderTablesLock(() -> changeAdjustedProValueUnderLock(billFee));
+    }
+
+    private void changeAdjustedProValueUnderLock(BillFee billFee) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
         getBillFeeFacade().edit(billFee);
         refreshProfessionalChargeAdjustedTotal();
-        updateTotal();
+        recomputeTotals();
     }
 
     /**
@@ -1193,6 +1342,9 @@ public class BhtSummeryController implements Serializable {
      * &#64;OrderBy("orderNo, feeAdjusted").
      */
     public void onGroupedProfessionalFeeReorder(ReorderEvent event) {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         List<DoctorFeeGroup> groups = getGroupedProfessionalFees();
         int from = event.getFromIndex();
         int to = event.getToIndex();
@@ -1284,6 +1436,13 @@ public class BhtSummeryController implements Serializable {
      * any rounding remainder so the parts always sum to the entered total.
      */
     public void changeGroupedAdjustedValue(DoctorFeeGroup group) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeGroupedAdjustedValueUnderLock(group));
+    }
+
+    private void changeGroupedAdjustedValueUnderLock(DoctorFeeGroup group) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1317,7 +1476,7 @@ public class BhtSummeryController implements Serializable {
         }
 
         refreshProfessionalChargeAdjustedTotal();
-        updateTotal();
+        recomputeTotals();
     }
 
     /**
@@ -1348,6 +1507,9 @@ public class BhtSummeryController implements Serializable {
      * Selects the doctor whose fee breakdown should be shown in the popup.
      */
     public void viewDoctorFeeBreakdown(DoctorFeeGroup group) {
+        if (refuseStaleRequest()) {
+            return;
+        }
         selectedDoctorFeeGroup = group;
     }
 
@@ -1357,6 +1519,13 @@ public class BhtSummeryController implements Serializable {
      * and grouped row) and the professional charge totals.
      */
     public void changeFeeAdjustedInBreakdown(BillFee billFee) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeFeeAdjustedInBreakdownUnderLock(billFee));
+    }
+
+    private void changeFeeAdjustedInBreakdownUnderLock(BillFee billFee) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1369,7 +1538,7 @@ public class BhtSummeryController implements Serializable {
             selectedDoctorFeeGroup.setTotalAdjusted(sum);
         }
         refreshProfessionalChargeAdjustedTotal();
-        updateTotal();
+        recomputeTotals();
     }
 
     public DoctorFeeGroup getSelectedDoctorFeeGroup() {
@@ -1523,6 +1692,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeAdjustedValueRoomCharge(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueRoomChargeUnderLock(pR));
+    }
+
+    private void changeAdjustedValueRoomChargeUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1540,10 +1716,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueLinen(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueLinenUnderLock(pR));
+    }
+
+    private void changeAdjustedValueLinenUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1563,10 +1746,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueMedicalCare(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueMedicalCareUnderLock(pR));
+    }
+
+    private void changeAdjustedValueMedicalCareUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1586,10 +1776,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueAdministration(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueAdministrationUnderLock(pR));
+    }
+
+    private void changeAdjustedValueAdministrationUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1609,10 +1806,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueNursing(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueNursingUnderLock(pR));
+    }
+
+    private void changeAdjustedValueNursingUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1632,10 +1836,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueMo(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueMoUnderLock(pR));
+    }
+
+    private void changeAdjustedValueMoUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1654,10 +1865,17 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     public void changeAdjustedValueMaintain(PatientRoom pR) {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> changeAdjustedValueMaintainUnderLock(pR));
+    }
+
+    private void changeAdjustedValueMaintainUnderLock(PatientRoom pR) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -1675,7 +1893,7 @@ public class BhtSummeryController implements Serializable {
 
         }
 
-        updateTotal();
+        recomputeTotals();
     }
 
     /**
@@ -1741,6 +1959,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void calculateDiscount() {
+        runUnderTablesLock(() -> calculateDiscountUnderLock());
+    }
+
+    private void calculateDiscountUnderLock() {
         if (getPatientEncounter() != null) {
             runTimeline = admissionTypeHistoryService.timelineFor(getPatientEncounter());
             runPatientRooms = getInwardBean().fetchPatientRoomAll(getPatientEncounter(), childPatientEncouters);
@@ -2674,6 +2896,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePatientItem(PatientItem patientItem) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> updatePatientItemUnderLock(patientItem));
+    }
+
+    private void updatePatientItemUnderLock(PatientItem patientItem) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -2681,8 +2910,10 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
-        updateTotal();
+        if (!createChargeItemTotals()) {
+            return;
+        }
+        recomputeTotals();
 
     }
 
@@ -2693,6 +2924,13 @@ public class BhtSummeryController implements Serializable {
      * A refused stop leaves the service, and the page, unchanged.
      */
     public void stopTimedService(PatientItem patientItem) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> stopTimedServiceUnderLock(patientItem));
+    }
+
+    private void stopTimedServiceUnderLock(PatientItem patientItem) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -2706,8 +2944,10 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
-        updateTotal();
+        if (!createChargeItemTotals()) {
+            return;
+        }
+        recomputeTotals();
     }
 
     /**
@@ -2718,6 +2958,13 @@ public class BhtSummeryController implements Serializable {
      * this page as "Deleted By" until the page was reopened (#23940).
      */
     public void deleteTimedService(PatientItem patientItem) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> deleteTimedServiceUnderLock(patientItem));
+    }
+
+    private void deleteTimedServiceUnderLock(PatientItem patientItem) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -2728,8 +2975,10 @@ public class BhtSummeryController implements Serializable {
             return;
         }
         createPatientItems();
-        createChargeItemTotals();
-        updateTotal();
+        if (!createChargeItemTotals()) {
+            return;
+        }
+        recomputeTotals();
         if (patientItem.isRetired()) {
             JsfUtil.addSuccessMessage("Timed service deleted.");
         }
@@ -2747,6 +2996,13 @@ public class BhtSummeryController implements Serializable {
      * which screen set it.
      */
     public void markTimedServiceAsChecked(PatientItem patientItem) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> markTimedServiceAsCheckedUnderLock(patientItem));
+    }
+
+    private void markTimedServiceAsCheckedUnderLock(PatientItem patientItem) {
         Bill b = billOfTimedService(patientItem);
         if (b == null) {
             return;
@@ -2780,6 +3036,13 @@ public class BhtSummeryController implements Serializable {
      * sits behind its own {@code InwardUnCheck} privilege on the page.
      */
     public void markTimedServiceAsUnChecked(PatientItem patientItem) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> markTimedServiceAsUnCheckedUnderLock(patientItem));
+    }
+
+    private void markTimedServiceAsUnCheckedUnderLock(PatientItem patientItem) {
         Bill b = billOfTimedService(patientItem);
         if (b == null) {
             return;
@@ -2826,6 +3089,9 @@ public class BhtSummeryController implements Serializable {
      * instead of saving immediately.
      */
     public void checkBeforeUpdatePatientRoom(PatientRoom patientRoom) {
+        if (refuseStaleRequest()) {
+            return;
+        }
         if (hasOverlap(patientRoom)) {
             pendingOverlapRoom = patientRoom;
             PrimeFaces.current().executeScript("PF('dlgRoomOverlapConfirm').show();");
@@ -2835,6 +3101,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void confirmUpdatePatientRoomWithOverlap() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> confirmUpdatePatientRoomWithOverlapUnderLock());
+    }
+
+    private void confirmUpdatePatientRoomWithOverlapUnderLock() {
         updatePatientRoom(pendingOverlapRoom);
         pendingOverlapRoom = null;
     }
@@ -3115,7 +3388,23 @@ public class BhtSummeryController implements Serializable {
         return false;
     }
 
+    /** Entry for the estimate page, which posts the page admission id: full guard, then the update. */
+    public void updatePatientRoomFromEstimate(PatientRoom patientRoom) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        updatePatientRoom(patientRoom);
+    }
+
+    /** Full guard: every page that calls this posts the page admission id (room details, estimate). */
     public void updatePatientRoom(PatientRoom patientRoom) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> updatePatientRoomUnderLock(patientRoom));
+    }
+
+    private void updatePatientRoomUnderLock(PatientRoom patientRoom) {
         if (refuseRoomStepAfterFinalBill("change the room")) {
             return;
         }
@@ -3157,6 +3446,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updateChargesForRoom(PatientRoom pr) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> updateChargesForRoomUnderLock(pr));
+    }
+
+    private void updateChargesForRoomUnderLock(PatientRoom pr) {
         if (refuseRoomStepAfterFinalBill("change the room charges")) {
             return;
         }
@@ -3183,6 +3479,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void updatePrintingPatientRoom(PatientRoom patientRoom) {
+        runUnderTablesLock(() -> updatePrintingPatientRoomUnderLock(patientRoom));
+    }
+
+    private void updatePrintingPatientRoomUnderLock(PatientRoom patientRoom) {
         if (patientRoom.getId() != null) {
             getPatientRoomFacade().edit(patientRoom);
         } else {
@@ -3270,6 +3570,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void checkDate() {
+        runUnderTablesLock(() -> checkDateUnderLock());
+    }
+
+    private void checkDateUnderLock() {
         if (checkDischargeTime()) {
             return;
         }
@@ -3308,6 +3612,19 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void settleOriginalBill() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> settleOriginalBillUnderLock());
+    }
+
+    private void settleOriginalBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         if (errorCheck()) {
             return;
         }
@@ -3351,17 +3668,43 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void createTempBill() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> createTempBillUnderLock());
+    }
+
+    private void createTempBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         // Capture the current grouped (doctor-by-doctor) professional fee order so the
         // Temporary Bill preview shows the combined doctor list with the latest adjusted
         // values, in the same order shown on screen.
         persistGroupedProfessionalFeeOrder();
         tempBill = null;
-        updateTotal();
+        recomputeTotals();
         saveTempBill();
         saveTempBillItem();
     }
 
     public void saveProvisionalBill() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> saveProvisionalBillUnderLock());
+    }
+
+    private void saveProvisionalBillUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         // A bill-level discount typed but not yet blurred is already bound; apply it to the VAT first.
         recalculateAfterBillLevelDiscountChange();
         if (errorCheck() || discountCommentMissing("saving")) {
@@ -3407,6 +3750,19 @@ public class BhtSummeryController implements Serializable {
     private int committedFinalBillSaves;
 
     public void settle() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> settleUnderLock());
+    }
+
+    private void settleUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -3481,6 +3837,9 @@ public class BhtSummeryController implements Serializable {
                 // session's confirmed flag, so a later one could undo the unconfirming
                 // done by a concurrent save of another version.
                 getCurrent().setReferenceBill(originalBill);
+                // The bill was only persisted (IDENTITY id): flush so it has its id before the
+                // unconfirm query binds it (#26767).
+                getBillFacade().flush();
                 getInwardBean().unconfirmOtherFinalBills(getPatientEncounter(), getCurrent());
                 getBillFacade().edit(getCurrent());
 
@@ -3576,6 +3935,9 @@ public class BhtSummeryController implements Serializable {
      * portion it goes to the dedicated co-payment page.
      */
     public String navigateToCollectPayment() {
+        if (refuseStaleRequest()) {
+            return "";
+        }
         if (patientEncounter == null) {
             JsfUtil.addErrorMessage("No patient encounter selected");
             return "";
@@ -3595,6 +3957,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String settleProvisionalBill(Bill b) {
+        return underTablesLock(() -> settleProvisionalBillUnderLock(b));
+    }
+
+    private String settleProvisionalBillUnderLock(Bill b) {
 
         if (b == null) {
             JsfUtil.addErrorMessage("Error : Bill Not Found!");
@@ -3608,10 +3974,32 @@ public class BhtSummeryController implements Serializable {
             return "";
         }
 
-        setPatientEncounter(b.getPatientEncounter());
+        if (refuseEditedFallbackRows()) {
+            return "";
+        }
 
-        boolean settled = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> convertProvisionalToFinalBill(b));
-        if (!settled) {
+        setPatientEncounter(b.getPatientEncounter());
+        Long settleEncounterId = patientEncounter == null ? null : patientEncounter.getId();
+
+        // The refusal checks come first: a refused settle writes nothing. The rows and totals
+        // are rebuilt for this admission on every settle, because the bean can hold another
+        // admission's cached rows even when its admission id is the same (#27115). The
+        // rebuild runs in the same per-admission lock as the conversion, after the
+        // finalized check. The saved bill amounts come from the provisional bill itself.
+        int outcome = getFinalBillLockBean().withFinalBillVersionLock(getPatientEncounter(), () -> {
+            if (isFinalizedInDatabase()) {
+                return SETTLE_FINALIZED;
+            }
+            if (!recalculateTables() || !isStillOnEncounter(settleEncounterId, "settleProvisionalBill")) {
+                return SETTLE_ADMISSION_CHANGED;
+            }
+            return convertProvisionalToFinalBill(b) ? SETTLE_DONE : SETTLE_FINALIZED;
+        });
+        if (outcome == SETTLE_ADMISSION_CHANGED) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return "";
+        }
+        if (outcome != SETTLE_DONE) {
             JsfUtil.addErrorMessage(PAYMENT_FINALIZED_MESSAGE);
             return "";
         }
@@ -3625,7 +4013,7 @@ public class BhtSummeryController implements Serializable {
         originalBill = null;
 
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
     }
 
     /**
@@ -3768,12 +4156,24 @@ public class BhtSummeryController implements Serializable {
      * BillItems are not frozen/replayed).
      */
     public String createNewVersionFromBill(Bill sourceBill) {
+        return underTablesLock(() -> createNewVersionFromBillUnderLock(sourceBill));
+    }
+
+    private String createNewVersionFromBillUnderLock(Bill sourceBill) {
+        if (refuseEditedFallbackRows()) {
+            return null;
+        }
         creatingNewVersion = true;
         setPatientEncounter(sourceBill.getPatientEncounter());
+        Long startedEncounterId = patientEncounter == null ? null : patientEncounter.getId();
 
-        createTables();
+        if (!createTablesChecked(startedEncounterId)) {
+            creatingNewVersion = false;
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return null;
+        }
         calculateDiscount();
-        updateTotal();
+        recomputeTotals();
 
         if (sourceBill.getBillFinanceDetails() != null
                 && sourceBill.getBillFinanceDetails().getBillDiscount() != null
@@ -3797,7 +4197,7 @@ public class BhtSummeryController implements Serializable {
         getCurrent().setPreviousVersion(sourceBill);
 
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
     }
 
     /**
@@ -3867,7 +4267,11 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void createCreditBillForCreditCompany(PatientEncounter patientEncounter, Double netTotal) {
-        updateTotal();
+        runUnderTablesLock(() -> createCreditBillForCreditCompanyUnderLock(patientEncounter, netTotal));
+    }
+
+    private void createCreditBillForCreditCompanyUnderLock(PatientEncounter patientEncounter, Double netTotal) {
+        recomputeTotals();
         Double due = netTotal - (paidByCompany + paidByPatient);
         List<EncounterCreditCompany> encounterCreditCompanys = fillCreditCompaniesByPatient(patientEncounter);
         for (int i = 0; i < encounterCreditCompanys.size(); i++) {
@@ -4119,10 +4523,20 @@ public class BhtSummeryController implements Serializable {
      * recalculated net due.
      */
     public void processFinalBill() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> processFinalBillUnderLock());
+    }
+
+    private void processFinalBillUnderLock() {
+        if (refuseEditedFallbackRows()) {
+            return;
+        }
         if (reloadIfChangedElsewhere()) {
             return;
         }
-        updateTotal();
+        recomputeTotals();
         rebuildCreditCompanyAllocations();
     }
 
@@ -4211,6 +4625,28 @@ public class BhtSummeryController implements Serializable {
         return Math.round((paid - allocated) * 100) > 1;
     }
 
+    /** Allowed gap, in cents, between the allocation total and the net due, on either side: user decision 23 Dec (#1043). */
+    static final long ALLOCATION_TOLERANCE_CENTS = 99;
+
+    /** Converts a money amount to whole cents, rounding half up. */
+    static long toCents(double amount) {
+        return BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).longValue();
+    }
+
+    /** Adds the allocation rows in whole cents; each row is rounded on its own with the same HALF_UP rule as the net due. */
+    static long sumAllocationCents(List<CreditCompanyAllocation> rows) {
+        long cents = 0L;
+        for (CreditCompanyAllocation alloc : rows) {
+            cents += toCents(alloc.getAllocatedAmount());
+        }
+        return cents;
+    }
+
+    /** True when the allocation is outside the allowed gap to the net due (compared in whole cents). */
+    static boolean isAllocationOutsideTolerance(long allocatedCents, long expectedCents) {
+        return Math.abs(allocatedCents - expectedCents) > ALLOCATION_TOLERANCE_CENTS;
+    }
+
     private boolean checkCreditAllocationTotal() {
         if (getPatientEncounter() == null
                 || getPatientEncounter().getPaymentMethod() != PaymentMethod.Credit) {
@@ -4224,19 +4660,19 @@ public class BhtSummeryController implements Serializable {
         // Credit limits are enforced only when auto-generating the split; the
         // cashier may exceed them when adjusting by hand. The only hard rules at
         // settlement: no negative rows, and the rows must add up to the net due.
-        double totalAllocated = 0.0;
         for (CreditCompanyAllocation alloc : creditCompanyAllocations) {
             if (alloc.getAllocatedAmount() < 0) {
                 JsfUtil.addErrorMessage("Allocated amounts cannot be negative");
                 return true;
             }
-            totalAllocated += alloc.getAllocatedAmount();
         }
-        if (Math.abs(totalAllocated - expected) > 0.01) {
+        long allocatedCents = sumAllocationCents(creditCompanyAllocations);
+        long expectedCents = toCents(expected);
+        if (isAllocationOutsideTolerance(allocatedCents, expectedCents)) {
             if (configOptionApplicationController.getBooleanValueByKey("Block Inward Final Bill When Credit Allocation Total Differs From Net Due Amount", true)) {
-                JsfUtil.addErrorMessage("Total allocation (" + String.format("%.2f", totalAllocated)
-                        + ") must equal the net due amount (" + String.format("%.2f", expected)
-                        + "). Difference: " + String.format("%.2f", totalAllocated - expected));
+                JsfUtil.addErrorMessage("Total allocation (" + String.format("%.2f", allocatedCents / 100.0)
+                        + ") must equal the net due amount (" + String.format("%.2f", expectedCents / 100.0)
+                        + "). Difference: " + String.format("%.2f", (allocatedCents - expectedCents) / 100.0));
                 return true;
             }
         }
@@ -4252,6 +4688,13 @@ public class BhtSummeryController implements Serializable {
      * remaining co-payment share.
      */
     public void addNewCreditCompany() {
+        runUnderTablesLock(() -> addNewCreditCompanyUnderLock());
+    }
+
+    private void addNewCreditCompanyUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         boolean added = false;
         try {
             added = addNewCreditCompanyInternal();
@@ -4341,7 +4784,7 @@ public class BhtSummeryController implements Serializable {
         double allocatable = Math.max(0.0, Math.min(remainingDue, cap));
         creditCompanyAllocations.add(new CreditCompanyAllocation(newEncounterCreditCompany, allocatable));
         moveCompanyRowsAbovePatientRow();
-        recalculatePatientPortion();
+        recalculatePatientPortionUnderLock();
 
         JsfUtil.addSuccessMessage(newEncounterCreditCompany.getInstitution().getName() + " added");
         newEncounterCreditCompany = new EncounterCreditCompany();
@@ -4353,6 +4796,13 @@ public class BhtSummeryController implements Serializable {
      * showing whatever was typed the last time it was cancelled.
      */
     public void prepareNewCreditCompany() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> prepareNewCreditCompanyUnderLock());
+    }
+
+    private void prepareNewCreditCompanyUnderLock() {
         newEncounterCreditCompany = new EncounterCreditCompany();
     }
 
@@ -4388,6 +4838,13 @@ public class BhtSummeryController implements Serializable {
      * company amount is changed by the user.
      */
     public void recalculatePatientPortion() {
+        runUnderTablesLock(() -> recalculatePatientPortionUnderLock());
+    }
+
+    private void recalculatePatientPortionUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (creditCompanyAllocations == null || creditCompanyAllocations.isEmpty()) {
             return;
         }
@@ -4515,6 +4972,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void dischargeCancel() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> dischargeCancelUnderLock());
+    }
+
+    private void dischargeCancelUnderLock() {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -4570,6 +5034,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void addVat() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> addVatUnderLock());
+    }
+
+    private void addVatUnderLock() {
         if (getPatientEncounter() == null) {
             return;
         }
@@ -4596,6 +5067,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void discharge() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> dischargeUnderLock());
+    }
+
+    private void dischargeUnderLock() {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -4743,6 +5221,10 @@ public class BhtSummeryController implements Serializable {
      * The lists are never null, because their getters would then recalculate and save rooms.
      */
     public void clearRoomListsKeepAdmission() {
+        runUnderTablesLock(() -> clearRoomListsKeepAdmissionUnderLock());
+    }
+
+    private void clearRoomListsKeepAdmissionUnderLock() {
         invalidateUnifiedGanttBarsCache();
         childPatientEncouters = new ArrayList<>();
         patientRooms = new ArrayList<>();
@@ -4755,6 +5237,10 @@ public class BhtSummeryController implements Serializable {
      * list is never left null, because its getter would then recalculate and save.
      */
     public void showAdmissionRoomsReadOnly(PatientEncounter admission) {
+        runUnderTablesLock(() -> showAdmissionRoomsReadOnlyUnderLock(admission));
+    }
+
+    private void showAdmissionRoomsReadOnlyUnderLock(PatientEncounter admission) {
         invalidateUnifiedGanttBarsCache();
         patientEncounter = admission;
         if (admission == null) {
@@ -4919,6 +5405,16 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String toPrintItrim() {
+        if (stalePostWasRefused()) {
+            return null;
+        }
+        return underTablesLock(() -> toPrintItrimUnderLock());
+    }
+
+    private String toPrintItrimUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return null;
+        }
         if (reloadIfChangedElsewhere()) {
             return null;
         }
@@ -5101,6 +5597,19 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String toSettle() {
+        if (stalePostWasRefused()) {
+            return null;
+        }
+        return underTablesLock(() -> toSettleUnderLock());
+    }
+
+    private String toSettleUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return null;
+        }
+        if (refuseEditedFallbackRows()) {
+            return null;
+        }
         if (reloadIfChangedElsewhere()) {
             return null;
         }
@@ -5166,8 +5675,12 @@ public class BhtSummeryController implements Serializable {
             }
         }
 
+        Long startedEncounterId = patientEncounter.getId();
         childPatientEncouters = getInwardBean().fetchChildPatientEncounter(patientEncounter);
-        createTables();
+        if (!createTablesChecked(startedEncounterId)) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
+            return "";
+        }
 
         calculateDiscount();
         recalculateTotalsAndSplitAfterDiscount();
@@ -5177,7 +5690,7 @@ public class BhtSummeryController implements Serializable {
         originalBill = null;
         errorCheck();
         refreshFinalBillPdfSnapshot();
-        return "inward_bill_final?faces-redirect=true";
+        return withAdmissionId("inward_bill_final?faces-redirect=true");
 
     }
 
@@ -5188,9 +5701,13 @@ public class BhtSummeryController implements Serializable {
      * used the discount as it stood before this step, so it is stale (#26526).
      */
     void recalculateTotalsAndSplitAfterDiscount() {
+        runUnderTablesLock(() -> recalculateTotalsAndSplitAfterDiscountUnderLock());
+    }
+
+    private void recalculateTotalsAndSplitAfterDiscountUnderLock() {
         creatingNewVersion = false;
         dropInterimDiscountIfAboveCharges();
-        updateTotal();
+        recomputeTotals();
         rebuildCreditCompanyAllocations();
     }
 
@@ -5651,8 +6168,29 @@ public class BhtSummeryController implements Serializable {
         for (BillFee m : merged.values()) {
             if (persist) {
                 getBillFeeFacade().create(m);
+                keepSavedFeeInMemory(bItem, m);
             }
             bItem.getProFees().add(m);
+        }
+    }
+
+    /**
+     * Adds a fee that was just saved on its own (create) to the bill item's and
+     * the bill's fee lists, which are the owning sides of orphanRemoval. Without
+     * this, a later merge of the in-memory bill, whose lists are empty, removes
+     * the saved fees from the database as orphans, and the printed final bill
+     * has no doctor or room fees.
+     */
+    static void keepSavedFeeInMemory(BillItem bItem, BillFee fee) {
+        if (bItem == null || fee == null) {
+            return;
+        }
+        if (!bItem.getBillFees().contains(fee)) {
+            bItem.getBillFees().add(fee);
+        }
+        Bill bill = bItem.getBill();
+        if (bill != null && !bill.getBillFees().contains(fee)) {
+            bill.getBillFees().add(fee);
         }
     }
 
@@ -5698,11 +6236,13 @@ public class BhtSummeryController implements Serializable {
             }
 
             list.add(tmp);
+            keepSavedFeeInMemory(bItem, tmp);
 
         }
 
-        bItem.setBillFees(list);
-
+        // The fees are already on the item and the bill (keepSavedFeeInMemory), so
+        // the lists stay in step with the database and a later merge of the bill
+        // cannot remove them as orphans.
     }
 
     private void saveTempRoomBillFee(List<PatientRoom> patientRooms, BillItem bItem) {
@@ -5751,6 +6291,13 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String createIntrimBillTable() {
+        if (stalePostWasRefused()) {
+            return "";
+        }
+        return underTablesLock(() -> createIntrimBillTableUnderLock());
+    }
+
+    private String createIntrimBillTableUnderLock() {
         if (admissionToOpen != null) {
             patientEncounter = admissionToOpen;
             admissionToOpen = null;
@@ -5774,17 +6321,53 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public void createTables() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> createTablesUnderLock());
+    }
+
+    private void createTablesUnderLock() {
         if (reloadIfChangedElsewhere()) {
             return;
         }
-        recalculateTables();
-        if (patientEncounter != null) {
-            JsfUtil.addSuccessMessage("Recalculated Successfully");
+        if (recalculateTables()) {
+            if (patientEncounter != null) {
+                JsfUtil.addSuccessMessage("Recalculated Successfully");
+            }
+        } else if (patientEncounter != null) {
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_MESSAGE);
         }
+    }
+
+    private static final String ADMISSION_CHANGED_MESSAGE = "The admission changed in another tab. Please try again.";
+
+    /**
+     * Same as {@link #createTables()} but tells the caller whether the rebuild
+     * ran on the admission the bean still holds. Callers that go on to use the
+     * tables (new version, settle) must stop on false (#27115). Kept apart from
+     * the void createTables(), which pages call as an action.
+     *
+     * @return false when the page was reloaded or the admission changed during the rebuild
+     */
+    private boolean createTablesChecked(Long startedEncounterId) {
+        return underTablesLock(() -> createTablesCheckedUnderLock(startedEncounterId));
+    }
+
+    private boolean createTablesCheckedUnderLock(Long startedEncounterId) {
+        if (reloadIfChangedElsewhere()) {
+            return false;
+        }
+        boolean ran = recalculateTables();
+        if (ran && isStillOnEncounter(startedEncounterId, "createTablesChecked")) {
+            JsfUtil.addSuccessMessage("Recalculated Successfully");
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -5797,6 +6380,10 @@ public class BhtSummeryController implements Serializable {
      * @return the encounter to display (a freshly loaded instance when recalculated)
      */
     public PatientEncounter refreshProcessingSnapshotIfStale(PatientEncounter pe) {
+        return underTablesLock(() -> refreshProcessingSnapshotIfStaleUnderLock(pe));
+    }
+
+    private PatientEncounter refreshProcessingSnapshotIfStaleUnderLock(PatientEncounter pe) {
         if (pe == null || pe.getId() == null || pe.getParentEncounter() != null || pe.isPaymentFinalized()) {
             return pe;
         }
@@ -5821,12 +6408,17 @@ public class BhtSummeryController implements Serializable {
         return fresh;
     }
 
-    private void recalculateTables() {
+    private boolean recalculateTables() {
+        return underTablesLock(() -> recalculateTablesUnderLock());
+    }
+
+    private boolean recalculateTablesUnderLock() {
         makeNull();
 
         if (patientEncounter == null) {
-            return;
+            return false;
         }
+        Long startedEncounterId = patientEncounter.getId();
 
         // Interim discount (#26526): makeNull() cleared it; read it back from the admission.
         restoreInterimDiscount();
@@ -5861,20 +6453,32 @@ public class BhtSummeryController implements Serializable {
         technicianFee = getInwardBean().createTechnicianFee(getPatientEncounter(), childPatientEncouters, estimatedBillView);
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
-        createChargeItemTotals();
+        if (!createChargeItemTotals() || !isStillOnEncounter(startedEncounterId, "recalculateTables")) {
+            // Another request on this session reset or switched the bean meanwhile; it rebuilds the tables itself.
+            return false;
+        }
         // Before updateTotal(): the saved snapshot and the credit allocations must not use a rejected discount.
         dropInterimDiscountIfAboveCharges();
-        updateTotal();
+        recomputeTotals();
 
         if (patientEncounter != null && patientEncounter.getDateOfDischarge() != null) {
             date = patientEncounter.getDateOfDischarge();
         } else {
             date = null;
         }
-
+        builtForEncounterId = startedEncounterId;
+        builtWithEstimatedFees = false;
+        return true;
     }
 
     public void createTablesWithEstimatedProfessionalFees() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> createTablesWithEstimatedProfessionalFeesUnderLock());
+    }
+
+    private void createTablesWithEstimatedProfessionalFeesUnderLock() {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -5888,6 +6492,7 @@ public class BhtSummeryController implements Serializable {
         if (patientEncounter == null) {
             return;
         }
+        Long startedEncounterId = patientEncounter.getId();
         if (patientEncounter.getParentEncounter() != null) {
             JsfUtil.addErrorMessage("Estimated bills can only be generated for the parent (mother) encounter. "
                     + "Generate it from the mother's admission — it will automatically include this baby's charges.");
@@ -5913,19 +6518,27 @@ public class BhtSummeryController implements Serializable {
         technicianFee = getInwardBean().createTechnicianFee(getPatientEncounter(), childPatientEncouters, estimatedBillView);
         paymentBill = getInwardBean().fetchPaymentBill(getPatientEncounter(), childPatientEncouters);
 
-        createChargeItemTotals();
+        if (!createChargeItemTotals() || !isStillOnEncounter(startedEncounterId, "createTablesWithEstimatedProfessionalFees")) {
+            // Another request on this session reset or switched the bean meanwhile; it rebuilds the tables itself.
+            return;
+        }
 
-        updateTotal();
+        recomputeTotals();
 
         if (patientEncounter != null && patientEncounter.getDateOfDischarge() != null) {
             date = patientEncounter.getDateOfDischarge();
         } else {
             date = null;
         }
-
+        builtForEncounterId = startedEncounterId;
+        builtWithEstimatedFees = true;
     }
 
     private List<PatientItem> createPatientItems() {
+        return underTablesLock(() -> createPatientItemsUnderLock());
+    }
+
+    private List<PatientItem> createPatientItemsUnderLock() {
         patientItems = getInwardBean().fetchPatientItem(getPatientEncounter(), childPatientEncouters);
 
         if (patientItems == null) {
@@ -5955,14 +6568,26 @@ public class BhtSummeryController implements Serializable {
     }
 
     public List<PatientItem> getPatientItems() {
-        if (patientItems == null) {
-            patientItems = createPatientItems();
+        if (!tryTablesLockForRender()) {
+            // A rebuild in another tab did not finish in time: show the items as they are, never null.
+            List<PatientItem> items = patientItems;
+            return items != null ? items : new ArrayList<>();
         }
-
-        return patientItems;
+        try {
+            if (patientItems == null) {
+                patientItems = createPatientItems();
+            }
+            return patientItems;
+        } finally {
+            tablesLock().unlock();
+        }
     }
 
     public void finalizeService(PatientItem patientItem) {
+        runUnderTablesLock(() -> finalizeServiceUnderLock(patientItem));
+    }
+
+    private void finalizeServiceUnderLock(PatientItem patientItem) {
         if (patientItem.getToTime() != null) {
             if (patientItem.getToTime().before(patientItem.getFromTime())) {
                 JsfUtil.addErrorMessage("Service Not Finalize check Service Start Time & End Time");
@@ -5987,6 +6612,12 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void makeNull() {
+        runUnderTablesLock(() -> makeNullUnderLock());
+    }
+
+    private void makeNullUnderLock() {
+        editedOnPublishedRows = false;
+        builtForEncounterId = null;
         changed = false;
         chargeItemTotals = null;
         packageAllocationsOfRows = null;
@@ -6027,12 +6658,23 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void onInstitutionChange() {
+        runUnderTablesLock(() -> onInstitutionChangeUnderLock());
+    }
+
+    private void onInstitutionChangeUnderLock() {
         patientEncounter = null;
         billBhtController.resetBillData();
         makeNull();
     }
 
     public void clear() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> clearUnderLock());
+    }
+
+    private void clearUnderLock() {
         patientEncounter = null;
         admissionToOpen = null;
         institution = sessionController.getInstitution();
@@ -6280,6 +6922,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String navigateToIntrimBill() {
+        return underTablesLock(() -> navigateToIntrimBillUnderLock());
+    }
+
+    private String navigateToIntrimBillUnderLock() {
         patientEncounter = null;
         admissionToOpen = null;
         institution = sessionController.getInstitution();
@@ -6302,6 +6948,39 @@ public class BhtSummeryController implements Serializable {
     }
 
     public String navigateToIntrimBillFromPatientProfile() {
+        return navigateToIntrimBillFromPatientProfile(requestParameterAsLong("admissionId"));
+    }
+
+    /**
+     * Opens the Interim Bill for the admission the clicked page passed in the request
+     * (the id the page rendered); the bean's own admission is not trusted, because
+     * another tab of the same login can have changed it.
+     */
+    String navigateToIntrimBillFromPatientProfile(Long admissionId) {
+        return underTablesLock(() -> {
+            if (!selectPassedAdmission(admissionId)) {
+                return "";
+            }
+            return navigateToIntrimBillFromPatientProfileUnderLock();
+        });
+    }
+
+    /** Sets the bean's admission from the passed id and drops rows built for another admission. */
+    private boolean selectPassedAdmission(Long admissionId) {
+        if (admissionId == null) {
+            return true;
+        }
+        PatientEncounter passed = getPatientEncounterFacade().findWithoutCache(admissionId);
+        if (passed == null) {
+            JsfUtil.addErrorMessage("No saved admission selected. Open the patient's admission from the admission list.");
+            return false;
+        }
+        setPatientEncounterUnderLock(passed);
+        makeNull();
+        return true;
+    }
+
+    private String navigateToIntrimBillFromPatientProfileUnderLock() {
         if (patientEncounter == null || patientEncounter.getId() == null) {
             JsfUtil.addErrorMessage("No saved admission selected. Open the patient's admission from the admission list.");
             return "";
@@ -6315,27 +6994,35 @@ public class BhtSummeryController implements Serializable {
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String navigateToIntrimBillRefresh() {
+        return underTablesLock(() -> navigateToIntrimBillRefreshUnderLock());
+    }
+
+    private String navigateToIntrimBillRefreshUnderLock() {
         if (inwardPaymentController.getCurrent() != null
                 && inwardPaymentController.getCurrent().getPatientEncounter() != null) {
             this.patientEncounter = freshAdmission(inwardPaymentController.getCurrent().getPatientEncounter());
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String navigateToIntrimBillRefreshFromRefund() {
+        return underTablesLock(() -> navigateToIntrimBillRefreshFromRefundUnderLock());
+    }
+
+    private String navigateToIntrimBillRefreshFromRefundUnderLock() {
         if (inwardRefundController.getCurrent() != null
                 && inwardRefundController.getCurrent().getPatientEncounter() != null) {
             this.patientEncounter = freshAdmission(inwardRefundController.getCurrent().getPatientEncounter());
         }
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     /**
@@ -6346,6 +7033,10 @@ public class BhtSummeryController implements Serializable {
      * this session bean already holds.
      */
     public String navigateToIntrimBillRefreshFromPostFinalPayment() {
+        return underTablesLock(() -> navigateToIntrimBillRefreshFromPostFinalPaymentUnderLock());
+    }
+
+    private String navigateToIntrimBillRefreshFromPostFinalPaymentUnderLock() {
         PatientEncounter pe = freshAdmission(postFinalBillInwardPaymentController.getCurrent().getPatientEncounter());
         if (pe == null) {
             JsfUtil.addErrorMessage("No Admission Selected");
@@ -6354,7 +7045,7 @@ public class BhtSummeryController implements Serializable {
         this.patientEncounter = pe;
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     /**
@@ -6365,6 +7056,10 @@ public class BhtSummeryController implements Serializable {
      * this session bean already holds.
      */
     public String navigateToIntrimBillRefreshFromDeposit() {
+        return underTablesLock(() -> navigateToIntrimBillRefreshFromDepositUnderLock());
+    }
+
+    private String navigateToIntrimBillRefreshFromDepositUnderLock() {
         PatientEncounter pe = inwardDepositController.getCurrent() == null ? null : freshAdmission(inwardDepositController.getCurrent().getPatientEncounter());
         if (pe == null) {
             JsfUtil.addErrorMessage("No Admission Selected");
@@ -6379,16 +7074,24 @@ public class BhtSummeryController implements Serializable {
         this.patientEncounter = pe;
         childPatientEncouters = null;
         createTables();
-        return "/inward/inward_bill_intrim?faces-redirect=true";
+        return withAdmissionId("/inward/inward_bill_intrim?faces-redirect=true");
     }
 
     public String toIntrimBillclear() {
+        return underTablesLock(() -> toIntrimBillclearUnderLock());
+    }
+
+    private String toIntrimBillclearUnderLock() {
         patientEncounter = null;
         makeNull();
         return "/inward/inward_bill_intrim?faces-redirect=true";
     }
 
     public void updateAdmissionFee(AdmissionType at) {
+        runUnderTablesLock(() -> updateAdmissionFeeUnderLock(at));
+    }
+
+    private void updateAdmissionFeeUnderLock(AdmissionType at) {
         if (reloadIfChangedElsewhere()) {
             return;
         }
@@ -6416,6 +7119,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void setPatientEncounter(PatientEncounter patientEncounter) {
+        runUnderTablesLock(() -> setPatientEncounterUnderLock(patientEncounter));
+    }
+
+    private void setPatientEncounterUnderLock(PatientEncounter patientEncounter) {
 //        makeNull();
         Long previousId = this.patientEncounter == null ? null : this.patientEncounter.getId();
         Long newId = patientEncounter == null ? null : patientEncounter.getId();
@@ -6434,6 +7141,7 @@ public class BhtSummeryController implements Serializable {
             storeMedicineIssues = null;
             inventryMedicineIssues = null;
             childPatientEncouters = null;
+            editedOnPublishedRows = false;
         }
         this.patientEncounter = patientEncounter;
         invalidateUnifiedGanttBarsCache();
@@ -6464,6 +7172,10 @@ public class BhtSummeryController implements Serializable {
     }
 
     private List<PatientRoom> createPatientRooms() {
+        return underTablesLock(() -> createPatientRoomsUnderLock());
+    }
+
+    private List<PatientRoom> createPatientRoomsUnderLock() {
 
         patientRooms = getInwardBean().fetchPatientRoomAll(getPatientEncounter(), childPatientEncouters);
 
@@ -6604,7 +7316,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getPaid() {
-        return paid;
+        return totalForRender(() -> paid, last -> last.paid);
     }
 
     public void setPaid(double paid) {
@@ -6612,25 +7324,37 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void calFinalValue() {
-        grantTotal = 0;
-        itemDiscountTotal = 0;
-        chargeTypeDiscountTotal = 0;
-        adjustedTotal = 0;
-        grossTotal = 0;
-        marginTotal = 0;
-        vatTotal = 0;
+        runUnderTablesLock(this::calFinalValueUnderLock);
+    }
+
+    private void calFinalValueUnderLock() {
         // Add / refresh the computed VAT row first, from the rows' net after
         // discounts, so every total below (and the due) includes it (#17491).
         applyComputedVat(getChargeItemTotals());
+        // Sum into locals and set the fields once, so a page never reads a half-built total (#27115).
+        double sumTotal = 0;
+        double sumItemDiscount = 0;
+        double sumChargeTypeDiscount = 0;
+        double sumAdjusted = 0;
+        double sumGross = 0;
+        double sumMargin = 0;
+        double sumVat = 0;
         for (ChargeItemTotal c : getChargeItemTotals()) {
-            grantTotal += c.getTotal();
-            itemDiscountTotal += c.getDiscount();
-            chargeTypeDiscountTotal += c.getChargeTypeDiscount();
-            adjustedTotal += c.getAdjustedTotal();
-            grossTotal += c.getGross();
-            marginTotal += c.getMargin();
-            vatTotal += c.getVat();
+            sumTotal += c.getTotal();
+            sumItemDiscount += c.getDiscount();
+            sumChargeTypeDiscount += c.getChargeTypeDiscount();
+            sumAdjusted += c.getAdjustedTotal();
+            sumGross += c.getGross();
+            sumMargin += c.getMargin();
+            sumVat += c.getVat();
         }
+        grantTotal = sumTotal;
+        itemDiscountTotal = sumItemDiscount;
+        chargeTypeDiscountTotal = sumChargeTypeDiscount;
+        adjustedTotal = sumAdjusted;
+        grossTotal = sumGross;
+        marginTotal = sumMargin;
+        vatTotal = sumVat;
         discount = itemDiscountTotal + chargeTypeDiscountTotal + billLevelDiscount;
     }
 
@@ -6803,6 +7527,21 @@ public class BhtSummeryController implements Serializable {
      * discount) after billLevelDiscount changed, then refreshes discount and due.
      */
     private void recalculateAfterBillLevelDiscountChange() {
+        runUnderTablesLock(() -> recalculateAfterBillLevelDiscountChangeUnderLock());
+    }
+
+    private void recalculateAfterBillLevelDiscountChangeUnderLock() {
+        recountAfterBillLevelDiscountChange();
+        publishTotals();
+    }
+
+    /**
+     * The recount of recalculateAfterBillLevelDiscountChange() without the
+     * publish. For steps inside a rebuild: the rebuild publishes once, at its
+     * end, so a page never shows totals counted before the payments reload (#27115).
+     * Call with tablesLock held.
+     */
+    private void recountAfterBillLevelDiscountChange() {
         calFinalValue();
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {
             grantTotal = adjustedTotal;
@@ -6811,7 +7550,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getGrantTotal() {
-        return grantTotal;
+        return totalForRender(() -> grantTotal, last -> last.grantTotal);
     }
 
     public void setGrantTotal(double grantTotal) {
@@ -6819,7 +7558,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getDiscount() {
-        return discount;
+        return totalForRender(() -> discount, last -> last.discount);
     }
 
     public void setDiscount(double discount) {
@@ -6835,7 +7574,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getBillLevelDiscount() {
-        return billLevelDiscount;
+        return totalForRender(() -> billLevelDiscount, last -> last.billLevelDiscount);
     }
 
     public double getBillLevelDiscountPercent() {
@@ -6843,15 +7582,23 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void setBillLevelDiscountPercent(double billLevelDiscountPercent) {
+        runUnderTablesLock(() -> setBillLevelDiscountPercentUnderLock(billLevelDiscountPercent));
+    }
+
+    private void setBillLevelDiscountPercentUnderLock(double billLevelDiscountPercent) {
         this.billLevelDiscountPercent = billLevelDiscountPercent;
     }
 
     public void setBillLevelDiscount(double billLevelDiscount) {
+        runUnderTablesLock(() -> setBillLevelDiscountUnderLock(billLevelDiscount));
+    }
+
+    private void setBillLevelDiscountUnderLock(double billLevelDiscount) {
         this.billLevelDiscount = billLevelDiscount;
     }
 
     public double getItemDiscountTotal() {
-        return itemDiscountTotal;
+        return totalForRender(() -> itemDiscountTotal, last -> last.itemDiscountTotal);
     }
 
     public void setItemDiscountTotal(double itemDiscountTotal) {
@@ -6859,7 +7606,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getChargeTypeDiscountTotal() {
-        return chargeTypeDiscountTotal;
+        return totalForRender(() -> chargeTypeDiscountTotal, last -> last.chargeTypeDiscountTotal);
     }
 
     public void setChargeTypeDiscountTotal(double chargeTypeDiscountTotal) {
@@ -6867,7 +7614,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getGrossTotal() {
-        return grossTotal;
+        return totalForRender(() -> grossTotal, last -> last.grossTotal);
     }
 
     public void setGrossTotal(double grossTotal) {
@@ -6875,7 +7622,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getMarginTotal() {
-        return marginTotal;
+        return totalForRender(() -> marginTotal, last -> last.marginTotal);
     }
 
     public void setMarginTotal(double marginTotal) {
@@ -6883,7 +7630,7 @@ public class BhtSummeryController implements Serializable {
     }
 
     public double getVatTotal() {
-        return vatTotal;
+        return totalForRender(() -> vatTotal, last -> last.vatTotal);
     }
 
     public void setVatTotal(double vatTotal) {
@@ -6896,7 +7643,7 @@ public class BhtSummeryController implements Serializable {
      * use the exact {@code due} field.
      */
     public double getDue() {
-        return inwardBalanceDisplay.shown(due);
+        return inwardBalanceDisplay.shown(totalForRender(() -> due, last -> last.due));
     }
 
     public void setDue(double due) {
@@ -6952,53 +7699,260 @@ public class BhtSummeryController implements Serializable {
     @Inject
     EnumController enumController;
 
-    private void createChargeItemTotals() {
+    /**
+     * True when the bean still holds the admission a rebuild started with. A
+     * second request on the same session (another tab, another admission) can
+     * switch the admission while a rebuild runs; the older rebuild must then
+     * neither publish its rows nor save totals over the new admission.
+     */
+    boolean isStillOnEncounter(Long startedEncounterId, String where) {
+        PatientEncounter current = patientEncounter;
+        if (current != null && java.util.Objects.equals(current.getId(), startedEncounterId)) {
+            return true;
+        }
+        java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                .log(java.util.logging.Level.INFO,
+                        "{0}: admission changed during the rebuild (started on id {1}); result dropped, nothing saved.",
+                        new Object[]{where, startedEncounterId});
+        return false;
+    }
+
+    /** The session lock; never null, also after a session is restored from its serialised form. */
+    private ReentrantLock tablesLock() {
+        ReentrantLock lock = tablesLock;
+        if (lock == null) {
+            synchronized (TABLES_LOCK_INIT) {
+                lock = tablesLock;
+                if (lock == null) {
+                    lock = new ReentrantLock();
+                    tablesLock = lock;
+                }
+            }
+        }
+        return lock;
+    }
+
+    /** Runs the action while this session holds tablesLock (#27115). Reentrant. */
+    <T> T underTablesLock(Supplier<T> action) {
+        tablesLock().lock();
+        try {
+            return action.get();
+        } finally {
+            tablesLock().unlock();
+        }
+    }
+
+    /** Runs the action while this session holds tablesLock (#27115). Reentrant. */
+    void runUnderTablesLock(Runnable action) {
+        tablesLock().lock();
+        try {
+            action.run();
+        } finally {
+            tablesLock().unlock();
+        }
+    }
+
+    /**
+     * For page getters: waits at most renderLockWaitMillis for a rebuild in
+     * another tab of this session. On a timeout it shows TABLES_BUSY_MESSAGE
+     * once per request, and later getters of that request do not wait again.
+     *
+     * @return true when the caller now holds tablesLock and must unlock it
+     */
+    boolean tryTablesLockForRender() {
+        if (tablesLock().tryLock()) {
+            // Free, or already held by this thread (reentrant).
+            return true;
+        }
+        FacesContext context = facesContextOrNull();
+        Map<Object, Object> requestAttributes = context == null ? null : context.getAttributes();
+        boolean timedOutBefore = requestAttributes != null && requestAttributes.containsKey(TABLES_BUSY_REQUEST_KEY);
+        boolean locked;
+        try {
+            locked = timedOutBefore
+                    ? tablesLock().tryLock()
+                    : tablesLock().tryLock(renderLockWaitMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            locked = false;
+        }
+        if (!locked && !timedOutBefore) {
+            java.util.logging.Logger.getLogger(BhtSummeryController.class.getName())
+                    .log(java.util.logging.Level.INFO, "Page read while another tab rebuilds the bill; last published values shown.");
+            if (requestAttributes != null) {
+                requestAttributes.put(TABLES_BUSY_REQUEST_KEY, Boolean.TRUE);
+                JsfUtil.addErrorMessage(TABLES_BUSY_MESSAGE);
+            }
+        }
+        return locked;
+    }
+
+    /** The JSF context of this request, or null outside a JSF request (a unit test or another thread). */
+    private static FacesContext facesContextOrNull() {
+        try {
+            return FacesContext.getCurrentInstance();
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /** A total for the page: the live value, or the last published one when a rebuild in another tab does not finish in time. */
+    private double totalForRender(DoubleSupplier live, ToDoubleFunction<PublishedTotals> published) {
+        if (tryTablesLockForRender()) {
+            try {
+                return live.getAsDouble();
+            } finally {
+                tablesLock().unlock();
+            }
+        }
+        // No published totals of this admission yet: show 0 with the busy message, never a
+        // field the other tab is still changing (the rows getter shows an empty list).
+        PublishedTotals last = publishedForCurrentEncounter();
+        return last != null ? published.applyAsDouble(last) : 0.0;
+    }
+
+    private PublishedTotals publishedForCurrentEncounter() {
+        PublishedTotals last = publishedTotals;
+        PatientEncounter current = patientEncounter;
+        if (last == null || current == null || !java.util.Objects.equals(last.encounterId, current.getId())) {
+            return null;
+        }
+        return last;
+    }
+
+    /** The live rows without a rebuild; for tests. */
+    List<ChargeItemTotal> chargeItemTotalsForTest() {
+        return chargeItemTotals;
+    }
+
+    /** The rows of the last published snapshot; for tests. */
+    List<ChargeItemTotal> publishedRowsForTest() {
+        return publishedTotals == null ? null : publishedTotals.rows;
+    }
+
+    /** Called with tablesLock held, after the totals of a rebuild are final. Package-private for tests. */
+    void publishTotals() {
+        PublishedTotals snapshot = new PublishedTotals(patientEncounter == null ? null : patientEncounter.getId(),
+                chargeItemTotals, grossTotal, marginTotal, vatTotal, itemDiscountTotal, chargeTypeDiscountTotal,
+                billLevelDiscount, discount, grantTotal, paid, due);
+        // A value typed into a display copy would not reach the live rows: note it, so the
+        // next recalculation is refused with the busy message instead of dropping the value.
+        for (ChargeItemTotal row : snapshot.rows) {
+            row.setOnDisplayEdit(() -> editedOnPublishedRows = true);
+        }
+        publishedTotals = snapshot;
+    }
+
+    /** Immutable copy of the totals one rebuild published (#27115). */
+    private static final class PublishedTotals {
+
+        private final Long encounterId;
+        private final List<ChargeItemTotal> rows;
+        private final double grossTotal;
+        private final double marginTotal;
+        private final double vatTotal;
+        private final double itemDiscountTotal;
+        private final double chargeTypeDiscountTotal;
+        private final double billLevelDiscount;
+        private final double discount;
+        private final double grantTotal;
+        private final double paid;
+        private final double due;
+
+        PublishedTotals(Long encounterId, List<ChargeItemTotal> rows, double grossTotal, double marginTotal,
+                double vatTotal, double itemDiscountTotal, double chargeTypeDiscountTotal, double billLevelDiscount,
+                double discount, double grantTotal, double paid, double due) {
+            this.encounterId = encounterId;
+            // Detached copies: the live rows change in the next rebuild.
+            List<ChargeItemTotal> copies = new ArrayList<>();
+            if (rows != null) {
+                for (ChargeItemTotal row : rows) {
+                    if (row != null) {
+                        copies.add(row.copyForDisplay());
+                    }
+                }
+            }
+            this.rows = copies;
+            this.grossTotal = grossTotal;
+            this.marginTotal = marginTotal;
+            this.vatTotal = vatTotal;
+            this.itemDiscountTotal = itemDiscountTotal;
+            this.chargeTypeDiscountTotal = chargeTypeDiscountTotal;
+            this.billLevelDiscount = billLevelDiscount;
+            this.discount = discount;
+            this.grantTotal = grantTotal;
+            this.paid = paid;
+            this.due = due;
+        }
+    }
+
+    /**
+     * Rebuilds the charge rows and publishes them.
+     *
+     * @return false when the admission changed during the rebuild; the rows are
+     * then not published and the caller must not save totals.
+     */
+    private boolean createChargeItemTotals() {
+        return underTablesLock(() -> createChargeItemTotalsUnderLock());
+    }
+
+    private boolean createChargeItemTotalsUnderLock() {
+        Long startedEncounterId = patientEncounter == null ? null : patientEncounter.getId();
         Map<InwardChargeType, Double> previousTypeDiscounts = new HashMap<>();
-        if (chargeItemTotals != null) {
-            for (ChargeItemTotal old : chargeItemTotals) {
+        List<ChargeItemTotal> previousRows = chargeItemTotals;
+        if (previousRows != null) {
+            for (ChargeItemTotal old : previousRows) {
                 if (old.getChargeTypeDiscount() != 0) {
                     previousTypeDiscounts.put(old.getInwardChargeType(), old.getChargeTypeDiscount());
                 }
             }
         }
-        chargeItemTotals = new ArrayList<>();
+        // Work on a local list: a second request on this session bean can run makeNull()
+        // while the bulk queries below run, which sets the field to null.
+        List<ChargeItemTotal> rows = new ArrayList<>();
         packageAllocationsOfRows = null;
 
         for (InwardChargeType i : enumController.getInwardChargeTypesForSetting()) {
             ChargeItemTotal cit = new ChargeItemTotal();
             cit.setInwardChargeType(i);
 
-            chargeItemTotals.add(cit);
+            rows.add(cit);
         }
 
         if (getPatientEncounter() != null) {
-            setKnownChargeTot();
+            setKnownChargeTot(rows);
 
-            setServiceTotCategoryWise();
+            setServiceTotCategoryWise(rows);
 
-            setTimedServiceTotCategoryWise();
+            setTimedServiceTotCategoryWise(rows);
 
-            Map<InwardChargeType, Double> additionalChargeTotals = setChargeValueFromAdditional();
+            Map<InwardChargeType, Double> additionalChargeTotals = setChargeValueFromAdditional(rows);
 
-            setGrossMarginVatBreakdown(additionalChargeTotals);
+            setGrossMarginVatBreakdown(rows, additionalChargeTotals);
 
-            addRunningTimedServiceLiveTopUp();
+            addRunningTimedServiceLiveTopUp(rows);
 
-            applyPackagePricingIfApplicable();
+            applyPackagePricingIfApplicable(rows);
 
         }
 
-        setNetAdjustValue();
+        setNetAdjustValue(rows);
 
-        restoreChargeItemComments();
+        restoreChargeItemComments(rows);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double previous = previousTypeDiscounts.get(cit.getInwardChargeType());
             if (previous != null) {
                 cit.setChargeTypeDiscount(previous);
             }
         }
 
+        if (!isStillOnEncounter(startedEncounterId, "createChargeItemTotals")) {
+            return false;
+        }
+        // Publish the finished list once; the field is never half built.
+        chargeItemTotals = rows;
+        return true;
     }
 
     /**
@@ -7008,7 +7962,7 @@ public class BhtSummeryController implements Serializable {
      * usage across those categories (whole-package netting, not per-category)
      * exceeds the package's total price. No-op for a non-package admission.
      */
-    private void applyPackagePricingIfApplicable() {
+    private void applyPackagePricingIfApplicable(List<ChargeItemTotal> rows) {
         InpatientPackage inpatientPackage = getPatientEncounter().getInpatientPackage();
         if (inpatientPackage == null) {
             return;
@@ -7018,14 +7972,14 @@ public class BhtSummeryController implements Serializable {
         packageAllocationsOfRows = perCategoryAllocations;
 
         Map<InwardChargeType, Double> actualTotalsByType = new HashMap<>();
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             actualTotalsByType.put(cit.getInwardChargeType(), cit.getTotal());
         }
 
         double packageTotal = inpatientPackage.getTotalPrice() != null ? inpatientPackage.getTotalPrice() : 0.0;
         double excess = InpatientPackagePricing.calculatePackageExcess(perCategoryAllocations, actualTotalsByType, packageTotal);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double allocation = perCategoryAllocations.get(cit.getInwardChargeType());
             if (allocation != null) {
                 setChargeItemTotalToFlatAmount(cit, allocation);
@@ -7036,7 +7990,7 @@ public class BhtSummeryController implements Serializable {
             ChargeItemTotal excessRow = new ChargeItemTotal();
             excessRow.setInwardChargeType(InwardChargeType.PackageExcessCharges);
             setChargeItemTotalToFlatAmount(excessRow, excess);
-            chargeItemTotals.add(excessRow);
+            rows.add(excessRow);
         }
     }
 
@@ -7059,7 +8013,7 @@ public class BhtSummeryController implements Serializable {
      * Tops up the charge-type totals with the amount every still-running timed
      * service ({@code toTime IS NULL}) would bill if it stopped right now.
      * <p>
-     * The persisted-value queries behind {@link #setTimedServiceTotCategoryWise()}
+     * The persisted-value queries behind {@link #setTimedServiceTotCategoryWise(List)}
      * and {@link #setGrossMarginVatBreakdown()} only ever contributed each
      * running service's add-time snapshot ({@code PatientItem.serviceValue} /
      * the mirrored {@code BillItem.grossValue}) — {@code save()} prices a timed
@@ -7080,7 +8034,7 @@ public class BhtSummeryController implements Serializable {
      * genuinely running and can be stopped/edited/removed normally, and merely
      * viewing or recalculating the interim bill writes nothing to the database.
      */
-    private void addRunningTimedServiceLiveTopUp() {
+    private void addRunningTimedServiceLiveTopUp(List<ChargeItemTotal> rows) {
         List<PatientItem> running = getInwardBean()
                 .fetchRunningTimedPatientItems(getPatientEncounter(), childPatientEncouters);
         if (running == null || running.isEmpty()) {
@@ -7128,7 +8082,7 @@ public class BhtSummeryController implements Serializable {
             return;
         }
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double delta = topUpByChargeType.get(cit.getInwardChargeType());
             if (delta != null && delta > 0.0) {
                 cit.setTotal(cit.getTotal() + delta);
@@ -7137,7 +8091,7 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void restoreChargeItemComments() {
+    private void restoreChargeItemComments(List<ChargeItemTotal> rows) {
         if (getPatientEncounter() == null
                 || !getPatientEncounter().isPaymentFinalized()
                 || getPatientEncounter().getFinalBill() == null) {
@@ -7151,7 +8105,7 @@ public class BhtSummeryController implements Serializable {
         discountComment = getPatientEncounter().getFinalBill().getDiscountCommentText();
 
         for (BillItem existing : getPatientEncounter().getFinalBill().getBillItems()) {
-            for (ChargeItemTotal cit : chargeItemTotals) {
+            for (ChargeItemTotal cit : rows) {
                 if (existing.getInwardChargeType() == cit.getInwardChargeType()) {
                     cit.setComments(existing.getDescreption());
                     cit.setChargeTypeDiscount(existing.getChargeTypeDiscount());
@@ -7161,8 +8115,8 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setNetAdjustValue() {
-        for (ChargeItemTotal cit : chargeItemTotals) {
+    private void setNetAdjustValue(List<ChargeItemTotal> rows) {
+        for (ChargeItemTotal cit : rows) {
             cit.setAdjustedTotal(cit.getTotal());
         }
     }
@@ -7172,7 +8126,7 @@ public class BhtSummeryController implements Serializable {
      *
      * @return those Outside Charge totals by charge type, for the gross breakdown
      */
-    private Map<InwardChargeType, Double> setChargeValueFromAdditional() {
+    private Map<InwardChargeType, Double> setChargeValueFromAdditional(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().caltValueFromAdditionalChargeBulk(getPatientEncounter(), childPatientEncouters);
         // The individual Outside Charge items (name + amount) behind those
@@ -7180,7 +8134,7 @@ public class BhtSummeryController implements Serializable {
         // category total instead of just the charge-type label (issue #22989).
         Map<InwardChargeType, List<ChargeItemTotal.AdditionalChargeItem>> bulkItems = getInwardBean().caltAdditionalChargeItemDetailsBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             double adj = bulkTotals.getOrDefault(cit.getInwardChargeType(), 0.0);
             double tot = cit.getTotal();
             cit.setTotal(tot + adj);
@@ -7194,7 +8148,7 @@ public class BhtSummeryController implements Serializable {
 
     /**
      * Medicine charge types whose gross/margin are already computed correctly in
-     * {@link #setKnownChargeTot()} (from {@code Bill.total}/{@code Bill.margin}, not
+     * {@link #setKnownChargeTot(List)} (from {@code Bill.total}/{@code Bill.margin}, not
      * {@code BillItem}) — {@link #setGrossMarginVatBreakdown} must not overwrite them with
      * its generic {@code cit.getTotal()} fallback, since the service-only breakdown map it
      * builds from is scoped to {@code BillType.InwardBill} and never contains a Medicine
@@ -7223,7 +8177,7 @@ public class BhtSummeryController implements Serializable {
      * @param additionalChargeTotals Outside Charge totals by charge type, as
      *                               already added to each row total
      */
-    private void setGrossMarginVatBreakdown(Map<InwardChargeType, Double> additionalChargeTotals) {
+    private void setGrossMarginVatBreakdown(List<ChargeItemTotal> rows, Map<InwardChargeType, Double> additionalChargeTotals) {
         Map<InwardChargeType, double[]> serviceBreakdown = getInwardBean().calServiceBillItemsGrossMarginVatByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         // Timed services that predate the bill-at-add change still carry their
         // charge on the PatientItem alone. They are part of the gross for their
@@ -7236,11 +8190,11 @@ public class BhtSummeryController implements Serializable {
         // the computed inward VAT leaves them out (#17491).
         Map<InwardChargeType, Double> ownVatNets = getInwardBean().calServiceBillItemsOwnVatNetByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         ownVatServiceNets = ownVatNets;
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             cit.setOwnVatItemsAmount(ownVatNets.getOrDefault(cit.getInwardChargeType(), 0.0));
         }
 
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             double[] values = serviceBreakdown.get(cit.getInwardChargeType());
             Double timedTotal = timedItemTotals.get(cit.getInwardChargeType());
             if (values != null) {
@@ -7263,7 +8217,7 @@ public class BhtSummeryController implements Serializable {
         // (e.g. additional/timed charges routed onto the same InwardChargeType)
         // and overwriting would silently drop the service-side margin.
         Map<InwardChargeType, Double> roomMargins = sumRoomMatrixMargins();
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             Double roomMargin = roomMargins.get(cit.getInwardChargeType());
             if (roomMargin != null && roomMargin != 0.0) {
                 cit.setMargin(cit.getMargin() + roomMargin);
@@ -7323,7 +8277,7 @@ public class BhtSummeryController implements Serializable {
         // holds every consultant and assistant fee and getDoctorAndNurseFee() is
         // empty, and the assisting ChargeItemTotal does not exist at all (issue
         // #23543). Technician fees are always in getTechnicianFee() (#23982).
-        for (ChargeItemTotal cit : chargeItemTotals) {
+        for (ChargeItemTotal cit : rows) {
             if (cit.getInwardChargeType() == InwardChargeType.ProfessionalCharge) {
                 // ProfessionalCharge combines two sources (issue #23723): the
                 // InwardProfessional-bill pro fees (proGross/proMargin/proVat,
@@ -7475,7 +8429,845 @@ public class BhtSummeryController implements Serializable {
     @Inject
     private InwardBeanController inwardBean;
 
+    /**
+     * The page's blur listener for the adjusted total. It refuses when a value was typed
+     * into the busy fallback rows. Server code uses {@link #recomputeTotals()}.
+     */
     public void updateTotal() {
+        runUnderTablesLock(() -> {
+            if (!refuseWhenPageAdmissionDiffers() && !refuseEditedFallbackRows()) {
+                updateTotalUnderLock();
+            }
+        });
+    }
+
+    /** Recomputes the totals; it never refuses, because its callers are save actions that already passed the guard. */
+    private void recomputeTotals() {
+        runUnderTablesLock(() -> updateTotalUnderLock());
+    }
+
+    /** The admission id this page renders; the page posts it back with every money action. */
+    public Long getPageEncounterId() {
+        return patientEncounter == null ? null : patientEncounter.getId();
+    }
+
+    /** Keeps the posted id for this request only, so a request of another tab cannot overwrite it. */
+    public void setPageEncounterId(Long id) {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc != null && fc.getExternalContext() != null) {
+            fc.getExternalContext().getRequestMap().put(POSTED_PAGE_ENCOUNTER_KEY, id == null ? "" : id);
+        } else {
+            postedPageEncounterIdFallback = id;
+        }
+    }
+
+    private Long postedPageEncounterId() {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc != null && fc.getExternalContext() != null) {
+            Object v = fc.getExternalContext().getRequestMap().get(POSTED_PAGE_ENCOUNTER_KEY);
+            return v instanceof Long ? (Long) v : null;
+        }
+        return postedPageEncounterIdFallback;
+    }
+
+    private static Long requestParameterAsLong(String name) {
+        javax.faces.context.FacesContext fc = javax.faces.context.FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return null;
+        }
+        String v = fc.getExternalContext().getRequestParameterMap().get(name);
+        if (v == null || v.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(v.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * A money action runs only on the admission the page shows and the rows were built for.
+     * Refuses when the page's admission differs from the bean's, or the rows were built
+     * for another admission. Nothing is saved on a refusal. Package-private for tests.
+     *
+     * @return true when the action must stop
+     */
+    boolean refuseWhenPageAdmissionDiffers() {
+        if (stalePostWasRefused()) {
+            return true;
+        }
+        Long beanId = getPageEncounterId();
+        if (beanId == null) {
+            return false;
+        }
+        Long pageId = postedPageEncounterId();
+        Long builtFor = builtForEncounterId;
+        if (beanId.equals(pageId) && (builtFor == null || beanId.equals(builtFor))) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        keepPagePanelsOfRefusedRequest(FacesContext.getCurrentInstance());
+        rebuildForCurrentAdmission();
+        return true;
+    }
+
+    /**
+     * A refused request must not repaint the page with the values of the admission the bean
+     * holds. An ajax request then renders only the message component; the page keeps what
+     * it showed. A normal post renders the page again, after the rows are rebuilt.
+     */
+    void keepPagePanelsOfRefusedRequest(FacesContext fc) {
+        if (fc == null) {
+            return;
+        }
+        fc.getExternalContext().getRequestMap().put(REFUSED_REQUEST_KEY, Boolean.TRUE);
+        try {
+            PartialViewContext partial = fc.getPartialViewContext();
+            if (partial != null && partial.isAjaxRequest()) {
+                partial.setRenderAll(false);
+                partial.getRenderIds().clear();
+                partial.getRenderIds().add(MESSAGE_COMPONENT_CLIENT_ID);
+            }
+        } catch (UnsupportedOperationException e) {
+            // no partial view context: nothing to restrict
+        }
+    }
+
+    /** True while the current request was refused; the page shows the message once, in the template growl. */
+    public boolean isRefusedRequest() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        return fc != null && fc.getExternalContext().getRequestMap().get(REFUSED_REQUEST_KEY) != null;
+    }
+
+    /**
+     * preRenderView on the first load of a page: when the address names an admission other
+     * than the bean's, the page shows that admission (a second tab of the same login can
+     * have changed the bean). Acts only on a GET that carries admissionId; reload of the
+     * same address does nothing.
+     */
+    public void openRequestedAdmissionForInterim() {
+        openRequestedAdmissionFromRequest(RequestedPage.INTERIM);
+    }
+
+    public void openRequestedAdmissionForEstimate() {
+        openRequestedAdmissionFromRequest(RequestedPage.ESTIMATE);
+    }
+
+    public void openRequestedAdmissionForFinal() {
+        openRequestedAdmissionFromRequest(RequestedPage.FINAL);
+    }
+
+    public void openRequestedAdmissionForRoomDetails() {
+        openRequestedAdmissionFromRequest(RequestedPage.ROOM_DETAILS);
+    }
+
+    enum RequestedPage {
+        INTERIM, ESTIMATE, FINAL, ROOM_DETAILS
+    }
+
+    private void openRequestedAdmissionFromRequest(RequestedPage page) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.isPostback()) {
+            return;
+        }
+        openRequestedAdmission(requestParameterAsLong("admissionId"), page);
+    }
+
+    void openRequestedAdmission(Long requestedId, RequestedPage page) {
+        if (requestedId == null || requestedId.equals(getPageEncounterId())) {
+            return;
+        }
+        if (page == RequestedPage.FINAL) {
+            // The settle page is built only by its own actions; open the interim page of the admission instead.
+            redirectToInterimOf(requestedId);
+            return;
+        }
+        runUnderTablesLock(() -> {
+            PatientEncounter requested = getPatientEncounterFacade().findWithoutCache(requestedId);
+            if (requested == null) {
+                FacesContext fcNow = FacesContext.getCurrentInstance();
+                if (fcNow != null && fcNow.getExternalContext() != null) {
+                    fcNow.getExternalContext().getRequestMap().put(REQUESTED_UNAVAILABLE_KEY, Boolean.TRUE);
+                }
+                JsfUtil.addErrorMessage("No saved admission selected. Open the patient's admission from the admission list.");
+                return;
+            }
+            setPatientEncounterUnderLock(requested);
+            makeNull();
+            if (requested.getParentEncounter() != null) {
+                return;
+            }
+            childPatientEncouters = null;
+            if (page == RequestedPage.ESTIMATE) {
+                institution = sessionController.getInstitution();
+                createTablesWithEstimatedProfessionalFees();
+            } else {
+                createTables();
+            }
+        });
+    }
+
+    /** Result of the check that runs after the admission of the address was opened. */
+    enum RequestedAdmissionCheck {
+        SAME, RETRY, BLOCKED
+    }
+
+    /**
+     * Last preRenderView step of a first load: the bean must still hold the admission the
+     * address names. A GET of another tab of this login can replace it in between. On a
+     * difference the page is requested once more (attempt=1); a second difference blocks
+     * the money panels and shows the message. Does nothing on a post.
+     */
+    public void recheckRequestedAdmission() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.isPostback() || fc.getResponseComplete()) {
+            return;
+        }
+        Long requested = requestParameterAsLong("admissionId");
+        if (requested == null || fc.getExternalContext().getRequestMap().get(REQUESTED_UNAVAILABLE_KEY) != null) {
+            return;
+        }
+        RequestedAdmissionCheck result = checkRequestedAdmission(requested,
+                requestParameterAsLong(REQUESTED_ADMISSION_ATTEMPT_PARAM) != null);
+        if (result == RequestedAdmissionCheck.RETRY) {
+            retryRequestedAdmission(fc, requested);
+        } else if (result == RequestedAdmissionCheck.BLOCKED) {
+            blockPageOfOtherTab(fc);
+        }
+    }
+
+    /** Compares under the session lock, so a rebuild in progress is finished first. Package-private for tests. */
+    RequestedAdmissionCheck checkRequestedAdmission(Long requested, boolean alreadyRetried) {
+        RequestedAdmissionCheck[] result = {RequestedAdmissionCheck.SAME};
+        runUnderTablesLock(() -> {
+            if (requested == null || requested.equals(getPageEncounterId())) {
+                return;
+            }
+            result[0] = alreadyRetried ? RequestedAdmissionCheck.BLOCKED : RequestedAdmissionCheck.RETRY;
+        });
+        return result[0];
+    }
+
+    private void retryRequestedAdmission(FacesContext fc, Long requested) {
+        try {
+            String viewId = currentViewId(fc);
+            if (viewId == null) {
+                blockPageOfOtherTab(fc);
+                return;
+            }
+            fc.getExternalContext().redirect(fc.getExternalContext().getRequestContextPath()
+                    + "/faces" + viewId + "?admissionId=" + requested + "&" + REQUESTED_ADMISSION_ATTEMPT_PARAM + "=1");
+        } catch (java.io.IOException e) {
+            blockPageOfOtherTab(fc);
+        }
+    }
+
+    String currentViewId(FacesContext fc) {
+        return fc.getViewRoot() == null ? null : fc.getViewRoot().getViewId();
+    }
+
+    private void blockPageOfOtherTab(FacesContext fc) {
+        if (fc.getExternalContext().getRequestMap().put(PAGE_BLOCKED_KEY, Boolean.TRUE) == null) {
+            JsfUtil.addErrorMessage(ADMISSION_OPEN_IN_OTHER_TAB_MESSAGE);
+        }
+    }
+
+    /**
+     * Read by the page before its money panels render: true when this first load shows an
+     * admission other than the one the address names. A post is never blocked here; its
+     * hidden admission field and validator refuse every write.
+     */
+    public boolean isPageRenderBlocked() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.getExternalContext() == null) {
+            return false;
+        }
+        Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
+        if (requestMap.get(PAGE_BLOCKED_KEY) != null) {
+            return true;
+        }
+        if (fc.isPostback() || requestMap.get(REQUESTED_UNAVAILABLE_KEY) != null) {
+            return false;
+        }
+        Long requested = requestParameterAsLong("admissionId");
+        Long beanId = getPageEncounterId();
+        if (requested == null || beanId == null || requested.equals(beanId)) {
+            return false;
+        }
+        blockPageOfOtherTab(fc);
+        return true;
+    }
+
+    private static final String PAGE_VIEW_KEY = BhtSummeryController.class.getName() + ".pageView";
+
+    /**
+     * Last preRenderView step of a first load. Takes one snapshot of what the page renders
+     * (admission, rows, totals, hidden id) and decides once whether the page is blocked. The
+     * page renders only from this snapshot, so a later request of another tab of this login
+     * cannot change what this response shows. Does nothing on a post.
+     */
+    public void takePageSnapshot() {
+        takePageSnapshot(null);
+    }
+
+    /**
+     * Same as {@link #takePageSnapshot()}, and also captures what that page renders outside the
+     * common tables: "final", "interim" or "estimate". A null page captures all of it.
+     */
+    public void takePageSnapshot(String page) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.isPostback() || fc.getResponseComplete() || fc.getExternalContext() == null) {
+            return;
+        }
+        Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
+        requestMap.put(PAGE_VIEW_KEY, underTablesLock(() -> snapshotOfPage(isPageRenderBlocked(), page)));
+    }
+
+    /** Package-private for tests: builds the snapshot under tablesLock. */
+    PageView snapshotOfPage(boolean blocked) {
+        return snapshotOfPage(blocked, null);
+    }
+
+    /** Package-private for tests: builds the snapshot of one page kind under tablesLock. */
+    PageView snapshotOfPage(boolean blocked, String page) {
+        return underTablesLock(() -> PageView.snapshot(this, blocked, page));
+    }
+
+    /**
+     * What the page renders: the snapshot of this request when preRenderView took one,
+     * otherwise a live view of this bean (posts).
+     */
+    public PageView getView() {
+        FacesContext fc = facesContextOrNull();
+        if (fc != null && fc.getExternalContext() != null) {
+            Object taken = fc.getExternalContext().getRequestMap().get(PAGE_VIEW_KEY);
+            if (taken instanceof PageView) {
+                return (PageView) taken;
+            }
+        }
+        return PageView.live(this);
+    }
+
+    /** The hidden admission field: the id of the snapshot on a first load, the bean's id on a post. */
+    public Long getRenderedPageEncounterId() {
+        return getView().getPageEncounterId();
+    }
+
+    public void setRenderedPageEncounterId(Long id) {
+        setPageEncounterId(id);
+    }
+
+    /**
+     * Everything a page renders for identity and money. Snapshot mode holds the values taken
+     * at the end of preRenderView; live mode reads the bean (posts rebuild the tables first).
+     */
+    public static final class PageView {
+
+        private final BhtSummeryController owner;
+        private final boolean snapshot;
+        private boolean blocked;
+        private PatientEncounter patientEncounter;
+        private Long pageEncounterId;
+        private List<PatientRoom> patientRooms = new ArrayList<>();
+        private List<PatientRoom> wardPatientRooms = new ArrayList<>();
+        private List<PatientRoom> theatrePatientRooms = new ArrayList<>();
+        private List<PatientItem> patientItems = new ArrayList<>();
+        private List<ChargeItemTotal> chargeItemTotals = new ArrayList<>();
+        private List<ChargeItemTotal> displayOrderedChargeItemTotals = new ArrayList<>();
+        private List<DepartmentBillItems> departmentBillItems = new ArrayList<>();
+        private double grossTotal;
+        private double marginTotal;
+        private double itemDiscountTotal;
+        private double chargeTypeDiscountTotal;
+        private double billLevelDiscount;
+        private double discount;
+        private double vatTotal;
+        private double grantTotal;
+        private double paid;
+        private double due;
+        // Page-specific lists. A null list (or an uncaptured group) reads the live bean.
+        private List<CreditCompanyAllocation> creditCompanyAllocations;
+        private Bill tempBill;
+        private List<DoctorFeeGroup> groupedProfessionalFees;
+        private List<Bill> pharmacyIssues;
+        private List<Bill> storeIssues;
+        private List<Bill> etuMedicineIssues;
+        private List<Bill> pharmacyMedicineIssues;
+        private List<Bill> inwardMedicineIssues;
+        private List<Bill> theatreMedicineIssues;
+        private List<Bill> storeMedicineIssues;
+        private List<Bill> inventryMedicineIssues;
+        private List<Bill> additionalChargeBill;
+        private List<BillFee> allStaffFees;
+        private List<BillFee> doctorAndNurseFee;
+        private List<Bill> paymentBill;
+        private List<Bill> postFinalPaymentBill;
+        private boolean finalTotalsTaken;
+        private double paidByPatient;
+        private double paidByCompany;
+        private double adjustedTotal;
+        private double creditDueToAllocate;
+        private double unattributedProfessionalChargeTotal;
+        private String duration;
+
+        private PageView(BhtSummeryController owner, boolean snapshot) {
+            this.owner = owner;
+            this.snapshot = snapshot;
+        }
+
+        static PageView live(BhtSummeryController owner) {
+            return new PageView(owner, false);
+        }
+
+        /** Call with tablesLock held. A blocked snapshot holds no admission, no rows and no money. */
+        static PageView snapshot(BhtSummeryController owner, boolean blocked, String page) {
+            PageView v = new PageView(owner, true);
+            v.blocked = blocked;
+            if (blocked) {
+                v.creditCompanyAllocations = new ArrayList<>();
+                v.tempBill = new BilledBill();
+                v.groupedProfessionalFees = new ArrayList<>();
+                v.pharmacyIssues = new ArrayList<>();
+                v.storeIssues = new ArrayList<>();
+                v.etuMedicineIssues = new ArrayList<>();
+                v.pharmacyMedicineIssues = new ArrayList<>();
+                v.inwardMedicineIssues = new ArrayList<>();
+                v.theatreMedicineIssues = new ArrayList<>();
+                v.storeMedicineIssues = new ArrayList<>();
+                v.inventryMedicineIssues = new ArrayList<>();
+                v.additionalChargeBill = new ArrayList<>();
+                v.allStaffFees = new ArrayList<>();
+                v.doctorAndNurseFee = new ArrayList<>();
+                v.paymentBill = new ArrayList<>();
+                v.postFinalPaymentBill = new ArrayList<>();
+                v.finalTotalsTaken = true;
+                return v;
+            }
+            v.patientEncounter = owner.getPatientEncounter();
+            v.pageEncounterId = owner.getPageEncounterId();
+            v.patientRooms = new ArrayList<>(owner.getPatientRooms());
+            v.wardPatientRooms = new ArrayList<>(owner.getWardPatientRooms());
+            v.theatrePatientRooms = new ArrayList<>(owner.getTheatrePatientRooms());
+            v.patientItems = copyOf(owner.getPatientItems());
+            v.chargeItemTotals = owner.getChargeItemTotals();
+            v.displayOrderedChargeItemTotals = owner.getDisplayOrderedChargeItemTotals();
+            v.departmentBillItems = copyOf(owner.getDepartmentBillItems());
+            v.grossTotal = owner.getGrossTotal();
+            v.marginTotal = owner.getMarginTotal();
+            v.itemDiscountTotal = owner.getItemDiscountTotal();
+            v.chargeTypeDiscountTotal = owner.getChargeTypeDiscountTotal();
+            v.billLevelDiscount = owner.getBillLevelDiscount();
+            v.discount = owner.getDiscount();
+            v.vatTotal = owner.getVatTotal();
+            v.grantTotal = owner.getGrantTotal();
+            v.paid = owner.getPaid();
+            v.due = owner.getDue();
+            boolean all = page == null;
+            if (all || "final".equals(page)) {
+                v.creditCompanyAllocations = copyOf(owner.getCreditCompanyAllocations());
+                v.tempBill = owner.getTempBill();
+                v.groupedProfessionalFees = copyOf(owner.getGroupedProfessionalFees());
+                v.paidByPatient = owner.getPaidByPatient();
+                v.paidByCompany = owner.getPaidByCompany();
+                v.adjustedTotal = owner.getAdjustedTotal();
+                v.creditDueToAllocate = owner.getCreditDueToAllocate();
+                v.unattributedProfessionalChargeTotal = owner.getUnattributedProfessionalChargeTotal();
+                v.duration = owner.getDuration();
+                v.finalTotalsTaken = true;
+            }
+            if (all || "estimate".equals(page)) {
+                v.pharmacyIssues = copyOf(owner.getPharmacyIssues());
+                v.storeIssues = copyOf(owner.getStoreIssues());
+            }
+            if (all || "interim".equals(page)) {
+                v.pharmacyIssues = copyOf(owner.getPharmacyIssues());
+                v.etuMedicineIssues = copyOf(owner.getEtuMedicineIssues());
+                v.pharmacyMedicineIssues = copyOf(owner.getPharmacyMedicineIssues());
+                v.inwardMedicineIssues = copyOf(owner.getInwardMedicineIssues());
+                v.theatreMedicineIssues = copyOf(owner.getTheatreMedicineIssues());
+                v.storeMedicineIssues = copyOf(owner.getStoreMedicineIssues());
+                v.inventryMedicineIssues = copyOf(owner.getInventryMedicineIssues());
+                v.postFinalPaymentBill = copyOf(owner.getPostFinalPaymentBill());
+            }
+            if (all || "interim".equals(page) || "estimate".equals(page)) {
+                v.additionalChargeBill = copyOf(owner.getAdditionalChargeBill());
+                v.allStaffFees = copyOf(owner.getAllStaffFees());
+                v.doctorAndNurseFee = copyOf(owner.getDoctorAndNurseFee());
+                v.paymentBill = copyOf(owner.getPaymentBill());
+            }
+            return v;
+        }
+
+        private static <T> List<T> copyOf(List<T> source) {
+            return source == null ? new ArrayList<>() : new ArrayList<>(source);
+        }
+
+        /** Decided once at the end of preRenderView; a live view reads the request flag only. */
+        public boolean isBlocked() {
+            return snapshot ? blocked : owner.isPageRenderBlocked();
+        }
+
+        public PatientEncounter getPatientEncounter() {
+            return snapshot ? patientEncounter : owner.getPatientEncounter();
+        }
+
+        public Long getPageEncounterId() {
+            return snapshot ? pageEncounterId : owner.getPageEncounterId();
+        }
+
+        public List<PatientRoom> getPatientRooms() {
+            return snapshot ? patientRooms : owner.getPatientRooms();
+        }
+
+        public List<PatientRoom> getWardPatientRooms() {
+            return snapshot ? wardPatientRooms : owner.getWardPatientRooms();
+        }
+
+        public List<PatientRoom> getTheatrePatientRooms() {
+            return snapshot ? theatrePatientRooms : owner.getTheatrePatientRooms();
+        }
+
+        public List<PatientItem> getPatientItems() {
+            return snapshot ? patientItems : owner.getPatientItems();
+        }
+
+        public List<ChargeItemTotal> getChargeItemTotals() {
+            return snapshot ? chargeItemTotals : owner.getChargeItemTotals();
+        }
+
+        public List<ChargeItemTotal> getDisplayOrderedChargeItemTotals() {
+            return snapshot ? displayOrderedChargeItemTotals : owner.getDisplayOrderedChargeItemTotals();
+        }
+
+        public List<DepartmentBillItems> getDepartmentBillItems() {
+            return snapshot ? departmentBillItems : owner.getDepartmentBillItems();
+        }
+
+        public double getGrossTotal() {
+            return snapshot ? grossTotal : owner.getGrossTotal();
+        }
+
+        public double getMarginTotal() {
+            return snapshot ? marginTotal : owner.getMarginTotal();
+        }
+
+        public double getItemDiscountTotal() {
+            return snapshot ? itemDiscountTotal : owner.getItemDiscountTotal();
+        }
+
+        public double getChargeTypeDiscountTotal() {
+            return snapshot ? chargeTypeDiscountTotal : owner.getChargeTypeDiscountTotal();
+        }
+
+        public double getBillLevelDiscount() {
+            return snapshot ? billLevelDiscount : owner.getBillLevelDiscount();
+        }
+
+        public double getDiscount() {
+            return snapshot ? discount : owner.getDiscount();
+        }
+
+        public double getVatTotal() {
+            return snapshot ? vatTotal : owner.getVatTotal();
+        }
+
+        public double getGrantTotal() {
+            return snapshot ? grantTotal : owner.getGrantTotal();
+        }
+
+        public double getPaid() {
+            return snapshot ? paid : owner.getPaid();
+        }
+
+        public double getDue() {
+            return snapshot ? due : owner.getDue();
+        }
+
+        public List<CreditCompanyAllocation> getCreditCompanyAllocations() {
+            return snapshot && creditCompanyAllocations != null ? creditCompanyAllocations : owner.getCreditCompanyAllocations();
+        }
+
+        public List<Bill> getPharmacyIssues() {
+            return snapshot && pharmacyIssues != null ? pharmacyIssues : owner.getPharmacyIssues();
+        }
+
+        public List<Bill> getStoreIssues() {
+            return snapshot && storeIssues != null ? storeIssues : owner.getStoreIssues();
+        }
+
+        public List<Bill> getEtuMedicineIssues() {
+            return snapshot && etuMedicineIssues != null ? etuMedicineIssues : owner.getEtuMedicineIssues();
+        }
+
+        public List<Bill> getPharmacyMedicineIssues() {
+            return snapshot && pharmacyMedicineIssues != null ? pharmacyMedicineIssues : owner.getPharmacyMedicineIssues();
+        }
+
+        public List<Bill> getInwardMedicineIssues() {
+            return snapshot && inwardMedicineIssues != null ? inwardMedicineIssues : owner.getInwardMedicineIssues();
+        }
+
+        public List<Bill> getTheatreMedicineIssues() {
+            return snapshot && theatreMedicineIssues != null ? theatreMedicineIssues : owner.getTheatreMedicineIssues();
+        }
+
+        public List<Bill> getStoreMedicineIssues() {
+            return snapshot && storeMedicineIssues != null ? storeMedicineIssues : owner.getStoreMedicineIssues();
+        }
+
+        public List<Bill> getInventryMedicineIssues() {
+            return snapshot && inventryMedicineIssues != null ? inventryMedicineIssues : owner.getInventryMedicineIssues();
+        }
+
+        public List<Bill> getAdditionalChargeBill() {
+            return snapshot && additionalChargeBill != null ? additionalChargeBill : owner.getAdditionalChargeBill();
+        }
+
+        public List<BillFee> getAllStaffFees() {
+            return snapshot && allStaffFees != null ? allStaffFees : owner.getAllStaffFees();
+        }
+
+        public List<BillFee> getDoctorAndNurseFee() {
+            return snapshot && doctorAndNurseFee != null ? doctorAndNurseFee : owner.getDoctorAndNurseFee();
+        }
+
+        public List<Bill> getPaymentBill() {
+            return snapshot && paymentBill != null ? paymentBill : owner.getPaymentBill();
+        }
+
+        public List<Bill> getPostFinalPaymentBill() {
+            return snapshot && postFinalPaymentBill != null ? postFinalPaymentBill : owner.getPostFinalPaymentBill();
+        }
+
+        public List<DoctorFeeGroup> getGroupedProfessionalFees() {
+            return snapshot && groupedProfessionalFees != null ? groupedProfessionalFees : owner.getGroupedProfessionalFees();
+        }
+
+        public Bill getTempBill() {
+            return snapshot && tempBill != null ? tempBill : owner.getTempBill();
+        }
+
+        public double getPaidByPatient() {
+            return snapshot && finalTotalsTaken ? paidByPatient : owner.getPaidByPatient();
+        }
+
+        public double getPaidByCompany() {
+            return snapshot && finalTotalsTaken ? paidByCompany : owner.getPaidByCompany();
+        }
+
+        public double getAdjustedTotal() {
+            return snapshot && finalTotalsTaken ? adjustedTotal : owner.getAdjustedTotal();
+        }
+
+        public double getCreditDueToAllocate() {
+            return snapshot && finalTotalsTaken ? creditDueToAllocate : owner.getCreditDueToAllocate();
+        }
+
+        public double getUnattributedProfessionalChargeTotal() {
+            return snapshot && finalTotalsTaken ? unattributedProfessionalChargeTotal : owner.getUnattributedProfessionalChargeTotal();
+        }
+
+        public String getDuration() {
+            return snapshot && finalTotalsTaken ? duration : owner.getDuration();
+        }
+    }
+
+    private void redirectToInterimOf(Long admissionId) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        try {
+            fc.getExternalContext().getFlash().setKeepMessages(true);
+            JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+            fc.getExternalContext().redirect(fc.getExternalContext().getRequestContextPath()
+                    + "/faces/inward/inward_bill_intrim.xhtml?admissionId=" + admissionId);
+        } catch (java.io.IOException e) {
+            // redirect failed: the page keeps showing the admission the bean holds
+        }
+    }
+
+    /** Adds the admission id to a redirect address, so the page that opens shows the admission it was asked for. */
+    String withAdmissionId(String outcome) {
+        Long id = getPageEncounterId();
+        return id == null ? outcome : outcome + "&admissionId=" + id;
+    }
+
+    /**
+     * Process Validations check of the hidden page admission field, wired with a
+     * postValidate event on that field. A post of another admission fails the
+     * validation of the whole request, so Update Model and the action never run.
+     */
+    public void validatePageAdmission(ComponentSystemEvent event) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null) {
+            return;
+        }
+        validatePostedPageAdmission(fc, event.getComponent().getClientId(fc));
+    }
+
+    /** Package-private for tests: the check of the field posted under clientId. */
+    void validatePostedPageAdmission(FacesContext fc, String clientId) {
+        String posted = fc.getExternalContext().getRequestParameterMap().get(clientId);
+        if (pageAdmissionPostIsStale(posted)) {
+            refuseStalePost(fc);
+        }
+    }
+
+    /**
+     * @param posted the posted field value; null when the field was not posted
+     * @return true when the post does not belong to the admission the bean holds. An empty
+     * value is the selection page, which shows no admission.
+     */
+    boolean pageAdmissionPostIsStale(String posted) {
+        Long beanId = getPageEncounterId();
+        if (beanId == null) {
+            return false;
+        }
+        if (posted != null && posted.trim().isEmpty()) {
+            return false;
+        }
+        if (posted == null) {
+            return true;
+        }
+        try {
+            return !beanId.equals(Long.valueOf(posted.trim()));
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    /** Fails the validation of the request and marks it; the page is rebuilt before it renders. */
+    void refuseStalePost(FacesContext fc) {
+        JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+        keepPagePanelsOfRefusedRequest(fc);
+        fc.validationFailed();
+        // Skip Update Model and Invoke Application: no value is applied and no action runs.
+        fc.renderResponse();
+        fc.getExternalContext().getRequestMap().put(STALE_POST_REFUSED_KEY, Boolean.TRUE);
+    }
+
+    /**
+     * Second guard for every action of the three pages, also for actions of other beans:
+     * true when this request was already refused by the page admission check.
+     */
+    public static boolean stalePostWasRefused() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        return fc != null && fc.getExternalContext() != null
+                && fc.getExternalContext().getRequestMap().get(STALE_POST_REFUSED_KEY) != null;
+    }
+
+    /** The guard at the top of an action: a refused request, or a page of another admission, stops it. */
+    boolean refuseStaleRequest() {
+        return stalePostWasRefused() || refuseWhenPageAdmissionDiffers();
+    }
+
+    /**
+     * Guard for an action that may run before the page value is applied (immediate buttons):
+     * reads the posted field of the request itself. A request without the field is not refused.
+     */
+    boolean refuseWhenRawPostedPageAdmissionDiffers() {
+        if (stalePostWasRefused()) {
+            return true;
+        }
+        FacesContext fc = FacesContext.getCurrentInstance();
+        Long beanId = getPageEncounterId();
+        if (fc == null || fc.getExternalContext() == null || beanId == null) {
+            return false;
+        }
+        for (Map.Entry<String, String> e : fc.getExternalContext().getRequestParameterMap().entrySet()) {
+            String k = e.getKey();
+            if (k != null && (k.equals("pageAdmissionId") || k.endsWith(":pageAdmissionId"))) {
+                String v = e.getValue() == null ? "" : e.getValue().trim();
+                if (!v.isEmpty() && !v.equals(String.valueOf(beanId))) {
+                    JsfUtil.addErrorMessage(ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * preRenderView step after a refused post: drops the typed values of the refused
+     * request from the view and, for a normal post, draws the blocked page. Nothing is
+     * rebuilt or saved.
+     */
+    public void finishRefusedPost() {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc == null || fc.getExternalContext().getRequestMap().remove(STALE_POST_REFUSED_KEY) == null) {
+            return;
+        }
+        // A refused post writes nothing: no rebuild (it saves rooms). Update Model did not run,
+        // so the bean holds no value of the refused request.
+        blockPageAfterRefusedPost(fc);
+        UIViewRoot root = fc.getViewRoot();
+        if (root != null) {
+            root.visitTree(VisitContext.createVisitContext(fc), (context, component) -> {
+                if (component instanceof EditableValueHolder) {
+                    ((EditableValueHolder) component).resetValue();
+                }
+                return VisitResult.ACCEPT;
+            });
+        }
+    }
+
+    /**
+     * A normal (non ajax) refused post draws the page again. It must never draw the
+     * admission the bean holds now: the page is blocked, holds no admission, rows, money
+     * or page admission id, and shows a lasting message with a link to the admission list.
+     * An ajax refusal renders only the message component, so it is left as it is.
+     */
+    private void blockPageAfterRefusedPost(FacesContext fc) {
+        try {
+            PartialViewContext partial = fc.getPartialViewContext();
+            if (partial != null && partial.isAjaxRequest()) {
+                return;
+            }
+        } catch (UnsupportedOperationException e) {
+            // no partial view context: treat as a normal post
+        }
+        Map<String, Object> requestMap = fc.getExternalContext().getRequestMap();
+        requestMap.put(PAGE_BLOCKED_KEY, Boolean.TRUE);
+        requestMap.put(PAGE_VIEW_KEY, snapshotOfPage(true));
+    }
+
+    /** The text the blocked page keeps on screen (the growl vanishes). */
+    public String getBlockedPageMessage() {
+        return ADMISSION_CHANGED_IN_OTHER_TAB_MESSAGE;
+    }
+
+    /** Drops every typed or built value and builds the rows again for the admission the bean holds. */
+    void rebuildForCurrentAdmission() {
+        runUnderTablesLock(() -> {
+            boolean estimated = builtWithEstimatedFees;
+            makeNullUnderLock();
+            if (patientEncounter == null || patientEncounter.getId() == null) {
+                return;
+            }
+            if (estimated) {
+                createTablesWithEstimatedProfessionalFeesUnderLock();
+            } else if (!reloadIfChangedElsewhere()) {
+                recalculateTables();
+            }
+        });
+    }
+
+    /**
+     * A value typed into the read-only fallback rows (shown while another tab rebuilt the
+     * bill) is not in the live rows. Refuse the action with the busy message, never drop
+     * the value silently. Package-private for tests.
+     *
+     * @return true when the action must stop
+     */
+    boolean refuseEditedFallbackRows() {
+        if (!editedOnPublishedRows) {
+            return false;
+        }
+        editedOnPublishedRows = false;
+        JsfUtil.addErrorMessage(TABLES_BUSY_MESSAGE);
+        return true;
+    }
+
+    private void updateTotalUnderLock() {
         calFinalValue();
 
         if (configOptionApplicationController.getBooleanValueByKey("Allow Final Bill Total Without Restrictions & Price Difference")) {
@@ -7496,6 +9288,7 @@ public class BhtSummeryController implements Serializable {
 
         //Update Last Processing Details
         persistLastProcessingSnapshot();
+        publishTotals();
 
     }
 
@@ -7538,6 +9331,9 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeIsMade() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         changed = true;
     }
 
@@ -7623,14 +9419,15 @@ public class BhtSummeryController implements Serializable {
         }
         // Totals now, from the rows as they stand (item discounts may have just changed), with the
         // same total the settle uses (the adjusted one when "Allow Final Bill Total Without Restrictions" is on).
-        recalculateAfterBillLevelDiscountChange();
+        // Not published here: the caller's updateTotal() publishes the finished totals.
+        recountAfterBillLevelDiscountChange();
         if (InterimBillDiscount.exceedsCharges(itemDiscountTotal, chargeTypeDiscountTotal,
                 billLevelDiscount, chargesTotalBeforeVat())
                 || billLevelDiscountExceedsDiscountable()) {
             billLevelDiscount = 0;
             JsfUtil.addErrorMessage("The discount saved at the Interim Bill is more than the charges now, so it is not applied."
                     + " Enter the discount again.");
-            recalculateAfterBillLevelDiscountChange();
+            recountAfterBillLevelDiscountChange();
         }
     }
 
@@ -7640,6 +9437,16 @@ public class BhtSummeryController implements Serializable {
      * of the admission cannot undo other changes. The Final Bill reads them back.
      */
     public void saveInterimDiscount() {
+        if (stalePostWasRefused()) {
+            return;
+        }
+        runUnderTablesLock(() -> saveInterimDiscountUnderLock());
+    }
+
+    private void saveInterimDiscountUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (!isInterimDiscountEntryAllowed()) {
             JsfUtil.addErrorMessage("A discount cannot be saved at the Interim Bill for this admission.");
             return;
@@ -7726,6 +9533,13 @@ public class BhtSummeryController implements Serializable {
      * checks run on that amount (#26527).
      */
     public void listnerDiscountPercentChanged() {
+        runUnderTablesLock(() -> listnerDiscountPercentChangedUnderLock());
+    }
+
+    private void listnerDiscountPercentChangedUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         if (billLevelDiscountPercent < 0 || billLevelDiscountPercent > 100) {
             billLevelDiscountPercent = 0;
             billLevelDiscount = 0;
@@ -7739,11 +9553,22 @@ public class BhtSummeryController implements Serializable {
 
     /** The user typed an amount: the helper percentage no longer matches, so it is cleared. */
     public void listnerDiscountAmountTyped() {
+        runUnderTablesLock(() -> listnerDiscountAmountTypedUnderLock());
+    }
+
+    private void listnerDiscountAmountTypedUnderLock() {
+        if (refuseWhenPageAdmissionDiffers()) {
+            return;
+        }
         billLevelDiscountPercent = 0;
         listnerDiscontAmmountChanged();
     }
 
     public void listnerDiscontAmmountChanged() {
+        runUnderTablesLock(() -> listnerDiscontAmmountChangedUnderLock());
+    }
+
+    private void listnerDiscontAmmountChangedUnderLock() {
         if (billLevelDiscount < 0) {
             billLevelDiscount = 0;
             JsfUtil.addErrorMessage("Bill level discount cannot be negative");
@@ -7880,12 +9705,33 @@ public class BhtSummeryController implements Serializable {
         return configOptionController.getBooleanValueByKeyReadOnly("Inward Final Bill - Bundle Grouped Charge Types", false);
     }
 
+    /**
+     * Read under tablesLock, also when the rows exist: calFinalValue() changes
+     * the VAT row of the list, so a page must not iterate it meanwhile (#27115).
+     * When a rebuild in another tab does not finish in time, the page gets the
+     * last published rows of this admission (never null, never zeroed here).
+     */
     public List<ChargeItemTotal> getChargeItemTotals() {
+        if (!tryTablesLockForRender()) {
+            PublishedTotals last = publishedForCurrentEncounter();
+            return last != null ? last.rows : new ArrayList<>();
+        }
+        try {
+            return chargeItemTotalsUnderLock();
+        } finally {
+            tablesLock().unlock();
+        }
+    }
+
+    private List<ChargeItemTotal> chargeItemTotalsUnderLock() {
         if (chargeItemTotals == null) {
             if (childPatientEncouters == null || childPatientEncouters.isEmpty()) {
                 childPatientEncouters = getInwardBean().fetchChildPatientEncounter(getPatientEncounter());
             }
-            createChargeItemTotals();
+            if (!createChargeItemTotals()) {
+                // The admission changed during the rebuild; never hand the page a null list.
+                return new ArrayList<>();
+            }
             // This lazy path runs at render time when no action recomputed the
             // totals (e.g. the page is redisplayed after a validation failure).
             // Without recomputing here the charge tables show values while the
@@ -7897,8 +9743,11 @@ public class BhtSummeryController implements Serializable {
                 paid = paidByPatient + paidByCompany;
                 due = (grantTotal - discount) - paid;
             }
+            publishTotals();
         }
-        return chargeItemTotals;
+        // Read once: another request can run makeNull() after the rebuild.
+        List<ChargeItemTotal> rows = chargeItemTotals;
+        return rows != null ? rows : new ArrayList<>();
     }
 
     public void onEdit(RowEditEvent event) {
@@ -7922,7 +9771,7 @@ public class BhtSummeryController implements Serializable {
 
     private List<Bill> additionalChargeBill;
 
-    private void setKnownChargeTot() {
+    private void setKnownChargeTot(List<ChargeItemTotal> rows) {
         // The sums below read the saved PatientRoom columns, so make sure the
         // rooms have been recalculated and saved first. A lazy render that
         // reaches here with patientRooms still null would otherwise show the
@@ -7950,7 +9799,7 @@ public class BhtSummeryController implements Serializable {
         // A cancelled return adds back what the return deducted (#26105).
         medicineCancellationBtas.add(BillTypeAtomic.PHARMACY_RETURN_ITEMS_AND_PAYMENTS_CANCELLATION);
 
-        for (ChargeItemTotal i : chargeItemTotals) {
+        for (ChargeItemTotal i : rows) {
             switch (i.getInwardChargeType()) {
                 case AdmissionFee:
                     if (getPatientEncounter().getAdmissionType() != null) {
@@ -8002,7 +9851,7 @@ public class BhtSummeryController implements Serializable {
         // additively, so a timed item configured with one of the switch's own charge
         // categories (e.g. Medicine, ProfessionalCharge) is added on top of that
         // category's own total instead of being overwritten by it.
-        for (ChargeItemTotal i : chargeItemTotals) {
+        for (ChargeItemTotal i : rows) {
             Double roomSum = roomSums.get(i.getInwardChargeType());
             if (roomSum != null) {
                 i.setTotal(i.getTotal() + roomSum);
@@ -8028,7 +9877,7 @@ public class BhtSummeryController implements Serializable {
                         etuDrugTotal.setTotal(net);
                         etuDrugTotal.setGross(gross);
                         etuDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(etuDrugTotal);
+                        rows.add(etuDrugTotal);
                         break;
                     }
                     case Pharmacy: {
@@ -8039,7 +9888,7 @@ public class BhtSummeryController implements Serializable {
                         pharmacyDrugTotal.setTotal(net);
                         pharmacyDrugTotal.setGross(gross);
                         pharmacyDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(pharmacyDrugTotal);
+                        rows.add(pharmacyDrugTotal);
                         break;
                     }
                     case Inward: {
@@ -8050,7 +9899,7 @@ public class BhtSummeryController implements Serializable {
                         inwardDrugTotal.setTotal(net);
                         inwardDrugTotal.setGross(gross);
                         inwardDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(inwardDrugTotal);
+                        rows.add(inwardDrugTotal);
                         break;
                     }
                     case Theatre: {
@@ -8061,7 +9910,7 @@ public class BhtSummeryController implements Serializable {
                         theatreDrugTotal.setTotal(net);
                         theatreDrugTotal.setGross(gross);
                         theatreDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(theatreDrugTotal);
+                        rows.add(theatreDrugTotal);
                         break;
                     }
                     case Store: {
@@ -8072,7 +9921,7 @@ public class BhtSummeryController implements Serializable {
                         storeDrugTotal.setTotal(net);
                         storeDrugTotal.setGross(gross);
                         storeDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(storeDrugTotal);
+                        rows.add(storeDrugTotal);
                         break;
                     }
                     case Inventry: {
@@ -8083,7 +9932,7 @@ public class BhtSummeryController implements Serializable {
                         inventryDrugTotal.setTotal(net);
                         inventryDrugTotal.setGross(gross);
                         inventryDrugTotal.setMargin(net - gross);
-                        chargeItemTotals.add(inventryDrugTotal);
+                        rows.add(inventryDrugTotal);
                         break;
                     }
                     default:
@@ -8093,7 +9942,7 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setServiceTotCategoryWise() {
+    private void setServiceTotCategoryWise(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query instead of N separate queries
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().calServiceBillItemsTotalByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
         // Service totals are gross + margin; show the discount already stored
@@ -8102,7 +9951,7 @@ public class BhtSummeryController implements Serializable {
         // recalculates it in calculateDiscount().
         Map<InwardChargeType, Double> bulkDiscounts = getInwardBean().calServiceBillItemsDiscountByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal ch : chargeItemTotals) {
+        for (ChargeItemTotal ch : rows) {
             Double total = bulkTotals.getOrDefault(ch.getInwardChargeType(), 0.0);
             ch.setTotal(ch.getTotal() + total);
             ch.setDiscount(ch.getDiscount() + bulkDiscounts.getOrDefault(ch.getInwardChargeType(), 0.0));
@@ -8145,11 +9994,11 @@ public class BhtSummeryController implements Serializable {
         }
     }
 
-    private void setTimedServiceTotCategoryWise() {
+    private void setTimedServiceTotCategoryWise(List<ChargeItemTotal> rows) {
         // OPTIMIZED: Fetch all totals in ONE bulk query
         Map<InwardChargeType, Double> bulkTotals = getInwardBean().getTimedItemFeeTotalByInwardChargeTypeBulk(getPatientEncounter(), childPatientEncouters);
 
-        for (ChargeItemTotal ch : chargeItemTotals) {
+        for (ChargeItemTotal ch : rows) {
             Double total = bulkTotals.getOrDefault(ch.getInwardChargeType(), 0.0);
             ch.setTotal(ch.getTotal() + total);
         }
@@ -8353,7 +10202,22 @@ public class BhtSummeryController implements Serializable {
         this.tempBill = tempBill;
     }
 
+    /** Saves the comment of an issued medicine bill shown on the interim page; refused when the page is stale. */
+    public void saveIssueComment(Bill issueBill) {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        billController.save(issueBill);
+    }
+
     public void prepareNewBill() {
+        if (refuseStaleRequest()) {
+            return;
+        }
+        runUnderTablesLock(() -> prepareNewBillUnderLock());
+    }
+
+    private void prepareNewBillUnderLock() {
         patientEncounter = null;
         makeNull();
 

@@ -314,9 +314,14 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         return error;
     }
 
-    public void settlePatientDeposit() {
+    public synchronized void settlePatientDeposit() {
         if (printPreview) {
             JsfUtil.addErrorMessage("Bill already settled");
+            return;
+        }
+        if (bill != null && bill.getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
             return;
         }
         if (patient == null) {
@@ -382,7 +387,12 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         printPreview = true;
     }
 
-    public void settlePatientDepositCancel() {
+    public synchronized void settlePatientDepositCancel() {
+        if (patientController.getCancelBill() != null && patientController.getCancelBill().getId() != null) {
+            // Already saved: a repeated request must not save a second cancellation bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         if (patient == null) {
             JsfUtil.addErrorMessage("Please Select a Patient");
             return;
@@ -428,7 +438,12 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         // because createPaymentsForCancelling() already handles drawer updates via drawerService.updateDrawer()
     }
 
-    public void settlePatientDepositReturn() {
+    public synchronized void settlePatientDepositReturn() {
+        if (patientController.getBill() != null && patientController.getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second return bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Before any write: the patient may have been merged after it was selected (#26642).
         if (patientController.refuseRetiredPatient(patient) || patientController.refuseRetiredPatient(patientController.getCurrent())) {
             return;

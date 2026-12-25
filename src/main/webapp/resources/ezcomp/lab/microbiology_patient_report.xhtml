@@ -17,6 +17,15 @@
     <cc:implementation>
 
         <style>
+            /* A long organism name with no spaces wraps onto the next line
+               instead of running past the report edge. break-word, not
+               "anywhere": html2canvas in the PDF export does not know "anywhere". */
+            .micOrganismName {
+                display: block;
+                max-width: 100%;
+                overflow-wrap: break-word;
+                word-wrap: break-word;
+            }
             /* Collapse the default paragraph/list margins that the rich-text
                (Quill) editor adds, so multi-line memo results are not spaced out. */
             .micMemoValue p,
@@ -202,6 +211,7 @@
                                     <h:outputLabel 
                                         value="#{group.groupName}" 
                                         rendered="#{patientReportController.currentPatientReport.transHasAbst}"
+                                        styleClass="micOrganismName"
                                         style="font-size: 135%; margin-top: 2px; font-weight: bold;">
                                     </h:outputLabel>
                                 </div>

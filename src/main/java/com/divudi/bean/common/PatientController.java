@@ -136,6 +136,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     @EJB
     PatientFacade ejbFacade;
     @EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
+    @EJB
     FamilyFacade familyFacade;
     @EJB
     FamilyMemberFacade familyMemberFacade;
@@ -908,6 +910,15 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return "/optician/sale?faces-redirect=true";
     }
 
+    /** True when the loyalty points balance of the selected patient is shown. */
+    public boolean isLoyaltyBalanceVisible() {
+        return loyaltyPointService.isBalanceShown(current);
+    }
+
+    public String getLoyaltyBalanceText() {
+        return loyaltyPointService.balanceText(current);
+    }
+
     public String navigateToOpdPatientProfile() {
         if (current == null || current.getId() == null) {
             JsfUtil.addErrorMessage("No patient selected");
@@ -1354,7 +1365,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return error;
     }
 
-    public void settlePatientDepositReceive() {
+    public synchronized void settlePatientDepositReceive() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Before any write: the patient may have been merged after it was selected (#26642).
         if (refuseRetiredPatient(current)) {
             return;
@@ -1523,7 +1539,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
         bill = new Bill();
     }
 
-    public void settlePatientDepositReturn() {
+    public synchronized void settlePatientDepositReturn() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Before any write: the patient may have been merged after it was selected (#26642).
         if (refuseRetiredPatient(current) || refuseRetiredPatient(getPatient())) {
             return;

@@ -579,6 +579,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToBillPaymentOpdBill() {
+        billController.setPrintPreview(false);
         return "bill_payment_opd?faces-redirect=true";
     }
 
@@ -2403,6 +2404,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
 
         double loyaltyRefundedValue = Math.abs(refundingBill.getNetTotal());
         String loyaltyRefusal = loyaltyPointService.takeBackRefusalForReturn(bill, loyaltyRefundedValue);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(bill, getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return "";
@@ -3171,6 +3175,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
 
         String loyaltyRefusal = loyaltyPointService.takeBackRefusal(getBill(), 1.0);
+        if (loyaltyRefusal == null) {
+            loyaltyRefusal = loyaltyPointService.patientPointsRefundRefusal(getBill(), getPaymentMethod(), getPaymentMethodData());
+        }
         if (loyaltyRefusal != null) {
             JsfUtil.addErrorMessage(loyaltyRefusal);
             return;
@@ -3795,6 +3802,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             b.setDeptId(nB.getDeptId());
             b.setInsId(nB.getInsId());
             b.setDiscount(0 - nB.getDiscount());
+            b.setMarginValue(0 - nB.getMarginValue());
             b.setQty(0 - nB.getQty());
             b.setRate(nB.getRate());
 
@@ -3849,6 +3857,7 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             b.setDeptId(nB.getDeptId());
             b.setInsId(nB.getInsId());
             b.setDiscount(0 - nB.getDiscount());
+            b.setMarginValue(0 - nB.getMarginValue());
             b.setQty(1.0);
             b.setRate(nB.getRate());
 
@@ -4854,6 +4863,20 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         return "/credit/credit_compnay_bill_opd?faces-redirect=true";
     }
 
+    public String navigateToViewOpdCreditSettleByPatient() {
+        if (bill == null) {
+            JsfUtil.addErrorMessage("Nothing to view");
+            return null;
+        }
+        if (!(bill instanceof BilledBill)) {
+            JsfUtil.addErrorMessage("This bill cannot be viewed here");
+            return null;
+        }
+        billController.setOpdBill((BilledBill) bill);
+        billController.setPrintPreview(true);
+        return "/bill_payment_opd?faces-redirect=true";
+    }
+
     public String navigateToViewInpatientCreditBatchBillSettle() {
         if (bill == null) {
             JsfUtil.addErrorMessage("Nothing to view");
@@ -5357,6 +5380,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:
@@ -5718,6 +5743,8 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
                 return navigateToViewOpdBatchBill();
             case OPD_CREDIT_COMPANY_PAYMENT_RECEIVED:
                 return navigateToViewOpdCreditBatchBillSettle();
+            case CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT:
+                return navigateToViewOpdCreditSettleByPatient();
             case OPD_CREDIT_COMPANY_PAYMENT_CANCELLATION:
                 return navigateToViewOpdCreditBatchBillCancellation();
             case INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED:
@@ -5961,27 +5988,32 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
         }
     }
 
-    private void prepareToPharmacyCancellationBill() {
-        Bill original = bill.getReferenceBill();
+    private boolean prepareToPharmacyCancellationBill() {
+        // Some cancellation bills carry the cancelled document as the billed bill only.
+        Bill original = bill.getReferenceBill() != null ? bill.getReferenceBill() : bill.getBilledBill();
         if (original == null) {
             JsfUtil.addErrorMessage("Original bill not found for this cancellation / return.");
-            return;
+            return false;
         }
         loadBillDetails(original);
         pharmacyBillSearch.setBill(original);
         loadBillDetails(bill);
         pharmacyBillSearch.getBill().setCancelledBill(bill);
         pharmacyBillSearch.setPrintPreview(true);
-
+        return true;
     }
 
     public String navigateToViewPharmacyDirectIssueCancellationForInpatientBill() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/inward/pharmacy_cancel_bill_retail_bht?faces-redirect=true";
     }
 
     public String navigateToPharmacyIssueCancelled() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         if (bill.getBillType() == BillType.PharmacyTransferIssue) {
             return "/pharmacy/pharmacy_cancel_transfer_issue?faces-redirect=true";
         } else {
@@ -6037,7 +6069,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToPharmacyGrnCancellationBillView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_cancel_grn?faces-redirect=true";
     }
 
@@ -6046,7 +6080,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
             JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
             return null;
         }
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
 
@@ -6143,7 +6179,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToDonationBillCancellationView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_donation_bill_cancelled?faces-redirect=true";
     }
 
@@ -6180,7 +6218,9 @@ public class BillSearch implements Serializable, ControllerWithMultiplePayments 
     }
 
     public String navigateToDirectPurchaseCancellationBillView() {
-        prepareToPharmacyCancellationBill();
+        if (!prepareToPharmacyCancellationBill()) {
+            return null;
+        }
         return "/pharmacy/pharmacy_cancel_purchase?faces-redirect=true";
     }
 

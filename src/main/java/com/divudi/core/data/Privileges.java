@@ -614,6 +614,7 @@ public enum Privileges {
     PharmacyReceiveApprove("Pharmacy Receive Approve"),
     PharmacyTransferIssueCancel("Pharmacy Transfer Issue Cancel"),
     PharmacyTransferReceiveCancel("Pharmacy Transfer Receive Cancel"),
+    PharmacyTransferRequestCancel("Pharmacy Transfer Request Cancel"),
     // Pharmacy Inpatient medication management
     InpatientMedicationManagementMenue("Inpatient Medication Management Menu"),
     PharmacyDirectIssueToBht("Pharmacy Direct Issue to BHT"),
@@ -1323,6 +1324,7 @@ public enum Privileges {
     LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
     LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
     LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
+    LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
     //</editor-fold>
     ;
 
@@ -1397,6 +1399,7 @@ public enum Privileges {
             case LabReportEdit:
             case LabReprinting:
             case LabAutherizing:
+            case LabApproveBypassSampleTests:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:
@@ -1538,6 +1541,7 @@ public enum Privileges {
             case PharmacyReceiveApprove:
             case PharmacyTransferIssueCancel:
             case PharmacyTransferReceiveCancel:
+            case PharmacyTransferRequestCancel:
 
             // Retail Transactions
             case PharmacyRetailTransaction:

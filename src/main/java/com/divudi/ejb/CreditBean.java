@@ -652,7 +652,42 @@ public class CreditBean {
         return getBillItemFacade().findDoubleByJpql(sql, hm);
     }
 
+    /**
+     * Recounts what has been settled against a bill and saves the result, in
+     * one transaction under a row lock on the bill, so two settlements saved at
+     * the same time cannot overwrite each other's recount (#26741). The counts
+     * are read after the lock is taken. A null cashPaid leaves cashPaid as it is.
+     *
+     * @return the saved bill, or null when the bill id is null or not found
+     */
+    public Bill recountCreditSettlementsOfBill(Long billId, Double cashPaid) {
+        if (billId == null) {
+            return null;
+        }
+        Bill bill = getBillFacade().findWithLock(billId);
+        if (bill == null) {
+            return null;
+        }
+        if (cashPaid != null) {
+            bill.setCashPaid(cashPaid);
+        }
+        // strict: a failed sum query must roll the transaction back, not save zero (#26741)
+        double settledByCompany = settledAmountByCompany(bill, true);
+        double settledByPatient = settledAmountByPatient(bill, true);
+        bill.setPaidAmount(settledByCompany + settledByPatient);
+        bill.setSettledAmountByPatient(settledByPatient);
+        bill.setSettledAmountBySponsor(settledByCompany);
+        // strict: a failed refund lookup must roll the transaction back, not count zero refunds (#26741)
+        bill.setBalance(calculateOutstandingBalance(bill, true));
+        getBillFacade().edit(bill);
+        return bill;
+    }
+
     public double getSettledAmountByCompany(Bill b) {
+        return settledAmountByCompany(b, false);
+    }
+
+    private double settledAmountByCompany(Bill b, boolean strict) {
 
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
@@ -666,11 +701,17 @@ public class CreditBean {
         hm.put("rB", b);
         hm.put("btas", btas);
 
-        double result = getBillItemFacade().findDoubleByJpql(sql, hm);
-        return result;
+        return runSum(getBillItemFacade(), sql, hm, strict);
     }
 
     public double getSettledAmountByPatient(Bill b) {
+        return settledAmountByPatient(b, false);
+    }
+
+    private double settledAmountByPatient(Bill b, boolean strict) {
+        if (b == null || b.getId() == null) {
+            return 0.0;
+        }
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
                 + " where b.retired=false "
@@ -680,7 +721,31 @@ public class CreditBean {
         List<BillTypeAtomic> btas = BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_PATIENT);
         hm.put("rB", b);
         hm.put("btas", btas);
-        return getBillItemFacade().findDoubleByJpql(sql, hm);
+        double itemSum = runSum(getBillItemFacade(), sql, hm, strict);
+        // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
+        String receiptJpql = "select sum(r.netTotal) from Bill r"
+                + " where r.retired=false and r.cancelled=false"
+                + " and r.referenceBill.id=:bid"
+                + " and r.billTypeAtomic=:bta"
+                + " and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false)";
+        HashMap<String, Object> rp = new HashMap<>();
+        rp.put("bid", b.getId());
+        rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        double receiptSum = runSum(getBillFacade(), receiptJpql, rp, strict);
+        return combineSettledAmounts(itemSum, receiptSum);
+    }
+
+    // strict: findSingleResultByJpql throws on a query error (null = empty sum = 0); not strict: findDoubleByJpql swallows errors and returns 0.
+    private static double runSum(com.divudi.core.facade.AbstractFacade<?> facade, String jpql, Map<String, Object> params, boolean strict) {
+        if (!strict) {
+            return facade.findDoubleByJpql(jpql, params);
+        }
+        Double d = facade.findSingleResultByJpql(jpql, params);
+        return d == null ? 0.0 : d;
+    }
+
+    static double combineSettledAmounts(double itemSum, double receiptSum) {
+        return itemSum + receiptSum;
     }
 
     /**
@@ -712,15 +777,24 @@ public class CreditBean {
      * its cancel and the post final share recount (#26159).
      */
     public double calculateOutstandingBalance(Bill b) {
+        return calculateOutstandingBalance(b, false);
+    }
+
+    private double calculateOutstandingBalance(Bill b, boolean strict) {
         if (b == null) {
             return 0.0;
         }
         double billTotal = Math.abs(b.getNetTotal() + b.getVat());
-        double refund = Math.abs(getRefundAmount(b));
+        double refund = Math.abs(getRefundAmount(b, strict));
         return Math.max(0.0, billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount()));
     }
 
     public double getRefundAmount(Bill b) {
+        return getRefundAmount(b, false);
+    }
+
+    // strict: a failed lookup (null id list) throws, so the caller's transaction rolls back; not strict: it counts as no refunds.
+    private double getRefundAmount(Bill b, boolean strict) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
         // 2. Via billedBill.referenceBill: rb.billedBill.referenceBill = b (pharmacy/other bills)
@@ -749,6 +823,8 @@ public class CreditBean {
             List<Long> ids = getBillFacade().findLongList(jpql, params);
             if (ids != null) {
                 refundBillIds.addAll(ids);
+            } else if (strict) {
+                throw new IllegalStateException("Refund lookup failed for bill id " + b.getId());
             }
         }
         if (refundBillIds.isEmpty()) {
@@ -757,8 +833,8 @@ public class CreditBean {
 
         HashMap sumParams = new HashMap();
         sumParams.put("ids", new ArrayList<>(refundBillIds));
-        return getBillItemFacade().findDoubleByJpql(
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams);
+        return runSum(getBillItemFacade(),
+                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams, strict);
     }
 
     public Object[] getRefundAmounts(Bill b) {

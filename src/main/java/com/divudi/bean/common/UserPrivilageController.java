@@ -93,6 +93,8 @@ public class UserPrivilageController implements Serializable {
     private final PrivilegeListGuard listGuard = new PrivilegeListGuard();
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
 
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Constructors">
@@ -415,6 +417,7 @@ public class UserPrivilageController implements Serializable {
         TreeNode labReportingNode = new DefaultTreeNode(new PrivilegeHolder(null, "Reporting"), labNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LabDataentry, "Data Entry"), labReportingNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LabAutherizing, "Authorize"), labReportingNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.LabApproveBypassSampleTests, "Approve bypass-sample lab reports"), labReportingNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.LabDeAutherizing, "De-Authorize"), labReportingNode);
 
         TreeNode labReportPrintNode = new DefaultTreeNode(new PrivilegeHolder(null, "Report Print"), labNode);
@@ -894,6 +897,7 @@ public class UserPrivilageController implements Serializable {
         TreeNode receiveApprove = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyReceiveApprove, "Receive Approve"), disbursementNode);
         TreeNode transferIssueCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferIssueCancel, "Transfer Issue Cancel"), disbursementNode);
         TreeNode transferReceiveCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferReceiveCancel, "Transfer Receive Cancel"), disbursementNode);
+        TreeNode transferRequestCancel = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferRequestCancel, "Transfer Request Cancel"), disbursementNode);
         TreeNode TransferReciveApproval = new DefaultTreeNode(new PrivilegeHolder(Privileges.TransferReciveApproval, "Recieve Approval"), disbursementNode);
         TreeNode PharmacyDisbursementReports = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyDisbursementReports, "Pharmacy Disbursement Reports"), disbursementNode);
         TreeNode PharmacyTransferViewRates = new DefaultTreeNode(new PrivilegeHolder(Privileges.PharmacyTransferViewRates, "Pharmacy Transfer View Rates"), disbursementNode);
@@ -1567,6 +1571,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void savePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (currentWebUser == null) {
             JsfUtil.addErrorMessage("Please select a user");
             return;
@@ -1579,6 +1587,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void saveUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserRole == null) {
             JsfUtil.addErrorMessage("Please select a User Role");
             return;
@@ -1661,6 +1673,10 @@ public class UserPrivilageController implements Serializable {
      * changed (missing user or department, or the write failed)
      */
     public boolean saveWebUserPrivileges(WebUser u, List<PrivilegeHolder> selected, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return false;
+        }
         currentWebUser = u;
         department = dept;
         if (u == null || dept == null) {
@@ -1698,6 +1714,10 @@ public class UserPrivilageController implements Serializable {
      * new row, so existing rows keep their ids.
      */
     public void saveWebUserPrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (currentWebUser == null) {
             JsfUtil.addErrorMessage("Please select a user");
             return;
@@ -1841,6 +1861,10 @@ public class UserPrivilageController implements Serializable {
      * save (#26090): only ticked or unticked privileges change.
      */
     public void saveWebUserRolePrivileges() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserRole == null) {
             JsfUtil.addErrorMessage("Please select a User Role");
             return;
@@ -2044,6 +2068,10 @@ public class UserPrivilageController implements Serializable {
     }
     
     public void clearUserAllDepartmentPrivileges(WebUser wu, Department dept){
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         for(WebUserPrivilege wup : loadUserPrivileges(wu,dept)){
             wup.setRetired(true);
             getFacade().edit(wup);
@@ -2052,6 +2080,10 @@ public class UserPrivilageController implements Serializable {
     
 
     public WebUserPrivilege addUserPrivilege(Privileges prv, WebUser wu, Department dept) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return null;
+        }
         if (prv == null) {
             return null;
         }
@@ -2085,6 +2117,10 @@ public class UserPrivilageController implements Serializable {
     }
 
     public void togglePrivilege(String privilegeName) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (privilegeName == null || privilegeName.trim().isEmpty()) {
             JsfUtil.addErrorMessage("Invalid privilege name");
             return;
