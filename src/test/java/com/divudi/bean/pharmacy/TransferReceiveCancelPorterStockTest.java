@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -156,6 +157,17 @@ class TransferReceiveCancelPorterStockTest {
         assertFalse(receive.isCancelled());
         assertEquals(2, faces.messages.size());
         assertTrue(faces.messages.get(1).contains("Nothing was changed"));
+    }
+
+    @Test
+    void openingAnotherReceiveDoesNotShowTheLastCancellation() throws Exception {
+        TransferReceiveCancellationController page = page(receiveBill(receiveLine(porterStock(), porterStock())));
+        page.setPrintPreview(true);
+        page.setCancellationReason("reason of the last cancellation");
+
+        assertFalse(page.navigateToCancellationPreviewById().isEmpty());
+        assertFalse(page.isPrintPreview());
+        assertNull(page.getCancellationReason());
     }
 
     @Test

@@ -145,6 +145,10 @@ public class TransferReceiveCancellationController implements Serializable {
      * @return navigation outcome - empty string on error, page path on success
      */
     public String navigateToCancellationPreviewById() {
+        // The bean is session scoped: drop what the last cancellation left behind.
+        printPreview = false;
+        cancellationReason = null;
+
         // Validation 1: Check if bill ID is provided
         if (originalReceiveBillId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");

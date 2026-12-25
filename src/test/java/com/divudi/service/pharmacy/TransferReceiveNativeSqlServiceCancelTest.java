@@ -8,6 +8,7 @@ import com.divudi.core.data.dto.TransferReceiveItemRowDto;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BilledBill;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -113,5 +114,18 @@ class TransferReceiveNativeSqlServiceCancelTest {
                 .peek(s -> assertTrue(s.contains("(rb.cancelled IS NULL OR rb.cancelled = 0)"), s))
                 .count();
         assertEquals(2, counting);
+    }
+
+    @Test
+    void cancelledReceivesDoNotMakeTheIssueFullyIssued() throws Exception {
+        // the count that settle() runs last, to decide whether to set fullyIssued
+        Method update = TransferReceiveNativeSqlService.class
+                .getDeclaredMethod("updateFullyIssuedIfComplete", long.class, Long.class);
+        update.setAccessible(true);
+        update.invoke(service(), 5L, 1L);
+
+        assertEquals(1, sqls.size());
+        assertTrue(sqls.get(0).contains("'PharmacyTransferReceive'"));
+        assertTrue(sqls.get(0).contains("(rb.cancelled IS NULL OR rb.cancelled = 0)"), sqls.get(0));
     }
 }
