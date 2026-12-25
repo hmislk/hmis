@@ -1,0 +1,62 @@
+{
+ "case": "results-xl-200",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "results-xl-200",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":1,\"testCode\":\"GLU\",\"resultValue\":0.0,\"resultValueString\":\"98.4\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"mg/dL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"XL_200\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":1,\"testCode\":\"UREA\",\"resultValue\":0.0,\"resultValueString\":\"24.1\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"mg/dL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"XL_200\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM xl-200", "component": "MWSIM xl-200 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM xl-200",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM xl-200",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "GLU", "strValue": "98.4", "doubleValue": 98.4, "retired": false},
+          {"item": "BUN", "strValue": "24.1", "doubleValue": 24.1, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

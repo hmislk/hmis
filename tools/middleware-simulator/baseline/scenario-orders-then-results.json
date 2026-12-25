@@ -1,0 +1,97 @@
+{
+ "case": "scenario-orders-then-results",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "orders-indiko-plus",
+   "address": "POST /api/middleware/test_orders_for_sample_requests",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"patientRecord\":{\"frameNumber\":0,\"patientId\":\"123\",\"additionalId\":\"{{sampleId}}\",\"patientName\":\"Mr. MWSIM Patient\",\"patientSecondName\":\"\",\"patientSex\":\"Male\",\"race\":\"\",\"patientAddress\":\"TEST ADDRESS\",\"patientPhoneNumber\":\"0000000000\",\"attendingDoctor\":\"\"},\"resultsRecords\":[],\"orderRecords\":[{\"frameNumber\":0,\"sampleId\":\"{{sampleId}}\",\"testNames\":[\"GLU\",\"CREA\"],\"specimenCode\":\"S\",\"orderDateTime\":\"{{time MMM d, yyyy, h:mm:ss a}}\",\"orderDateTimeStr\":\"{{time yyyyMMddHHmmss}}\",\"testInformation\":\"testInformation\"}],\"queryRecords\":[]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM indiko", "component": "MWSIM indiko main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "9 SAMPLE_INTERFACED"},
+     "investigations": [
+      {
+       "name": "MWSIM indiko",
+       "status": "9 SAMPLE_INTERFACED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-indiko-plus",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":4,\"testCode\":\"GLU\",\"resultValue\":0.0,\"resultValueString\":\"98.4\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"mg/dL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"Indiko\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM indiko", "component": "MWSIM indiko main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM indiko",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM indiko",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "GLU", "strValue": "98.4", "doubleValue": 98.4, "retired": false},
+          {"item": "CREA", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}
