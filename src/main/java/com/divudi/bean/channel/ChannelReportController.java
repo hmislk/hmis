@@ -5014,9 +5014,8 @@ public class ChannelReportController implements Serializable {
         }
         XSSFSheet sheet = workbook.createSheet("Nurse View");
 
-        String[] headers = {"App. No", "Patient Name", "Mobile Number", "Booked At", "Bill No",
-            "Payment Method", "Amount", "Status", "Booked By", "Remarks"};
-        int[] widths = {9, 34, 16, 21, 24, 17, 13, 12, 22, 40};
+        String[] headers = {"App. No", "Patient Name", "Mobile Number", "Booked At", "Remarks"};
+        int[] widths = {9, 34, 16, 21, 40};
         int lastCol = headers.length - 1;
         for (int i = 0; i < widths.length; i++) {
             sheet.setColumnWidth(i, widths[i] * 256);
@@ -5056,11 +5055,6 @@ public class ChannelReportController implements Serializable {
         XSSFCellStyle centerCellStyle = workbook.createCellStyle();
         centerCellStyle.cloneStyleFrom(textStyle);
         centerCellStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
-
-        XSSFCellStyle amountStyle = workbook.createCellStyle();
-        amountStyle.cloneStyleFrom(textStyle);
-        amountStyle.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.RIGHT);
-        amountStyle.setDataFormat(workbook.createDataFormat().getFormat("#,##0.00"));
 
         // Title block
         int r = 0;
@@ -5140,15 +5134,6 @@ public class ChannelReportController implements Serializable {
                 phone = nullToEmpty(b.getPatient().getPerson().getPhone());
             }
 
-            String status = "Booked";
-            if (b != null && b.isCancelled()) {
-                status = "Cancelled";
-            } else if (b != null && b.isRefunded()) {
-                status = "Refunded";
-            } else if (bs.isAbsent()) {
-                status = "Absent";
-            }
-
             List<String> remarks = new ArrayList<>();
             if (b != null) {
                 boolean onCall = b.getPaymentMethod() == PaymentMethod.OnCall;
@@ -5177,19 +5162,6 @@ public class ChannelReportController implements Serializable {
             setCell(row, c++, patientName, textStyle);
             setCell(row, c++, phone, textStyle);
             setCell(row, c++, bs.getCreatedAt() == null ? "" : bookedAtFormat.format(bs.getCreatedAt()), textStyle);
-            setCell(row, c++, b == null ? "" : nullToEmpty(b.getDeptId()), textStyle);
-            setCell(row, c++, b == null || b.getPaymentMethod() == null ? "" : nullToEmpty(b.getPaymentMethod().getLabel()), textStyle);
-            XSSFCell amountCell = row.createCell(c++);
-            amountCell.setCellStyle(amountStyle);
-            if (b != null) {
-                amountCell.setCellValue(b.getNetTotal());
-            }
-            setCell(row, c++, status, centerCellStyle);
-            String bookedBy = "";
-            if (b != null && b.getCreater() != null && b.getCreater().getWebUserPerson() != null) {
-                bookedBy = nullToEmpty(b.getCreater().getWebUserPerson().getName());
-            }
-            setCell(row, c++, bookedBy, textStyle);
             setCell(row, c, String.join(", ", remarks), textStyle);
         }
 
