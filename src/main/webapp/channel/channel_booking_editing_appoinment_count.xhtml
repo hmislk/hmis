@@ -87,9 +87,9 @@
                                 <td>
                                     <p:dataTable value="#{bookingController.serviceSessions}" rowKey="#{ses.id}"
                                                  id="tblSessionsOfSelectedConsultant" var="ses" editable="true"
-                                                 scrollable="true" scrollHeight="275">
+                                                 scrollable="true" scrollHeight="275" styleClass="p-datatable-sm">
 
-                                        <p:ajax event="rowEdit" listener="#{bookingController.onEditItem}" />  
+                                        <p:ajax event="rowEdit" listener="#{bookingController.onEditItem}" update=":#{p:resolveFirstComponentWithId('msg',view).clientId}" />  
 
                                         <p:column headerText="Session" style="text-wrap: none;"  rendered="#{sessionController.loggedPreference.applicationInstitution eq 'Ruhuna'}">
                                             <h:outputText value="#{ses.sessionDate}" rendered="#{!ses.deactivated}">
