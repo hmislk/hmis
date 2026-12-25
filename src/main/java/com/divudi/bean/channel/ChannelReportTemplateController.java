@@ -5160,6 +5160,8 @@ public class ChannelReportTemplateController implements Serializable {
         serviceSession = null;
         billSessions = null;
         valueList = null;
+        channelBills = null;
+        staffBookingWithCounts = null;
     }
 
     List<BillSession> nurseViewSessions;
