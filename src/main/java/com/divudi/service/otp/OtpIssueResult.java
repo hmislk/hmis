@@ -15,6 +15,8 @@ public class OtpIssueResult implements Serializable {
     public enum Status {
         SENT,
         SEND_FAILED,
+        /** The gateway gave no answer. The code stays valid and the SMS can arrive late (#27097). */
+        SENT_NOT_CONFIRMED,
         RATE_LIMITED,
         INVALID_MOBILE
     }
@@ -31,6 +33,10 @@ public class OtpIssueResult implements Serializable {
 
     public static OtpIssueResult sent(Date expiresAt, long cooldownSeconds) {
         return new OtpIssueResult(Status.SENT, cooldownSeconds, expiresAt);
+    }
+
+    public static OtpIssueResult sentNotConfirmed(Date expiresAt, long cooldownSeconds) {
+        return new OtpIssueResult(Status.SENT_NOT_CONFIRMED, cooldownSeconds, expiresAt);
     }
 
     public static OtpIssueResult sendFailed() {
@@ -51,6 +57,13 @@ public class OtpIssueResult implements Serializable {
 
     public boolean isSent() {
         return status == Status.SENT;
+    }
+
+    /**
+     * True when the code is valid and may arrive: sent, or sent with no gateway answer.
+     */
+    public boolean isCodeActive() {
+        return status == Status.SENT || status == Status.SENT_NOT_CONFIRMED;
     }
 
     /**

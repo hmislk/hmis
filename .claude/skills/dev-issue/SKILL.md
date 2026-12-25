@@ -385,7 +385,9 @@ read-back) has passed against the rebuilt local deployment. Base is
 Before creating the PR (small fixes may skip this), dispatch `hmis-rules-reviewer`
 on the branch diff, plus `hmis-security-reviewer` when it touches auth, tokens,
 signed links, `ws/`, privileges or no-login pages, and `hmis-ux-reviewer`
-(non-blocking) when it has `.xhtml`. Fix confirmed findings first.
+(non-blocking) when it has `.xhtml`. When the diff changes money, stock or bill
+logic, dispatch `hmis-rules-reviewer` with `model: opus` and `effort: medium`.
+Fix confirmed findings first.
 
 Run `mkdir -p "tmp/<issue>"` first, then write the PR body with the Write tool
 to `tmp/<issue>/pr-body.md` and pass

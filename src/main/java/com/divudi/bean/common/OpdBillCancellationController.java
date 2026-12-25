@@ -1049,6 +1049,7 @@ public class OpdBillCancellationController implements Serializable, ControllerWi
             b.setDeptId(nB.getDeptId());
             b.setInsId(nB.getInsId());
             b.setDiscount(0 - nB.getDiscount());
+            b.setMarginValue(0 - nB.getMarginValue());
             b.setQty(0 - nB.getQty());
             b.setRate(nB.getRate());
 
