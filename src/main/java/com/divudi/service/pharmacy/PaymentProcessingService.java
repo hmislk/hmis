@@ -146,6 +146,10 @@ public class PaymentProcessingService {
         } else {
             Payment p = initPayment(bill, institution, department, creater, method);
             populatePaymentDetails(p, data, method);
+            if (method == PaymentMethod.IOU) {
+                // IOU has no amount field on the page.
+                p.setPaidValue(bill.getNetTotal());
+            }
             paymentFacade.create(p);
             payments.add(p);
         }

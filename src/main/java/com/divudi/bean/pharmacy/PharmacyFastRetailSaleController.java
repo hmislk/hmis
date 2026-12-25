@@ -1095,6 +1095,7 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         getPreBill().setGrantTotal(grossTotal);
         getPreBill().setDiscount(discountTotal);
         setNetTotal(getPreBill().getNetTotal());
+        setSingleMethodAmount(getPaymentMethod(), getPaymentMethodData(), getNetTotal());
     }
 
     public double addBillItemSingleItem() {
@@ -1355,6 +1356,16 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             return true;
         }
 
+        if (getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
+            // The parts are compared with the final net total of the bill.
+            calculateAllRates();
+            String partsTotalError = multiplePartsTotalError(getPaymentMethod(), paymentMethodData, getPreBill().getNetTotal());
+            if (partsTotalError != null) {
+                JsfUtil.addErrorMessage(partsTotalError);
+                return true;
+            }
+        }
+
         if (configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)) {
             if (paymentMethod == PaymentMethod.Cash) {
                 if (cashPaid == 0.0) {
@@ -1399,6 +1410,32 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             if (utilized + welfare.getTotalValue() > welfareStaff.getAnnualWelfareQualified()) {
                 return "No enough credit.";
             }
+        }
+        return null;
+    }
+
+    /**
+     * Checks that the parts of a Multiple Payment Methods payment add up to
+     * the bill net total, with the same message and tolerance (1.00) as
+     * PharmacySaleController. Returns the error message, or null when the
+     * total is within the tolerance or the payment is not Multiple Payment
+     * Methods.
+     */
+    static String multiplePartsTotalError(PaymentMethod method, PaymentMethodData data, double netTotal) {
+        if (method != PaymentMethod.MultiplePaymentMethods) {
+            return null;
+        }
+        if (data == null) {
+            return "No Details on multiple payment methods given";
+        }
+        double partsTotal = 0.0;
+        for (ComponentDetail cd : data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+            if (cd != null) {
+                partsTotal += cd.amountForPaymentMethod();
+            }
+        }
+        if (Math.abs(netTotal - partsTotal) > 1.0) {
+            return "Mismatch in differences of multiple payment method total and bill total";
         }
         return null;
     }
@@ -1946,7 +1983,52 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         getPreBill().setGrantTotal(grossTot);
         getPreBill().setDiscount(discount);
         setNetTotal(getPreBill().getNetTotal());
+        setSingleMethodAmount(getPaymentMethod(), getPaymentMethodData(), getNetTotal());
 
+    }
+
+    /**
+     * Sets the amount field of a single payment method to the bill net total.
+     * The page shows this field and the payment is saved from it. Does nothing for Multiple Payment Methods,
+     * for methods without an amount field, and when the method or data is
+     * null. OnCall shares the Staff field.
+     */
+    static void setSingleMethodAmount(PaymentMethod method, PaymentMethodData data, double amount) {
+        if (method == null || data == null) {
+            return;
+        }
+        switch (method) {
+            case Cash:
+                data.getCash().setTotalValue(amount);
+                break;
+            case Card:
+                data.getCreditCard().setTotalValue(amount);
+                break;
+            case Cheque:
+                data.getCheque().setTotalValue(amount);
+                break;
+            case Slip:
+                data.getSlip().setTotalValue(amount);
+                break;
+            case ewallet:
+                data.getEwallet().setTotalValue(amount);
+                break;
+            case PatientDeposit:
+                data.getPatient_deposit().setTotalValue(amount);
+                break;
+            case Credit:
+                data.getCredit().setTotalValue(amount);
+                break;
+            case OnCall:
+            case Staff:
+                data.getStaffCredit().setTotalValue(amount);
+                break;
+            case OnlineSettlement:
+                data.getOnlineSettlement().setTotalValue(amount);
+                break;
+            default:
+                break;
+        }
     }
 
     @EJB
@@ -1961,16 +2043,18 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
 
     /**
      * Create the Payment entities associated with the given bill using the
-     * configured {@link PaymentProcessingService}.
+     * configured {@link PaymentProcessingService}. A single method saves the
+     * bill net total.
      *
      * @param b the bill to create payments for
      * @return list of persisted payments
      */
     public List<Payment> createPaymentsForBill(Bill b) {
+        setSingleMethodAmount(b.getPaymentMethod(), getPaymentMethodData(), b.getNetTotal());
         return paymentProcessingService.createPaymentsForBill(
                 b,
                 b.getPaymentMethod(),
-                paymentMethodData,
+                getPaymentMethodData(),
                 sessionController.getInstitution(),
                 sessionController.getDepartment(),
                 sessionController.getLoggedUser()
