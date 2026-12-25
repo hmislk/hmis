@@ -3,6 +3,9 @@ package com.divudi.ws.lims;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.util.UnsavedResultLog;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
@@ -11,6 +14,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import javax.ws.rs.core.Response;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +31,15 @@ public class UnsavedResultLogWiringTest {
     private final List<String> lines = new ArrayList<>();
     private final Logger logger = Logger.getLogger(UnsavedResultLog.LOGGER_NAME);
     private Handler handler;
+
+    /**
+     * The HL7 library writes the file id_file into its home folder, which is
+     * the current folder when nothing is set. Keep it out of the project folder.
+     */
+    @BeforeAll
+    static void hl7LibraryWritesIntoTarget() throws IOException {
+        System.setProperty("hapi.home", Files.createDirectories(Paths.get("target", "hapi-home")).toString());
+    }
 
     @BeforeEach
     void setUp() {
@@ -213,5 +226,93 @@ public class UnsavedResultLogWiringTest {
                 + "\"username\":\"mwsim\",\"password\":\"bad\"}";
         assertEquals(400, kit.lims.receiveObservation(body).getStatus());
         assertTrue(lines.isEmpty());
+    }
+
+    private void savingFails(RuntimeException fault) {
+        ResultTestKit.set(kit.lims, "patientReportItemValueFacade", new com.divudi.core.facade.PatientReportItemValueFacade() {
+            @Override
+            public void create(com.divudi.core.entity.lab.PatientReportItemValue entity) {
+                throw fault;
+            }
+
+            @Override
+            public void edit(com.divudi.core.entity.lab.PatientReportItemValue entity) {
+                throw fault;
+            }
+        });
+    }
+
+    @Test
+    public void resultThatEndsInAnExceptionIsLoggedOnceAndTheSameExceptionIsThrown() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA"));
+        IllegalStateException fault = new IllegalStateException("fault");
+        savingFails(fault);
+        assertSame(fault, assertThrows(IllegalStateException.class,
+                () -> kit.lims.addResultToReport("100", "NA", "136.0", "", "")));
+        oneLine("source=limsmw", "sample=100", "test=NA", "value=136.0");
+    }
+
+    private static final String SYSMEX = "H|\\^&|||XN\rO|1||^^%s|\rR|1|^^^^WBC|7.5|\rL|1|N\r";
+    private static final String BASIC = "Basic " + java.util.Base64.getEncoder().encodeToString("mwsim:secret".getBytes());
+
+    @Test
+    public void sysmexMessageThatEndsInAnExceptionIsLoggedOnce() {
+        com.divudi.core.entity.lab.Machine m = new com.divudi.core.entity.lab.Machine();
+        m.setName("Sysmex XN");
+        // PLT is not in the message
+        kit.addInvestigation(1L, "MWSIM test", "PLT").getInvestigation().setMachine(m);
+        assertThrows(NullPointerException.class,
+                () -> kit.lims.receiveSysmexMessage(String.format(SYSMEX, "100"), BASIC));
+        oneLine("source=limsmw/sysmex", "sample=100");
+        assertFalse(lines.get(0).contains("Patient"));
+    }
+
+    @Test
+    public void sysmexMessageOfAnUnknownSampleIsLoggedAndKeepsItsAnswer() {
+        Response r = kit.lims.receiveSysmexMessage(String.format(SYSMEX, "999"), BASIC);
+        assertEquals("#{success=false|msg=Wrong Sample ID. Please resent results 999}", r.getEntity());
+        oneLine("source=limsmw/sysmex", "sample=999");
+    }
+
+    @Test
+    public void oldSysmexTextThatIsNotSavedIsLoggedOnce() {
+        StringBuilder text = new StringBuilder(String.format("%46s", "999")).append("007500");
+        for (int i = 0; i < 12; i++) {
+            text.append("00500");
+        }
+        assertEquals("#{success=false|msg=Wrong Sample ID. Please resent results 999}",
+                kit.lims.extractDataFromSysMexTypeA(text.toString()));
+        oneLine("sample=999");
+    }
+
+    @Test
+    public void observationThatEndsInAnExceptionIsLoggedOnlyOnce() {
+        com.divudi.core.entity.lab.Machine m = new com.divudi.core.entity.lab.Machine();
+        m.setId(7L);
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM a1c", "A1C");
+        pi.getInvestigation().setMachine(m);
+        lookups();
+        ResultTestKit.set(kit.lims, "machineController", new com.divudi.bean.lab.MachineController() {
+            @Override
+            public com.divudi.core.entity.lab.Machine findMachine(String s) {
+                return m;
+            }
+        });
+        ResultTestKit.set(kit.lims, "prFacade", new com.divudi.core.facade.PatientReportFacade() {
+            @Override
+            public void create(com.divudi.core.entity.lab.PatientReport entity) {
+                throw new NullPointerException();
+            }
+
+            @Override
+            public void edit(com.divudi.core.entity.lab.PatientReport entity) {
+                throw new NullPointerException();
+            }
+        });
+        String body = "{\"sampleId\":\"100\",\"analyzerName\":\"BioRadD10\",\"analyzerId\":\"7\",\"departmentId\":\"3\","
+                + "\"observationValueCodingSystem\":\"http://loinc.org\",\"observationValueCode\":\"4548-4\","
+                + "\"observationValue\":\"5.6\",\"username\":\"mwsim\",\"password\":\"secret\"}";
+        assertEquals(500, kit.lims.receiveObservation(body).getStatus());
+        oneLine("source=limsmw/observation", "sample=100", "test=4548-4", "value=5.6");
     }
 }

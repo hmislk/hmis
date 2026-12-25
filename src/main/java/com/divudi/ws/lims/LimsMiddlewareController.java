@@ -481,23 +481,48 @@ public class LimsMiddlewareController {
     }
 
     private String processSysmexRestMessage(String message) {
-        SysMex sysmex = parseSysMexMessage(message);
+        Long sampleId = null;
+        try {
+            SysMex sysmex = parseSysMexMessage(message);
+            sampleId = sysmex.getSampleIdLong();
+            return saveSysmexMessage(sysmex);
+        } catch (RuntimeException e) {
+            logUnsavedMessage("limsmw/sysmex", sampleId);
+            throw e;
+        }
+    }
+
+    /**
+     * Writes one line to the server log for a message whose values are all not
+     * saved. The text of the message is not written: it can have the name of
+     * the patient.
+     */
+    private static void logUnsavedMessage(String source, Long sampleId) {
+        UnsavedResultLog.log(source, sampleId == null ? "" : sampleId.toString(), "all of the message", "");
+    }
+
+    private String saveSysmexMessage(SysMex sysmex) {
         Long sampleId = sysmex.getSampleIdLong();
         PatientSample ps = patientSampleFromId(sampleId);
         String temMsgs = "";
         if (ps == null) {
+            logUnsavedMessage("limsmw/sysmex", sampleId);
             return "#{success=false|msg=Wrong Sample ID. Please resent results " + sampleId + "}";
         }
         List<PatientSampleComponant> pscs = getPatientSampleComponents(ps);
         if (pscs == null) {
+            logUnsavedMessage("limsmw/sysmex", sampleId);
             return "#{success=false|msg=Wrong Sample Components. Please inform developers. Please resent results " + sampleId + "}";
         }
         List<PatientInvestigation> ptixs = getPatientInvestigations(pscs);
         if (ptixs == null || ptixs.isEmpty()) {
+            logUnsavedMessage("limsmw/sysmex", sampleId);
             return "#{success=false|msg=Wrong Patient Investigations. Please inform developers. Please resent results " + sampleId + "}";
         }
         List<PatientInvestigation> targets = sysmexTargets(ptixs);
-        if (!targets.isEmpty()) {
+        if (targets.isEmpty()) {
+            logUnsavedMessage("limsmw/sysmex", sampleId);
+        } else {
             // One transaction for the whole message: the investigations are locked in ascending id order,
             // and all values of the message are saved or none.
             temMsgs = runLocked(idsOf(targets), locked -> {
@@ -507,59 +532,49 @@ public class LimsMiddlewareController {
 
                         for (PatientReportItemValue priv : tpr.getPatientReportItemValues()) {
                             if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
-                                String test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
+                                String test = AnalyzerResultReceivingService.codeOfTest(priv.getInvestigationItem());
+                                if (test == null) {
+                                    continue;
+                                }
                                 switch (test) {
                                     case "WBC":
-                                        priv.setStrValue(sysmex.getWbc());
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getWbc()));
+                                        saveSysmexValue(priv, sysmex.getWbc());
                                         break;
                                     case "NEUT%":
-                                        priv.setStrValue(sysmex.getNeutPercentage() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getNeutPercentage()));
+                                        saveSysmexValue(priv, sysmex.getNeutPercentage());
                                         break;
                                     case "LYMPH%":
-                                        priv.setStrValue(sysmex.getLymphPercentage() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getLymphPercentage()));
+                                        saveSysmexValue(priv, sysmex.getLymphPercentage());
                                         break;
                                     case "BASO%":
-                                        priv.setStrValue(sysmex.getBasoPercentage() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getBasoPercentage()));
+                                        saveSysmexValue(priv, sysmex.getBasoPercentage());
                                         break;
                                     case "MONO%":
-                                        priv.setStrValue(sysmex.getMonoPercentage() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getMonoPercentage()));
+                                        saveSysmexValue(priv, sysmex.getMonoPercentage());
                                         break;
                                     case "EO%":
-                                        priv.setStrValue(sysmex.getEoPercentage() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getEoPercentage()));
+                                        saveSysmexValue(priv, sysmex.getEoPercentage());
                                         break;
                                     case "RBC":
-                                        priv.setStrValue(sysmex.getRbc() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getRbc()));
+                                        saveSysmexValue(priv, sysmex.getRbc());
                                         break;
                                     case "HGB":
-                                        priv.setStrValue(sysmex.getHgb() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getHgb()));
+                                        saveSysmexValue(priv, sysmex.getHgb());
                                         break;
                                     case "HCT":
-                                        priv.setStrValue(sysmex.getHct() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getHct()));
+                                        saveSysmexValue(priv, sysmex.getHct());
                                         break;
                                     case "MCV":
-                                        priv.setStrValue(sysmex.getMcv() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getMcv()));
+                                        saveSysmexValue(priv, sysmex.getMcv());
                                         break;
                                     case "MCH":
-                                        priv.setStrValue(sysmex.getMch() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getMch()));
+                                        saveSysmexValue(priv, sysmex.getMch());
                                         break;
                                     case "MCHC":
-                                        priv.setStrValue(sysmex.getMchc() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getMchc()));
+                                        saveSysmexValue(priv, sysmex.getMchc());
                                         break;
                                     case "PLT":
-                                        priv.setStrValue(sysmex.getPlt() + "");
-                                        priv.setDoubleValue(sysmexNumber(sysmex.getPlt()));
+                                        saveSysmexValue(priv, sysmex.getPlt());
                                         break;
                                 }
                             }
@@ -635,6 +650,20 @@ public class LimsMiddlewareController {
         lines += "Bill No = " + tpr.getPatientInvestigation().getBillItem().getBill().getInsId() + "\n";
         lines += "Investigation = " + tpr.getPatientInvestigation().getInvestigation().getName() + "\n";
         return lines;
+    }
+
+    /**
+     * Puts a value of a Sysmex message into the report item. A blank value is
+     * not a result: the item stays as it is.
+     */
+    private static void saveSysmexValue(PatientReportItemValue priv, String value) {
+        Double number = sysmexNumber(value);
+        String text = value.trim();
+        if (text.isEmpty() || "null".equalsIgnoreCase(text)) {
+            return;
+        }
+        priv.setStrValue(value);
+        priv.setDoubleValue(number);
     }
 
     /**
@@ -853,26 +882,42 @@ public class LimsMiddlewareController {
 
     @Deprecated
     public String extractDataFromSysMexTypeA(String msg) {
-        SysMexTypeA a = new SysMexTypeA();
-        a.setInputString(msg);
+        Long sampleId = null;
+        try {
+            SysMexTypeA a = new SysMexTypeA();
+            a.setInputString(msg);
+            sampleId = a.getSampleId();
+            return saveSysMexTypeA(a);
+        } catch (RuntimeException e) {
+            logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
+            throw e;
+        }
+    }
+
+    private String saveSysMexTypeA(SysMexTypeA a) {
         Long sampleId = a.getSampleId();
         // // System.out.println("sampleId = " + sampleId);
         PatientSample ps = patientSampleFromId(sampleId);
         // // System.out.println("ps = " + ps);
         String temMsgs = "";
         if (ps == null) {
+            logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
             return "#{success=false|msg=Wrong Sample ID. Please resent results " + sampleId + "}";
         }
         List<PatientSampleComponant> pscs = getPatientSampleComponents(ps);
         if (pscs == null) {
+            logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
             return "#{success=false|msg=Wrong Sample Components. Please inform developers. Please resent results " + sampleId + "}";
         }
         List<PatientInvestigation> ptixs = getPatientInvestigations(pscs);
         if (ptixs == null || ptixs.isEmpty()) {
+            logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
             return "#{success=false|msg=Wrong Patient Investigations. Please inform developers. Please resent results " + sampleId + "}";
         }
         List<PatientInvestigation> targets = sysmexTargets(ptixs);
-        if (!targets.isEmpty()) {
+        if (targets.isEmpty()) {
+            logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
+        } else {
             // One transaction for the whole message: the investigations are locked in ascending id order,
             // and all values of the message are saved or none.
             temMsgs = runLocked(idsOf(targets), locked -> {
@@ -882,59 +927,49 @@ public class LimsMiddlewareController {
 
                         for (PatientReportItemValue priv : tpr.getPatientReportItemValues()) {
                             if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
-                                String test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
+                                String test = AnalyzerResultReceivingService.codeOfTest(priv.getInvestigationItem());
+                                if (test == null || a.isBlank(test)) {
+                                    continue;
+                                }
                                 switch (test) {
                                     case "WBC":
-                                        priv.setStrValue(a.getWbc() + "");
-                                        priv.setDoubleValue(a.getWbc());
+                                        saveSysmexValue(priv, a.getWbc() + "");
                                         break;
                                     case "NEUT%":
-                                        priv.setStrValue(a.getNeutPercentage() + "");
-                                        priv.setDoubleValue(a.getNeutPercentage());
+                                        saveSysmexValue(priv, a.getNeutPercentage() + "");
                                         break;
                                     case "LYMPH%":
-                                        priv.setStrValue(a.getLymphPercentage() + "");
-                                        priv.setDoubleValue(a.getLymphPercentage());
+                                        saveSysmexValue(priv, a.getLymphPercentage() + "");
                                         break;
                                     case "BASO%":
-                                        priv.setStrValue(a.getBasoPercentage() + "");
-                                        priv.setDoubleValue(a.getBasoPercentage());
+                                        saveSysmexValue(priv, a.getBasoPercentage() + "");
                                         break;
                                     case "MONO%":
-                                        priv.setStrValue(a.getMonoPercentage() + "");
-                                        priv.setDoubleValue(a.getMonoPercentage());
+                                        saveSysmexValue(priv, a.getMonoPercentage() + "");
                                         break;
                                     case "EO%":
-                                        priv.setStrValue(a.getEoPercentage() + "");
-                                        priv.setDoubleValue(a.getEoPercentage());
+                                        saveSysmexValue(priv, a.getEoPercentage() + "");
                                         break;
                                     case "RBC":
-                                        priv.setStrValue(a.getRbc() + "");
-                                        priv.setDoubleValue(a.getRbc());
+                                        saveSysmexValue(priv, a.getRbc() + "");
                                         break;
                                     case "HGB":
-                                        priv.setStrValue(a.getHgb() + "");
-                                        priv.setDoubleValue(a.getHgb());
+                                        saveSysmexValue(priv, a.getHgb() + "");
                                         break;
                                     case "HCT":
-                                        priv.setStrValue(a.getHct() + "");
-                                        priv.setDoubleValue(a.getHct());
+                                        saveSysmexValue(priv, a.getHct() + "");
                                         break;
                                     case "MCV":
-                                        priv.setStrValue(a.getMcv() + "");
-                                        priv.setDoubleValue(a.getMcv());
+                                        saveSysmexValue(priv, a.getMcv() + "");
                                         break;
                                     case "MCH":
-                                        priv.setStrValue(a.getMch() + "");
-                                        priv.setDoubleValue(a.getMch());
+                                        saveSysmexValue(priv, a.getMch() + "");
                                         break;
                                     case "MCHC":
-                                        priv.setStrValue(a.getMchc() + "");
-                                        priv.setDoubleValue(a.getMchc());
+                                        saveSysmexValue(priv, a.getMchc() + "");
                                         break;
                                     case "PLT":
-                                        priv.setStrValue(a.getPlt() + "");
-                                        priv.setDoubleValue(a.getPlt());
+                                        saveSysmexValue(priv, a.getPlt() + "");
                                         break;
                                 }
                             }
@@ -1129,10 +1164,17 @@ public class LimsMiddlewareController {
     /**
      * Saves one result. A result that cannot be saved (unknown sample, no
      * matching test code, no matching component) is written to the server
-     * log; the answer is false as before.
+     * log; the answer is false as before. A result that ends in an exception
+     * is written to the log too, and the same exception is thrown.
      */
     public boolean addResultToReport(String sampleId, String testCodeFromUploadedDataBundle, String result, String unit, String error) {
-        boolean saved = saveResultToReport(sampleId, testCodeFromUploadedDataBundle, result);
+        boolean saved;
+        try {
+            saved = saveResultToReport(sampleId, testCodeFromUploadedDataBundle, result);
+        } catch (RuntimeException e) {
+            UnsavedResultLog.log(resultSource, sampleId, testCodeFromUploadedDataBundle, result);
+            throw e;
+        }
         if (!saved) {
             UnsavedResultLog.log(resultSource, sampleId, testCodeFromUploadedDataBundle, result);
         }
@@ -1200,10 +1242,7 @@ public class LimsMiddlewareController {
             if (ii.getTest() != null
                     && (ii.getIxItemType() == InvestigationItemType.Value
                     || ii.getIxItemType() == InvestigationItemType.ReportImage)) {
-                String codeFromDb = ii.getResultCode();
-                if (codeFromDb == null || codeFromDb.trim().isEmpty()) {
-                    codeFromDb = ii.getTest().getCode();
-                }
+                String codeFromDb = AnalyzerResultReceivingService.testCodeOf(ii);
                 if (codeFromDb != null && codeFromDb.equalsIgnoreCase(testCode)) {
                     return true;
                 }
@@ -1230,12 +1269,8 @@ public class LimsMiddlewareController {
             if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null
                     && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.ReportImage) {
 
-                String testCodeFromDatabase;
-                testCodeFromDatabase = priv.getInvestigationItem().getResultCode();
-                if (testCodeFromDatabase == null || testCodeFromDatabase.trim().equals("")) {
-                    testCodeFromDatabase = priv.getInvestigationItem().getTest().getCode().toUpperCase();
-                }
-                if (testCodeFromDatabase.equalsIgnoreCase(testCodeFromUploadedDataBundle)) {
+                String testCodeFromDatabase = AnalyzerResultReceivingService.testCodeOf(priv.getInvestigationItem());
+                if (testCodeFromDatabase != null && testCodeFromDatabase.equalsIgnoreCase(testCodeFromUploadedDataBundle)) {
 
                     for (PatientSampleComponant patientSampleComponant : pscs) {
                         if (sampleComponentMatches(patientSampleComponant, priv.getInvestigationItem(), pi, singleComponentFormat)) {
@@ -1268,12 +1303,8 @@ public class LimsMiddlewareController {
 
             if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null
                     && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
-                String testCodeFromDatabase;
-                testCodeFromDatabase = priv.getInvestigationItem().getResultCode();
-                if (testCodeFromDatabase == null || testCodeFromDatabase.trim().equals("")) {
-                    testCodeFromDatabase = priv.getInvestigationItem().getTest().getCode().toUpperCase();
-                }
-                if (testCodeFromDatabase.equalsIgnoreCase(testCodeFromUploadedDataBundle)) {
+                String testCodeFromDatabase = AnalyzerResultReceivingService.testCodeOf(priv.getInvestigationItem());
+                if (testCodeFromDatabase != null && testCodeFromDatabase.equalsIgnoreCase(testCodeFromUploadedDataBundle)) {
                     for (PatientSampleComponant patientSampleComponant : pscs) {
                         if (sampleComponentMatches(patientSampleComponant, priv.getInvestigationItem(), pi, singleComponentFormat)) {
                             saveValue(priv, result);

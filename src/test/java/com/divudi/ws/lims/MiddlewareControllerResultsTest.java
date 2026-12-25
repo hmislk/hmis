@@ -158,4 +158,40 @@ public class MiddlewareControllerResultsTest {
         Response r = mw.receivePatientResults(json("BA400", "secret", "[" + record("100", "GLU", "98.4") + "]"));
         assertEquals(500, r.getStatus());
     }
+
+    private void faultForTheFirstValue() {
+        int[] calls = {0};
+        ResultTestKit.set(kit.lims, "patientReportItemValueFacade", new PatientReportItemValueFacade() {
+            @Override
+            public void create(PatientReportItemValue entity) {
+                calls[0]++;
+                if (calls[0] != 2) {
+                    throw new IllegalStateException("fault " + calls[0]);
+                }
+            }
+
+            @Override
+            public void edit(PatientReportItemValue entity) {
+                create(entity);
+            }
+        });
+    }
+
+    @Test
+    public void afterAServerFaultTheLaterResultsAreStillTriedAndTheFirstFaultIsAnswered() {
+        for (String type : new String[]{"BA400", "Dimension_Clinical_Chemistry_System", "Gallery_Indiko", "Celltac_MEK"}) {
+            kit = new ResultTestKit();
+            ResultTestKit.set(mw, "limsMiddlewareController", kit.lims);
+            ResultTestKit.set(mw, "apiUserAuthenticationService", kit.auth);
+            kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA", "K", "CL"));
+            faultForTheFirstValue();
+            Response r = mw.receivePatientResults(json(type, "secret", "[" + record("100", "NA", "136.0") + ","
+                    + record("100", "K", "4.1") + "," + record("100", "CL", "99") + "]"));
+            assertEquals(500, r.getStatus(), type);
+            assertEquals("{\"status\":\"error\",\"message\":\"An error occurred while processing results: fault 1\"}",
+                    r.getEntity(), type);
+            assertEquals(3, kit.service.lockCalls, type);
+            assertEquals("4.1", ResultTestKit.valueOf(kit.storedReports.get(0), "K").getStrValue(), type);
+        }
+    }
 }

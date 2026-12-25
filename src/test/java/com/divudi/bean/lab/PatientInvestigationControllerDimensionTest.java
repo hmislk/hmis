@@ -236,4 +236,54 @@ public class PatientInvestigationControllerDimensionTest {
         assertTrue(lines.get(0).contains("source=mwapi Dimension"));
         assertTrue(lines.get(0).contains("sample=100"));
     }
+
+    @Test
+    public void anotherItemWithNoCodeDoesNotStopTheResult() {
+        PatientInvestigation pi = investigation(1L, "Dimension RxL", "GLU");
+        InvestigationItem noCode = new InvestigationItem();
+        noCode.setId(2999L);
+        noCode.setIxItemType(InvestigationItemType.Value);
+        noCode.setTest(new Item());
+        pi.getInvestigation().getReportItems().add(0, noCode);
+        assertTrue(controller.addResultsToReportsForDimension("100", "GLU", "98.4", "", ""));
+        assertNull(reports.get(0).getPatientReportItemValues().get(0).getStrValue());
+        assertEquals(98.4, reports.get(0).getPatientReportItemValues().get(1).getDoubleValue());
+    }
+
+    @Test
+    public void resultThatEndsInAnExceptionIsLoggedAndTheSameExceptionIsThrown() throws Exception {
+        investigation(1L, "Dimension RxL", "GLU");
+        NullPointerException fault = new NullPointerException();
+        set(controller, "prFacade", new PatientReportFacade() {
+            @Override
+            public void edit(PatientReport entity) {
+                throw fault;
+            }
+        });
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(com.divudi.core.util.UnsavedResultLog.LOGGER_NAME);
+        List<String> lines = new ArrayList<>();
+        java.util.logging.Handler h = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                lines.add(r.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(h);
+        try {
+            assertSame(fault, assertThrows(NullPointerException.class,
+                    () -> controller.addResultsToReportsForDimension("100", "GLU", "98.4", "", "")));
+        } finally {
+            logger.removeHandler(h);
+        }
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).contains("sample=100, test=GLU, value=98.4"));
+    }
 }

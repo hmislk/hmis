@@ -170,4 +170,31 @@ public class LimsMiddlewareResultSavingTest {
                 () -> kit.lims.addResultToReport("100", "NA", "136.0", "", ""));
         assertNull(e.getMessage());
     }
+
+    @Test
+    public void anotherItemWithNoCodeDoesNotStopTheResult() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", null, "NA");
+        kit.existingReport(pi);
+        assertTrue(kit.lims.addResultToReport("100", "NA", "136.0", "", ""));
+        assertEquals(136.0, ResultTestKit.valueOf(kit.storedReports.get(0), "NA").getDoubleValue());
+        assertNull(kit.storedReports.get(0).getPatientReportItemValues().get(0).getStrValue());
+    }
+
+    @Test
+    public void anotherImageItemWithNoCodeDoesNotStopTheResult() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", null, "NA");
+        pi.getInvestigation().getReportItems().get(0).setIxItemType(com.divudi.core.data.InvestigationItemType.ReportImage);
+        kit.existingReport(pi);
+        assertTrue(kit.lims.addResultToReport("100", "NA", "136.0", "", ""));
+        assertEquals(136.0, ResultTestKit.valueOf(kit.storedReports.get(0), "NA").getDoubleValue());
+    }
+
+    @Test
+    public void theCodeOfTheTestIsUsedWhenTheResultCodeIsEmpty() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", "na");
+        pi.getInvestigation().getReportItems().get(0).setResultCode(" ");
+        kit.existingReport(pi);
+        assertTrue(kit.lims.addResultToReport("100", "NA", "136.0", "", ""));
+        assertEquals("136.0", kit.storedReports.get(0).getPatientReportItemValues().get(0).getStrValue());
+    }
 }

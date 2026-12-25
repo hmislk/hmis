@@ -1,6 +1,7 @@
 package com.divudi.service.lab;
 
 import com.divudi.core.entity.Item;
+import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.entity.lab.PatientReport;
 import com.divudi.core.facade.PatientReportFacade;
@@ -111,6 +112,33 @@ public class AnalyzerResultReceivingService {
      */
     public boolean hasApprovedReport(PatientInvestigation lockedInvestigation) {
         return fetchHasApprovedReport(lockedInvestigation);
+    }
+
+    /**
+     * The code that a result must have to go into this report item: the result
+     * code of the item, else the code of its test, else null. An item with no
+     * code gets no result.
+     */
+    public static String testCodeOf(InvestigationItem reportItem) {
+        if (reportItem == null) {
+            return null;
+        }
+        String resultCode = reportItem.getResultCode();
+        if (resultCode != null && !resultCode.trim().isEmpty()) {
+            return resultCode;
+        }
+        return codeOfTest(reportItem);
+    }
+
+    /**
+     * The code of the test of this report item in capital letters, or null when
+     * there is no test or the test has no code.
+     */
+    public static String codeOfTest(InvestigationItem reportItem) {
+        if (reportItem == null || reportItem.getTest() == null || reportItem.getTest().getCode() == null) {
+            return null;
+        }
+        return reportItem.getTest().getCode().toUpperCase();
     }
 
     /**

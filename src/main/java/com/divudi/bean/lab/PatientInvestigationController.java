@@ -997,7 +997,13 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public boolean addResultsToReportsForDimension(String sampleId, String testStr, String result, String unit, String error) {
-        boolean saved = saveResultForDimension(sampleId, testStr, result);
+        boolean saved;
+        try {
+            saved = saveResultForDimension(sampleId, testStr, result);
+        } catch (RuntimeException e) {
+            UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+            throw e;
+        }
         if (!saved) {
             // A result that is not saved is written to the server log; the answer is false as before
             UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
@@ -1055,14 +1061,9 @@ public class PatientInvestigationController implements Serializable {
                     () -> patientReportController.createNewPatientReport(pi, pi.getInvestigation()));
             for (PatientReportItemValue priv : rtpr.getPatientReportItemValues()) {
                 if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
-                    String test;
-                    test = priv.getInvestigationItem().getResultCode();
+                    String test = AnalyzerResultReceivingService.testCodeOf(priv.getInvestigationItem());
 
-                    if (test == null || test.trim().isEmpty()) {
-                        test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
-                    }
-
-                    if (test.equalsIgnoreCase(testStr)) {
+                    if (test != null && test.equalsIgnoreCase(testStr)) {
                         if (ps.getInvestigationComponant() == null || priv.getInvestigationItem().getSampleComponent() == null) {
                             priv.setStrValue(result);
                             priv.setDoubleValue(ResultNumber.parseOrNull(result));

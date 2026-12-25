@@ -274,4 +274,62 @@ public class LimsMiddlewareSysmexObservationTest {
         assertEquals(400, r.getStatus());
         assertEquals("Invalid image observation value: 4548-4", r.getEntity());
     }
+
+    @Test
+    public void anotherItemWithNoTestCodeDoesNotStopASysmexMessage() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", null, "WBC", "HGB");
+        pi.getInvestigation().setMachine(sysmex);
+        assertEquals(ANSWER, send(sysmexMessage("7.5", "13.2")).getEntity());
+        assertEquals(ANSWER, kit.lims.extractDataFromSysMexTypeA(astmText("007500")));
+        assertEquals(1, kit.storedReports.size());
+    }
+
+    @Test
+    public void sysmexUsesOnlyTheCodeOfTheTest() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", "OTHER");
+        pi.getInvestigation().setMachine(sysmex);
+        pi.getInvestigation().getReportItems().get(0).setResultCode("WBC");
+        send(sysmexMessage("7.5", "13.2"));
+        assertNull(ResultTestKit.valueOf(kit.storedReports.get(0), "WBC").getStrValue());
+    }
+
+    @Test
+    public void blankSysmexValueLeavesTheValueThatIsThere() {
+        sysmexInvestigation();
+        send(sysmexMessage("7.5", "13.2"));
+        assertEquals(ANSWER, send(sysmexMessage("8.1", " ")).getEntity());
+        PatientReport report = kit.storedReports.get(0);
+        assertEquals(8100.0, ResultTestKit.valueOf(report, "WBC").getDoubleValue());
+        assertEquals("13.2", ResultTestKit.valueOf(report, "HGB").getStrValue());
+        assertEquals(13.2, ResultTestKit.valueOf(report, "HGB").getDoubleValue());
+    }
+
+    @Test
+    public void theWordNullIsNeverStored() {
+        sysmexInvestigation();
+        send(sysmexMessage("7.5", "null"));
+        assertNull(ResultTestKit.valueOf(kit.storedReports.get(0), "HGB").getStrValue());
+    }
+
+    @Test
+    public void sysmexValueThatIsMissingInTheMessageStillFails() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", "WBC", "PLT");
+        pi.getInvestigation().setMachine(sysmex);
+        NullPointerException e = assertThrows(NullPointerException.class, () -> send(sysmexMessage("7.5", "13.2")));
+        assertNull(e.getMessage());
+    }
+
+    @Test
+    public void blankFieldOfTheOldSysmexTextLeavesTheValueThatIsThere() {
+        sysmexInvestigation();
+        kit.lims.extractDataFromSysMexTypeA(astmText("007500"));
+        // the field after WBC is RBC, then HGB: HGB is blank in the second message
+        String second = astmText("008100");
+        second = second.substring(0, 57) + "     " + second.substring(62);
+        assertEquals(ANSWER, kit.lims.extractDataFromSysMexTypeA(second));
+        PatientReport report = kit.storedReports.get(0);
+        assertEquals(8.1, ResultTestKit.valueOf(report, "WBC").getDoubleValue());
+        assertEquals(5.0, ResultTestKit.valueOf(report, "HGB").getDoubleValue());
+        assertEquals("5.0", ResultTestKit.valueOf(report, "HGB").getStrValue());
+    }
 }

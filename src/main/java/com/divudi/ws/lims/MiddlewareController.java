@@ -275,18 +275,29 @@ public class MiddlewareController {
      * (one transaction for each result). The answer of the address stays the
      * same whatever the outcome: a result that is not saved is written to the
      * server log (by addResultToReport), and only a fault of the server (an exception) gives an error.
+     * After a fault the later results are still tried; then the first fault is thrown.
      */
     private void saveResultsOfDataBundle(DataBundle dataBundle) {
         if (dataBundle.getResultsRecords() == null) {
             return;
         }
+        RuntimeException firstFault = null;
         for (ResultsRecord rr : dataBundle.getResultsRecords()) {
             if (rr == null) {
                 continue;
             }
-            // A result that is not saved is written to the server log by addResultToReport
-            limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
-                    rr.getResultValueString(), rr.getResultUnits(), "");
+            try {
+                // A result that is not saved is written to the server log by addResultToReport
+                limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
+                        rr.getResultValueString(), rr.getResultUnits(), "");
+            } catch (RuntimeException e) {
+                if (firstFault == null) {
+                    firstFault = e;
+                }
+            }
+        }
+        if (firstFault != null) {
+            throw firstFault;
         }
     }
 
